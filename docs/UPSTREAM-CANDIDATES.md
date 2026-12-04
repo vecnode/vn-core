@@ -37,11 +37,13 @@ The first document ended with "the core provides safe traversal, parsing and exe
 products decide what is worth doing with them". This wave adds the other half: the core also
 provides *safe display*, and the products decide what is shown.
 
-## 2. The closed wave
+## 2. What has shipped
 
-Everything below shipped before this document was written. The contract for each module is
-in [`MODULES.md`](MODULES.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md); the detail lives
-beside the code rather than here, so this page stays about what is next.
+Two waves. The contract for each module is in [`MODULES.md`](MODULES.md) and
+[`ARCHITECTURE.md`](ARCHITECTURE.md); the detail lives beside the code rather than here, so this
+page stays about what is next.
+
+### 2.1 Wave one — released
 
 | Module | Crate | Since |
 | --- | --- | --- |
@@ -52,10 +54,24 @@ beside the code rather than here, so this page stays about what is next.
 | Git, PATH detection, autostart, folder watching | `vn-platform::git`, `::detect`, `::autostart`, `::watch` | 0.1.4 |
 | Elevation, battery | `vn-platform::elevation`, `::power` | 0.1.4 |
 
-Two of those were argued at length in the first version of this page, and both arguments
-held. **`vn-pdf`** (P1–P4) closed a real defect: the finance parser inflated a stream with
-`decompress_to_vec_zlib`, which has no limit, so a few kilobytes of hostile PDF could ask for
-gigabytes — the crate inflates only through the bounded API and spends one document-wide
+### 2.2 Wave two — the real-time-safe core
+
+Unreleased: everything below is on `dev`, and the next tag carries all of it. The version is
+chosen at release time — it is a `0.x` minor, because the seven modules are new API.
+
+| Module | Crate | Since |
+| --- | --- | --- |
+| Text the frame draws, folded search, colour and contrast | `vn-core::text`, `::search`, `::color` | unreleased on `dev` |
+| Human ages, measured durations, a bounded history of samples | `vn-core::time`, `::window` | unreleased on `dev` |
+| Keyed diff, and a CSV with the formula hazard handled | `vn-core::diff`, `::csv` | unreleased on `dev` |
+
+Wave two adds no dependency, no clock, no thread and no lock — the seventh audit check refuses
+the last three by name — and every module states the class it belongs to in §3.
+
+Two of the wave-one modules were argued at length in the first version of this page, and both
+arguments held. **`vn-pdf`** (P1–P4) closed a real defect: the finance parser inflated a stream
+with `decompress_to_vec_zlib`, which has no limit, so a few kilobytes of hostile PDF could ask
+for gigabytes — the crate inflates only through the bounded API and spends one document-wide
 budget. **`vn-docker`** shipped as a validated client rather than a manager, because a
 container name that can become an argv flag is the most security-sensitive string in the
 suite.
@@ -119,7 +135,7 @@ the clock fails the gate rather than the review.
 
 Roughly **two weeks** of focused work, split into four releases. The order in §8 is by
 value density, not by size: the three cheapest modules are the three with four consumers.
-Items 1–5 are shipped on `dev`; 6–7 are ahead.
+All seven are shipped on `dev`; what is left is a release tag and the downstream ports.
 
 ## 5. The modules
 
@@ -396,11 +412,18 @@ Effort: 2 days.
 
 ### 5.6 `vn_core::diff` — what changed between two observations
 
+**Shipped on `dev`.** `Change<K>`, `DiffReport`, `DiffError` and `diff_by`.
+
 #### What exists today
 
 `vn-ranger/crates/core/src/diff.rs` compares two process snapshots and gets the hard part
 right: a process is identified by its pid **and** its start time, because the operating system
 reuses a pid. A reused pid with a different start time is a new process, not a changed one.
+
+The *mechanism* is the part worth replacing: two `HashMap`s are built per diff, and the result
+is sorted afterwards. That is two allocations over every process on the machine, on every poll,
+plus a sort — and the ordering only holds because of the final sort, which is a property of that
+function rather than of the approach.
 
 `vn-finance/crates/store/src/rollover.rs` compares two sets of rules with its own loop, a
 different definition of "changed", and no cap. The launcher compares an installed set against
@@ -410,9 +433,14 @@ question, each with its own answer to "what does changed mean".
 #### The shape
 
 ```rust
-pub enum Change<K> { Added(K), Removed(K), Changed(K) }
+pub enum Change<K> {
+    Added   { key: K, after: usize },
+    Removed { key: K, before: usize },
+    Changed { key: K, before: usize, after: usize },
+}
 
 pub struct DiffReport { pub truncated: bool }
+pub enum DiffError { Unsorted { side: Side }, Duplicate { side: Side } }
 
 pub fn diff_by<T, K: Ord>(
     before: &[T],
@@ -421,21 +449,28 @@ pub fn diff_by<T, K: Ord>(
     same: impl Fn(&T, &T) -> bool,
     cap: usize,
     out: &mut Vec<Change<K>>,
-) -> DiffReport;
+) -> Result<DiffReport, DiffError>;
 ```
 
 The caller supplies identity (`key`) and equality (`same`), which is the whole of the domain
-question and none of the algorithm. Output is ordered by key, so two runs over one machine
-produce the same report; there is no `HashMap` anywhere, which is rule 3 of §3 and the reason
-a diff can be compared in a test at all.
+question and none of the algorithm. What the module adds is the shape of the answer: an index
+into each side, so the caller reads `&before[change.before()]` rather than cloning every changed
+item into the result; and an order that comes from the merge rather than from a sort at the end.
 
-Class P: the output goes into the caller's `Vec`, so a poll reuses its buffer, and `cap`
-stops a machine with 10 000 new processes from building 10 000 rows for a panel that shows
-twelve.
+**Both lists must be sorted by the key**, which is why the function can be a merge — one pass,
+no `HashMap`, no allocation of its own. Input that is not sorted, or that repeats a key, is a
+typed error naming the side, and it is returned *before* anything is written: a refused diff
+leaves the caller's buffer untouched.
+
+Class P: the output goes into the caller's `Vec`, so a poll reuses its buffer, and `cap` stops a
+machine with 10 000 new processes from building 10 000 rows for a panel that shows twelve. The
+cap counts what this call added, so a buffer kept between polls is not punished for its history.
 
 Effort: 2.5 days, most of it the ordering and cap tests.
 
 ### 5.7 `vn_core::csv` — the file a person opens somewhere else
+
+**Shipped on `dev`.** `write_row`, `parse`, `Row`, `Policy`, `Formula` and `CsvError`.
 
 #### What exists today
 
@@ -455,19 +490,26 @@ The history of CSV injection is a history of exports that were textually correct
 pub enum Formula { Neutralise, Refuse }
 pub struct Policy { pub formula: Formula, pub max_rows: usize, pub max_bytes: usize }
 
-pub fn write_row(out: &mut String, cells: &[&str], policy: Formula);
-pub fn parse<'a>(text: &'a str, policy: &Policy) -> Result<Rows<'a>, CsvError>;
+pub fn write_row(out: &mut String, cells: &[&str], formula: Formula) -> Result<(), CsvError>;
+pub fn parse<'a>(text: &'a str, policy: &Policy) -> Result<Vec<Row<'a>>, CsvError>;
 ```
 
 `Neutralise` prefixes a leading `'` to a cell that would be read as a formula, which is what
 Excel and LibreOffice both treat as literal text; `Refuse` is for a caller that would rather
-drop the row and say so. The policy is a **parameter**, because a default nobody chose is the
-defect this module exists to remove, and the chosen default is `Neutralise`: a visible
-apostrophe is better than a silently missing row.
+drop the row and say so, and it names the column while leaving the buffer exactly as it was.
+The policy is a **parameter**, because a default nobody chose is the defect this module exists
+to remove, and the chosen default is `Neutralise`: a visible apostrophe is better than a
+silently missing row.
 
-`parse` is bounded and borrowed: it returns rows of `&str` slices into the input, handles a
-quoted field containing a comma or a newline, and refuses a file larger than `max_bytes` or
-with more than `max_rows` rows before it allocates anything proportional to the claim.
+The `-` case is where a careless rule does damage. `-3.50` is a number a finance export must
+keep as a number; `-2+3` is an expression that evaluates. So a leading `-` is neutralised only
+when what follows is not a plain number — digits, a decimal point, an exponent. The rule errs in
+one direction only: it may neutralise `-1e+5`, and it never lets an expression through.
+
+`parse` is bounded and borrowed: a cell is a `Cow<str>` into the input unless the field had a
+`""` escape, which is the one case that is not a contiguous slice. It accepts `\n`, `\r\n` and a
+bare `\r`, refuses a quote that does not start a field, and checks `max_bytes` before reading
+and `max_rows` while parsing.
 
 Class A. Effort: 2.5 days.
 
@@ -499,7 +541,7 @@ product's decision, made one layer up.
 | **N1 — the string** | `text` | four consumers, two days, and the module the other three build on | **shipped on `dev`** |
 | **N2 — finding it** | `search`, `color` | a Portuguese filter and a readable tile are the two things a person sees on every page | **shipped on `dev`** |
 | **N3 — watching it** | `time`, `window` | the two bounded histories and the two human descriptions; both are small, and one of them is where the counters a frame draws live | **shipped on `dev`** |
-| **N4 — handing it over** | `diff`, `csv` | the two modules that produce a file somebody else opens, and the one that needs its policy argued | last |
+| **N4 — handing it over** | `diff`, `csv` | the two modules that produce a file somebody else opens, and the one that needs its policy argued | **shipped on `dev`** |
 
 Each milestone keeps the gate green, adds its own tests, a `MODULES.md` row and a
 `CHANGELOG.md` entry. None of them adds a dependency.

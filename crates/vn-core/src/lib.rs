@@ -21,7 +21,10 @@
 //!   on the common path;
 //! - [`search`] — case and diacritic folding, and the byte range a match occupies;
 //! - [`color`] — an sRGB value, its contrast, and the ink that is readable on it;
-//! - [`window`] — a bounded history of samples, an exponential average and a per-second rate.
+//! - [`window`] — a bounded history of samples, an exponential average and a per-second rate;
+//! - [`diff`] — what appeared, what went away and what changed, in one ordered pass;
+//! - [`csv`] — a table written for a spreadsheet, with the formula hazard handled and a
+//!   bounded reader.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -29,7 +32,9 @@
 
 pub mod bytes;
 pub mod color;
+pub mod csv;
 pub mod debounce;
+pub mod diff;
 pub mod job;
 pub mod load;
 pub mod notice;
@@ -44,7 +49,9 @@ pub mod window;
 
 pub use bytes::{format_bytes, percent};
 pub use color::Rgb;
+pub use csv::{CsvError, Formula, Policy, Row};
 pub use debounce::Debounce;
+pub use diff::{Change, DiffError, DiffReport, Side};
 pub use job::{JobId, JobOutcome, JobRow, Progress};
 pub use load::{Load, LoadState};
 pub use notice::{Notice, Tone};

@@ -23,6 +23,8 @@ interface is clear and at least two applications need it; not yet built), **down
 | Colour and contrast | launcher `core/color.rs`, four `theme.rs` copies of luminance/contrast | `color`: `Rgb` with parse, luminance, the WCAG contrast ratio, ink and mix | `vn-core` |
 | Age and duration | ranger and launcher `describe_age` (opposite argument order), hand-built "N day(s) ago" | `time`: `Age` with a localisable `AgeUnit`, and `Elapsed` from milliseconds | `vn-core` |
 | Bounded history | ranger `Timeline` (cap 500), personal `OutputState` (cap 5 000) and its per-frame `Vec` | `window`: `Window<T>` allocated once, `Ema`, `Rate` | `vn-core` |
+| Keyed diff | ranger `diff.rs` (two `HashMap`s per poll), finance `rollover` | `diff`: a merge over key-sorted lists, an index into each side, a cap | `vn-core` |
+| CSV export | ranger `timeline::quote` (quoting only), finance export | `csv`: RFC 4180 writer with formula neutralisation or refusal, and a bounded borrowed parser | `vn-core` |
 | Settings that may be corrupt | `vnp-core/state.rs`, `vnf-store/settings.rs` | `load`: `Load<T>` with missing / loaded / invalid-and-defaults | `vn-core` |
 | Background job identity | `vnp-core/state.rs`, `vnr` scan messages | `job`: `JobId`, `JobOutcome`, `Progress`, `JobRow` | `vn-core` |
 | Notices | `vnp-core/state.rs`, `vnf` status string | `notice`: one sentence and one tone | `vn-core` |

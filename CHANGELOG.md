@@ -44,6 +44,18 @@ work. The first module of that wave is `vn-core::text`.
   is one number that follows a series and ignores a non-finite reading instead of being
   poisoned by it. `Rate` turns a counter and the caller's elapsed milliseconds into a per-second
   figure, re-basing rather than reporting a negative speed when a transfer restarts.
+- **`vn-core::diff`** — `diff_by` merges two lists sorted by the caller's key, so it needs no
+  hash map, no second pass and no allocation of its own. `Change<K>` carries an index into
+  `before` and `after`, so a caller reads the item it already owns instead of cloning it into
+  the result. Unsorted or repeated keys are a typed error naming the side, returned before
+  anything is written; `cap` stops a busy machine building ten thousand rows and
+  `DiffReport::truncated` says that it did.
+- **`vn-core::csv`** — `write_row` writes RFC 4180 and neutralises a cell a spreadsheet would
+  evaluate: `=`, `+`, `@`, tab and return always, and a leading `-` unless what follows is a
+  plain number, so `-3.50` stays a number while `-2+3` does not become a formula. The policy is
+  a parameter — `Neutralise` by default, `Refuse` for a caller that would rather fail with the
+  column named. `parse` is bounded by bytes and rows and returns `Cow` cells borrowed from the
+  input wherever the field had no `""` escape.
 
 ### Docs
 

@@ -53,6 +53,8 @@ fetch from the machine is *passed in*.
 | `search` | `Query`, `find`, `fold`, `Hit`: case and diacritic folding, a Knuth–Morris–Pratt scan, and the byte range of the match in the original. |
 | `color` | `Rgb`: parse, relative luminance, the WCAG contrast ratio, the ink that wins, a mix. `Copy`, and no allocation. |
 | `window` | `Window<T>`: a bounded history allocated once, with the mean, max and min over it; `Ema`; `Rate`. The samples a frame draws live here. |
+| `diff` | `diff_by`: a merge over two lists sorted by the caller's key, reporting an index into each side, capped. No hash map. |
+| `csv` | `write_row` (RFC 4180 quoting plus formula neutralisation) and `parse` (bounded, borrowed cells). |
 
 **Non-goals:** configuration schemas, domain types, anything that needs a `Path`.
 
