@@ -1,0 +1,18 @@
+[package]
+name = "vn-pdf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "A bounded, pure-Rust PDF text reader: pages of positioned text, with every budget stated and no renderer"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# FlateDecode, with a hard output limit. The only dependency, and it is pure Rust.
+miniz_oxide = { workspace = true }

@@ -27,8 +27,8 @@ four times, and where a security review has to be repeated four times.
 
 The repository therefore has two products:
 
-1. **The crates** — `vn-core`, `vn-platform`, `vn-net`, `vn-ui`, `vn-ui-test`,
-   `vn-shell` — the shared foundation, versioned together and consumed by git
+1. **The crates** — `vn-core`, `vn-platform`, `vn-net`, `vn-pdf`, `vn-ui`,
+   `vn-ui-test`, `vn-shell` — the shared foundation, versioned together and consumed by git
    tag.
 2. **The reference application** — `apps/vn-core-demo`, a small but complete
    desktop app that exercises every shared capability. It is what the CI release
@@ -133,6 +133,7 @@ vn-core/
                              opener, hash, walk, archive, log
     vn-net/                  HTTP, download/install, cache, GitHub releases, Ollama,
                              connectivity (opt-in per app)
+    vn-pdf/                  bounded PDF text: objects, pages, inflate, CMaps
     vn-sys/                  one snapshot of the machine (sysinfo)
     vn-ui/                   egui kit: theme, widgets, icons, fonts, modal, table
     vn-ui-test/              headless egui render harness
@@ -159,6 +160,8 @@ vn-core        ← vn-platform ← vn-shell ← app
    ├── vn-net       └── vn-ui ───┘
    └── vn-sys                 ↑
                           vn-ui-test (dev-dependency only)
+
+vn-pdf  (bytes → pages; miniz_oxide is its only dependency — no vn-* crate)
 ```
 
 Written as rules, enforced by `xtask audit`:
@@ -203,6 +206,7 @@ Written as rules, enforced by `xtask audit`:
 | `paths.rs` (4 copies) | `vn-platform::paths` | generic, app name is a parameter |
 | `runner.rs` / `launch.rs` / `opener` | `vn-platform::runner`, `::open` | generic |
 | `hash.rs` | `vn-platform::hash` | generic |
+| `pdf.rs` (1,613 lines, unbounded inflate) | `vn-pdf` (P1) | generic: bytes → pages, no tax |
 | `time.rs` / `dates.rs` | `vn-core::time` | generic |
 | `format_bytes` | `vn-core::bytes` | generic |
 | `Load<T>`, `JobId`, `JobOutcome` | `vn-core::load`, `::job` | generic |
@@ -364,6 +368,24 @@ cache), `walk` (bounded, deterministic, symlink-safe traversal), `archive`
 (part file, streamed digest, verified rename), `install` (download + unpack as
 one pipeline) and `cache` (TTL'd JSON response cache).
 
+### 4.9 `vn-pdf` — a document's text, with the limits in the type
+
+```rust
+let document = vn_pdf::extract_text(&bytes)?;      // Limits::default()
+for page in &document.pages {
+    println!("{}", page.text);                     // rows, top to bottom
+}
+for problem in &document.problems {
+    println!("{}", problem.sentence());            // what could not be read
+}
+```
+
+`load(bytes, &Limits)` is the only entry point that matters: it takes bytes and
+returns pages, so an application reads the file under its own path policy. A
+`PdfError` means there is no document; a `Problem` means there is one, with a
+named gap. The crate is P1 of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) §2:
+P2 (`/ObjStm`, xref streams) and P3 (font encodings) are still ahead.
+
 ---
 
 ## 5. What a downstream application writes
@@ -435,7 +457,7 @@ theme switch, the title-bar palette repair — comes from the crates.
   line; `dev` is where the next one is built.
 * `cargo xtask upgrade <tag>` (in each downstream, provided by the port) rewrites
   every `vn-*` dependency to the new tag in one commit, runs `cargo update -p`
-  for the seven crates and prints the changelog section for the span.
+  for the eight crates and prints the changelog section for the span.
 * Semver is honoured for the API: `0.x` minor bumps may break, patch bumps may
   not. `docs/CHANGELOG.md` carries an `Upgrading` note per release that names
   the downstream files each change touches.
@@ -455,7 +477,7 @@ Two workflows, both deliberately small.
 | Runner | `ubuntu-latest` only, 20-minute timeout. Linux is the fastest cold build and the cheapest minute. |
 | Command | `cargo xtask ci`: fmt check → clippy `-D warnings` → tests → audits. The same command a contributor runs. |
 | Cross-platform proof | after the gate, `cargo check` (not clippy, not link) for `x86_64-pc-windows-msvc` and `x86_64-apple-darwin`. A `#[cfg]` mistake is a compile error; linking is the release job's business. |
-| Tests | `vn-core`, `vn-platform`, `vn-net`, `vn-ui`, `vn-shell` are tested. `vn-core-demo` is **checked**, not tested: linking wgpu for zero tests is the slowest useful thing CI can do. |
+| Tests | `vn-core`, `vn-platform`, `vn-net`, `vn-pdf`, `vn-ui`, `vn-shell` are tested. `vn-core-demo` is **checked**, not tested: linking wgpu for zero tests is the slowest useful thing CI can do. |
 | Cache | `Swatinem/rust-cache` keyed `vn-core-ci`, `CARGO_INCREMENTAL=0`, `[profile.ci]` at opt-level 0 with line tables. |
 | Triggers | `pull_request` (no branch filter, no path filter — a docs-only pull request must still report the required check), `workflow_dispatch`, `workflow_call`. |
 | Concurrency | `ci-${{ github.ref }}`, cancel in progress. |
@@ -530,7 +552,7 @@ boundary, with the application green at every commit. No big-bang rewrite.
 | # | Milestone | Acceptance |
 | --- | --- | --- |
 | M0 | Plan + governance | this document and `PORT-PLAN.md` on `dev`; `main` protected; `dev` created |
-| M1 | Workspace skeleton | seven crates + demo + xtask compile; `cargo xtask ci` green |
+| M1 | Workspace skeleton | the crates + demo + xtask compile; `cargo xtask ci` green |
 | M2 | Core + platform | time, bytes, load, jobs, notices; paths, store, instance, runner, open, hash, log; unit tests for each; audits pass |
 | M3 | UI kit + shell | theme/widgets/icons/fonts/modal/table; chrome, launch, prefs; demo app with 4 screens, jobs and a settings file; headless render tests |
 | M4 | Platform breadth | autostart, tray, `vn-net` http/cache; feature-gated and documented |

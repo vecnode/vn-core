@@ -2,6 +2,25 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased
+
+### Added
+
+- **`vn-pdf`** — the P1 bounded PDF text reader: the object graph, the page tree with
+  inherited resources and media boxes, `FlateDecode` through `miniz_oxide`'s **bounded**
+  inflate, `/ToUnicode` and cp1252, content operators into positioned runs, and
+  `layout::rows`. Every budget is a `Limits` field; crossing one that protects the process
+  is `PdfError::LimitExceeded`, and a partial document carries a `Problem` per gap.
+- **`xtask audit`** — `vn-pdf` joins the pure crates the layer audit checks, and the CI
+  cross-platform type check covers it.
+- **`vn-pdf` example** — `cargo run -p vn-pdf --example text -- file.pdf` prints the pages
+  of a document.
+
+### Fixed
+
+- The PDF reader no longer inflates without a limit, which was the decompression-bomb
+  defect in the finance parser this crate grew out of (`docs/UPSTREAM-CANDIDATES.md` §2).
+
 ## 0.1.1 — the file modules
 
 The first release after the extraction: the two **do first** upstream candidates, built

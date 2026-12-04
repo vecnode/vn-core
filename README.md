@@ -11,7 +11,7 @@ OSS cross-platform pure Rust application template.
 
 It is two things:
 
-1. **seven crates** — the foundation an application in the suite builds on;
+1. **eight crates** — the foundation an application in the suite builds on;
 2. **one reference application** — `vn-core-demo`, a small but complete desktop app that
    exercises every shared capability and is the template a new `vn-*` application starts
    from.
@@ -23,6 +23,7 @@ It is two things:
 | **`vn-core`** | Pure, clock-free primitives: civil time, human sizes, `Load`, jobs, notices, log-line classification, debounce, schedule, target data, release tags. | none |
 | **`vn-platform`** | The only crate that touches the machine: folders, atomic JSON files, the single-instance lock, the process runner, the URL/path opener, hashing, a bounded folder walk, a zip unpack, logging. | `vn-core` |
 | **`vn-net`** | The opt-in network half: a bounded HTTP `GET`/`POST`, a verified download and the install pipeline built on it, a TTL response cache, GitHub releases as data, a typed local Ollama client, and connectivity facts. Applications that promise "no socket" never depend on it. | `vn-platform` |
+| **`vn-pdf`** | A bounded PDF **text** reader: the object graph, the page tree, bounded FlateDecode, `/ToUnicode` and cp1252, positioned runs and rows. No renderer. One dependency (`miniz_oxide`), no I/O, no `unsafe`. | `miniz_oxide` |
 | **`vn-ui`** | The egui kit: a 30-token palette with two modes, the widget vocabulary, painter-drawn icons, embedded Inter and JetBrains Mono, the modal surface, the suite crystal. | `egui` |
 | **`vn-ui-test`** | A headless egui harness: draw a page without a window and assert what text was painted where. | `egui` |
 | **`vn-shell`** | The eframe shell: launch sequence, top bar, rail, page header, notice, keyboard map, preferences, job board. Generic over the application's screens and actions. | `vn-ui`, `eframe` |
@@ -35,6 +36,8 @@ vn-core  ←  vn-platform  ←  vn-shell  ←  application
    ↑             ↑             ↑
    ├── vn-net    └── vn-ui ────┘
    └── vn-sys
+
+vn-pdf  (bytes → pages; only miniz_oxide — no vn-* dependency)
 ```
 
 ## What an application supplies

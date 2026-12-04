@@ -11,6 +11,8 @@ vn-core  ←  vn-platform  ←  vn-shell  ←  application
    ↑             ↑             ↑
    ├── vn-net    └── vn-ui ────┘
    └── vn-sys
+
+vn-pdf  (bytes → pages; miniz_oxide is its only dependency — no vn-* crate)
 ```
 
 | Rule | Why it exists | How it is enforced |
@@ -101,6 +103,30 @@ no-network audit reads the graph, so a feature flag would not survive it.
 the formatting a status line needs. `snapshot()` is the call that costs; `cached()` is the
 value for the places that only need "which machine is this". Kept out of `vn-platform` so
 that `sysinfo` is compiled only by an application that asks for it.
+
+### 2.3b `vn-pdf` — the document
+
+`load(bytes, &Limits)` returns a `Document` of pages: positioned `TextItem`s, rows, and a
+`problems` list naming what could not be read. It does no I/O and holds no state, so a
+caller reads the file under its own path policy and the crate is tested with bytes.
+
+| Module | Contract |
+| --- | --- |
+| `object` | The PDF object grammar over bytes: names, numbers, strings, arrays, dictionaries, references. Nesting is capped and every value is charged to a budget. |
+| `filter` | `FlateDecode` through `miniz_oxide`'s **bounded** inflate; `HasMoreOutput` is a limit, not corruption. |
+| `cmap` | `/ToUnicode` `bfchar`/`bfrange` into `code → text`, capped at one BMP. |
+| `content` | The text operators (`Tf`, `TL`, `Td`, `TD`, `Tm`, `T*`, `Tj`, `TJ`, `'`, `"`, `q`/`Q`/`cm`) into positioned runs. |
+| `layout` | Runs sharing a baseline into rows. |
+| `document` | The object scan, the page tree with inherited resources and media boxes, fonts, metadata, and the one `Limits` every step spends. |
+
+The limits are the contract: file, objects, values, page depth, pages, inflated bytes and
+text. A budget that protects the process is a hard `PdfError::LimitExceeded`; a budget about
+the result truncates and says so in `Document::problems`, because half a document is still
+a document.
+
+**Non-goals:** rendering, forms, annotations, JavaScript, encryption, object streams
+(`/ObjStm`) and every font encoding beyond `/ToUnicode` and cp1252 — the last two are P2/P3
+in [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) §2.
 
 ### 2.4 `vn-ui` — the kit
 
@@ -207,8 +233,9 @@ The promise is checkable rather than aspirational: `xtask audit` refuses `thread
 `cargo xtask audit` runs six checks, and `cargo xtask ci` runs them after the tests:
 
 1. **unsafe** — no `unsafe ` in any crate or application source;
-2. **layers** — `vn-core`/`vn-ui` name no filesystem, process, socket or sleeping thread;
-   `vn-shell` names no filesystem, process or socket (test modules are excluded);
+2. **layers** — `vn-core`, `vn-ui` and `vn-pdf` name no filesystem, process, socket or
+   sleeping thread; `vn-shell` names no filesystem, process or socket (test modules are
+   excluded);
 3. **network** — `cargo tree -p vn-core-demo` contains no HTTP/TLS crate;
 4. **independence** — no core crate's `cargo tree` contains the reference application;
 5. **text** — no mojibake in a source or document;

@@ -3426,6 +3426,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vn-pdf"
+version = "0.1.1"
+dependencies = [
+ "miniz_oxide",
+]
+
+[[package]]
 name = "vn-platform"
 version = "0.1.1"
 dependencies = [
