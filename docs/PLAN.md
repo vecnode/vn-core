@@ -1,0 +1,537 @@
+# vn-core — the suite's shared core
+
+**Status:** proposed, `dev` branch. **Target:** vn-core 0.1.0.
+**Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
+
+This document is the contract. It states what `vn-core` is, what it is not,
+where every shared piece came from, and how the four downstream applications
+move onto it. Code follows this document; when the two disagree, the document is
+wrong until it is changed deliberately in a pull request.
+
+---
+
+## 1. Summary
+
+`vn-core` is the upstream of the `vn-*` desktop suite: a Rust workspace of
+reusable crates plus one reference application, from which `vn-finance`,
+`vn-ranger`, `vn-personal` and `vn-launcher` take their foundation instead of
+copying it.
+
+It exists because the four applications have already converged by copying. The
+survey in §3 measured it: two of them share a `widgets.rs` at 98 % line
+similarity and a `theme.rs` at 93 %, all four reimplement the same single
+instance lock, the same atomic JSON write, the same path resolution, the same
+process runner, the same headless render test, and the same CI and release
+workflow. Every one of those copies is a place where a fix has to be applied
+four times, and where a security review has to be repeated four times.
+
+The repository therefore has two products:
+
+1. **The crates** — `vn-core`, `vn-platform`, `vn-net`, `vn-ui`, `vn-ui-test`,
+   `vn-shell` — the shared foundation, versioned together and consumed by git
+   tag.
+2. **The reference application** — `apps/vn-core-demo`, a small but complete
+   desktop app that exercises every shared capability. It is what the CI release
+   zip contains, and it is the template a new `vn-*` application starts from.
+
+The rule that keeps this useful: **a crate enters `vn-core` only when at least
+two downstream applications need it.** Common code is not the goal; common
+*contracts* are. Domain logic — Portuguese tax rules, endpoint scanning,
+document management, the launcher catalogue — never moves here.
+
+---
+
+## 2. What was surveyed
+
+Four repositories, read at their current heads, no files modified:
+
+| Repository | Branch | Crates | Rust LOC | egui |
+| --- | --- | --- | ---: | --- |
+| `vn-finance` | `dev` | `vnf-core`, `vnf-store`, `vnf-ui`, `apps/vnfin` | ~29 000 | 0.37 |
+| `vn-ranger` | `dev` | `vnr-core`, `vnr-native`, `vnr-ui`, `apps/vn-ranger` | ~37 300 | 0.37 |
+| `vn-personal` | `dev` | `vnp-core`, `vnp-host`, `vnp-ui`, `apps/vn` + `apps/vn-personal` | ~14 600 | 0.37 |
+| `vn-launcher` | `main` | `vnl-core`, `vnl-native`, `vnl-ui`, `apps/vn-launcher` | ~12 800 | 0.36 |
+
+`vn-code` is JavaScript and out of scope by instruction.
+
+### 2.1 Measured duplication
+
+Exact-file and line-set comparison across the five trees (files over 400 bytes,
+comments and blank lines removed):
+
+| File pair | Similarity |
+| --- | ---: |
+| `vn-finance/ui/widgets.rs` ↔ `vn-personal/ui/widgets.rs` | **98 %** |
+| `vn-finance/ui/theme.rs` ↔ `vn-personal/ui/theme.rs` | **93 %** |
+| `vn-finance/ui/icons.rs` ↔ `vn-personal/ui/icons.rs` | **85 %** |
+| `vn-ranger/ui/fonts.rs` ↔ `vn-personal/ui/fonts.rs` | **100 %** |
+| `vn-ranger/assets/fonts/README.md` ↔ `vn-personal/…` | **100 %** |
+| `vn-ranger/ui/theme.rs` ↔ `vn-personal/ui/theme.rs` | 55 % |
+| `vn-finance/apps/vnfin/main.rs` ↔ `vn-launcher/main.rs` | 35 % |
+
+The low figure for `vn-ranger` is not divergence of purpose: its palette has 25
+roles named after its Ember accent, while the other two have 27–30 under generic
+names. The *structure* is the same file.
+
+### 2.2 Shared, and what each application calls it
+
+| Capability | vn-finance | vn-ranger | vn-personal | vn-launcher |
+| --- | --- | --- | --- | --- |
+| Theme tokens + WCAG tests | `ui/theme.rs` | `ui/theme.rs` | `ui/theme.rs` | `ui/theme.rs` |
+| Widget vocabulary | `ui/widgets.rs` | `ui/widgets.rs` | `ui/widgets.rs` | `ui/widgets.rs` |
+| Painter-drawn icons | `ui/icons.rs` | `ui/icons.rs` | `ui/icons.rs` | `ui/icons.rs` |
+| Embedded Inter + JetBrains Mono | — | `ui/fonts.rs` | `ui/fonts.rs` | `ui/fonts.rs` |
+| Modal surface | inline | `widgets::dialog` | `ui/modal.rs` | inline |
+| Top bar + rail + page header | `ui/app.rs` | `ui/lib.rs` | `ui/app.rs` | `ui/app.rs` |
+| Single-instance lock | store lock | `native/instance.rs` | `host/instance.rs` | — |
+| Atomic JSON write + retry | `store/atomic.rs` | `native/store.rs` | `host/store.rs` | app settings |
+| Per-user path resolution | `store/location.rs` | `native/paths.rs` | `host/paths.rs` | `native/paths.rs` |
+| Process runner + cancel | — | `native/scan.rs` | `host/runner.rs` | `native/launch.rs` |
+| URL/path opener | — | `native/startup.rs` | `host/browser.rs` | `native/launch.rs` |
+| Civil-date arithmetic | `core/dates.rs` | `core/time.rs` | `core/time.rs` | `core/time.rs` |
+| Log line classification | — | — | `core/output.rs` | — |
+| Job id/outcome/row | — | scan messages | `core/state.rs` | `Worker::Response` |
+| Headless render test | `ui/tests/render.rs` | `ui` test module | — | `ui/tests/render.rs` |
+| `xtask ci` + audits | `xtask` | `xtask` | `xtask` | `xtask` |
+| CI + release shape | identical | identical | identical | identical |
+
+### 2.3 The five facts the design has to respect
+
+1. **egui 0.37 is the suite version, 0.36 is one application behind.** 0.37
+   moved the frame entry point to `eframe::App::ui(&mut self, ui: &mut Ui, …)`,
+   unified panels as `egui::Panel::{top,left,bottom}` and introduced
+   `Context::run_ui`. Three applications already use it.
+   `vn-launcher` is on 0.36.2 and must upgrade as part of its port (§8).
+2. **The UI kit is already domain-free by construction.** `vn-personal`'s
+   `widgets.rs` takes `&str`, never a tax or scan type; its `theme.rs` differs
+   from `vn-finance`'s only in accent hue, window sizes and a stale comment.
+   This is the cheapest, highest-value extraction.
+3. **The application types are closed.** `Page`, `Action`, `World` and `Event`
+   are concrete per application (14/42/24/29 variants in `vn-personal`). A
+   shared shell must be *generic over them*, not own them.
+4. **One application is a window, and one is a window plus a CLI.** Whatever is
+   shared must be usable without egui and without eframe, so a headless binary
+   can link `vn-core` + `vn-platform` + `vn-net` and nothing else.
+5. **Two applications promise "no network".** `vn-finance` and `vn-ranger`
+   audit the lockfile for HTTP/TLS crates. The HTTP client therefore cannot live
+   in a crate they depend on, not even behind a feature: a disabled optional
+   dependency still appears in `Cargo.lock` under resolver 3, and their audits
+   read the lockfile.
+
+---
+
+## 3. Architecture
+
+### 3.1 Repository shape
+
+```
+vn-core/
+  Cargo.toml                 workspace: members, lints, profiles, versions
+  crates/
+    vn-core/                 pure: time, bytes, jobs, notices, load, target
+    vn-platform/             OS side effects: paths, store, instance, runner,
+                             opener, hash, log, autostart
+    vn-net/                  HTTP client + response cache (opt-in per app)
+    vn-ui/                   egui kit: theme, widgets, icons, fonts, modal, table
+    vn-ui-test/              headless egui render harness
+    vn-shell/                eframe shell: launch, chrome, screens, jobs, prefs
+  apps/
+    vn-core-demo/            the reference application
+  assets/
+    fonts/                   Inter (x2), JetBrains Mono + OFL licences
+    brand/                   the suite crystal, one 64x64 RGBA per application
+  docs/
+    PLAN.md                  this document
+    PORT-PLAN.md             how each downstream moves onto 0.1.0
+    ARCHITECTURE.md          the dependency law, module by module
+    UI.md                    the design system in one page
+  xtask/                     ci, fmt, lint, test, doc, dist, audit, new-app
+  .github/workflows/         ci.yml, release.yml
+```
+
+### 3.2 The dependency law
+
+```
+vn-core        ← vn-platform ← vn-shell ← app
+   ↑                ↑            ↑
+   └── vn-net       └── vn-ui ───┘
+                        ↑
+                    vn-ui-test (dev-dependency only)
+```
+
+Written as rules, enforced by `xtask audit`:
+
+* `vn-core` depends on nothing but `serde`/`serde_json`. No clock, no file, no
+  thread, no `std::process`, no `std::net`.
+* `vn-platform` is the only crate that reads a file, spawns a process or opens a
+  socket-less OS service. It never depends on egui.
+* `vn-net` is the only crate that opens a socket. `vn-finance` and `vn-ranger`
+  never depend on it, so their lockfile audit keeps passing.
+* `vn-ui` depends on `egui` but **not** `eframe`. It draws; it does not own a
+  window or an event loop, which is what makes it testable headlessly and
+  reusable by any host.
+* `vn-shell` is the only crate that depends on `eframe`.
+* No crate in this workspace ships `unsafe`. `unsafe_code = "forbid"` at
+  workspace level, plus a textual audit for the day a `build.rs` changes that.
+* No crate in `vn-ui`/`vn-shell` blocks the UI thread: `xtask audit` rejects
+  `std::fs::`, `std::process::`, `std::net::` and `thread::sleep` there. Side
+  effects are data returned to the application shell; that is the "real-time"
+  promise in machine-checkable form.
+
+### 3.3 What moves, and what does not
+
+| From | To | Class |
+| --- | --- | --- |
+| `theme.rs` (4 copies) | `vn-ui::theme` | generic; accent + metrics become `Brand` |
+| `widgets.rs` (4 copies) | `vn-ui::widgets` | generic; Portuguese literals become parameters |
+| `icons.rs` (4 copies) | `vn-ui::icons` | generic; pruned to the used set |
+| `fonts.rs` (3 copies) | `vn-ui::fonts` + `assets/fonts` | generic |
+| `modal.rs` / `widgets::dialog` | `vn-ui::modal` | generic |
+| `brand.rs` geometry | `vn-ui::brand` | suite geometry shared, inlay per app |
+| `app.rs` chrome/rail/header/notice | `vn-shell::chrome` | generic, parameterised by `Screen` |
+| `main.rs` launch sequence | `vn-shell::launch` | generic, parameterised by `AppMeta` |
+| `instance.rs` (3 copies) | `vn-platform::instance` | generic |
+| `store.rs` atomic write (3 copies) | `vn-platform::store` | generic |
+| `paths.rs` (4 copies) | `vn-platform::paths` | generic, app name is a parameter |
+| `runner.rs` / `launch.rs` / `opener` | `vn-platform::runner`, `::open` | generic |
+| `hash.rs` | `vn-platform::hash` | generic |
+| `time.rs` / `dates.rs` | `vn-core::time` | generic |
+| `format_bytes` | `vn-core::bytes` | generic |
+| `Load<T>`, `JobId`, `JobOutcome` | `vn-core::load`, `::job` | generic |
+| `Notice`/`NoticeTone` | `vn-core::notice` | generic |
+| `output.rs` stripping/classification | `vn-core::output` | generic minus the app tags |
+| `Debounce`, jittered schedule | `vn-core::debounce`, `::schedule` | generic |
+| headless render tests | `vn-ui-test` | generic |
+| CI, release, xtask, lints, toolchain | this repository | template + crates |
+
+What stays downstream, without exception: rule packs, tax arithmetic, scan
+collectors, quasi-deletion and quarantine, docker/Ollama/GitHub clients,
+document libraries, launcher catalogues, every Portuguese string, every page.
+
+---
+
+## 4. The contracts
+
+These are the APIs downstream code is written against. They are deliberately
+small; every one of them was chosen because a downstream file already needed it.
+
+### 4.1 `Brand` — the whole visual customisation of an application
+
+```rust
+pub struct Brand {
+    pub name: &'static str,          // "vn-finance"
+    pub tagline: &'static str,       // the line under the name in the top bar
+    pub accent: Accent,              // six colours: light/dark base, hover, fg
+    pub mark: Mark,                  // the suite crystal with this app's inlay
+    pub geometry: Geometry,          // radius, rail width, window start/min
+}
+
+pub struct Theme { pub palette: Palette, pub text: Text, pub space: Space }
+impl Theme { pub fn from_brand(brand: &Brand, dark: bool) -> Self }
+```
+
+Everything else is suite-wide and identical in all five products: the 30-token
+palette's neutral roles, the type scale, spacing, radii, the WCAG tests. An
+application supplies **one accent family, one mark, one name, one tagline** and
+gets the suite look — which is what `vn-personal`'s own `docs/UI.md` already
+says is the difference between the products ("only the accent family differs").
+
+### 4.2 `Screen` — navigation as data
+
+```rust
+pub trait Screen: Copy + Eq + 'static {
+    const ALL: &'static [Self];
+    fn slug(self) -> &'static str;      // persisted, stable, never translated
+    fn label(self) -> &'static str;
+    fn subtitle(self) -> &'static str;
+    fn group(self) -> &'static str;     // rail section heading
+    fn icon(self) -> Icon;
+}
+```
+
+`vn-shell::Chrome` renders the rail from `Screen::ALL`, groups by `group()`,
+paints the badge count it is handed by a closure, persists `slug()`, and maps
+`Ctrl/Cmd+1..9` onto the order of `ALL`. The application keeps its own `Action`
+enum; the shell never inspects an action.
+
+### 4.3 `Chrome` — the shell without owning the application
+
+```rust
+let mut chrome = Chrome::new(&BRAND, first_screen);
+
+let actions: Vec<Action> = chrome.show(ui, &ChromeCtx {
+    badge: &|screen| world.badge(screen),
+    status: Some(&|ui| top_bar_status(ui, &world)),
+    page: &mut |ui, screen| pages::show(ui, &world, screen),
+    notice: world.notice.as_ref(),
+    busy: world.busy(),
+});
+```
+
+The callback shape is chosen over an `App` trait on purpose: the applications
+already have a `show` function that returns actions, and a closure adapts to it
+without a wrapper type, without a lifetime parameter on the application struct,
+and without making `World` implement anything.
+
+### 4.4 Jobs — one vocabulary for background work
+
+```rust
+pub struct JobId(u64);
+pub enum JobOutcome { Ok, Failed(String), Cancelled }
+
+pub struct Jobs { /* cancel registry + finished rows */ }
+impl Jobs {
+    pub fn spawn<F>(&mut self, label: &str, work: F) -> JobId
+    where F: FnOnce(&Cancel, &mut dyn FnMut(Progress)) + Send + 'static;
+    pub fn cancel(&mut self, id: JobId);
+    pub fn drain(&mut self) -> Vec<JobEvent>;
+    pub fn running(&self) -> usize;
+}
+```
+
+Progress is a phase label plus an optional fraction — not a percentage invented
+where none exists. The board guarantees three things the four applications
+currently get wrong in at least one place: a job that panics becomes
+`Failed`, a cancelled job becomes `Cancelled` (the flag is read, not inferred
+from the channel closing), and every finished row is removed from the registry.
+
+### 4.5 Storage — a file that is either the old value or the new one
+
+```rust
+pub struct JsonFile<T> { /* path, schema version */ }
+impl<T: Serialize + DeserializeOwned> JsonFile<T> {
+    pub fn load(&self) -> Load<T>;             // Missing | Loaded | Invalid(at defaults)
+    pub fn save(&self, value: &T) -> Result<(), StoreError>;
+}
+```
+
+Atomic replace: unique temp name, `sync_all`, rename, directory sync, and on
+Windows four retries on a sharing violation. A corrupt file is reported and the
+caller gets defaults — never a panic, never a lost window.
+
+### 4.6 Instance — one window, and a way to raise it
+
+```rust
+pub struct InstanceGuard { /* pid file + fs4 lock */ }
+impl InstanceGuard {
+    pub fn acquire(dir: &Path) -> Result<Self, LockError>; // Running(pid) | Unwritable
+}
+pub fn request_wake(dir: &Path) -> io::Result<()>;          // second launch
+impl InstanceGuard { pub fn take_wake(&self) -> bool; }     // live window focuses
+```
+
+The protocol is the one `vn-ranger` and `vn-personal` already implement
+independently: an advisory lock on `window.lock`, a `window.wake` flag for the
+running window, `--replace` support via a `window.stop` flag.
+
+### 4.7 Paths — one policy, four names
+
+`vn-platform::paths::Paths::for_app("vn-finance")` applies the suite policy,
+which is the one every repository already follows and documents:
+
+1. an absolute environment override (`VN_FINANCE_DATA_DIR`), refused if relative;
+2. the platform's per-user data directory;
+3. a writability probe, falling back to the local data directory with a
+   user-facing note rather than a failed launch.
+
+### 4.8 The rest of `vn-platform`
+
+`runner` (process group, streamed lines, cooperative cancel, no console window
+on Windows), `open` (URL with scheme and shell-metacharacter refusal, path,
+reveal-in-file-manager), `hash` (streaming SHA-256 with a size cap and per-scan
+cache), `log` (env-filtered stderr + rotating file under the data directory),
+`autostart` (per-OS text built without I/O, then written idempotently).
+`vn-net` holds `http` (10 s connect / 25 s global, byte cap, platform verifier)
+and `cache` (TTL'd JSON response cache).
+
+---
+
+## 5. What a downstream application writes
+
+The point of the exercise is that this is small. A new `vn-*` application is:
+
+```toml
+# Cargo.toml
+[workspace.dependencies]
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", package = "vn-core" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", package = "vn-shell" }
+```
+
+```rust
+// branding.rs  — the entire visual customisation
+pub const BRAND: Brand = Brand {
+    name: "vn-finance",
+    tagline: "Um assistente fiscal local.",
+    accent: Accent::TEAL,
+    mark: Mark::Crystal,
+    geometry: Geometry::SPACIOUS,
+};
+
+// screen.rs — navigation as an enum
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Screen { Overview, Ledger, Settings }
+
+impl vn_ui::screen::Screen for Screen { … }
+
+// main.rs — the launch sequence
+fn main() -> eframe::Result<()> {
+    let paths = Paths::for_app("vn-finance")?;
+    let instance = InstanceGuard::acquire(&paths.data_dir)?;
+    vn_shell::launch::run(vn_shell::launch::Config {
+        brand: &BRAND,
+        title: "vn-finance",
+        window: Geometry::SPACIOUS,
+        icon: brand_icon(),
+        instance,
+        build: Box::new(|cc| Ok(Box::new(App::new(cc)))),
+    })
+}
+```
+
+Everything else — the rail, the page header, the notice, the confirmation
+dialog, the keyboard map, the job board, the settings file, the logger, the
+theme switch, the title-bar palette repair — comes from the crates.
+
+---
+
+## 6. Versioning and how downstream updates
+
+* One workspace version, one git tag per release (`v0.1.0`). Every crate is
+  versioned together even when only one changed: a mixed graph of `vn-ui 0.1`
+  and `vn-shell 0.2` is a support question nobody should have to answer.
+* Downstream depends on an exact tag, not a branch. `main` is the released
+  line; `dev` is where the next one is built.
+* `cargo xtask upgrade <tag>` (in each downstream, provided by the port) rewrites
+  every `vn-*` dependency to the new tag in one commit, runs `cargo update -p`
+  for the six crates and prints the changelog section for the span.
+* Semver is honoured for the API: `0.x` minor bumps may break, patch bumps may
+  not. `docs/CHANGELOG.md` carries an `Upgrading` note per release that names
+  the downstream files each change touches.
+* Until the API is stable at `1.0`, downstream pins and upgrades deliberately —
+  no ranges, no `branch = "main"`.
+
+---
+
+## 7. CI and releases
+
+Two workflows, both deliberately small.
+
+### 7.1 `ci.yml` — one fast Linux job
+
+| Concern | Decision |
+| --- | --- |
+| Runner | `ubuntu-latest` only, 20-minute timeout. Linux is the fastest cold build and the cheapest minute. |
+| Command | `cargo xtask ci`: fmt check → clippy `-D warnings` → tests → audits. The same command a contributor runs. |
+| Cross-platform proof | after the gate, `cargo check` (not clippy, not link) for `x86_64-pc-windows-msvc` and `x86_64-apple-darwin`. A `#[cfg]` mistake is a compile error; linking is the release job's business. |
+| Tests | `vn-core`, `vn-platform`, `vn-net`, `vn-ui`, `vn-shell` are tested. `vn-core-demo` is **checked**, not tested: linking wgpu for zero tests is the slowest useful thing CI can do. |
+| Cache | `Swatinem/rust-cache` keyed `vn-core-ci`, `CARGO_INCREMENTAL=0`, `[profile.ci]` at opt-level 0 with line tables. |
+| Triggers | `pull_request` (no branch filter, no path filter — a docs-only pull request must still report the required check), `workflow_dispatch`, `workflow_call`. |
+| Concurrency | `ci-${{ github.ref }}`, cancel in progress. |
+
+### 7.2 `release.yml` — a tag, three zips, one checksum file
+
+`gate` (calls `ci.yml`, so the published tree is the tested tree) → `build`
+(matrix: `ubuntu-22.04`, `windows-latest`, `macos-latest`) → `source` → `checksums`
+→ `publish`.
+
+Each build job produces one archive, a folder zipped whole:
+
+```
+vn-core-demo-0.1.0-windows-x86_64.zip
+vn-core-demo-0.1.0-linux-x86_64.zip
+vn-core-demo-0.1.0-macos-aarch64.zip
+vn-core-demo-0.1.0-source.zip
+```
+
+The folder holds the binary, `README.md`, `LICENSE`, `NOTICE`,
+`THIRD-PARTY-NOTICES.md`. No installer, no signing, no platform-specific build
+steps beyond the target triple: the same `cargo build --release --locked` on
+each OS. The release is created as a draft and only published once every asset
+and `SHA256SUMS.txt` are attached, so a half-finished release cannot be
+downloaded.
+
+Linux needs the window stack at link time (`libxkbcommon`, `libwayland`,
+`libx11`, `libgl`); the release job installs those and nothing else. Windows
+links the C runtime statically (`+crt-static`) so the archive runs on a machine
+with no redistributable.
+
+"Super fast" is a budget, not an aspiration: a warm gate under two minutes, a
+cold gate under six, and a release under fifteen per platform. `xtask` prints
+the elapsed time of each phase so a regression is visible.
+
+### 7.3 Branch protection
+
+`main` is the released line:
+
+* pull request required, `dev` is the working branch;
+* the `Gate` check must pass;
+* linear history, no merge commits, squash or rebase only;
+* no force pushes, no branch deletion;
+* administrators included — the rule applies to the maintainer too.
+
+`dev` is unprotected: that is where the plan and the work live.
+
+---
+
+## 8. The port
+
+Full detail, file by file, in [`PORT-PLAN.md`](PORT-PLAN.md). The order is by
+risk, not by size:
+
+1. **vn-launcher** — smallest (12.8k LOC), already the closest to the target
+   shape, and the only one on egui 0.36, so its port proves the upgrade path.
+2. **vn-personal** — the source of the UI kit and the job board; porting it
+   validates the generic shell against the application it was modelled on, and
+   its CLI proves the headless half.
+3. **vn-finance** — the cleanest layering and the strictest no-network promise;
+   it validates that `vn-core`/`vn-platform` alone suffice without `vn-net`.
+4. **vn-ranger** — the largest and the most native; its platform plumbing is the
+   most complete, so it ports last and contributes back what the others lack
+   (tray, autostart, elevation).
+
+Each port is a branch in its own repository, one pull request per crate
+boundary, with the application green at every commit. No big-bang rewrite.
+
+---
+
+## 9. Milestones
+
+| # | Milestone | Acceptance |
+| --- | --- | --- |
+| M0 | Plan + governance | this document and `PORT-PLAN.md` on `dev`; `main` protected; `dev` created |
+| M1 | Workspace skeleton | six crates + demo + xtask compile; `cargo xtask ci` green |
+| M2 | Core + platform | time, bytes, load, jobs, notices; paths, store, instance, runner, open, hash, log; unit tests for each; audits pass |
+| M3 | UI kit + shell | theme/widgets/icons/fonts/modal/table; chrome, launch, prefs; demo app with 4 screens, jobs and a settings file; headless render tests |
+| M4 | Platform breadth | autostart, tray, `vn-net` http/cache; feature-gated and documented |
+| M5 | First release | `v0.1.0` tag, three zips + source + checksums, published |
+| M6 | Downstream ports | launcher → personal → finance → ranger, each on its own branch |
+
+M0–M3 are the content of the first pull request. M4 follows it. M5 is a tag
+after the API has survived the first port. M6 is one repository at a time and
+is not blocked by M5.
+
+---
+
+## 10. Risks and non-goals
+
+**Risks.**
+
+* *Version skew.* The suite spans egui 0.36 and 0.37. Mitigation: pin 0.37 in
+  the workspace, port `vn-launcher` first, and keep `vn-ui` free of `eframe` so
+  the blast radius of an egui bump is the drawing code only.
+* *Over-generalisation.* A shell generic over everything becomes a framework
+  nobody can read. Mitigation: closures, not a trait per concern; a type enters
+  `vn-core` only with two named consumers; the demo app is the canary.
+* *The shared crate becomes the product.* Mitigation: domain code is refused at
+  review. If a change is useful to one application, it belongs in that
+  application.
+* *Feature unification on the network crate.* Mitigation: `vn-net` is a separate
+  crate, never a feature, so a lockfile audit in a no-network application keeps
+  its meaning.
+
+**Non-goals.** No plugin system, no scripting host, no database, no web view,
+no WASM target, no mobile, no installer, no auto-updater, no telemetry, no
+network call from `vn-core` itself. The crates are a foundation for four
+applications, not a general-purpose GUI toolkit.
