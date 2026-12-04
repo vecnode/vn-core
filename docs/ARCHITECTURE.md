@@ -67,6 +67,12 @@ a logger. It never depends on egui.
 | `hash` | Streaming SHA-256 with a size cap, plus a size+mtime cache that cannot report a stale digest as current, and a `Hasher` for bytes a caller produces. |
 | `walk` | `WalkOptions`, `Entry`, `WalkReport`: depth and entry caps, deterministic name order, symlinks recorded and not followed, devices never yielded, every problem a recorded skip. |
 | `archive` | `unpack_zip` with `ArchiveLimits`: names validated component by component, entry/total/ratio budgets enforced while reading, extraction staged beside the destination and renamed into place. |
+| `autostart` | `entry`, `install`, `remove`, `installed`: a LaunchAgent plist, a Linux `.desktop` entry and a Windows Startup `.cmd`, built without I/O; the folder is the caller's. |
+| `detect` | `search`/`find`: absolute `PATH` entries only, `PATHEXT` on Windows, a name with a separator refused. |
+| `watch` | `Watcher`: a snapshot and diff over `walk`; a truncated or cancelled scan never claims a removal. |
+| `git` | `status`, `pull`, `clone` as argv; `.git` required; credentials in a URL refused; a deadline and cap per call. |
+| `elevation` | `is_elevated` (cached) and `probe`: `/proc/self/status`, `id -u`, or `whoami`'s integrity SID. It reports the fact; it never raises a prompt or elevates. |
+| `power` | `battery`/`refresh`: sysfs, `pmset`, or a literal CIM query, behind a 30 s cache; `None` on a machine without a battery. |
 | `log` | One logger: level-filtered (RUST_LOG honoured), timestamped, appending to `<data>/logs/<app>.log`, rotated at 8 MiB, echoed to stderr in development. |
 
 **Non-goals:** networking (that is `vn-net`), any UI, any domain decision.
@@ -270,7 +276,7 @@ code. Tests stand the panic lints down at crate level.
 
 ## 7. Versioning and release
 
-- One workspace version, one tag per release (`v0.1.3`); every crate moves together.
+- One workspace version, one tag per release (`v0.1.4`); every crate moves together.
 - Downstream pins an exact tag; `main` is released, `dev` is the next release.
 - `0.x` minor bumps may break the API; patch bumps may not. Each release carries an
   `Upgrading` note naming the downstream files a change touches.

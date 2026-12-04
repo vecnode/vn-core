@@ -4,7 +4,7 @@ The suite is four desktop applications that people run on their own machines; ev
 that enters the graph is compiled by them, shipped to them, and audited by somebody. The
 policy is therefore conservative and written down.
 
-## The numbers at 0.1.3
+## The numbers at 0.1.4
 
 | Measure | Value |
 | --- | --- |

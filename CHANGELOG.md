@@ -2,6 +2,33 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.1.4 — the desktop modules and the proof
+
+`vn-pdf` gets its proof — a deterministic fuzz harness that runs in the gate and a
+`cargo-fuzz` target for a deeper run — and `vn-platform` gets the pieces every desktop
+application was rewriting: autostart, PATH detection, a polling watch and a git client.
+
+### Added
+
+- **`vn-pdf` P4** — 2,000 PRNG-mutated documents per gate run from a synthesized corpus,
+  each refused with a typed error or returned within its `Limits`; a `cargo-fuzz` target in
+  `crates/vn-pdf/fuzz` (its own workspace, not built by the gate).
+- **`vn-platform::autostart`** — a LaunchAgent plist, a Linux `.desktop` entry and a
+  Windows Startup `.cmd`, built without I/O (all three tested on every platform), installed
+  atomically in a folder the caller owns, removed by name.
+- **`vn-platform::detect`** — a PATH lookup that searches absolute entries only, tries
+  `PATHEXT` on Windows, and refuses a name with a path separator.
+- **`vn-platform::watch`** — a polling snapshot and diff over the shared walk, with a
+  truncated or cancelled scan never claiming a removal.
+- **`vn-platform::git`** — `status`, `pull` and `clone` as argv, with `.git` required,
+  credentials in a URL refused, a destination that must not exist, and a deadline and cap
+  on every call.
+- **`vn-platform::elevation`** — whether the process is elevated, from `/proc/self/status`
+  on Linux, `id -u` on other Unix and `whoami`'s integrity SID on Windows; cached, and it
+  never raises a prompt.
+- **`vn-platform::power`** — one battery reading (sysfs, `pmset`, or a literal CIM query),
+  behind a 30 s cache; `None` on a machine without a battery, which is not an error.
+
 ## 0.1.3 — the document and Docker modules
 
 `vn-pdf` grew from a bounded P1 reader into the layout modern producers write (P2) and the
