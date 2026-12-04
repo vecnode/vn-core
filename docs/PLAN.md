@@ -1,6 +1,6 @@
 # vn-core — the suite's shared core
 
-**Status:** delivered through 0.1.2, `dev` branch. **Target:** vn-core 0.1.2.
+**Status:** delivered through 0.1.3, `dev` branch. **Target:** the next tag.
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,
@@ -129,6 +129,7 @@ vn-core/
   Cargo.toml                 workspace: members, lints, profiles, versions
   crates/
     vn-core/                 pure: time, bytes, jobs, notices, load, target
+    vn-docker/               Docker as data: identifiers, argv, JSON parsers
     vn-platform/             OS side effects: paths, store, instance, runner,
                              opener, hash, walk, archive, log
     vn-net/                  HTTP, download/install, cache, GitHub releases, Ollama,
@@ -144,7 +145,7 @@ vn-core/
     fonts/                   Inter (x2), JetBrains Mono + OFL licences
   docs/
     PLAN.md                  this document
-    PORT-PLAN.md             how each downstream moves onto 0.1.2
+    PORT-PLAN.md             how each downstream moves onto 0.1.3
     MODULES.md               which downstream module lives here, and which is next
     ARCHITECTURE.md          the dependency law, module by module
     UI.md                    the design system in one page
@@ -162,6 +163,7 @@ vn-core        ← vn-platform ← vn-shell ← app
                           vn-ui-test (dev-dependency only)
 
 vn-pdf  (bytes → pages; miniz_oxide is its only dependency — no vn-* crate)
+vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* crate)
 ```
 
 Written as rules, enforced by `xtask audit`:
@@ -206,7 +208,8 @@ Written as rules, enforced by `xtask audit`:
 | `paths.rs` (4 copies) | `vn-platform::paths` | generic, app name is a parameter |
 | `runner.rs` / `launch.rs` / `opener` | `vn-platform::runner`, `::open` | generic |
 | `hash.rs` | `vn-platform::hash` | generic |
-| `pdf.rs` (1,613 lines, unbounded inflate) | `vn-pdf` (P1) | generic: bytes → pages, no tax |
+| `pdf.rs` (1,613 lines, unbounded inflate) | `vn-pdf` (P1–P3) | generic: bytes → pages, no tax |
+| `docker.rs` argv + `parse_ps_line` | `vn-docker` + `vn-platform::docker` | generic: identifiers, argv, parsers; the app keeps its policy |
 | `time.rs` / `dates.rs` | `vn-core::time` | generic |
 | `format_bytes` | `vn-core::bytes` | generic |
 | `Load<T>`, `JobId`, `JobOutcome` | `vn-core::load`, `::job` | generic |
@@ -383,8 +386,21 @@ for problem in &document.problems {
 `load(bytes, &Limits)` is the only entry point that matters: it takes bytes and
 returns pages, so an application reads the file under its own path policy. A
 `PdfError` means there is no document; a `Problem` means there is one, with a
-named gap. The crate is P1 of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) §2:
-P2 (`/ObjStm`, xref streams) and P3 (font encodings) are still ahead.
+named gap. The crate is P1–P3 of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) §2;
+P4 (a fuzz target and a real corpus) is the remaining proof.
+
+### 4.10 `vn-docker` — commands as data, and one executor
+
+```rust
+let command = vn_docker::Command::Logs { id: ContainerId::parse("web")?, lines: 200 };
+let output = vn_platform::docker::run(&command, &docker::Options::default())?;
+```
+
+`vn-docker` validates an identifier once and builds the argv; it has no
+`run`, `exec`, `prune`, `cp`, volume or network operation, so a caller cannot
+express one by accident. `vn-platform::docker` runs that argv through the one
+runner with a deadline, a per-stream cap, and a permission error turned into a
+sentence rather than an elevation.
 
 ---
 
@@ -395,10 +411,10 @@ The point of the exercise is that this is small. A new `vn-*` application is:
 ```toml
 # Cargo.toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.2", package = "vn-core" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.2", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.2", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.2", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.3", package = "vn-core" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.3", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.3", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.3", package = "vn-shell" }
 ```
 
 ```rust
@@ -450,11 +466,14 @@ theme switch, the title-bar palette repair — comes from the crates.
 
 ## 6. Versioning and how downstream updates
 
-* One workspace version, one git tag per release (`v0.1.2`). Every crate is
+* One workspace version, one git tag per release (`v0.1.3`). Every crate is
   versioned together even when only one changed: a mixed graph of `vn-ui 0.1`
   and `vn-shell 0.2` is a support question nobody should have to answer.
 * Downstream depends on an exact tag, not a branch. `main` is the released
   line; `dev` is where the next one is built.
+* **Every tag is followed by merging `main` into `dev`**, so the working branch
+  contains the released tree and the next release is built on it. A working
+  branch that only accumulates is how two lines drift apart.
 * `cargo xtask upgrade <tag>` (in each downstream, provided by the port) rewrites
   every `vn-*` dependency to the new tag in one commit, runs `cargo update -p`
   for the eight crates and prints the changelog section for the span.
@@ -477,10 +496,13 @@ Two workflows, both deliberately small.
 | Runner | `ubuntu-latest` only, 20-minute timeout. Linux is the fastest cold build and the cheapest minute. |
 | Command | `cargo xtask ci`: fmt check → clippy `-D warnings` → tests → audits. The same command a contributor runs. |
 | Cross-platform proof | after the gate, `cargo check` (not clippy, not link) for `x86_64-pc-windows-msvc` and `x86_64-apple-darwin`. A `#[cfg]` mistake is a compile error; linking is the release job's business. |
-| Tests | `vn-core`, `vn-platform`, `vn-net`, `vn-pdf`, `vn-ui`, `vn-shell` are tested. `vn-core-demo` is **checked**, not tested: linking wgpu for zero tests is the slowest useful thing CI can do. |
+| Tests | `vn-core`, `vn-platform`, `vn-net`, `vn-pdf`, `vn-docker`, `vn-ui`, `vn-shell` are tested. `vn-core-demo` is **checked**, not tested: linking wgpu for zero tests is the slowest useful thing CI can do. |
 | Cache | `Swatinem/rust-cache` keyed `vn-core-ci`, `CARGO_INCREMENTAL=0`, `[profile.ci]` at opt-level 0 with line tables. |
 | Triggers | `pull_request` (no branch filter, no path filter — a docs-only pull request must still report the required check), `workflow_dispatch`, `workflow_call`. |
 | Concurrency | `ci-${{ github.ref }}`, cancel in progress. |
+
+The README's **tests badge** is the Linux gate's sum of `passed`; refresh the number when a
+release adds or removes tests, so the badge never claims a count the tree does not have.
 
 ### 7.2 `release.yml` — a tag, one portable archive
 
@@ -490,7 +512,7 @@ Two workflows, both deliberately small.
 One job, one archive:
 
 ```
-vn-core-0.1.2-universal.zip
+vn-core-0.1.3-universal.zip
 ```
 
 It is the tagged source tree plus `run.sh` and `run.bat`. That is the only
@@ -556,13 +578,14 @@ boundary, with the application green at every commit. No big-bang rewrite.
 | M2 | Core + platform | **delivered**: time, bytes, load, jobs, notices; paths, store, instance, runner, open, hash, log; a unit test for each; audits pass |
 | M3 | UI kit + shell | **delivered**: theme/widgets/icons/fonts/modal; chrome, launch, prefs; the demo with four screens, jobs and a settings file; headless render tests |
 | M4 | Files and install | **delivered in 0.1.1**: `walk`, `download`/`install_zip`, `unpack_zip`, and the demo's folder job |
-| M5 | Documents | **P1 delivered in 0.1.2**: `vn-pdf`, the bounded text reader; P2 (`/ObjStm`, xref streams) and P3 (font encodings) ahead |
-| M6 | The release line | **running**: `v0.1.0`, `v0.1.2`, `v0.1.2`; one universal archive and `SHA256SUMS.txt` per tag |
-| M7 | Downstream ports | ahead: launcher → personal → finance → ranger, each on its own branch |
+| M5 | Documents | **P1 in 0.1.2, P2–P3 in 0.1.3**: `vn-pdf`, the bounded text reader; P4 (fuzz/corpus) is the remaining proof |
+| M6 | Tools | **shipped in 0.1.3**: `vn-docker` — validated identifiers, one argv per operation, total parsers; the executor in `vn-platform::docker` |
+| M7 | The release line | **running**: `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`; one universal archive and `SHA256SUMS.txt` per tag |
+| M8 | Downstream ports | ahead: launcher → personal → finance → ranger, each on its own branch |
 
-The first three milestones were the first pull request. M4 shipped in 0.1.1 and
-M5's P1 in 0.1.2; `vn-pdf` P2–P3 and the downstream ports are the work ahead.
-A port is one repository at a time and is not blocked by the next tag.
+The first three milestones were the first pull request. M4 shipped in 0.1.1, M5 in
+0.1.2–0.1.3 and M6 in 0.1.3. `vn-pdf` P4 and the downstream ports are the work ahead. A
+port is one repository at a time and is not blocked by the next tag.
 
 ---
 

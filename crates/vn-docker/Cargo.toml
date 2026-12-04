@@ -1,0 +1,19 @@
+[package]
+name = "vn-docker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "The vn-* suite's Docker client as data: validated identifiers, an argv per operation, and the JSON the CLI answers"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# `docker ps --format json` and `docker inspect` answer JSON; a hand-written parser
+# would be a second definition of the format and a security surface of its own.
+serde_json = { workspace = true }

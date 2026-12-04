@@ -9,12 +9,15 @@
 //!
 //! - scans the object graph (`N 0 obj << … >> stream … endstream`) without an xref table,
 //!   so a file with a broken xref still reads;
+//! - opens object streams (`/ObjStm`) and follows the cross-reference stream/`/Prev` chain
+//!   to find a document whose catalog is itself compressed;
 //! - walks the page tree with inherited `/Resources` and `/MediaBox`;
 //! - inflates `FlateDecode` streams through `miniz_oxide`, **with a hard output limit**;
 //! - reads content streams (`Tf`, `TL`, `Td`, `TD`, `Tm`, `T*`, `Tj`, `TJ`, `'`, `"`,
 //!   `q`/`Q`/`cm`) into positioned runs;
-//! - decodes text through `/ToUnicode` (bfchar/bfrange), otherwise cp1252 for a one-byte
-//!   font, and refuses to invent characters for a two-byte font with no map;
+//! - decodes text through `/ToUnicode` (bfchar/bfrange) when present, otherwise the font's
+//!   `/Encoding` — WinAnsi, MacRoman or Standard, with a `/Differences` array of glyph
+//!   names — and refuses to invent characters for a two-byte font with no map;
 //! - turns runs sharing a baseline into rows, which is what makes a positioned form
 //!   readable.
 //!
@@ -162,9 +165,9 @@ pub struct Metadata {
 pub enum Problem {
     /// A stream uses a filter this reader does not decode.
     UnsupportedFilter(String),
-    /// The document keeps its objects in compressed object streams (`/ObjStm`), which
-    /// this reader does not open, so some text may be missing.
-    ObjectStreams,
+    /// An object stream (`/ObjStm`) could not be read, so the objects it holds are
+    /// missing. The number is the object stream's own number.
+    ObjectStream(u32),
     /// A two-byte font has no `/ToUnicode` map, so its glyph ids were not turned into
     /// characters. The name is the font's resource name.
     MissingToUnicode(String),
@@ -195,10 +198,8 @@ impl Problem {
             Self::UnsupportedFilter(filter) => {
                 format!("a stream uses the {filter} filter, which this reader does not decode")
             }
-            Self::ObjectStreams => {
-                "the document stores its objects in compressed object streams; some text may be \
-                 missing"
-                    .to_owned()
+            Self::ObjectStream(number) => {
+                format!("the object stream {number} could not be read; some text may be missing")
             }
             Self::MissingToUnicode(font) => {
                 format!("the two-byte font {font} has no /ToUnicode map, so its text was not read")

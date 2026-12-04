@@ -2,6 +2,39 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.1.3 — the document and Docker modules
+
+`vn-pdf` grew from a bounded P1 reader into the layout modern producers write (P2) and the
+font encodings that make their text readable (P3); `vn-docker` adds the suite's first
+validated Docker client, with an executor that cannot hang a window or flood it.
+
+### Added
+
+- **`vn-pdf` P2** — object streams (`/ObjStm`), cross-reference streams, `/Prev` chains and
+  indirect `/Length`: a document whose catalog and page tree are compressed is now read
+  whole. Objects are ordered by the file position of their definition, so an incremental
+  update wins over the version it replaces, and the object scan no longer looks for headers
+  inside a stream's bytes.
+- **`vn-pdf` P3** — font encodings: a one-byte font is read through its declared
+  `/Encoding` (WinAnsi, MacRoman or Adobe Standard) and its `/Differences` array, with glyph
+  names including `uniXXXX`/`uXXXX` escapes. A code the array defines but the reader does
+  not recognise is dropped, not decoded as the base encoding's byte.
+- **`vn-pdf` tests** — seven fixtures for the modern layouts (an object stream behind an xref
+  stream, metadata in the xref dictionary, a `/Prev` chain and cycle, a lying `/N`, a
+  top-level update, an indirect `/Length`) and eight for the encodings.
+- **`vn-docker`** — Docker as data: validated container and image identifiers, one argv per
+  allowed operation, and total parsers for `docker ps --format json` and `docker inspect`.
+  No `run`, `exec`, `prune`, `cp`, volume or network operation, and no shell.
+- **`vn-platform::docker`** — the executor: one argv through the runner with a deadline and
+  a per-stream cap; a permission error becomes a sentence, not an elevation. `capture_with`
+  in `vn-platform::runner` is the bounded capture both use.
+
+### Changed
+
+- `Problem::ObjectStreams` became `Problem::ObjectStream(u32)`: an object stream that
+  cannot be read is named by its object number, and a document whose object streams read
+  whole no longer reports a problem at all.
+
 ## 0.1.2 — the PDF reader
 
 The first document crate: `vn-pdf` P1, a bounded reader that closes the decompression-bomb

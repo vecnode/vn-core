@@ -4,14 +4,14 @@ The suite is four desktop applications that people run on their own machines; ev
 that enters the graph is compiled by them, shipped to them, and audited by somebody. The
 policy is therefore conservative and written down.
 
-## The numbers at 0.1.2
+## The numbers at 0.1.3
 
 | Measure | Value |
 | --- | --- |
 | Dependencies of `vn-core` | **0** |
 | Direct third-party dependencies in the workspace | **12** (`serde`, `serde_json`, `log`, `fs4`, `sha2`, `command-group`, `zip`, `miniz_oxide`, `ureq`, `egui`, `eframe`, `sysinfo`) |
-| Direct dependency declarations across the nine crates and the application | 31 |
-| Packages in `Cargo.lock`, all platforms and dev-dependencies included | 446 |
+| Direct dependency declarations across the nine crates and the application | 33 |
+| Packages in `Cargo.lock`, all platforms and dev-dependencies included | 447 |
 | Declared dependencies whose source never names them | **0** — `cargo xtask audit` fails otherwise |
 | Release binary (`vn-core-demo`, Windows x86_64) | 13.7 MB, measured at 0.1.0 |
 
@@ -25,6 +25,8 @@ backend, so the graph gains a reader, not a compression suite.
 
 `vn-pdf` needs `miniz_oxide`, which was already in the lock through another crate's PNG
 support, so the PDF crate adds **no package at all** — only its own entry (445 → 446).
+`vn-docker` needs `serde_json`, already the workspace's parser, so it adds no package
+either (446 → 447 is the crate's own entry).
 
 ## What was removed, and why
 

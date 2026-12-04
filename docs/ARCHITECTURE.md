@@ -13,6 +13,7 @@ vn-core  ←  vn-platform  ←  vn-shell  ←  application
    └── vn-sys
 
 vn-pdf  (bytes → pages; miniz_oxide is its only dependency — no vn-* crate)
+vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* crate)
 ```
 
 | Rule | Why it exists | How it is enforced |
@@ -115,6 +116,7 @@ caller reads the file under its own path policy and the crate is tested with byt
 | `object` | The PDF object grammar over bytes: names, numbers, strings, arrays, dictionaries, references. Nesting is capped and every value is charged to a budget. |
 | `filter` | `FlateDecode` through `miniz_oxide`'s **bounded** inflate; `HasMoreOutput` is a limit, not corruption. |
 | `cmap` | `/ToUnicode` `bfchar`/`bfrange` into `code → text`, capped at one BMP. |
+| `encoding` | The one-byte base encodings (WinAnsi, MacRoman, Standard) and `/Differences` glyph names, including `uniXXXX`/`uXXXX` escapes. |
 | `content` | The text operators (`Tf`, `TL`, `Td`, `TD`, `Tm`, `T*`, `Tj`, `TJ`, `'`, `"`, `q`/`Q`/`cm`) into positioned runs. |
 | `layout` | Runs sharing a baseline into rows. |
 | `document` | The object scan, the page tree with inherited resources and media boxes, fonts, metadata, and the one `Limits` every step spends. |
@@ -124,9 +126,30 @@ text. A budget that protects the process is a hard `PdfError::LimitExceeded`; a 
 the result truncates and says so in `Document::problems`, because half a document is still
 a document.
 
-**Non-goals:** rendering, forms, annotations, JavaScript, encryption, object streams
-(`/ObjStm`) and every font encoding beyond `/ToUnicode` and cp1252 — the last two are P2/P3
-in [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) §2.
+Object streams, cross-reference streams and `/Prev` chains are read: the xref is followed
+for `/Root`, `/Info` and `/Encrypt`, every `/ObjStm` is expanded, and a number defined twice
+is decided by the file position of the definition, so an incremental update wins.
+
+**Non-goals:** rendering, forms, annotations, JavaScript and encryption. Character widths
+are not read either: the reader keeps the **start** of each run, which is what rows need,
+and an approximated advance would add error to the one coordinate that matters.
+
+### 2.3c `vn-docker` — commands as data
+
+`vn-docker` is the safe vocabulary, and `vn-platform::docker` is the executor: the split
+that keeps the argv and the parsers testable with strings while the machine stays in one
+place.
+
+| Module | Contract |
+| --- | --- |
+| `ContainerId`, `ImageId` | Validated on construction: 12–64 hex or a name for a container; a reference that cannot begin with `-` for an image. |
+| `Command` | `Ps`, `Inspect`, `Logs`, `Stats`, `Version`, `Info`, `Start`, `Stop`, `Restart`, `RemoveContainer`, `RemoveImage`; `argv()` is the whole call, `changes()` says whether it mutates. |
+| `parse_ps`, `parse_inspect` | The CLI's JSON into `Container { id, name, image, state, status, ports }`; a missing field is a default or a typed error, never a panic. |
+
+`vn-platform::docker::run` runs the argv through `runner::capture_with` with a deadline and
+a per-stream cap, and turns a permission error into a sentence rather than an elevation.
+**Deliberately absent:** `run`, `exec`, `cp`, `system prune`, `volume rm`, `network rm`, and
+every bulk operation — those are the application's policy, not a primitive.
 
 ### 2.4 `vn-ui` — the kit
 
@@ -247,7 +270,7 @@ code. Tests stand the panic lints down at crate level.
 
 ## 7. Versioning and release
 
-- One workspace version, one tag per release (`v0.1.2`); every crate moves together.
+- One workspace version, one tag per release (`v0.1.3`); every crate moves together.
 - Downstream pins an exact tag; `main` is released, `dev` is the next release.
 - `0.x` minor bumps may break the API; patch bumps may not. Each release carries an
   `Upgrading` note naming the downstream files a change touches.

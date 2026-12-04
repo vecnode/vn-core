@@ -16,8 +16,8 @@ interface can be stated without a domain type. Where only one application needs 
 | --- | --- | --- | --- | --- | --- |
 | **Safe file walk** | finance (corpus), personal (library, downloads), ranger (clean preview) | pure `std` | low | 3 d | **shipped** — `vn-platform::walk` |
 | **Download + verify + unpack** | launcher (install), personal (downloads) | `vn-net` + `zip` | medium | 4–5 d | **shipped** — `vn-net::download`, `vn-net::install_zip`, `vn-platform::archive` |
-| **PDF text** | finance (receipts), personal (document preview/search) | `miniz_oxide` only | **high** | 10–15 d | **P1 shipped** — `vn-pdf` |
-| **Docker client** | personal (today), any suite tool later | runs the CLI | medium | 4–6 d | **yes, narrow** |
+| **PDF text** | finance (receipts), personal (document preview/search) | `miniz_oxide` only | **high** | 10–15 d | **P1–P3 shipped** — `vn-pdf` |
+| **Docker client** | personal (today), any suite tool later | runs the CLI | medium | 4–6 d | **shipped** — `vn-docker` + `vn-platform::docker` |
 | **Archive unpack** | launcher, personal | `zip`/`tar` | medium | 3 d | **shipped** — `vn-platform::archive` |
 | **Git wrapper** | personal | runs `git` | low | 2–3 d | later |
 | **Program detection (`PATH`)** | launcher, ranger (dependencies page) | pure `std` | low | 1–2 d | later |
@@ -31,7 +31,7 @@ interface can be stated without a domain type. Where only one application needs 
 `vn-core` is untouched by all of this: every candidate is a new crate or a module in
 `vn-platform`/`vn-net`, and none adds a dependency to the vocabulary.
 
-## 2. PDF — a real crate, P1 shipped
+## 2. PDF — a real crate, P1–P3 shipped
 
 ### What vn-finance has today
 
@@ -62,14 +62,28 @@ It is a good parser. It is **not yet safe to make shared**:
 
 Those five are exactly the work an upstream crate does once instead of four times.
 
-### What shipped (P1)
+### What shipped (P1–P2)
 
 `crates/vn-pdf` now holds a bounded reader with no I/O and no `unsafe`: the object graph,
-the page tree with inherited resources and media boxes, `FlateDecode` through
-`decompress_to_vec_zlib_with_limit`, `/ToUnicode` and cp1252, content operators into
-positioned runs, and `layout::rows`. Ten budgets are stated in `Limits` and spent while
-reading; a decompression bomb is `PdfError::LimitExceeded`, and a partial document carries
-a `Problem` per thing it could not use. `items_to_rows` is `vn_pdf::layout::rows`.
+**object streams (`/ObjStm`) and cross-reference streams**, the page tree with inherited
+resources and media boxes, `FlateDecode` through `decompress_to_vec_zlib_with_limit`,
+`/ToUnicode` and cp1252, content operators into positioned runs, and `layout::rows`. Ten
+budgets are stated in `Limits` and spent while reading; a decompression bomb is
+`PdfError::LimitExceeded`, and a partial document carries a `Problem` per thing it could not
+use. `items_to_rows` is `vn_pdf::layout::rows`.
+
+P2 added the layout modern producers actually write: the `/ObjStm` table is parsed, the
+xref stream (or a classic trailer) is followed for `/Root`, `/Info` and `/Encrypt`, a
+`/Prev` chain is followed with a visited set, and an indirect `/Length` is resolved before
+the stream is decoded. A number defined twice is decided by the file position of its
+definition — an update wins — and the scan skips a stream's bytes so a `12 0 obj` inside
+uncompressed content cannot shadow a real object.
+
+P3 added the fonts: a one-byte font is read through its declared `/Encoding` — WinAnsi,
+MacRoman or Adobe Standard — and its `/Differences` array, where a glyph name (`eacute`,
+`Euro`, `uni20AC`) becomes the character it names. A code the array defines but the reader
+does not recognise is dropped rather than decoded as the base encoding's byte. Widths are
+not read: the reader keeps the start of each run, and rows do not need an advance.
 
 ### The crate: `vn-pdf` (P1 shipped)
 
@@ -124,8 +138,8 @@ protects the process.
 | Phase | Work | Value | Days |
 | --- | --- | --- | --- |
 | **P1 — harden** | Port the existing parser behind `Limits`; bounded inflate; object/page/text budgets; typed errors; keep `items_to_rows` as `layout::rows`. **Done** — `crates/vn-pdf`, 47 tests. | A safe parser equal to today's, for every application. | 4–5 |
-| **P2 — modern layouts** | `/ObjStm` and `/XRef` streams; `/Prev` chains; indirect `/Length`. | Reads what office suites actually emit. | 3–4 |
-| **P3 — fonts** | `Differences`, WinAnsi/MacRoman/Standard encodings, widths, a CMap cache. | Text that is not mojibake. | 3 |
+| **P2 — modern layouts** | `/ObjStm` and `/XRef` streams; `/Prev` chains; indirect `/Length`. **Done** — object streams, xref streams, `/Prev` and indirect lengths, with seven fixtures. | Reads what office suites actually emit. | 3–4 |
+| **P3 — fonts** | `Differences`, WinAnsi/MacRoman/Standard encodings; widths and a CMap cache were not needed for text. **Done** — base tables, glyph names, `uniXXXX`/`uXXXX`, eight fixtures. | Text that is not mojibake. | 3 |
 | **P4 — proof** | Corpus from vn-finance's three fixtures + generated documents; a fuzz target; a "never panics, never exceeds the limit" property test; a memory ceiling tested with a 1,000:1 inflate. | The reason to trust it. | 3–4 |
 
 Roughly **two to three focused weeks** for P1–P3, one more for P4. P1 alone makes the
@@ -148,7 +162,7 @@ vn-personal has a document library: a text preview and a full-text search over t
 documents it stores is the same crate, and it is the difference between a file manager and
 a document manager. That is the second consumer the rule asks for.
 
-## 3. Docker — yes, but a *client*, not a manager
+## 3. Docker — shipped as a *client*, not a manager
 
 ### What vn-personal has today
 
@@ -237,6 +251,23 @@ Tests: argv snapshots (an identifier can never become a flag), parser fixtures f
 script that echoes its argv), and a refusal test for `"../../etc"`, `"-v"`, `"a b"`.
 
 **Effort:** 4–6 days including the parser, the executor and the fake-binary tests.
+
+### What shipped (M6)
+
+`crates/vn-docker` is the safe vocabulary and `vn-platform::docker` is the executor. The
+identifiers are validated once (`ContainerId`, `ImageId`), every allowed operation is one
+`Command` with an `argv()`, and the surface is closed: `ps`, `inspect`, `logs`, `stats`,
+`version`, `info`, `start`, `stop`, `restart`, `rm`, `rmi` — no `run`, `exec`, `cp`,
+`system prune`, volume or network operation. The parsers read `docker ps --format json` and
+`docker inspect` into `Container { id, name, image, state, status, ports }`; a missing field
+is a default or a typed error.
+
+The executor runs the argv through `runner::capture_with`, which reads the pipes on their
+own threads, charges every read to a cap, and kills a child that outlives its deadline. A
+permission error becomes `DockerError::Denied` — a sentence, not an elevation. Tests cover
+argv snapshots, identifier refusals, both parsers, an exited container, a missing program,
+a permission refusal, a timeout and an output flood; the script-based ones run on the Unix
+CI job.
 
 **Consumer note:** today it is vn-personal only. It is still worth it because the Docker
 code is the most security-sensitive plumbing in that application, and one reviewed client
@@ -343,8 +374,8 @@ decide what is worth doing with them.
 | Milestone | Contents | Why this order |
 | --- | --- | --- |
 | **M4 — files** | `walk`, `download`, `verify`, `unpack_zip` — **done** | unblocks the launcher's install path and removes three hand-written walkers; low risk |
-| **M5 — documents** | `vn-pdf` P1 (**done**), then P2–P3 | the largest reuse, and the current code had a real decompression-bomb defect to close |
-| **M6 — tools** | `vn-docker` (pure) + `vn-platform::docker` executor | explicitly wanted; one consumer, but the security posture is best centralised |
+| **M5 — documents** | `vn-pdf` P1–P3 (**done**); P4 (fuzz/corpus) is the remaining proof | the largest reuse, and the current code had a real decompression-bomb defect to close |
+| **M6 — tools** | `vn-docker` (pure) + `vn-platform::docker` executor — **done** | explicitly wanted; one consumer, but the security posture is best centralised |
 | **M7 — desktop** | `autostart`, `detect`, `tray`, `watch`, `elevation`, `power` | the last pieces the downstream ports need; each is small and platform-shaped |
 
 Each milestone keeps the gate green, adds its own tests and a `docs/MODULES.md` row.
@@ -364,12 +395,12 @@ Taken while building M4:
 
 Still open:
 
-1. **PDF scope** — P1 shipped. P2 (object streams, xref streams) and P3 (font encodings)
-   are the open question: they are what makes modern office-suite PDFs read fully. Roughly
-   one more week for P2 and three days for P3.
+1. **PDF scope** — P1–P3 shipped. P4 is the remaining proof: a corpus from real documents,
+   a fuzz target, and a "never panics, never exceeds the limit" property test. The
+   integration tests cover the hostile shapes; a fuzzer would cover the ones nobody thought
+   of.
 2. **Encrypted PDFs** — refused in P1, and still the recommendation: adding RC4/AES would
    add a crypto dependency and an attack surface for a document a person can unlock in the
    program that produced it.
-3. **Docker surface** — the safe subset above (recommended), or also `run` so the module can
-   create containers? `run` means the module owns the capability policy, which is why I
-   would keep it in the application.
+3. **Docker surface** — settled: the safe subset shipped, `run` stays in the application
+   because it owns the capability policy.

@@ -238,6 +238,172 @@ pub fn capture(program: &str, args: &[String]) -> Result<String, RunError> {
     }
 }
 
+/// What a bounded capture produced, successful or not.
+#[derive(Debug, Default)]
+pub struct Captured {
+    /// Whether the program exited successfully.
+    pub success: bool,
+    /// Its exit status, as the operating system reported it.
+    pub status: String,
+    /// What it wrote on standard output, at most the cap.
+    pub stdout: Vec<u8>,
+    /// What it wrote on standard error, at most the cap.
+    pub stderr: Vec<u8>,
+    /// One of the streams was longer than the cap and was cut.
+    pub truncated: bool,
+}
+
+/// Why a bounded capture produced nothing.
+#[derive(Debug)]
+pub enum CaptureError {
+    /// The program could not be started at all.
+    Spawn {
+        /// The program that was asked for.
+        program: String,
+        /// The operating system's error.
+        source: std::io::Error,
+    },
+    /// The program outlived its deadline and was killed.
+    Timeout {
+        /// The program that was asked for.
+        program: String,
+        /// The deadline it crossed.
+        after: Duration,
+    },
+    /// The program could not be waited for.
+    Wait {
+        /// The program that was asked for.
+        program: String,
+        /// The operating system's error.
+        source: std::io::Error,
+    },
+}
+
+impl std::fmt::Display for CaptureError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Spawn { program, source } => {
+                write!(formatter, "could not start {program}: {source}")
+            }
+            Self::Timeout { program, after } => write!(
+                formatter,
+                "{program} did not finish within {:.0} ms and was stopped",
+                after.as_secs_f64() * 1000.0
+            ),
+            Self::Wait { program, source } => {
+                write!(formatter, "could not wait for {program}: {source}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for CaptureError {}
+
+/// Run a program with a deadline and a cap on each stream.
+///
+/// This is [`capture`] for a program that may hang or answer with more than the caller
+/// wants: the pipes are read on their own threads, every read is charged to `max_bytes`,
+/// and a child that outlives `timeout` is killed. A killed child's reader threads still
+/// see the end of the pipe, so nothing is left running.
+///
+/// # Errors
+///
+/// The program cannot be started or waited for, or it outlives the deadline.
+pub fn capture_with(
+    program: &str,
+    args: &[String],
+    timeout: Duration,
+    max_bytes: usize,
+) -> Result<Captured, CaptureError> {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    hide_console(&mut command);
+    let mut child = command.spawn().map_err(|source| CaptureError::Spawn {
+        program: program.to_owned(),
+        source,
+    })?;
+
+    let out_reader = child
+        .stdout
+        .take()
+        .map(|pipe| std::thread::spawn(move || read_capped(pipe, max_bytes)));
+    let err_reader = child
+        .stderr
+        .take()
+        .map(|pipe| std::thread::spawn(move || read_capped(pipe, max_bytes)));
+
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(CaptureError::Timeout {
+                        program: program.to_owned(),
+                        after: timeout,
+                    });
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(source) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(CaptureError::Wait {
+                    program: program.to_owned(),
+                    source,
+                });
+            }
+        }
+    };
+
+    let (stdout, stdout_cut) = out_reader
+        .and_then(|reader| reader.join().ok())
+        .unwrap_or_default();
+    let (stderr, stderr_cut) = err_reader
+        .and_then(|reader| reader.join().ok())
+        .unwrap_or_default();
+
+    Ok(Captured {
+        success: status.success(),
+        status: status.to_string(),
+        stdout,
+        stderr,
+        truncated: stdout_cut || stderr_cut,
+    })
+}
+
+/// Read at most `cap` bytes, draining the rest so the child never blocks on a full pipe.
+fn read_capped(mut reader: impl std::io::Read, cap: usize) -> (Vec<u8>, bool) {
+    let mut out = Vec::new();
+    let mut truncated = false;
+    let mut buffer = [0_u8; 8192];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                if out.len() < cap {
+                    let take = read.min(cap - out.len());
+                    out.extend_from_slice(&buffer[..take]);
+                    if take < read {
+                        truncated = true;
+                    }
+                } else {
+                    truncated = true;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    (out, truncated)
+}
+
 /// Whether a program answers `--version`.
 #[must_use]
 pub fn available(program: &str) -> bool {
