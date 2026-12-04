@@ -2,7 +2,10 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased
+## 0.1.2 — the PDF reader
+
+The first document crate: `vn-pdf` P1, a bounded reader that closes the decompression-bomb
+defect the finance parser carried, and the milestone record brought up to date.
 
 ### Added
 
