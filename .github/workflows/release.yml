@@ -113,7 +113,7 @@ jobs:
           EOF
 
           (cd dist && zip -qr "${NAME}.zip" "${ROOT}")
-          echo "ASSET=${NAME}.zip" >> "$GITHUB_ENV"
+          echo "ASSET=dist/${NAME}.zip" >> "$GITHUB_ENV"
 
       - name: Upload
         env:
