@@ -2,6 +2,26 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased — wave three, the honest parser
+
+Wave two moved the code a frame runs. Wave three is the code that reads bytes nobody trusts:
+the first two modules are the vocabulary a partial parser needs — a bounded report of what it
+could not use, and the timestamp parser the suite has written twice.
+
+### Added
+
+- **`vn-core::report`** — `Problems`, a bounded and deduplicated list of what a parser could not
+  use. Past its capacity it counts instead of allocating (`dropped`, `is_truncated`), the same
+  gap reported five hundred times is stored once, and `Display` joins the sentences for a log
+  line. `vn-pdf`'s typed `Problem`, ranger's prose `notes` and the launcher's silent skip were
+  three answers to one question.
+- **`vn-core::time::parse_iso`** — ISO-8601 into `DateParts`, with the offset kept as written
+  instead of folded into the fields; `DateParts::to_unix` applies it, and `is_valid_civil`
+  answers the strict question the parse deliberately does not. Accepts a date with no time, a
+  space instead of `T`, a fractional part, `±HH:MM` and a leap second; refuses anything else
+  rather than guessing. The finance reader (date only) and the launcher reader (instant, with
+  offsets) were two shapes of one function.
+
 ## 0.1.5 — the real-time-safe core, wave two
 
 `docs/UPSTREAM-CANDIDATES.md` is now about what the core should *be*, not only what the

@@ -25,6 +25,8 @@ interface is clear and at least two applications need it; not yet built), **down
 | Bounded history | ranger `Timeline` (cap 500), personal `OutputState` (cap 5 000) and its per-frame `Vec` | `window`: `Window<T>` allocated once, `Ema`, `Rate` | `vn-core` |
 | Keyed diff | ranger `diff.rs` (two `HashMap`s per poll), finance `rollover` | `diff`: a merge over key-sorted lists, an index into each side, a cap | `vn-core` |
 | CSV export | ranger `timeline::quote` (quoting only), finance export | `csv`: RFC 4180 writer with formula neutralisation or refusal, and a bounded borrowed parser | `vn-core` |
+| What a parser could not use | vn-pdf `Problem`, ranger `notes`, launcher's silent skip | `report`: `Problems`, bounded and deduplicated, with a dropped count | `vn-core` |
+| ISO timestamps | finance `dates::parse_iso` (date), launcher `time::parse_iso8601` (instant) | `time::parse_iso`: one parser for both shapes, the offset kept, the leniency stated | `vn-core` |
 | Settings that may be corrupt | `vnp-core/state.rs`, `vnf-store/settings.rs` | `load`: `Load<T>` with missing / loaded / invalid-and-defaults | `vn-core` |
 | Background job identity | `vnp-core/state.rs`, `vnr` scan messages | `job`: `JobId`, `JobOutcome`, `Progress`, `JobRow` | `vn-core` |
 | Notices | `vnp-core/state.rs`, `vnf` status string | `notice`: one sentence and one tone | `vn-core` |

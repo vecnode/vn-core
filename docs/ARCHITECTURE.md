@@ -39,7 +39,7 @@ fetch from the machine is *passed in*.
 
 | Module | Contract |
 | --- | --- |
-| `time` | Civil date ↔ days arithmetic (Hinnant), ISO-8601 formatting. Never reads a clock. `Age`/`AgeUnit`/`Elapsed` describe a distance for a window to localise or a log to print. |
+| `time` | Civil date ↔ days arithmetic (Hinnant), ISO-8601 formatting **and parsing** into `DateParts` with the offset kept. Never reads a clock. `Age`/`AgeUnit`/`Elapsed` describe a distance for a window to localise or a log to print. |
 | `bytes` | `format_bytes` (binary units) and `percent` (bounded, zero-safe). |
 | `load` | `Load<T>` and `LoadState`: absent, loaded, or present-and-wrong-with-defaults. |
 | `job` | `JobId`, `JobOutcome`, `Progress`, `JobRow`. A cancelled job is not a failure. |
@@ -55,6 +55,7 @@ fetch from the machine is *passed in*.
 | `window` | `Window<T>`: a bounded history allocated once, with the mean, max and min over it; `Ema`; `Rate`. The samples a frame draws live here. |
 | `diff` | `diff_by`: a merge over two lists sorted by the caller's key, reporting an index into each side, capped. No hash map. |
 | `csv` | `write_row` (RFC 4180 quoting plus formula neutralisation) and `parse` (bounded, borrowed cells). |
+| `report` | `Problems`: the bounded, deduplicated list of what a parser could not use, with a count of what it dropped. |
 
 **Non-goals:** configuration schemas, domain types, anything that needs a `Path`.
 

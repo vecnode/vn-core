@@ -7,8 +7,8 @@
 //!
 //! The modules are the vocabulary the rest of the suite shares:
 //!
-//! - [`time`] — civil dates and ISO-8601 strings, without a time-zone database, and a
-//!   distance in words as a type a window can localise;
+//! - [`time`] — civil dates and ISO-8601 strings (parsed and formatted), without a time-zone
+//!   database, and a distance in words as a type a window can localise;
 //! - [`bytes`] — human sizes and percentages;
 //! - [`load`] — the tri-state of a file that may be missing, valid or corrupt;
 //! - [`job`] — the identity and outcome of background work;
@@ -24,7 +24,8 @@
 //! - [`window`] — a bounded history of samples, an exponential average and a per-second rate;
 //! - [`diff`] — what appeared, what went away and what changed, in one ordered pass;
 //! - [`csv`] — a table written for a spreadsheet, with the formula hazard handled and a
-//!   bounded reader.
+//!   bounded reader;
+//! - [`report`] — the bounded, deduplicated list of what a parser could not use.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -39,6 +40,7 @@ pub mod job;
 pub mod load;
 pub mod notice;
 pub mod output;
+pub mod report;
 pub mod schedule;
 pub mod search;
 pub mod target;
@@ -56,8 +58,9 @@ pub use job::{JobId, JobOutcome, JobRow, Progress};
 pub use load::{Load, LoadState};
 pub use notice::{Notice, Tone};
 pub use output::{LogEntry, Stream, classify, strip_ansi};
+pub use report::{Problem, Problems};
 pub use search::{Hit, Query, fold};
 pub use target::{Arch, Os, Target};
 pub use text::{elide, elide_middle, one_line, safe, shorten_path};
-pub use time::{Age, AgeUnit, Elapsed};
+pub use time::{Age, AgeUnit, DateParts, Elapsed};
 pub use version::Tag;
