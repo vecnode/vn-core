@@ -2,7 +2,11 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased
+## 0.1.3 — the document and Docker modules
+
+`vn-pdf` grew from a bounded P1 reader into the layout modern producers write (P2) and the
+font encodings that make their text readable (P3); `vn-docker` adds the suite's first
+validated Docker client, with an executor that cannot hang a window or flood it.
 
 ### Added
 

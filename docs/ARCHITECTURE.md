@@ -270,7 +270,7 @@ code. Tests stand the panic lints down at crate level.
 
 ## 7. Versioning and release
 
-- One workspace version, one tag per release (`v0.1.2`); every crate moves together.
+- One workspace version, one tag per release (`v0.1.3`); every crate moves together.
 - Downstream pins an exact tag; `main` is released, `dev` is the next release.
 - `0.x` minor bumps may break the API; patch bumps may not. Each release carries an
   `Upgrading` note naming the downstream files a change touches.
