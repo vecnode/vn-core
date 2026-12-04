@@ -71,6 +71,8 @@ a logger. It never depends on egui.
 | `detect` | `search`/`find`: absolute `PATH` entries only, `PATHEXT` on Windows, a name with a separator refused. |
 | `watch` | `Watcher`: a snapshot and diff over `walk`; a truncated or cancelled scan never claims a removal. |
 | `git` | `status`, `pull`, `clone` as argv; `.git` required; credentials in a URL refused; a deadline and cap per call. |
+| `elevation` | `is_elevated` (cached) and `probe`: `/proc/self/status`, `id -u`, or `whoami`'s integrity SID. It reports the fact; it never raises a prompt or elevates. |
+| `power` | `battery`/`refresh`: sysfs, `pmset`, or a literal CIM query, behind a 30 s cache; `None` on a machine without a battery. |
 | `log` | One logger: level-filtered (RUST_LOG honoured), timestamped, appending to `<data>/logs/<app>.log`, rotated at 8 MiB, echoed to stderr in development. |
 
 **Non-goals:** networking (that is `vn-net`), any UI, any domain decision.

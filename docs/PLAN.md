@@ -368,8 +368,10 @@ cache), `walk` (bounded, deterministic, symlink-safe traversal), `archive`
 (a zip unpack with a path-escape refusal and entry/byte/ratio budgets), `log`
 (level-filtered stderr + rotating file under the data directory), `autostart`
 (per-OS text built without I/O, then written idempotently), `detect` (absolute
-`PATH` entries only), `watch` (a polling snapshot and diff over `walk`) and `git`
-(`status`/`pull`/`clone` as argv, no credential in a URL). `vn-net` holds
+`PATH` entries only), `watch` (a polling snapshot and diff over `walk`), `git`
+(`status`/`pull`/`clone` as argv, no credential in a URL), `elevation` (is this process
+elevated, from the OS's own facts, with no `unsafe`) and `power` (one battery reading,
+cached). `vn-net` holds
 `http` (10 s connect / 25 s global, byte cap, platform verifier), `download`
 (part file, streamed digest, verified rename), `install` (download + unpack as
 one pipeline) and `cache` (TTL'd JSON response cache).
@@ -583,12 +585,12 @@ boundary, with the application green at every commit. No big-bang rewrite.
 | M4 | Files and install | **delivered in 0.1.1**: `walk`, `download`/`install_zip`, `unpack_zip`, and the demo's folder job |
 | M5 | Documents | **P1 in 0.1.2, P2–P3 in 0.1.3, P4 in 0.1.4**: `vn-pdf`, the bounded text reader and its fuzz proof |
 | M6 | Tools | **shipped in 0.1.3**: `vn-docker` — validated identifiers, one argv per operation, total parsers; the executor in `vn-platform::docker` |
-| M7 | Desktop | **autostart, detect and watch in 0.1.4**; `tray` is ahead, and it needs a real desktop session to verify (`tray-icon` on Windows/macOS, `ksni` on Linux) |
+| M7 | Desktop | **autostart, detect, watch, elevation and battery in 0.1.4**; `tray` is ahead, and it needs a real desktop session to verify (`tray-icon` on Windows/macOS, `ksni` on Linux) |
 | M8 | The release line | **running**: `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`; one universal archive and `SHA256SUMS.txt` per tag |
 | M9 | Downstream ports | ahead: launcher → personal → finance → ranger, each on its own branch |
 
 The first three milestones were the first pull request. M4 shipped in 0.1.1, M5 in
-0.1.2–0.1.4, M6 in 0.1.3 and M7's three modules in 0.1.4; `tray` and the downstream ports
+0.1.2–0.1.4, M6 in 0.1.3 and M7's five modules in 0.1.4; `tray` and the downstream ports
 are the work ahead. A port is one repository at a time and is not blocked by the next tag.
 
 ---

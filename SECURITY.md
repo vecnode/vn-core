@@ -70,6 +70,7 @@ single-user desktop window has nobody to authenticate to.
 | Turn a container name into a flag or a second command | Identifiers are validated on construction (no leading `-`, no whitespace, no slash in a name); every call is an argv and never a shell | `vn_docker`, `vn_platform::docker` |
 | Make a PATH lookup run a program from a relative folder | Only absolute `PATH` entries are searched; a name with a path separator is refused | `vn_platform::detect` |
 | Make an application start at sign-in without the person's knowledge | The entry is a file in the person's own autostart folder, created only by an explicit call, removable by name, with no elevation | `vn_platform::autostart` |
+| Learn the process's privilege or battery state through `unsafe` FFI | No FFI: `/proc` and sysfs are read, `id`/`whoami`/`pmset` are argv probes, and the Windows CIM query is one literal script with no interpolation; the answers are cached | `vn_platform::elevation`, `vn_platform::power` |
 | Pass a credential through git | A URL whose userinfo contains a password is refused; the key is never read, and the remote is one argv element after `--` | `vn_platform::git` |
 | Hang a window on Docker, or flood it with output | Every call has a deadline and a per-stream cap, and a child that outlives the deadline is killed | `vn_platform::runner::capture_with` |
 
@@ -120,6 +121,10 @@ document it; a reader should not assume otherwise:
   a member of the `docker` group can mount the host filesystem into a container. `vn-docker`
   is a validated client, not a sandbox, and an application that offers Docker must say this
   in its own words.
+- **It does not elevate an application.** `vn-platform::elevation` reports whether the
+  process is already elevated; raising a UAC prompt or a `sudo` is the application's
+  decision, and this module does not do it. On Linux, Docker access remains root-equivalent
+  — see §5.
 - **It does not protect against an attacker who is already the user** — or root, or able to
   read process memory. No local-first desktop application can.
 

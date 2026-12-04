@@ -41,6 +41,7 @@ interface is clear and at least two applications need it; not yet built), **down
 | Detect a program on PATH | vn-launcher's lookup | `detect`: absolute entries only, `PATHEXT` on Windows, a name with a separator refused | `vn-platform` |
 | Watch a folder | vn-ranger's `notify` wrapper | `watch`: a polling snapshot and diff over `walk`; a truncated scan claims no removals | `vn-platform` |
 | Git | vn-personal shells out to `git` | `git`: `status`/`pull`/`clone` as argv, `.git` required, credentials in a URL refused, deadline and cap | `vn-platform` |
+| Elevation / battery | vn-ranger's OS probes | `elevation`: is-elevated with no `unsafe` (procfs, `id -u`, `whoami` SIDs); `power`: one battery reading (sysfs, `pmset`, CIM) behind a short cache | `vn-platform` |
 | Logging | ad hoc in four applications | `log`: env filter, timestamp, file under the data folder | `vn-platform` |
 | HTTP with the OS trust store | `vnl-native/http.rs`, `vnp-host/ollama.rs` | `http`: bounded `GET`/`POST`, platform verifier | `vn-net` |
 | API response cache | `vnl-native/cache.rs` | `cache`: TTL JSON cache | `vn-net` |
@@ -64,7 +65,6 @@ manager (`vn-docker`, unreleased on `dev`).
 | Area | Why it is not here yet | Shape it should take |
 | --- | --- | --- |
 | **Tray** | `tray-icon` + `ksni` is a platform matrix, and vn-ranger is the only application with a working one today. It needs a real desktop session to verify. | `vn-platform::tray` behind a `tray` feature: one menu model, one event queue, `poll()`; vn-personal's stub becomes the second consumer. |
-| **Elevation and power** | vn-ranger only, and both are OS-specific by nature. | `vn-platform::elevation` (is it elevated, can it elevate), `vn-platform::power` (on battery) once a second application needs them. |
 
 ## Downstream, and staying there
 

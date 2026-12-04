@@ -23,6 +23,11 @@ application was rewriting: autostart, PATH detection, a polling watch and a git 
 - **`vn-platform::git`** — `status`, `pull` and `clone` as argv, with `.git` required,
   credentials in a URL refused, a destination that must not exist, and a deadline and cap
   on every call.
+- **`vn-platform::elevation`** — whether the process is elevated, from `/proc/self/status`
+  on Linux, `id -u` on other Unix and `whoami`'s integrity SID on Windows; cached, and it
+  never raises a prompt.
+- **`vn-platform::power`** — one battery reading (sysfs, `pmset`, or a literal CIM query),
+  behind a 30 s cache; `None` on a machine without a battery, which is not an error.
 
 ## 0.1.3 — the document and Docker modules
 

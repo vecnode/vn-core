@@ -24,7 +24,7 @@ interface can be stated without a domain type. Where only one application needs 
 | **Autostart entries** | ranger, launcher | pure `std` | low | 3 d | **shipped in 0.1.4** — `vn-platform::autostart` |
 | **Tray** | ranger (working), personal (stub) | `tray-icon`/`ksni` | medium | 5–8 d | later — needs a desktop session |
 | **Watch a folder** | ranger | pure `std` (polling) | low | 2 d | **shipped in 0.1.4** — `vn-platform::watch` |
-| **Elevation / battery** | ranger | safe OS wrappers | medium | 2–3 d | later |
+| **Elevation / battery** | ranger | safe OS wrappers | medium | 2–3 d | **shipped in 0.1.4** — `vn-platform::elevation`, `::power` |
 | **SQLite (Zotero)** | personal | large parser or `rusqlite` | high | 15 d+ | **no** for now |
 | **MCP server** | personal | domain | medium | — | stays downstream |
 
@@ -362,7 +362,7 @@ same crate the reader uses.
 | `vn-platform::autostart` | plist/`.desktop`/Startup `.cmd` built with no I/O, then one idempotent writer | **shipped in 0.1.4** — a `.cmd` in the Startup folder instead of the registry, so no FFI and no COM |
 | `vn-platform::watch` | a snapshot and diff over one root, feeding the existing `vn_core::debounce` | **shipped in 0.1.4** — polling rather than `notify`: latency is the caller's interval, stated |
 | `vn-platform::tray` | one menu model, one event queue, `poll()`; `tray-icon` + `ksni` | later — a platform matrix, and it needs a real desktop session to verify |
-| `vn-platform::elevation`, `::power` | is-elevated / can-elevate, on-battery | later — OS-specific, one consumer |
+| `vn-platform::elevation`, `::power` | is-elevated / on-battery, from the OS's own facts | **shipped in 0.1.4** — procfs, `id -u` and `whoami` SIDs; sysfs, `pmset` and a literal CIM query, behind a short cache |
 | **SQLite for Zotero** | a reader for the Zotero database | **no** — a database engine is not a primitive; the app owns that risk |
 | **MCP server** | the tool table and transport | stays downstream — a product protocol, not a foundation |
 
@@ -381,7 +381,7 @@ decide what is worth doing with them.
 | **M4 — files** | `walk`, `download`, `verify`, `unpack_zip` — **done** | unblocks the launcher's install path and removes three hand-written walkers; low risk |
 | **M5 — documents** | `vn-pdf` P1–P4 (**done**) | the largest reuse, and the current code had a real decompression-bomb defect to close |
 | **M6 — tools** | `vn-docker` (pure) + `vn-platform::docker` executor — **done** | explicitly wanted; one consumer, but the security posture is best centralised |
-| **M7 — desktop** | `autostart`, `detect`, `watch` — **done in 0.1.4**; `tray`, `elevation`, `power` still ahead | the last pieces the downstream ports need; each is small and platform-shaped |
+| **M7 — desktop** | `autostart`, `detect`, `watch`, `elevation`, `power` — **done in 0.1.4**; `tray` still ahead | the last pieces the downstream ports need; each is small and platform-shaped |
 
 Each milestone keeps the gate green, adds its own tests and a `docs/MODULES.md` row.
 
