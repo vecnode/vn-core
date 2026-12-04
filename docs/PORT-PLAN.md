@@ -106,6 +106,7 @@ call sites.
 | `crates/native/src/paths.rs` | `vn_platform::paths` | `Paths::for_app("vn-launcher")` |
 | `crates/native/src/cache.rs` | `vn_net::cache` | generic TTL cache |
 | `crates/native/src/http.rs` | `vn_net::http` | user agent becomes data |
+| `crates/native/src/feed.rs` | `vn_net::github` | releases and the one asset for a target; the catalogue stays |
 | `crates/native/src/launch.rs` | `vn_platform::runner` + `::open` | split: spawn vs URL/path |
 | `crates/native/src/detect.rs` | `vn_platform::detect` | generic half; `DetectSpec` stays |
 | `apps/vn-launcher/src/settings.rs` | `vn_shell::prefs` | `JsonFile<Settings>` in the data dir |
@@ -158,6 +159,9 @@ on. It also has the CLI, which proves the headless half links without egui.
 | `crates/host/src/store.rs` (`write_atomic`, `now_*`, `folder_writable`) | `vn_platform::store` + `vn_core::time` |
 | `crates/host/src/browser.rs` | `vn_platform::open` |
 | `crates/host/src/paths.rs` mechanics | `vn_platform::paths` |
+| `crates/host/src/ollama.rs` | `vn_net::ollama` | the HTTP/1.1 client disappears with it |
+| `crates/host/src/connectivity.rs` | `vn_net::connectivity` |
+| `crates/host/src/sys.rs` | `vn_sys::snapshot` |
 | `apps/vn-personal/src/worker.rs` `spawn_job` | `vn_shell::jobs::Jobs` |
 
 **Stays:** `vnp-core::{apps, docker, scripts, library, downloads, peripherals,
@@ -266,6 +270,7 @@ others do not have yet.
 | `crates/native/src/paths.rs` | `vn_platform::paths` |
 | `crates/native/src/store.rs` | `vn_platform::store` |
 | `crates/native/src/hash.rs` | `vn_platform::hash` |
+| `crates/native/src/collect/host.rs` (the sysinfo call) | `vn_sys::snapshot` | the collectors keep their own parsing |
 | `crates/native/src/tray.rs` | `vn_platform::tray` (feature `tray`) |
 | `crates/native/src/autostart/` | `vn_platform::autostart` |
 | `crates/native/src/elevation.rs` | `vn_platform::elevation` |

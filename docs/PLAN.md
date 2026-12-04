@@ -130,19 +130,21 @@ vn-core/
   crates/
     vn-core/                 pure: time, bytes, jobs, notices, load, target
     vn-platform/             OS side effects: paths, store, instance, runner,
-                             opener, hash, log, autostart
-    vn-net/                  HTTP client + response cache (opt-in per app)
+                             opener, hash, log
+    vn-net/                  HTTP, cache, GitHub releases, Ollama, connectivity
+                             (opt-in per app)
+    vn-sys/                  one snapshot of the machine (sysinfo)
     vn-ui/                   egui kit: theme, widgets, icons, fonts, modal, table
     vn-ui-test/              headless egui render harness
     vn-shell/                eframe shell: launch, chrome, screens, jobs, prefs
   apps/
-    vn-core-demo/            the reference application
+    vn-core-demo/            the reference application: a consumer, never a dependency
   assets/
     fonts/                   Inter (x2), JetBrains Mono + OFL licences
-    brand/                   the suite crystal, one 64x64 RGBA per application
   docs/
     PLAN.md                  this document
     PORT-PLAN.md             how each downstream moves onto 0.1.0
+    MODULES.md               which downstream module lives here, and which is next
     ARCHITECTURE.md          the dependency law, module by module
     UI.md                    the design system in one page
   xtask/                     ci, fmt, lint, test, doc, dist, audit, new-app
@@ -154,9 +156,9 @@ vn-core/
 ```
 vn-core        ← vn-platform ← vn-shell ← app
    ↑                ↑            ↑
-   └── vn-net       └── vn-ui ───┘
-                        ↑
-                    vn-ui-test (dev-dependency only)
+   ├── vn-net       └── vn-ui ───┘
+   └── vn-sys                 ↑
+                          vn-ui-test (dev-dependency only)
 ```
 
 Written as rules, enforced by `xtask audit`:
@@ -167,10 +169,15 @@ Written as rules, enforced by `xtask audit`:
   socket-less OS service. It never depends on egui.
 * `vn-net` is the only crate that opens a socket. `vn-finance` and `vn-ranger`
   never depend on it, so their lockfile audit keeps passing.
+* `vn-sys` is the only crate that reads facts about the machine as a whole, and
+  it is separate from `vn-platform` so that `sysinfo` is compiled only when an
+  application asks for it.
 * `vn-ui` depends on `egui` but **not** `eframe`. It draws; it does not own a
   window or an event loop, which is what makes it testable headlessly and
   reusable by any host.
 * `vn-shell` is the only crate that depends on `eframe`.
+* **The application is a consumer, never a dependency.** `cargo xtask audit`
+  proves that no core crate's graph contains `vn-core-demo`.
 * No crate in this workspace ships `unsafe`. `unsafe_code = "forbid"` at
   workspace level, plus a textual audit for the day a `build.rs` changes that.
 * No crate in `vn-ui`/`vn-shell` blocks the UI thread: `xtask audit` rejects
@@ -449,36 +456,35 @@ Two workflows, both deliberately small.
 | Triggers | `pull_request` (no branch filter, no path filter — a docs-only pull request must still report the required check), `workflow_dispatch`, `workflow_call`. |
 | Concurrency | `ci-${{ github.ref }}`, cancel in progress. |
 
-### 7.2 `release.yml` — a tag, three zips, one checksum file
+### 7.2 `release.yml` — a tag, one portable archive
 
-`gate` (calls `ci.yml`, so the published tree is the tested tree) → `build`
-(matrix: `ubuntu-22.04`, `windows-latest`, `macos-latest`) → `source` → `checksums`
-→ `publish`.
+`gate` (calls `ci.yml`, so the published tree is the tested tree) → `universal` →
+`checksums` → `publish`.
 
-Each build job produces one archive, a folder zipped whole:
+One job, one archive:
 
 ```
-vn-core-demo-0.1.0-windows-x86_64.zip
-vn-core-demo-0.1.0-linux-x86_64.zip
-vn-core-demo-0.1.0-macos-aarch64.zip
-vn-core-demo-0.1.0-source.zip
+vn-core-0.1.0-universal.zip
 ```
 
-The folder holds the binary, `README.md`, `LICENSE`, `NOTICE`,
-`THIRD-PARTY-NOTICES.md`. No installer, no signing, no platform-specific build
-steps beyond the target triple: the same `cargo build --release --locked` on
-each OS. The release is created as a draft and only published once every asset
-and `SHA256SUMS.txt` are attached, so a half-finished release cannot be
-downloaded.
+It is the tagged source tree plus `run.sh` and `run.bat`. That is the only
+artifact that genuinely runs on every operating system, because a native
+executable is linked by one operating system's linker and cannot run on
+another — building three of them would be three builds, which is exactly what
+this repository does not do. The archive needs a Rust toolchain and the
+platform's window libraries, and the README says so rather than implying an
+installer.
 
-Linux needs the window stack at link time (`libxkbcommon`, `libwayland`,
-`libx11`, `libgl`); the release job installs those and nothing else. Windows
-links the C runtime statically (`+crt-static`) so the archive runs on a machine
-with no redistributable.
+`cargo xtask dist` still produces a native archive for the machine it runs on,
+for a developer who wants one; a downstream product publishes native builds of
+its own.
+
+The release is created as a draft and only published once the archive and
+`SHA256SUMS.txt` are attached, so a half-finished release cannot be downloaded.
 
 "Super fast" is a budget, not an aspiration: a warm gate under two minutes, a
-cold gate under six, and a release under fifteen per platform. `xtask` prints
-the elapsed time of each phase so a regression is visible.
+cold gate under six, and a release under five. `xtask` prints the elapsed time
+of each phase so a regression is visible.
 
 ### 7.3 Branch protection
 
@@ -520,11 +526,11 @@ boundary, with the application green at every commit. No big-bang rewrite.
 | # | Milestone | Acceptance |
 | --- | --- | --- |
 | M0 | Plan + governance | this document and `PORT-PLAN.md` on `dev`; `main` protected; `dev` created |
-| M1 | Workspace skeleton | six crates + demo + xtask compile; `cargo xtask ci` green |
+| M1 | Workspace skeleton | seven crates + demo + xtask compile; `cargo xtask ci` green |
 | M2 | Core + platform | time, bytes, load, jobs, notices; paths, store, instance, runner, open, hash, log; unit tests for each; audits pass |
 | M3 | UI kit + shell | theme/widgets/icons/fonts/modal/table; chrome, launch, prefs; demo app with 4 screens, jobs and a settings file; headless render tests |
 | M4 | Platform breadth | autostart, tray, `vn-net` http/cache; feature-gated and documented |
-| M5 | First release | `v0.1.0` tag, three zips + source + checksums, published |
+| M5 | First release | `v0.1.0` tag, one universal archive + checksums, published |
 | M6 | Downstream ports | launcher → personal → finance → ranger, each on its own branch |
 
 M0–M3 are the content of the first pull request. M4 follows it. M5 is a tag

@@ -7,6 +7,7 @@ members = [
   "crates/vn-ui",
   "crates/vn-ui-test",
   "crates/vn-shell",
+  "crates/vn-sys",
   "apps/vn-core-demo",
   "xtask",
 ]
@@ -51,6 +52,7 @@ vn-net = { path = "crates/vn-net" }
 vn-ui = { path = "crates/vn-ui" }
 vn-ui-test = { path = "crates/vn-ui-test" }
 vn-shell = { path = "crates/vn-shell" }
+vn-sys = { path = "crates/vn-sys" }
 
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.152", features = ["preserve_order"] }
@@ -61,6 +63,7 @@ fs4 = "0.13.1"
 sha2 = "0.11.1"
 tempfile = "3.27.0"
 command-group = "5.0.1"
+sysinfo = "0.39.6"
 ureq = { version = "3.4.2", default-features = false, features = [
   "rustls-no-provider",
   "_ring",

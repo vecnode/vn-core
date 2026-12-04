@@ -14,6 +14,8 @@
 //!   instead of catching an exception. Only a failure that produced no response at all is
 //!   an [`HttpError`].
 
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// The body-size cap: an API answer larger than this is not one this suite asked for.
@@ -53,6 +55,15 @@ pub enum HttpError {
         /// The cap.
         limit: u64,
     },
+    /// The server answered with a status outside 2xx where a body was required.
+    Status {
+        /// The URL that was asked for.
+        url: String,
+        /// The status the server returned.
+        status: u16,
+    },
+    /// The transfer was cancelled by the caller.
+    Cancelled,
 }
 
 impl std::fmt::Display for HttpError {
@@ -62,6 +73,8 @@ impl std::fmt::Display for HttpError {
             Self::TooLarge { url, limit } => {
                 write!(formatter, "{url}: the answer is larger than {limit} bytes")
             }
+            Self::Status { url, status } => write!(formatter, "{url}: the server answered {status}"),
+            Self::Cancelled => formatter.write_str("the transfer was cancelled"),
         }
     }
 }
@@ -154,6 +167,115 @@ impl Client {
     /// The request failed, or the body is not JSON.
     pub fn get_json(&self, url: &str) -> Result<Reply, HttpError> {
         self.get(url)
+    }
+
+    /// `POST` a JSON body and return the reply.
+    ///
+    /// Used by the local model server (`/api/chat`, `/api/generate`), which speaks JSON
+    /// over loopback and has no authentication to carry.
+    ///
+    /// # Errors
+    ///
+    /// The request produced no reply, or the body exceeded the cap.
+    pub fn post_json(&self, url: &str, body: &str) -> Result<Reply, HttpError> {
+        let mut response = self
+            .agent
+            .post(url)
+            .header("User-Agent", &self.user_agent)
+            .header("Content-Type", "application/json")
+            .send(body)
+            .map_err(|error| HttpError::Request {
+                url: url.to_owned(),
+                message: error.to_string(),
+            })?;
+        let status = response.status().as_u16();
+        let body = response
+            .body_mut()
+            .with_config()
+            .limit(self.max_bytes)
+            .read_to_string()
+            .map_err(|error| match error {
+                ureq::Error::BodyExceedsLimit(limit) => HttpError::TooLarge {
+                    url: url.to_owned(),
+                    limit,
+                },
+                other => HttpError::Request {
+                    url: url.to_owned(),
+                    message: other.to_string(),
+                },
+            })?;
+        Ok(Reply { status, body })
+    }
+
+    /// Stream a body into `writer`, calling `progress` for every chunk.
+    ///
+    /// The cap is enforced while reading, and `cancel` is checked between chunks so a
+    /// download can be stopped without waiting for it to finish. The caller owns the
+    /// writer, so nothing here decides where a file lives.
+    ///
+    /// # Errors
+    ///
+    /// The request failed, the body exceeded the cap, the writer refused a write, or the
+    /// transfer was cancelled.
+    pub fn get_to_writer<W: Write>(
+        &self,
+        url: &str,
+        writer: &mut W,
+        cancel: &AtomicBool,
+        mut progress: impl FnMut(u64, Option<u64>),
+    ) -> Result<u64, HttpError> {
+        let mut response = self
+            .agent
+            .get(url)
+            .header("User-Agent", &self.user_agent)
+            .call()
+            .map_err(|error| HttpError::Request {
+                url: url.to_owned(),
+                message: error.to_string(),
+            })?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(HttpError::Status {
+                url: url.to_owned(),
+                status,
+            });
+        }
+        let total = response
+            .headers()
+            .get("content-length")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok());
+
+        let mut reader = response.body_mut().as_reader();
+        let mut buffer = vec![0_u8; 64 * 1024];
+        let mut written = 0_u64;
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(HttpError::Cancelled);
+            }
+            let read = reader.read(&mut buffer).map_err(|error| HttpError::Request {
+                url: url.to_owned(),
+                message: error.to_string(),
+            })?;
+            if read == 0 {
+                break;
+            }
+            written += read as u64;
+            if written > self.max_bytes {
+                return Err(HttpError::TooLarge {
+                    url: url.to_owned(),
+                    limit: self.max_bytes,
+                });
+            }
+            writer
+                .write_all(&buffer[..read])
+                .map_err(|error| HttpError::Request {
+                    url: url.to_owned(),
+                    message: error.to_string(),
+                })?;
+            progress(written, total);
+        }
+        Ok(written)
     }
 }
 

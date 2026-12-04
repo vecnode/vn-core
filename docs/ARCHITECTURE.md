@@ -9,9 +9,9 @@ is in [`PLAN.md`](PLAN.md); the per-application migration is in
 ```
 vn-core  ←  vn-platform  ←  vn-shell  ←  application
    ↑             ↑             ↑
-   └── vn-net    └── vn-ui ────┘
-                      ↑
-                  vn-ui-test (dev-dependency only)
+   ├── vn-net    └── vn-ui ────┘
+   └── vn-sys            ↑
+                     vn-ui-test (dev-dependency only)
 ```
 
 | Rule | Why it exists | How it is enforced |
@@ -19,6 +19,8 @@ vn-core  ←  vn-platform  ←  vn-shell  ←  application
 | `vn-core` depends on nothing but `serde` | A pure crate can be tested with no machine, no clock and no filesystem | `xtask audit`: `std::fs`, `std::process`, `std::net` and `thread::sleep` are refused |
 | `vn-platform` is the only crate that touches the machine | One place to review for a path escape, a partial write or an orphan process | Code review plus the dependency graph |
 | `vn-net` is the only crate that opens a socket | Two applications promise in print that they have no socket, and prove it from their lockfile | It is a separate crate, never a feature; `xtask audit` walks the application graph with `cargo tree` |
+| `vn-sys` is separate from `vn-platform` | `sysinfo` is not small, and an application that needs a folder and a lock should not compile it | Manifest |
+| The application is never a dependency | The core is independent; the example implements it | `xtask audit`: every core crate's `cargo tree` must be free of `vn-core-demo` |
 | `vn-ui` depends on `egui` but not `eframe` | A drawing crate can be exercised headlessly; a window cannot | Manifest |
 | `vn-shell` is the only crate that depends on `eframe` | One window, one event loop, one place where the frame is owned | Manifest |
 | No crate ships `unsafe` | The suite's safety claim | `unsafe_code = "forbid"` in every crate plus a textual audit |
@@ -67,13 +69,30 @@ a logger. It never depends on egui.
 
 ### 2.3 `vn-net` — the opt-in network half
 
-`http::Client` is a `GET` with a 10 s connect and 25 s global timeout, the **platform**
-certificate verifier (not a bundled root store), a status returned as data, and a byte cap
-enforced while reading. `cache::ResponseCache` is a TTL cache written through `JsonFile`.
+`http::Client` is a bounded `GET`/`POST` with a 10 s connect and 25 s global timeout, the
+**platform** certificate verifier (not a bundled root store), a status returned as data, a
+byte cap enforced while reading, and `get_to_writer` for a streamed body with progress and
+cancellation.
+
+Above it, four modules the applications already needed:
+
+- `github` — releases as data, with `asset_for(target)` returning the one asset that names
+  the target (and `None` when two do, because a guess installs the wrong program);
+- `ollama` — a typed client for the local model server: tags, version, chat, generate;
+- `connectivity` — DNS and TCP reported separately, because they fail separately and "no
+  internet" hides which one it is;
+- `cache::ResponseCache` — a TTL cache written through `JsonFile`.
 
 An application that must not open a socket does not depend on this crate. That is the
 whole design: a disabled optional dependency still appears in `Cargo.lock`, and the
 no-network audit reads the graph, so a feature flag would not survive it.
+
+### 2.3a `vn-sys` — the machine, read once
+
+`Facts` is one reading of the OS, architecture, hostname, cores, memory and uptime, plus
+the formatting a status line needs. `snapshot()` is the call that costs; `cached()` is the
+value for the places that only need "which machine is this". Kept out of `vn-platform` so
+that `sysinfo` is compiled only by an application that asks for it.
 
 ### 2.4 `vn-ui` — the kit
 
@@ -177,13 +196,14 @@ The promise is checkable rather than aspirational: `xtask audit` refuses `thread
 
 ## 6. Audits
 
-`cargo xtask audit` runs four checks, and `cargo xtask ci` runs them after the tests:
+`cargo xtask audit` runs five checks, and `cargo xtask ci` runs them after the tests:
 
 1. **unsafe** — no `unsafe ` in any crate or application source;
 2. **layers** — `vn-core`/`vn-ui` name no filesystem, process, socket or sleeping thread;
    `vn-shell` names no filesystem, process or socket (test modules are excluded);
 3. **network** — `cargo tree -p vn-core-demo` contains no HTTP/TLS crate;
-4. **text** — no mojibake in a source or document.
+4. **independence** — no core crate's `cargo tree` contains the reference application;
+5. **text** — no mojibake in a source or document.
 
 The workspace also sets `unsafe_code = "forbid"`, `missing_docs = "warn"`, and denies
 `unwrap_used`, `expect_used`, `panic`, `todo`, `dbg_macro` and `unimplemented` in library

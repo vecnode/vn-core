@@ -187,7 +187,16 @@ fn audit() -> ExitCode {
         }
     }
 
-    // 4. No mojibake in a source or document.
+    // 4. The core is independent: no foundation crate depends on the application.
+    match core_is_independent(&root) {
+        Ok(()) => println!("audit independence: every core crate stands alone"),
+        Err(message) => {
+            eprintln!("audit independence: {message}");
+            failed = true;
+        }
+    }
+
+    // 5. No mojibake in a source or document.
     match mojibake(&root) {
         Ok(()) => println!("audit text: no mojibake"),
         Err(hits) => {
@@ -442,6 +451,41 @@ fn graph_has_no_socket(root: &Path) -> Result<(), String> {
     } else {
         Err(format!("the application graph contains {}", found.join(", ")))
     }
+}
+
+/// Whether any foundation crate depends on the application.
+///
+/// The dependency law runs one way: the application implements the core, and the core does
+/// not know the application exists. `cargo tree` is the check that survives a manifest
+/// edit, a re-export or a path dependency added in a hurry.
+fn core_is_independent(root: &Path) -> Result<(), String> {
+    for crate_name in [
+        "vn-core",
+        "vn-platform",
+        "vn-net",
+        "vn-ui",
+        "vn-ui-test",
+        "vn-shell",
+        "vn-sys",
+    ] {
+        let output = Command::new(cargo())
+            .args(["tree", "-p", crate_name, "--edges", "normal", "--offline"])
+            .current_dir(root)
+            .output()
+            .map_err(|error| format!("could not run cargo tree for {crate_name}: {error}"))?;
+        if !output.status.success() {
+            return Err(format!("cargo tree failed for {crate_name}"));
+        }
+        let tree = String::from_utf8_lossy(&output.stdout);
+        if tree.lines().any(|line| {
+            line.split_whitespace()
+                .next()
+                .is_some_and(|package| package == "vn-core-demo")
+        }) {
+            return Err(format!("{crate_name} depends on the application"));
+        }
+    }
+    Ok(())
 }
 
 fn mojibake(root: &Path) -> Result<(), Vec<String>> {
