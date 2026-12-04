@@ -224,6 +224,15 @@ fn audit() -> ExitCode {
         }
     }
 
+    // 7. The vocabulary names no clock, thread, lock or hash map.
+    match vocabulary_side_effects(&root) {
+        None => println!("audit vocabulary: no clock, thread, lock or hash map"),
+        Some(found) => {
+            eprintln!("audit vocabulary: {found}");
+            failed = true;
+        }
+    }
+
     if failed {
         ExitCode::FAILURE
     } else {
@@ -432,6 +441,29 @@ fn shell_side_effects(root: &Path, crate_name: &str) -> Option<String> {
         };
         let production = production_part(&text);
         for needle in ["std::fs::", "std::process::", "std::net::"] {
+            if let Some(line) = first_code_line_with(production, needle) {
+                return Some(format!("{needle} at {}:{}", relative(&path, root), line));
+            }
+        }
+    }
+    None
+}
+
+/// A clock, thread, lock or hash map named by the vocabulary's sources, if any.
+///
+/// `vn-core` is the code a frame runs. A module there may not read the clock (a timestamp is
+/// a parameter), start a thread, take a lock, or produce output in the iteration order of a
+/// hash map. The class system behind these rules is `docs/UPSTREAM-CANDIDATES.md` §3.
+fn vocabulary_side_effects(root: &Path) -> Option<String> {
+    let folder = root.join("crates").join("vn-core").join("src");
+    let mut sources = Vec::new();
+    collect_rust(&folder, &mut sources);
+    for path in sources {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let production = production_part(&text);
+        for needle in ["std::time::", "std::thread", "std::sync", "HashMap", "HashSet"] {
             if let Some(line) = first_code_line_with(production, needle) {
                 return Some(format!("{needle} at {}:{}", relative(&path, root), line));
             }

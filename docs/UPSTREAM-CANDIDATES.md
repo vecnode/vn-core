@@ -1,410 +1,477 @@
-# Upstream candidates: what else the applications need
+# Upstream candidates, wave two: the real-time-safe core
 
-Answer to the review request: which downstream functionality is worth moving into the
-core as pure, safe Rust, with the two asked-about cases — **Docker** and **PDF** — worked
-out in detail. The two **do first** items in §4 are implemented — `vn-platform::walk`,
-`vn-platform::archive` and `vn-net::download`/`install_zip` — and §2 is complete: P1–P4 of
-`vn-pdf` shipped; the rest is still the design and the argument.
+The first wave of this document answered one question: which downstream functionality is
+worth moving into the core? That question is closed — the walker, the archive, download and
+install, `vn-pdf`, `vn-docker`, git, PATH detection, autostart, folder watching, elevation
+and battery all shipped between 0.1.1 and 0.1.4. The one item still open (a tray icon) is a
+desktop-session problem, not a module, and it is not part of this wave.
 
-The rule is unchanged: a module moves here when **two applications need it** and its
-interface can be stated without a domain type. Where only one application needs it today
-(Docker), that is said plainly and the case is made on its own merits.
+This document answers the second question, which is the harder one: **what should the core
+be?** Its answer is a collection of *real-time-safe* modules — the code a frame may run, not
+only the code it may call out to.
 
-## 1. The shortlist
+## 1. What changed
 
-| Candidate | Consumers today | Purity | Risk | Effort | Verdict |
-| --- | --- | --- | --- | --- | --- |
-| **Safe file walk** | finance (corpus), personal (library, downloads), ranger (clean preview) | pure `std` | low | 3 d | **shipped** — `vn-platform::walk` |
-| **Download + verify + unpack** | launcher (install), personal (downloads) | `vn-net` + `zip` | medium | 4–5 d | **shipped** — `vn-net::download`, `vn-net::install_zip`, `vn-platform::archive` |
-| **PDF text** | finance (receipts), personal (document preview/search) | `miniz_oxide` only | **high** | 10–15 d | **P1–P4 shipped** — `vn-pdf` |
-| **Docker client** | personal (today), any suite tool later | runs the CLI | medium | 4–6 d | **shipped** — `vn-docker` + `vn-platform::docker` |
-| **Archive unpack** | launcher, personal | `zip`/`tar` | medium | 3 d | **shipped** — `vn-platform::archive` |
-| **Git wrapper** | personal | runs `git` | low | 2–3 d | **shipped in 0.1.4** — `vn-platform::git` |
-| **Program detection (`PATH`)** | launcher, ranger (dependencies page) | pure `std` | low | 1–2 d | **shipped in 0.1.4** — `vn-platform::detect` |
-| **Autostart entries** | ranger, launcher | pure `std` | low | 3 d | **shipped in 0.1.4** — `vn-platform::autostart` |
-| **Tray** | ranger (working), personal (stub) | `tray-icon`/`ksni` | medium | 5–8 d | later — needs a desktop session |
-| **Watch a folder** | ranger | pure `std` (polling) | low | 2 d | **shipped in 0.1.4** — `vn-platform::watch` |
-| **Elevation / battery** | ranger | safe OS wrappers | medium | 2–3 d | **shipped in 0.1.4** — `vn-platform::elevation`, `::power` |
-| **SQLite (Zotero)** | personal | large parser or `rusqlite` | high | 15 d+ | **no** for now |
-| **MCP server** | personal | domain | medium | — | stays downstream |
+Wave one moved out what every application had rewritten. Almost all of it was *outside the
+frame*: a walker, an unpacker, a process runner, a Docker client. A window could replace
+every one of those modules and still be recognisably the same program.
 
-`vn-core` is untouched by all of this: every candidate is a new crate or a module in
-`vn-platform`/`vn-net`, and none adds a dependency to the vocabulary.
+What a window cannot replace is what it draws with. Every visible row of every frame calls
+something to cut a name, flatten a line, decide whether white ink is readable on a tile, or
+say "3 days ago". Today those calls land in four different implementations: two disagree
+about what a cut looks like, none folds a Portuguese accent, and one of them used bytes where
+it meant characters and carried a panic reachable by typing a hex colour. That is the
+material of wave two — small, total, bounded functions that the frame calls fifty times a
+frame.
 
-## 2. PDF — a real crate, P1–P4 shipped
+Three tests admit a module, and a candidate must pass all three:
 
-### What vn-finance has today
+1. **Two consumers**, and an interface that names no domain type. Unchanged from wave one.
+2. **Pure.** No file, no clock, no thread, no environment, no socket. `xtask audit` already
+   refuses those names in `vn-core`; this wave adds the clock, the thread and the hash map
+   (§3).
+3. **Real-time safe.** Placed in a class that states what it may allocate, what bounds its
+   work, and how that is proved (§3).
 
-`crates/core/src/pdf.rs` is 1,613 lines and does more than the survey first suggested:
+The first document ended with "the core provides safe traversal, parsing and execution; the
+products decide what is worth doing with them". This wave adds the other half: the core also
+provides *safe display*, and the products decide what is shown.
 
-- scans the object graph (`N 0 obj << … >> stream … endstream`) without an xref table;
-- inflates `FlateDecode` streams through **`miniz_oxide`** (pure Rust, no C);
-- decodes text through `/ToUnicode` CMaps (`bfchar`/`bfrange`) and falls back to cp1252;
-- walks the page tree and the content streams (`Tj`, `TJ`, `'`, `"`), producing
-  `PdfTextItem`s that `items_to_rows` turns into lines;
-- refuses an encrypted file with a sentence, and warns when `/ObjStm` is present;
-- returns `PdfText { pages, problems }` — it is allowed to be partial and say so.
+## 2. The closed wave
 
-It is a good parser. It is **not yet safe to make shared**:
+Everything below shipped before this document was written. The contract for each module is
+in [`MODULES.md`](MODULES.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md); the detail lives
+beside the code rather than here, so this page stays about what is next.
 
-1. **Unbounded inflate.** `miniz_oxide::inflate::decompress_to_vec_zlib` is called with no
-   limit. A PDF that expands to gigabytes is a decompression bomb; `miniz_oxide` offers
-   `decompress_to_vec_zlib_with_limit`, and the shared module must use it.
-2. **No total budget.** Object count, page count, page-tree depth (there is a depth cap of
-   64 in `read_value`, but not a global one) and extracted text size are unbounded.
-3. **No Object Streams.** Compressed object streams (`/ObjStm`) and cross-reference
-   streams are the normal layout of anything produced by a modern office suite; refusing
-   them means real invoices are only partially read.
-4. **cp1252 only** for fonts without a `ToUnicode` map; no `Differences` array, no
-   WinAnsi/MacRoman distinction.
-5. **No fuzzing or corpus of hostile files.** The tests cover real documents and a
-   truncated file, not an adversarial one.
+| Module | Crate | Since |
+| --- | --- | --- |
+| Safe file walk, zip unpack, staged install | `vn-platform::walk`, `::archive` | 0.1.1 |
+| Download, verify, install as one pipeline | `vn-net::download`, `::install` | 0.1.1 |
+| Bounded PDF text | `vn-pdf` | 0.1.2–0.1.4 |
+| Docker as data, and one executor | `vn-docker`, `vn-platform::docker` | 0.1.3 |
+| Git, PATH detection, autostart, folder watching | `vn-platform::git`, `::detect`, `::autostart`, `::watch` | 0.1.4 |
+| Elevation, battery | `vn-platform::elevation`, `::power` | 0.1.4 |
 
-Those five are exactly the work an upstream crate does once instead of four times.
+Two of those were argued at length in the first version of this page, and both arguments
+held. **`vn-pdf`** (P1–P4) closed a real defect: the finance parser inflated a stream with
+`decompress_to_vec_zlib`, which has no limit, so a few kilobytes of hostile PDF could ask for
+gigabytes — the crate inflates only through the bounded API and spends one document-wide
+budget. **`vn-docker`** shipped as a validated client rather than a manager, because a
+container name that can become an argv flag is the most security-sensitive string in the
+suite.
 
-### What shipped (P1–P4)
+The remaining item from wave one is the tray. It stays where it is: `tray-icon` and `ksni`
+need a real desktop session to verify, which makes it a `vn-platform` feature and not a
+`vn-core` module.
 
-`crates/vn-pdf` now holds a bounded reader with no I/O and no `unsafe`: the object graph,
-**object streams (`/ObjStm`) and cross-reference streams**, the page tree with inherited
-resources and media boxes, `FlateDecode` through `decompress_to_vec_zlib_with_limit`,
-`/ToUnicode` and cp1252, content operators into positioned runs, and `layout::rows`. Every
-budget is stated in `Limits` and spent while reading; a decompression bomb is
-`PdfError::LimitExceeded`, and a partial document carries a `Problem` per thing it could not
-use. `items_to_rows` is `vn_pdf::layout::rows`.
+## 3. What "real-time safe" means here
 
-P2 added the layout modern producers actually write: the `/ObjStm` table is parsed, the
-xref stream (or a classic trailer) is followed for `/Root`, `/Info` and `/Encrypt`, a
-`/Prev` chain is followed with a visited set, and an indirect `/Length` is resolved before
-the stream is decoded. A number defined twice is decided by the file position of its
-definition — an update wins — and the scan skips a stream's bytes so a `12 0 obj` inside
-uncompressed content cannot shadow a real object.
+The suite already makes one promise about the frame: nothing drawn on the UI thread blocks,
+and `xtask audit` enforces part of it (`ARCHITECTURE.md` §4). That promise is about what the
+frame *calls out to* — no file, no process, no socket. It says nothing about the code the
+frame *runs*, which is where a frame quietly loses a millisecond per row and nobody calls it
+a bug.
 
-P3 added the fonts: a one-byte font is read through its declared `/Encoding` — WinAnsi,
-MacRoman or Adobe Standard — and its `/Differences` array, where a glyph name (`eacute`,
-`Euro`, `uni20AC`) becomes the character it names. A code the array defines but the reader
-does not recognise is dropped rather than decoded as the base encoding's byte. Widths are
-not read: the reader keeps the start of each run, and rows do not need an advance.
+This wave states the second half. Every module is placed in one of three classes.
 
-P4 added the proof: 2,000 PRNG-mutated documents run in the gate from a synthesized corpus,
-each refused with a typed error or returned within its `Limits`, and a `cargo-fuzz` target in
-`crates/vn-pdf/fuzz` for a deeper run. The corpus is synthesized because a real invoice is
-somebody's data, and this repository does not take user data.
+| Class | Called | May allocate | Bounded by | How it is proved |
+| --- | --- | --- | --- | --- |
+| **F — frame** | per visible row, per frame | **no**; `Cow::Borrowed` whenever nothing changes | the one item | a test asserting `matches!(value, Cow::Borrowed(_))` — a borrowed value cannot have allocated |
+| **P — poll** | per tick or per scan | only into a buffer the caller passed | a `cap` argument | `Vec::capacity()` unchanged across pushes, and a hostile input ten times over the cap |
+| **A — action** | per user action | yes | a `cap` argument | a test at ten times the cap |
 
-### The crate: `vn-pdf` (P1–P4 shipped)
+A class is a promise about the *worst* input, not the common one. "No allocation" in class F
+means a caller may run it inside a paint pass without a heap in the loop; it does not mean the
+function refuses to allocate when a string genuinely has to be cut — it means a cut returns
+`Cow::Owned` and the borrowed fast path is the one that gets tested.
 
-Pure Rust, no I/O, no `unsafe`, one dependency (`miniz_oxide`, MIT / Zlib / Apache-2.0).
-Nothing about tax, receipts or Portuguese: it reads a PDF and returns pages of positioned
-text; the caller decides what the text means.
+Beyond its class, every module in `vn-core` keeps five rules, each one checkable rather than
+aspirational:
+
+1. **No clock.** `std::time::{Instant, SystemTime}` is refused. A timestamp is a parameter,
+   which is what makes `describe_age(now, then)` testable and what keeps a golden test from
+   turning into a flaky one.
+2. **No thread, no lock.** `std::thread` and `std::sync` are refused. Nothing in the
+   vocabulary is shared between threads, so there is nothing to lock.
+3. **No hidden order.** `HashMap` and `HashSet` are refused in anything that produces output.
+   Order comes from `Ord`, which is also what makes two runs over one tree produce the same
+   report.
+4. **No panic.** `unwrap`, `expect` and `panic` are already denied; the rule extends to
+   indexing: a slice of untrusted text is bounded before it is indexed, or it is not sliced.
+5. **No dependency.** The tables a module needs — diacritics, combining marks, the bidi
+   control set — are written out. A dependency in `vn-core` is inherited by every
+   application, including the two that promise no network.
+
+The seventh check `xtask audit` now runs enforces rules 1–3, so a module that reaches for
+the clock fails the gate rather than the review.
+
+## 4. The shortlist
+
+| # | Module | What it is | What exists downstream today | Consumers | Class | Effort |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `vn_core::text` | elide, one line, display-safe, shorten path | **three** truncation rules — launcher adds `…`, finance cuts silently, ranger carries a flag; no bidi treatment anywhere | 4 | F | 2 d |
+| 2 | `vn_core::search` | case and diacritic folding, match ranges | 4 hand-written `trim().to_lowercase().contains()` chains; **none folds accents** | 4 | F | 3 d |
+| 3 | `vn_core::color` | sRGB value, luminance, WCAG contrast, ink, mix | `vn-launcher/core/color.rs` (190 lines, with a regression test for a panic reachable by typing); 4 `theme.rs` copies of the same arithmetic | 4 + `vn-ui` | F | 1.5 d |
+| 4 | `vn_core::time` (age, duration) | `Age` and `Elapsed` as `Display` | `describe_age` duplicated in ranger and personal; ad-hoc `age / 86_400` day counts elsewhere | 3 | F | 1 d |
+| 5 | `vn_core::window` | fixed-capacity history, EMA, rate | ranger `Timeline` (VecDeque, cap 500); personal `OutputState` (cap 5 000) | 3 | P | 2 d |
+| 6 | `vn_core::diff` | keyed, ordered, capped set diff | ranger `diff.rs` (identity is pid **and** start time); finance `rollover` | 3 | P | 2.5 d |
+| 7 | `vn_core::csv` | RFC 4180 writer, formula neutralisation, bounded parser | ranger `timeline::quote` quotes `, " \n \r` only — a cell starting `=` is exported verbatim | 2–3 | A | 2.5 d |
+
+Roughly **two weeks** of focused work, split into four releases. The order in §8 is by
+value density, not by size: the three cheapest modules are the three with four consumers.
+
+## 5. The modules
+
+### 5.1 `vn_core::text` — the string the frame draws
+
+**Shipped on `dev`.** `elide`, `elide_middle`, `one_line`, `safe`, `shorten_path`, five
+functions and no type.
+
+#### What exists today
+
+- `vn-launcher/crates/core/src/release.rs` cuts a long release name and appends `…`.
+- `vn-finance/crates/core/src/receipt.rs` cuts a description at 300 characters and appends
+  nothing, so a person cannot tell a short field from a clipped one.
+- `vn-ranger/crates/core/src/model.rs` carries a `truncated` flag beside the value, because a
+  reader needs to know what the scanner did not read.
+- No crate in the suite removes U+202E, a zero-width character or a control byte before a path
+  or a finding reaches the screen.
+
+The launcher's own colour parser is the cautionary tale for this module. `Color::parse`
+sliced `#€€` by byte and panicked, and it now carries a regression test naming the exact
+inputs that used to reach it: a value from a catalog file a person edits by hand. Every
+display helper that writes `&text[..n]` is one keystroke from the same bug.
+
+#### The shape
 
 ```rust
-pub struct Limits {
-    pub max_file_bytes: usize,      // 64 MiB
-    pub max_objects: usize,         // 100_000
-    pub max_values: usize,          // 1_000_000 values inside objects
-    pub max_page_depth: usize,      // 32
-    pub max_pages: usize,           // 2_000
-    pub max_inflate_bytes: usize,   // 256 MiB across the document
-    pub max_text_bytes: usize,      // 16 MiB
-}
-
-pub struct Document {
-    pub pages: Vec<Page>,
-    pub metadata: Metadata,         // title, author, producer
-    pub problems: Vec<Problem>,     // what could not be used
-}
-
-pub struct Page {
-    pub number: u32,                // one-based
-    pub width: f32,
-    pub height: f32,
-    pub text: String,               // rows joined with '\n'
-    pub items: Vec<TextItem>,       // x, y, size, font, text
-}
-
-pub enum PdfError {
-    NotPdf,
-    Encrypted,
-    Malformed { detail: String },
-    LimitExceeded { what: &'static str, limit: usize },
-}
-
-pub fn load(bytes: &[u8], limits: &Limits) -> Result<Document, PdfError>;
-pub fn extract_text(bytes: &[u8]) -> Result<Document, PdfError>; // defaults
-pub fn looks_like_pdf(bytes: &[u8]) -> bool;
+pub fn elide(text: &str, max_chars: usize) -> Cow<'_, str>;          // cut, "…" at the end
+pub fn elide_middle(text: &str, max_chars: usize) -> Cow<'_, str>;   // cut, keeping the file name
+pub fn one_line(text: &str) -> Cow<'_, str>;                         // a table cell, never two lines
+pub fn safe(text: &str) -> Cow<'_, str>;                             // no bidi, no zero width, no control
+pub fn shorten_path(path: &str, home: &str) -> Cow<'_, str>;         // home is a parameter, not a call
 ```
 
-`UnsupportedFilter` was in the sketch and is not in the API: a filter the reader does not
-decode is one stream's problem (`Problem::UnsupportedFilter`), and the rest of the document
-is still readable. An error is reserved for "there is no document" and for a budget that
-protects the process.
+Four rules the implementation keeps, and a test for each:
 
-### Phases, each shippable
+1. **A cut is a character boundary.** Counting is by `char`, never by byte.
+2. **A cut does not leave a mark behind.** A trailing zero-width joiner is dropped, and a
+   middle cut never starts on a combining mark — otherwise the ellipsis wears the accent.
+3. **The common case does not allocate.** A string that already fits is returned borrowed,
+   and that is the class-F proof.
+4. **`safe` removes what lies, and `one_line` removes structure.** The two are separate
+   functions because a receipt keeps its newlines and a table cell does not; a row draws
+   `one_line(safe(value))` and both fast paths borrow.
 
-| Phase | Work | Value | Days |
+`shorten_path` is a text function, not a filesystem one: it takes the home directory as an
+argument and compares the prefix exactly, refusing `C:\Users\bob2` as a child of
+`C:\Users\bob` by checking the separator. A caller on a case-insensitive volume passes the
+spelling the volume itself reports.
+
+#### What it does not do
+
+No grapheme clusters — there is no dependency to segment them, so the combining-mark table
+covers the marks a Latin-script application meets and a script outside it degrades to "an
+accent may be separated", never to a panic. No width measurement: how wide a character draws
+is the toolkit's question, and `vn-ui` already asks egui.
+
+### 5.2 `vn_core::search` — finding a Portuguese word
+
+#### What exists today
+
+Four applications filter a list by a query, and every one of them does the same three things:
+trim, `to_lowercase`, `contains`.
+
+- `vn-launcher/crates/ui/src/views/mod.rs::filtered` — name, id, tagline and repo slug;
+- `vn-personal/crates/ui/src/pages/apps.rs` — title, author and tags of the library;
+- `vn-ranger/crates/ui/src/views.rs` — findings, by rule, subject and evidence;
+- `vn-finance` — pack and receipt search, with the same shape.
+
+None of them folds a diacritic. In a Portuguese suite that is a defect a person meets on the
+first day: typing `acao` finds nothing, and `ação` finds nothing if the document was stored
+with a different composition. It is also the one place where the core can be *better* than
+the four implementations rather than merely equal.
+
+#### The shape
+
+```rust
+pub struct Query { /* folded once per keystroke, capped at 64 bytes */ }
+pub struct Hit { pub at: Range<usize>, pub whole_word: bool }   // range in the ORIGINAL string
+
+impl Query {
+    pub fn new(raw: &str) -> Self;
+    pub fn is_empty(&self) -> bool;
+}
+
+pub fn find(haystack: &str, query: &Query) -> Option<Hit>;
+pub fn fold(raw: &str) -> Cow<'_, str>;
+```
+
+`fold` lowercases and strips the accent, and it is **for matching only**. `vn-finance` already
+tests that "an accent stripped is a different sentence", and that stays true: a quotation, a
+stored value and a receipt keep their bytes. Only the comparison is folded.
+
+The returned range points into the original string, so a caller can highlight the match
+without translating indices back — which is the part every hand-written filter gets wrong
+when it lowercases first and slices the original after.
+
+#### The contract
+
+Class F. The ASCII path borrows (`Cow::Borrowed`) and matches with
+`eq_ignore_ascii_case`; the folding table is a `match` over the Latin letters the suite meets
+(`á à â ã ä å`, `ç`, `é è ê ë`, `í ì î ï`, `ñ`, `ó ò ô õ ö`, `ú ù û ü`, `ý ÿ`), written out
+because `unicode-normalization` is a dependency the whole suite would inherit. `Query` is
+built once per keystroke, not once per row.
+
+Effort: 3 days, most of it the table and its tests.
+
+### 5.3 `vn_core::color` — the colour that decides its own ink
+
+#### What exists today
+
+`vn-launcher/crates/core/src/color.rs` is 190 lines that parse `#rrggbb`, expand `#rgb`,
+compute relative luminance, pick black or white ink, and mix two colours. It is careful and
+tested — including the multi-byte panic above.
+
+The other three applications do not have that file. Each has a `theme.rs` with its own
+`luminance` and `contrast` functions, its own threshold, and its own idea of what "readable"
+means; the four copies differ in the fourth decimal and in one comparison operator. A
+palette test in one application therefore proves nothing about the same palette in another.
+
+#### The shape
+
+```rust
+pub struct Rgb { pub r: u8, pub g: u8, pub b: u8 }
+
+impl Rgb {
+    pub fn parse(text: &str) -> Option<Self>;       // "#rrggbb", "#rgb", with or without '#'
+    pub fn luminance(self) -> f32;                  // ITU-R BT.709, 0.0..=1.0
+    pub fn contrast(self, other: Self) -> f32;      // WCAG 2.x, 1.0..=21.0
+    pub fn ink(self) -> Self;                       // black or white, whichever wins
+    pub fn mix(self, other: Self, t: f32) -> Self;  // t is clamped
+}
+
+impl fmt::Display for Rgb;                          // "#rrggbb", written without allocating
+```
+
+Class F, and trivially so: `Rgb` is `Copy` and every function is arithmetic on three bytes.
+The conversion to `egui::Color32` lives in `vn-ui`, because `vn-core` may not name egui — the
+toolkit keeps its WCAG tests and gains the core's arithmetic instead of maintaining a second
+one.
+
+#### Why it is more than a tidying
+
+The `ink()` decision is a contrast guarantee, and a guarantee stated four times is a
+guarantee that will disagree with itself. With this module the assertion becomes one test the
+suite can make about any brand: for every tile colour, `contrast(ink)` is at least 4.5. That
+is a claim a reader can check, and it is the kind of claim this repository exists to make.
+
+Effort: 1.5 days.
+
+### 5.4 `vn_core::time` — age and elapsed, as `Display`
+
+#### What exists today
+
+`describe_age` exists twice, in `vn-ranger/crates/core/src/time.rs` and
+`vn-personal/crates/core/src/time.rs`, and the two produce the same English strings by
+coincidence rather than by construction. Elsewhere the arithmetic is inlined: a rule in
+`vn-ranger/crates/core/src/rules.rs` builds "Started: 3 day(s) ago" by hand, and the
+finance agenda counts days with its own helper.
+
+`vn_core::time` already has the civil arithmetic and the ISO formatting; it has no human
+description, which is why every application wrote one.
+
+#### The shape
+
+```rust
+pub struct Age { /* seconds, plus the future case */ }
+pub struct Elapsed { /* seconds */ }
+
+impl Age {
+    pub fn between(now_unix: i64, then_unix: i64) -> Self;
+}
+impl fmt::Display for Age;       // "just now", "3 days ago", "in 2 hours"
+impl fmt::Display for Elapsed;   // "1h 30m", "00:04", "2d 6h"
+```
+
+Two types and not two functions returning `String`, for the class-F reason: a `Display` value
+writes into the caller's buffer, and a table that draws forty ages a frame allocates nothing.
+The age is signed, so a due date in the future reads "in 2 hours" rather than "just now" —
+which is the one case the two existing copies get wrong.
+
+Class F. No clock: `between` takes both timestamps.
+
+Effort: 1 day.
+
+### 5.5 `vn_core::window` — the bounded history
+
+#### What exists today
+
+`vn-ranger/crates/core/src/timeline.rs` keeps the last 500 events in a `VecDeque` with a
+capacity field it enforces by hand. `vn-personal/crates/ui/src/world.rs` keeps a log with
+`CAP = 5_000` and a `visible()` that allocates a `Vec<&LogEntry>` on every frame — a class-F
+violation in the module that draws the log pane. Finance and the launcher each hold a small
+history for a figure on a page.
+
+Four bounded queues, four eviction rules, and one of them allocates per frame.
+
+#### The shape
+
+```rust
+pub struct Window<T, const N: usize> { /* a fixed array and a cursor; no heap at all */ }
+
+impl<T: Copy> Window<T, N> {
+    pub fn push(&mut self, sample: T) -> Option<T>;   // returns what it evicted
+    pub fn len(&self) -> usize;
+    pub fn is_empty(&self) -> bool;
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T>;
+    pub fn mean(&self) -> Option<f64>;
+    pub fn max(&self) -> Option<T>;
+}
+
+pub struct Ema { /* alpha, one value */ }
+impl Ema {
+    pub fn new(alpha: f32) -> Self;
+    pub fn update(&mut self, sample: f32) -> f32;
+}
+```
+
+Class P, and the strongest case in the wave for what that class means: a sampler pushes once
+per tick and the answer is O(1) with no allocation ever, not merely on the fast path. The
+proof is structural — `const N` means there is no capacity to grow — and the test asserts it
+by construction.
+
+`iter` returns a borrowed iterator rather than a `Vec` on purpose: the personal log pane's
+`visible()` is exactly the allocation this module removes.
+
+Effort: 2 days.
+
+### 5.6 `vn_core::diff` — what changed between two observations
+
+#### What exists today
+
+`vn-ranger/crates/core/src/diff.rs` compares two process snapshots and gets the hard part
+right: a process is identified by its pid **and** its start time, because the operating system
+reuses a pid. A reused pid with a different start time is a new process, not a changed one.
+
+`vn-finance/crates/store/src/rollover.rs` compares two sets of rules with its own loop, a
+different definition of "changed", and no cap. The launcher compares an installed set against
+a catalogue, and personal compares container and model lists — three more shapes of the same
+question, each with its own answer to "what does changed mean".
+
+#### The shape
+
+```rust
+pub enum Change<K> { Added(K), Removed(K), Changed(K) }
+
+pub struct DiffReport { pub truncated: bool }
+
+pub fn diff_by<T, K: Ord>(
+    before: &[T],
+    after: &[T],
+    key: impl Fn(&T) -> K,
+    same: impl Fn(&T, &T) -> bool,
+    cap: usize,
+    out: &mut Vec<Change<K>>,
+) -> DiffReport;
+```
+
+The caller supplies identity (`key`) and equality (`same`), which is the whole of the domain
+question and none of the algorithm. Output is ordered by key, so two runs over one machine
+produce the same report; there is no `HashMap` anywhere, which is rule 3 of §3 and the reason
+a diff can be compared in a test at all.
+
+Class P: the output goes into the caller's `Vec`, so a poll reuses its buffer, and `cap`
+stops a machine with 10 000 new processes from building 10 000 rows for a panel that shows
+twelve.
+
+Effort: 2.5 days, most of it the ordering and cap tests.
+
+### 5.7 `vn_core::csv` — the file a person opens somewhere else
+
+#### What exists today
+
+`vn-ranger/crates/core/src/timeline.rs` writes a CSV by hand: a header constant, a `quote`
+that adds quotes around a field containing `,`, `"`, `\n` or `\r`, and a `join(",")`. It is
+correct RFC 4180 and it is still exploitable, because quoting is not the threat model a
+spreadsheet has.
+
+A cell whose text begins `=`, `+`, `-` or `@` is a **formula** when Excel or LibreOffice
+opens the file. `=cmd|' /C calc'!A0` is the classic demonstration; the export path here is a
+scan result whose subject is a file name, and a file name is a string an attacker chooses.
+The history of CSV injection is a history of exports that were textually correct.
+
+#### The shape
+
+```rust
+pub enum Formula { Neutralise, Refuse }
+pub struct Policy { pub formula: Formula, pub max_rows: usize, pub max_bytes: usize }
+
+pub fn write_row(out: &mut String, cells: &[&str], policy: Formula);
+pub fn parse<'a>(text: &'a str, policy: &Policy) -> Result<Rows<'a>, CsvError>;
+```
+
+`Neutralise` prefixes a leading `'` to a cell that would be read as a formula, which is what
+Excel and LibreOffice both treat as literal text; `Refuse` is for a caller that would rather
+drop the row and say so. The policy is a **parameter**, because a default nobody chose is the
+defect this module exists to remove, and the chosen default is `Neutralise`: a visible
+apostrophe is better than a silently missing row.
+
+`parse` is bounded and borrowed: it returns rows of `&str` slices into the input, handles a
+quoted field containing a comma or a newline, and refuses a file larger than `max_bytes` or
+with more than `max_rows` rows before it allocates anything proportional to the claim.
+
+Class A. Effort: 2.5 days.
+
+## 6. Considered and refused
+
+| Candidate | Why not |
+| --- | --- |
+| `vn_core::money` — integer cents, basis points, pt-PT formatting | One consumer, and the formatting is `Intl.NumberFormat('pt-PT')` byte for byte: locale and tax law, not a primitive. The finance crate keeps it, with its golden fixtures. |
+| Table and column layout | `egui_extras` is already a dependency in three applications, and how wide a column is belongs to `vn-ui`. The data half of a table is module 2 (fold) and a stable order. |
+| A pure `path` module | There is no naive `starts_with` on paths anywhere in the four trees — the discipline already exists. The display half is `text::shorten_path` and `text::elide_middle`. |
+| `tray` | Unchanged from wave one: a session problem in `vn-platform`, verified by running a desktop, not by a unit test. |
+| An `ids` module — validated container names, slugs, asset names | `vn-docker` already owns the one place where an identifier becomes an argument, and it is the only place that needs it. |
+
+## 7. What stays downstream
+
+Unchanged, and worth restating because this wave touches drawing: the tax rules, the receipt
+interpretations, the obligation engine; the ranger's rules, findings, quarantine policy and
+collectors; the personal assistant's app plans, script allow-list and library policy; the
+launcher's catalogue and manifest semantics; every page, every screen, every string.
+
+A module in this wave returns *text, a colour, a range or a list of changes*. What those
+mean, in which language they are shown, and in what order a person should read them is the
+product's decision, made one layer up.
+
+## 8. Order and milestones
+
+| Milestone | Contents | Why this order | State |
 | --- | --- | --- | --- |
-| **P1 — harden** | Port the existing parser behind `Limits`; bounded inflate; object/page/text budgets; typed errors; keep `items_to_rows` as `layout::rows`. **Done** — `crates/vn-pdf`, 47 tests. | A safe parser equal to today's, for every application. | 4–5 |
-| **P2 — modern layouts** | `/ObjStm` and `/XRef` streams; `/Prev` chains; indirect `/Length`. **Done** — object streams, xref streams, `/Prev` and indirect lengths, with seven fixtures. | Reads what office suites actually emit. | 3–4 |
-| **P3 — fonts** | `Differences`, WinAnsi/MacRoman/Standard encodings; widths and a CMap cache were not needed for text. **Done** — base tables, glyph names, `uniXXXX`/`uXXXX`, eight fixtures. | Text that is not mojibake. | 3 |
-| **P4 — proof** | A deterministic mutation harness in the gate, a `cargo-fuzz` target, and a limit-respecting property check. **Done** — 2,000 mutations per gate run; the corpus is synthesized because no real document may be committed. | The reason to trust it. | 3–4 |
+| **N1 — the string** | `text` | four consumers, two days, and the module the other three build on | **shipped on `dev`** |
+| **N2 — finding it** | `search`, `color` | a Portuguese filter and a readable tile are the two things a person sees on every page | next |
+| **N3 — watching it** | `time`, `window` | the two bounded histories and the two human descriptions; both are small and both are class F/P | next |
+| **N4 — handing it over** | `diff`, `csv` | the two modules that produce a file somebody else opens, and the one that needs its policy argued | last |
 
-Roughly **two to three focused weeks** for P1–P3, one more for P4 — and all four have
-shipped. P1 alone made the existing code safe and shareable in a week: the old parser
-inflated with no limit, which is the defect the crate closed first.
+Each milestone keeps the gate green, adds its own tests, a `MODULES.md` row and a
+`CHANGELOG.md` entry. None of them adds a dependency.
 
-### What it will not do, and should not
+## 9. Decisions
 
-- **Not a renderer.** No rasterisation, no forms, no annotations, no signatures, no
-  embedded files, no JavaScript. Those are a different program (and a much larger one).
-- **No password-protected PDFs in v1.** Refusing with a typed `Encrypted` is honest and
-  costs nothing; RC4/AES support would add a crypto dependency and an attack surface for a
-  document a person can unlock in the program that produced it.
-- **No tax intelligence.** Which line is the VAT is `vn-finance`'s decision and stays
-  there; the crate returns text and positions.
+Taken for this wave:
 
-### Why it is worth it beyond vn-finance
-
-vn-personal has a document library: a text preview and a full-text search over the
-documents it stores is the same crate, and it is the difference between a file manager and
-a document manager. That is the second consumer the rule asks for.
-
-## 3. Docker — shipped as a *client*, not a manager
-
-### What vn-personal has today
-
-- `crates/core/src/docker.rs`: argv builders (`ps`, `logs`, `stop`, `start`, `rm`,
-  `rmi`, `system prune`) and a total `parse_ps_line` over `docker ps --format json`;
-- `crates/host/src/docker.rs`: runs those through the shared runner, maps a permission
-  error to a hint, and can stop/remove **every** container on the machine;
-- `crates/core/src/apps.rs`: the run flags that make an app container reasonable —
-  `--cap-drop ALL`, `--security-opt no-new-privileges`, `--pids-limit`, and published
-  ports bound to `127.0.0.1` only.
-
-The argv-as-data discipline is already right. What is missing upstream is the shared
-version: validated identifiers, timeouts, output caps, and a surface that cannot express
-the dangerous operations by accident.
-
-### The split
-
-```
-vn-docker        pure: identifiers, argv, models, parsers          (no I/O)
-vn-platform::docker   executes a vn-docker Command through runner  (no shell)
-```
-
-`vn-docker` has no dependencies and is testable with a string. `vn-platform::docker` is
-the executor, and it is the only part that needs a machine.
-
-### The operations it offers — and the ones it does not
-
-| Safe by default | Needs an explicit variant the caller must write | Deliberately absent |
-| --- | --- | --- |
-| `ps`, `inspect`, `logs`, `stats` (one-shot), `version`, `info` | `stop`, `restart`, `start`, `remove_container`, `remove_image` | `system prune`, `docker run` with arbitrary flags, `exec`, `cp`, `volume rm`, `network rm` |
-| reading state | changing one named object | anything bulk, anything privileged |
-
-A bulk operation is a loop the caller writes over the objects it listed: the module never
-offers "stop everything", because that is a product decision with a confirmation in front
-of it, not a primitive.
-
-### Security design
-
-1. **No shell, ever.** Every call is an argument vector (`Command::new("docker").args(...)`),
-   so a container name cannot become a second command.
-2. **Identifiers are validated.** A `ContainerId` is either 12–64 hex characters or a name
-   matching `[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}` — no slashes, no spaces, no leading `-`,
-   which also stops an argument from being read as a flag.
-3. **Every call has a timeout and an output cap** (for example 15 s and 1 MiB; `logs` is
-   line-capped separately), and cancellation is checked between lines.
-4. **No elevation.** A permission error becomes a sentence ("your account is not in the
-   `docker` group"), never a retry with `sudo`.
-5. **No daemon socket, no TLS, no credential.** The module runs the CLI the person already
-   has; it does not speak the Engine API, does not read `/var/run/docker.sock` itself, and
-   stores nothing.
-6. **The container's own policy is not the module's.** `--cap-drop`, `--pids-limit` and
-   `127.0.0.1` publishing belong to the application that plans the container
-   (`vn-personal`'s `AppPlan`), because they depend on what the container is for. The
-   module supplies the argv types; the product supplies the policy.
-7. **The honest limit:** on Linux, access to Docker is root-equivalent — a member of the
-   `docker` group can mount the host filesystem into a container. No client library can
-   make that safe. `SECURITY.md` should say so in those words, and an application that
-   offers Docker should say it in its own.
-
-### API sketch
-
-```rust
-pub struct ContainerId(String);                 // validated on construction
-pub struct Container { pub id, name, image, state: State, status, ports: Vec<Port> }
-pub enum State { Running, Exited(i32), Created, Paused, Restarting, Dead, Unknown }
-
-pub enum Command {
-    Ps { all: bool },
-    Inspect(ContainerId),
-    Logs { id: ContainerId, lines: u16 },
-    Start(ContainerId),
-    Stop { id: ContainerId, timeout_seconds: u8 },
-    Restart(ContainerId),
-    RemoveContainer(ContainerId),
-    RemoveImage(ImageId),
-}
-
-impl Command { pub fn argv(&self) -> Vec<String>; }
-
-pub fn parse_ps(json_lines: &str) -> Result<Vec<Container>, DockerError>;
-pub fn parse_inspect(json: &str) -> Result<Container, DockerError>;
-```
-
-Tests: argv snapshots (an identifier can never become a flag), parser fixtures from
-`docker ps --format json`, a fake `docker` executable on `PATH` for the executor (a short
-script that echoes its argv), and a refusal test for `"../../etc"`, `"-v"`, `"a b"`.
-
-**Effort:** 4–6 days including the parser, the executor and the fake-binary tests.
-
-### What shipped (M6)
-
-`crates/vn-docker` is the safe vocabulary and `vn-platform::docker` is the executor. The
-identifiers are validated once (`ContainerId`, `ImageId`), every allowed operation is one
-`Command` with an `argv()`, and the surface is closed: `ps`, `inspect`, `logs`, `stats`,
-`version`, `info`, `start`, `stop`, `restart`, `rm`, `rmi` — no `run`, `exec`, `cp`,
-`system prune`, volume or network operation. The parsers read `docker ps --format json` and
-`docker inspect` into `Container { id, name, image, state, status, ports }`; a missing field
-is a default or a typed error.
-
-The executor runs the argv through `runner::capture_with`, which reads the pipes on their
-own threads, charges every read to a cap, and kills a child that outlives its deadline. A
-permission error becomes `DockerError::Denied` — a sentence, not an elevation. Tests cover
-argv snapshots, identifier refusals, both parsers, an exited container, a missing program,
-a permission refusal, a timeout and an output flood; the script-based ones run on the Unix
-CI job.
-
-**Consumer note:** today it is vn-personal only. It is still worth it because the Docker
-code is the most security-sensitive plumbing in that application, and one reviewed client
-is better than a growing one-off — but it is honestly a one-consumer module.
-
-## 4. Files and downloads — the highest-value pair, shipped
-
-### 4.1 Safe walk (`vn-platform::walk`)
-
-Every application walks a folder and every one does it differently. The shared walker, as
-built:
-
-```rust
-pub struct WalkOptions {
-    pub max_depth: u8,              // 8
-    pub max_entries: usize,         // 100_000
-    pub follow_symlinks: bool,      // false
-    pub include_hidden: bool,       // true
-    pub exclude: Vec<String>,       // .git, node_modules, target
-}
-pub enum Visit { Continue, Stop }
-pub fn walk(root: &Path, &WalkOptions, cancel: &AtomicBool,
-            visit: &mut dyn FnMut(Entry) -> Visit) -> WalkReport;
-```
-
-`WalkReport` carries the counts, the bytes, every `Skip` with its reason, and the three
-ways a walk can end early (`truncated`, `cancelled`, `stopped`). Entries are visited
-depth-first in name order, so two runs over one tree produce the same report.
-
-It records a symlink and does not follow it; with `follow_symlinks` it follows only a
-target that stays inside the root, and a visited set turns a loop into a skip. It never
-yields a device, fifo or socket, and a permission error is a recorded skip with the
-operating system's own sentence rather than a failed walk. Hidden means a dot name, and on
-Windows also the hidden attribute.
-
-Consumers: finance (corpus, rule packs), personal (library, downloads), ranger (clean
-preview already does this by hand with `MAX_DEPTH = 8` and a symlink refusal). The
-reference application walks its own data folder on the Tasks page, on a job thread, with
-the job's cancel flag.
-
-### 4.2 Download, verify, unpack
-
-vn-launcher's own `PLAN.md` lists downloading, verifying, unpacking and installing as
-deliberately deferred — the primitives did not exist there yet, which was the right moment
-to put them in the core rather than write them twice. As built:
-
-```rust
-// vn-net
-let request = Request::new(url, &destination)
-    .expecting_sha256(&digest)
-    .capped_at(512 * 1024 * 1024);
-let downloaded: Downloaded = download(&client, &request, &cancel, |written, total| { /* … */ })?;
-// writes a unique .part beside the destination, hashes while writing, verifies, renames,
-// and syncs the folder; a failure removes the part and leaves the destination alone
-
-// vn-net::install — the same pipeline ending in an unpack
-let unpacked: Unpacked = install_zip(&client, &request, &ArchiveLimits::default(), &cancel, progress)?;
-
-// vn-platform::archive
-let unpacked = unpack_zip(&archive, &destination, &ArchiveLimits::default(), &cancel)?;
-```
-
-`unpack_zip` refuses: absolute paths, drive letters, `..` components, a backslash escape,
-control characters, the characters a Windows file name cannot carry, device names (`CON`,
-`NUL`, `COM1`…), names ending in a dot or a space, symlinks, devices, duplicate entries,
-case-insensitive collisions (a Windows problem a Linux test must still model), an
-unsupported compression method, more than N entries, more than N bytes in one entry or in
-total, and a compression ratio above a limit. The budgets are enforced against the bytes
-that actually arrive, not the header's claim. It unpacks into a staging folder beside the
-destination and renames it into place, so a failure leaves neither a half-installed tree
-nor a staging folder.
-
-The one thing a zip cannot express is a hard link: two names for one inode look like two
-ordinary files, and are extracted as two ordinary files.
-
-**Delivered:** walk, download, verify and unpack, with 41 unit tests — including a loopback
-HTTP server for the download and install paths, and hostile archive fixtures built with the
-same crate the reader uses.
-
-
-## 5. Smaller candidates: shipped or later
-
-| Module | What it is | State |
-| --- | --- | --- |
-| `vn-platform::git` | `status` (porcelain), `pull`, `clone` as argv; no credentials in argv; root must contain `.git` | **shipped in 0.1.4** |
-| `vn-platform::detect` | absolute candidates for a program on `PATH`, honouring `PATHEXT`, absolute entries only | **shipped in 0.1.4** |
-| `vn-platform::autostart` | plist/`.desktop`/Startup `.cmd` built with no I/O, then one idempotent writer | **shipped in 0.1.4** — a `.cmd` in the Startup folder instead of the registry, so no FFI and no COM |
-| `vn-platform::watch` | a snapshot and diff over one root, feeding the existing `vn_core::debounce` | **shipped in 0.1.4** — polling rather than `notify`: latency is the caller's interval, stated |
-| `vn-platform::tray` | one menu model, one event queue, `poll()`; `tray-icon` + `ksni` | later — a platform matrix, and it needs a real desktop session to verify |
-| `vn-platform::elevation`, `::power` | is-elevated / on-battery, from the OS's own facts | **shipped in 0.1.4** — procfs, `id -u` and `whoami` SIDs; sysfs, `pmset` and a literal CIM query, behind a short cache |
-| **SQLite for Zotero** | a reader for the Zotero database | **no** — a database engine is not a primitive; the app owns that risk |
-| **MCP server** | the tool table and transport | stays downstream — a product protocol, not a foundation |
-
-## 6. What must stay downstream
-
-Tax rules, receipt interpretation, the obligation engine; the ranger's rules, findings,
-quarantine policy and collectors; the personal assistant's Docker app plans, script
-allow-list and library policy; the launcher's catalogue and manifest semantics; every page
-and every string. The core provides *safe traversal, parsing and execution*; the products
-decide what is worth doing with them.
-
-## 7. Recommended order
-
-| Milestone | Contents | Why this order |
-| --- | --- | --- |
-| **M4 — files** | `walk`, `download`, `verify`, `unpack_zip` — **done** | unblocks the launcher's install path and removes three hand-written walkers; low risk |
-| **M5 — documents** | `vn-pdf` P1–P4 (**done**) | the largest reuse, and the current code had a real decompression-bomb defect to close |
-| **M6 — tools** | `vn-docker` (pure) + `vn-platform::docker` executor — **done** | explicitly wanted; one consumer, but the security posture is best centralised |
-| **M7 — desktop** | `autostart`, `detect`, `watch`, `elevation`, `power` — **done in 0.1.4**; `tray` still ahead | the last pieces the downstream ports need; each is small and platform-shaped |
-
-Each milestone keeps the gate green, adds its own tests and a `docs/MODULES.md` row.
-
-## 8. Decisions taken, and still open
-
-Taken while building M4:
-
-- **Archive formats** — `zip` only, for now. It is the format the suite's own releases are,
-  and the unpack is the security-sensitive half; a second format is a second refusal list.
-  `tar.gz` waits until an application actually ships one.
-- **Symlinks** — refused by the unpack, never created. The walk records one and follows it
-  only with `follow_symlinks`, only inside the root, and only once.
-- **A download without a digest** — allowed by the type, because a caller may be fetching
-  something whose digest it will check itself; `install_zip` is where a digest belongs, and
-  the launcher's manifest has one.
+1. **Class F means "no allocation on the common path", not "never allocates".** A `Cow` that
+   borrows when the value already fits is provable with a test; refusing to allocate when a
+   string genuinely must be cut would mean truncating nothing, which is worse.
+2. **`csv` neutralises by default and refuses on request.** The policy is a parameter so that
+   an application that would rather drop a row can say so, but the default is the safe one.
+3. **`money` stays in `vn-finance`.** The two-consumer rule is not suspended for a module
+   that happens to be about numbers.
 
 Still open:
 
-1. **PDF scope** — P1–P4 shipped: the reader is bounded, modern layouts and font encodings
-   are read, and the gate runs the mutation harness. The remaining work is a corpus of real
-   documents, which is an application's to supply because a real invoice is personal data.
-2. **Encrypted PDFs** — refused in P1, and still the recommendation: adding RC4/AES would
-   add a crypto dependency and an attack surface for a document a person can unlock in the
-   program that produced it.
-3. **Docker surface** — settled: the safe subset shipped, `run` stays in the application
-   because it owns the capability policy.
+1. **The fold table's breadth.** Latin-1 plus Portuguese is written out today. A second
+   wave of languages would need a generated table — still no dependency, still no clock.
+2. **`text::safe` and logging.** It removes what deceives a *screen*. Whether the log should
+   store the raw string or the safe one is an application's decision; this module only
+   guarantees the drawn half.

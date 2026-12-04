@@ -2,6 +2,34 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased — the real-time-safe core, wave two
+
+`docs/UPSTREAM-CANDIDATES.md` is now about what the core should *be*, not only what the
+applications need: a module is admitted when two applications need it, its interface names no
+domain type, and it is placed in a class that states what it may allocate and what bounds its
+work. The first module of that wave is `vn-core::text`.
+
+### Added
+
+- **`vn-core::text`** — `elide` and `elide_middle` cut on a character boundary and never leave
+  a zero-width joiner dangling or an ellipsis wearing a combining mark; `one_line` flattens
+  structure; `safe` removes the bidi and zero-width characters that make a path display as a
+  different file type; `shorten_path` writes a path under the person's home with `~` and
+  refuses a sibling that shares the prefix. Every one returns `Cow::Borrowed` when there is
+  nothing to change, so a table that draws forty rows a frame allocates nothing.
+
+- **`xtask audit`** — a seventh check, `vocabulary`: `vn-core` may not name the clock, a
+  thread, a lock or a hash map. A timestamp is a parameter, nothing in the vocabulary is
+  shared between threads, and output order comes from `Ord`.
+
+### Docs
+
+- **`SECURITY.md`** gains the frame ↔ core trust boundary, the display-sanitisation and CSV
+  injection attacks, the real-time-safety property, and two honest limits: it does not rewrite
+  what it stores and it does not make a spreadsheet safe.
+- **`docs/UPSTREAM-CANDIDATES.md`** is rewritten as wave two, with the three classes, the
+  seven-candidate shortlist, and the four candidates considered and refused.
+
 ## 0.1.4 — the desktop modules and the proof
 
 `vn-pdf` gets its proof — a deterministic fuzz harness that runs in the gate and a

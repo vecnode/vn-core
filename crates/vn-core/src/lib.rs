@@ -15,7 +15,9 @@
 //! - [`output`] — one line of a child process, classified;
 //! - [`debounce`] and [`schedule`] — quiet periods and jittered intervals;
 //! - [`target`] — the platform an asset is chosen for, as data;
-//! - [`version`] — a release tag and whether it is newer.
+//! - [`version`] — a release tag and whether it is newer;
+//! - [`text`] — the strings a frame draws: cut, flattened and display-safe, without allocating
+//!   on the common path.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -29,6 +31,7 @@ pub mod notice;
 pub mod output;
 pub mod schedule;
 pub mod target;
+pub mod text;
 pub mod time;
 pub mod version;
 
@@ -39,4 +42,5 @@ pub use load::{Load, LoadState};
 pub use notice::{Notice, Tone};
 pub use output::{LogEntry, Stream, classify, strip_ansi};
 pub use target::{Arch, Os, Target};
+pub use text::{elide, elide_middle, one_line, safe, shorten_path};
 pub use version::Tag;
