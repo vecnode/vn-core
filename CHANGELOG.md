@@ -1,0 +1,51 @@
+# Changelog
+
+The suite follows a single workspace version: every crate is released together.
+
+## 0.1.0 — the first shared core
+
+The foundation, extracted from the four applications after a file-level survey (see
+`docs/PLAN.md`): two of them shared a `widgets.rs` at 98 % line similarity and a `theme.rs`
+at 93 %, and all four reimplemented the same platform plumbing.
+
+### Added
+
+- **`vn-core`** — civil time, human sizes, `Load`, the job vocabulary, notices, log-line
+  classification, debounce, seeded schedule, `Os`/`Arch`/`Target`, release tags.
+- **`vn-platform`** — the folder policy, atomic `JsonFile`, the single-instance guard with
+  wake/stop, the process-group runner, the URL/path opener, streaming SHA-256 with a cache,
+  and the one logger.
+- **`vn-net`** — a bounded HTTP `GET` with the platform certificate verifier, and a TTL
+  response cache. Deliberately a separate crate so a no-network application keeps its
+  lockfile audit meaningful.
+- **`vn-ui`** — `Brand`/`Accent`/`Mark`/`Geometry`, the 30-token palette in two modes with
+  WCAG tests, the widget vocabulary, painter-drawn icons, embedded Inter and JetBrains
+  Mono, the modal surface, and the suite crystal with its rasterised window icon.
+- **`vn-shell`** — `AppMeta`, `Screen`, `Chrome`, `View`, `Jobs`, `Prefs`, and the launch
+  sequence. Generic over an application's screens and actions; the only `eframe` dependency.
+- **`vn-ui-test`** — the headless egui harness, replacing four hand-rolled ones.
+- **`apps/vn-core-demo`** — the reference application and the template: four screens, a job
+  board, a notice, a preferences file, a brand.
+- **`xtask`** — `ci`, `fmt`, `fmt-fix`, `lint`, `test`, `doc`, `audit`, `dist`, `version`,
+  with four audits: no unsafe, no side effects in the pure crates, no socket in the
+  application graph, no mojibake.
+- **CI and release** — one fast Linux gate with cross-platform type-checking, and a
+  three-platform release of one zip each plus a source archive and `SHA256SUMS.txt`.
+
+### Fixed while extracting
+
+These are real defects found in the copies the extraction replaced:
+
+- A file lock refused by another process was treated as **acquired**, because
+  `try_lock_exclusive` reports "held" as `Ok(false)` rather than as an error.
+- A job board that pushed the row in `spawn` *and* on the `Started` event drew every job
+  twice.
+- The title-bar palette repair was keyed to an application-specific context id and a
+  `cfg!(windows)`-free comment; it is now one shared id and one message per window.
+- `widgets.rs` carried a Portuguese literal ("fechar") in a supposedly domain-free file;
+  the strings are parameters now.
+
+### Upgrading
+
+This is the first release; there is nothing to upgrade from. `docs/PORT-PLAN.md` is the
+per-application migration procedure.

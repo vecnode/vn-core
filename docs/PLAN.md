@@ -221,14 +221,20 @@ small; every one of them was chosen because a downstream file already needed it.
 pub struct Brand {
     pub name: &'static str,          // "vn-finance"
     pub tagline: &'static str,       // the line under the name in the top bar
-    pub accent: Accent,              // six colours: light/dark base, hover, fg
+    pub accent: Accent,              // five colours per mode: base, hover, fg, tint, border
     pub mark: Mark,                  // the suite crystal with this app's inlay
     pub geometry: Geometry,          // radius, rail width, window start/min
 }
 
-pub struct Theme { pub palette: Palette, pub text: Text, pub space: Space }
-impl Theme { pub fn from_brand(brand: &Brand, dark: bool) -> Self }
+// The kit builds the palette from the brand and installs it once, before frame zero.
+vn_ui::theme::install(ctx, BRAND);
+vn_ui::theme::apply(ctx, dark);
 ```
+
+The type scale, the spacing constants and the widget vocabulary are functions and
+constants rather than a second value: there is one `Palette::for_brand(&brand, dark)`,
+one `text_styles(heading)`, and a widget reads the palette from the context it is
+drawing into.
 
 Everything else is suite-wide and identical in all five products: the 30-token
 palette's neutral roles, the type scale, spacing, radii, the WCAG tests. An
@@ -257,15 +263,17 @@ enum; the shell never inspects an action.
 ### 4.3 `Chrome` — the shell without owning the application
 
 ```rust
-let mut chrome = Chrome::new(&BRAND, first_screen);
+let mut chrome = Chrome::new(meta, first_screen, &prefs);
 
-let actions: Vec<Action> = chrome.show(ui, &ChromeCtx {
-    badge: &|screen| world.badge(screen),
+let output = chrome.show(ui, &View {
+    badges: Some(&|screen| world.badge(screen)),
     status: Some(&|ui| top_bar_status(ui, &world)),
-    page: &mut |ui, screen| pages::show(ui, &world, screen),
-    notice: world.notice.as_ref(),
+    header_tools: None,
     busy: world.busy(),
-});
+    notice: world.notice.clone(),
+}, &mut |ui, screen| pages::show(ui, &world, screen));
+// output.actions: the application's own Vec<Action>
+// output.events:  SetScreen, SetDark, DismissNotice
 ```
 
 The callback shape is chosen over an `App` trait on purpose: the applications
@@ -279,12 +287,13 @@ and without making `World` implement anything.
 pub struct JobId(u64);
 pub enum JobOutcome { Ok, Failed(String), Cancelled }
 
-pub struct Jobs { /* cancel registry + finished rows */ }
+pub struct Jobs { /* cancel registry + rows */ }
 impl Jobs {
-    pub fn spawn<F>(&mut self, label: &str, work: F) -> JobId
-    where F: FnOnce(&Cancel, &mut dyn FnMut(Progress)) + Send + 'static;
+    pub fn spawn<F>(&mut self, label: &str, started_unix: i64, work: F) -> JobId
+    where F: FnOnce(&AtomicBool, &mut dyn FnMut(Progress)) -> Result<(), String>
+             + Send + 'static;
     pub fn cancel(&mut self, id: JobId);
-    pub fn drain(&mut self) -> Vec<JobEvent>;
+    pub fn pump(&mut self) -> Vec<JobEvent>;
     pub fn running(&self) -> usize;
 }
 ```
@@ -373,20 +382,30 @@ pub const BRAND: Brand = Brand {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Screen { Overview, Ledger, Settings }
 
-impl vn_ui::screen::Screen for Screen { … }
+impl vn_shell::screen::Screen for Screen { … }
 
 // main.rs — the launch sequence
 fn main() -> eframe::Result<()> {
-    let paths = Paths::for_app("vn-finance")?;
-    let instance = InstanceGuard::acquire(&paths.data_dir)?;
-    vn_shell::launch::run(vn_shell::launch::Config {
-        brand: &BRAND,
-        title: "vn-finance",
-        window: Geometry::SPACIOUS,
-        icon: brand_icon(),
-        instance,
-        build: Box::new(|cc| Ok(Box::new(App::new(cc)))),
-    })
+    let meta = AppMeta { brand: BRAND, app_id: "vn-finance", version: env!("CARGO_PKG_VERSION") };
+
+    let paths = Paths::for_app("vn-finance", "VN_FINANCE").expect("a home directory");
+    paths.ensure().ok();
+    let log = vn_platform::log::init("vn-finance", &paths.log_dir, "info").ok();
+
+    let Some(guard) = InstanceGuard::acquire(&paths.data_dir).ok() else {
+        let _ = vn_platform::instance::request_wake(&paths.data_dir);
+        return Ok(());
+    };
+    let prefs = Prefs::load(paths.data_file("window.json"));
+
+    eframe::run_native(
+        &meta.title(),
+        vn_shell::native_options(&meta),
+        Box::new(move |cc| {
+            vn_shell::launch::install(&cc.egui_ctx, &meta, prefs.value().dark);
+            Ok(Box::new(App::new(cc, meta, prefs, paths, log, guard)))
+        }),
+    )
 }
 ```
 

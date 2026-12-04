@@ -1,0 +1,122 @@
+# The design system
+
+One look for four applications, with one variable: the accent family. This page is the
+contract a new `vn-*` application is held to, and the reason a screenshot of one product is
+recognisably a screenshot of the suite.
+
+## What varies, and what does not
+
+An application supplies a [`vn_ui::theme::Brand`]:
+
+```rust
+pub const BRAND: Brand = Brand {
+    name: "vn-finance",                     // the top bar, the title bar
+    tagline: "A local tax assistant.",      // the line under it
+    accent: Accent::TEAL,                   // one of four tested families
+    mark: Mark::TEAL,                       // the crystal's inlay
+    geometry: Geometry::SPACIOUS,           // window, rail, margins
+};
+```
+
+Everything else is shared:
+
+- the 30-token neutral palette, identical in all five products;
+- the type scale and the two embedded typefaces;
+- spacing, radii, the rail, the top bar, the page header, the notice, the modal;
+- the icon set and the suite crystal;
+- the contrast tests.
+
+Four accent families ship: `TEAL` (the personal assistant), `EMBER` (the cleaner), `AZURE`
+(the launcher) and `CRIMSON` (the accountant). A fifth is a value, not a file: add an
+`Accent` constant with light and dark variants, and the tests in `vn-ui::theme` will hold
+it to the same WCAG floor as the others.
+
+## Colour
+
+Two modes, one token per role. The palette is built from the brand, so a component never
+names a hex value.
+
+| Group | Tokens | Use |
+| --- | --- | --- |
+| Surfaces | `bg`, `surface`, `surface_2`, `surface_3` | page, card, quiet fill, quiet fill's fill |
+| Lines | `border`, `border_2` | hairline, control boundary |
+| Text | `text`, `text_2`, `text_3`, `text_4` | primary, secondary, muted, micro-label |
+| Accent | `accent`, `accent_2`, `accent_fg`, `accent_bg`, `accent_border` | links, active rail item, primary button, tint |
+| Status | `ok`, `warn`, `danger`, `slate`, each with `_bg` and `_border` | pills, notices, meters |
+| Tool | `tool`, `tool_bg`, `tool_border` | a line a tool produced, not a status |
+| Chrome | `scroll`, `scroll_hover` | the scroll handle, which must be findable |
+
+The floors are tests, not intentions:
+
+- every text pair clears **4.5:1** on every surface it is drawn on;
+- a control boundary and the scroll handle clear **3:1** (WCAG 1.4.11);
+- the primary button's label clears **4.5:1** on its own fill, in every accent, in both
+  modes.
+
+The preference is **pinned**: choosing light or dark sets the egui theme as well as the
+visuals, so a desktop switching at dusk cannot repaint a window that was told to stay
+white. The native title bar is told once more after the first focused frame, because on
+Windows the message egui sends with frame zero reaches the title and not the caption.
+
+## Type
+
+Two faces, embedded: **Inter** (regular and semibold) and **JetBrains Mono**, both under
+the SIL Open Font License 1.1. egui's own families stay behind them for glyphs the suite
+does not carry.
+
+| Token | Size | Use |
+| --- | --- | --- |
+| `PAGE_HEADING` | 21 | the page's name |
+| `SECTION_TITLE` | 17 | a section within a page |
+| `FIGURE` | 24 | the one number a page is about |
+| `FIGURE_SMALL` | 18 | a figure inside a card |
+| `FIGURE_ROW` | 16 | one of several numbers in a column |
+| `BODY` | 13.5 | prose |
+| `BODY_SMALL` | 12.5 | secondary prose, buttons |
+| `CAPTION` | 12 | captions |
+| `MICRO` | 11 | uppercase micro-labels; the floor |
+| `MONO` | 11.5 | paths, logs, code |
+
+Nothing is below 11 px. `text_styles(heading)` is the one table that produces the scale; a
+dialog asks for a smaller heading rather than defining a second scale.
+
+## Spacing and geometry
+
+Radii are `6` for a card and `4` for a small control. The default rail is `264` wide, the
+content margin `20`, the page `1440` at most, the window `1400 × 900` starting and
+`980 × 740` at minimum. `Geometry::COMPACT` is the tighter variant for a tool with few
+pages. A brand that needs a different window says so in its geometry rather than in the
+chrome.
+
+## The vocabulary
+
+From `vn_ui::widgets`, all taking `&str` and palette values, never a domain type:
+
+| Group | Functions |
+| --- | --- |
+| Structure | `card`, `section`, `capped`, `lead`, `empty` |
+| Text | `micro_label`, `caption`, `footnote`, `figure` |
+| State | `pill`, `badge`, `severity`, `count`, `meter`, `Tone` |
+| Actions | `button`, `button_enabled`, `primary_button`, `primary_button_enabled`, `chip` |
+| Data | `Kpi`, `kpi_rows`, `kpi_grid`, `Def`, `defs`, `notes`, `table`, `Cells`, `Column` |
+| Input | `field`, `path` |
+
+`Tone` maps a meaning to a foreground, background and border; the palette supplies the
+colours, so a tone is never a hex value at a call site.
+
+## The shell
+
+The chrome is `vn-shell`, not a style guide: the top bar, the rail (grouped, with badges
+and `Ctrl/Cmd+1..9`), the page header, the notice toast and the scroll reset are drawn
+once. A page draws only its content, inside the page header, and returns actions.
+
+## Rules of thumb
+
+- A page is a heading, a subtitle and content. It does not draw its own title or divider.
+- A destructive action is a confirmation, not a toast, and the sentence says exactly what
+  will happen.
+- A notice is one sentence and one tone; it does not ask a question.
+- A number that matters is a `figure`, not body text.
+- A table is `widgets::table`, not hand-rolled columns: that is where right alignment,
+  empty cells and the header row are decided.
+- If a widget is needed by two applications, it moves here; if by one, it stays there.
