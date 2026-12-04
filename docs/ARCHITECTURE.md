@@ -115,6 +115,7 @@ caller reads the file under its own path policy and the crate is tested with byt
 | `object` | The PDF object grammar over bytes: names, numbers, strings, arrays, dictionaries, references. Nesting is capped and every value is charged to a budget. |
 | `filter` | `FlateDecode` through `miniz_oxide`'s **bounded** inflate; `HasMoreOutput` is a limit, not corruption. |
 | `cmap` | `/ToUnicode` `bfchar`/`bfrange` into `code → text`, capped at one BMP. |
+| `encoding` | The one-byte base encodings (WinAnsi, MacRoman, Standard) and `/Differences` glyph names, including `uniXXXX`/`uXXXX` escapes. |
 | `content` | The text operators (`Tf`, `TL`, `Td`, `TD`, `Tm`, `T*`, `Tj`, `TJ`, `'`, `"`, `q`/`Q`/`cm`) into positioned runs. |
 | `layout` | Runs sharing a baseline into rows. |
 | `document` | The object scan, the page tree with inherited resources and media boxes, fonts, metadata, and the one `Limits` every step spends. |
@@ -128,9 +129,9 @@ Object streams, cross-reference streams and `/Prev` chains are read: the xref is
 for `/Root`, `/Info` and `/Encrypt`, every `/ObjStm` is expanded, and a number defined twice
 is decided by the file position of the definition, so an incremental update wins.
 
-**Non-goals:** rendering, forms, annotations, JavaScript, encryption, and every font
-encoding beyond `/ToUnicode` and cp1252 — P3 in
-[`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) §2.
+**Non-goals:** rendering, forms, annotations, JavaScript and encryption. Character widths
+are not read either: the reader keeps the **start** of each run, which is what rows need,
+and an approximated advance would add error to the one coordinate that matters.
 
 ### 2.4 `vn-ui` — the kit
 

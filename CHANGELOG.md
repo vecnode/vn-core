@@ -11,10 +11,13 @@ The suite follows a single workspace version: every crate is released together.
   whole. Objects are ordered by the file position of their definition, so an incremental
   update wins over the version it replaces, and the object scan no longer looks for headers
   inside a stream's bytes.
-- **`vn-pdf` tests** — seven end-to-end fixtures for the modern layouts: an object stream
-  behind an xref stream, metadata in the xref dictionary, a `/Prev` chain and a `/Prev`
-  cycle, a lying `/N`, a top-level update overriding an object-stream entry, and a scalar
-  object named by an indirect `/Length`.
+- **`vn-pdf` P3** — font encodings: a one-byte font is read through its declared
+  `/Encoding` (WinAnsi, MacRoman or Adobe Standard) and its `/Differences` array, with glyph
+  names including `uniXXXX`/`uXXXX` escapes. A code the array defines but the reader does
+  not recognise is dropped, not decoded as the base encoding's byte.
+- **`vn-pdf` tests** — seven fixtures for the modern layouts (an object stream behind an xref
+  stream, metadata in the xref dictionary, a `/Prev` chain and cycle, a lying `/N`, a
+  top-level update, an indirect `/Length`) and eight for the encodings.
 
 ### Changed
 

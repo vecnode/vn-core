@@ -16,7 +16,7 @@ interface can be stated without a domain type. Where only one application needs 
 | --- | --- | --- | --- | --- | --- |
 | **Safe file walk** | finance (corpus), personal (library, downloads), ranger (clean preview) | pure `std` | low | 3 d | **shipped** — `vn-platform::walk` |
 | **Download + verify + unpack** | launcher (install), personal (downloads) | `vn-net` + `zip` | medium | 4–5 d | **shipped** — `vn-net::download`, `vn-net::install_zip`, `vn-platform::archive` |
-| **PDF text** | finance (receipts), personal (document preview/search) | `miniz_oxide` only | **high** | 10–15 d | **P1–P2 shipped** — `vn-pdf` |
+| **PDF text** | finance (receipts), personal (document preview/search) | `miniz_oxide` only | **high** | 10–15 d | **P1–P3 shipped** — `vn-pdf` |
 | **Docker client** | personal (today), any suite tool later | runs the CLI | medium | 4–6 d | **yes, narrow** |
 | **Archive unpack** | launcher, personal | `zip`/`tar` | medium | 3 d | **shipped** — `vn-platform::archive` |
 | **Git wrapper** | personal | runs `git` | low | 2–3 d | later |
@@ -31,7 +31,7 @@ interface can be stated without a domain type. Where only one application needs 
 `vn-core` is untouched by all of this: every candidate is a new crate or a module in
 `vn-platform`/`vn-net`, and none adds a dependency to the vocabulary.
 
-## 2. PDF — a real crate, P1–P2 shipped
+## 2. PDF — a real crate, P1–P3 shipped
 
 ### What vn-finance has today
 
@@ -78,6 +78,12 @@ xref stream (or a classic trailer) is followed for `/Root`, `/Info` and `/Encryp
 the stream is decoded. A number defined twice is decided by the file position of its
 definition — an update wins — and the scan skips a stream's bytes so a `12 0 obj` inside
 uncompressed content cannot shadow a real object.
+
+P3 added the fonts: a one-byte font is read through its declared `/Encoding` — WinAnsi,
+MacRoman or Adobe Standard — and its `/Differences` array, where a glyph name (`eacute`,
+`Euro`, `uni20AC`) becomes the character it names. A code the array defines but the reader
+does not recognise is dropped rather than decoded as the base encoding's byte. Widths are
+not read: the reader keeps the start of each run, and rows do not need an advance.
 
 ### The crate: `vn-pdf` (P1 shipped)
 
@@ -133,7 +139,7 @@ protects the process.
 | --- | --- | --- | --- |
 | **P1 — harden** | Port the existing parser behind `Limits`; bounded inflate; object/page/text budgets; typed errors; keep `items_to_rows` as `layout::rows`. **Done** — `crates/vn-pdf`, 47 tests. | A safe parser equal to today's, for every application. | 4–5 |
 | **P2 — modern layouts** | `/ObjStm` and `/XRef` streams; `/Prev` chains; indirect `/Length`. **Done** — object streams, xref streams, `/Prev` and indirect lengths, with seven fixtures. | Reads what office suites actually emit. | 3–4 |
-| **P3 — fonts** | `Differences`, WinAnsi/MacRoman/Standard encodings, widths, a CMap cache. | Text that is not mojibake. | 3 |
+| **P3 — fonts** | `Differences`, WinAnsi/MacRoman/Standard encodings; widths and a CMap cache were not needed for text. **Done** — base tables, glyph names, `uniXXXX`/`uXXXX`, eight fixtures. | Text that is not mojibake. | 3 |
 | **P4 — proof** | Corpus from vn-finance's three fixtures + generated documents; a fuzz target; a "never panics, never exceeds the limit" property test; a memory ceiling tested with a 1,000:1 inflate. | The reason to trust it. | 3–4 |
 
 Roughly **two to three focused weeks** for P1–P3, one more for P4. P1 alone makes the
@@ -351,7 +357,7 @@ decide what is worth doing with them.
 | Milestone | Contents | Why this order |
 | --- | --- | --- |
 | **M4 — files** | `walk`, `download`, `verify`, `unpack_zip` — **done** | unblocks the launcher's install path and removes three hand-written walkers; low risk |
-| **M5 — documents** | `vn-pdf` P1–P2 (**done**), then P3 | the largest reuse, and the current code had a real decompression-bomb defect to close |
+| **M5 — documents** | `vn-pdf` P1–P3 (**done**); P4 (fuzz/corpus) is the remaining proof | the largest reuse, and the current code had a real decompression-bomb defect to close |
 | **M6 — tools** | `vn-docker` (pure) + `vn-platform::docker` executor | explicitly wanted; one consumer, but the security posture is best centralised |
 | **M7 — desktop** | `autostart`, `detect`, `tray`, `watch`, `elevation`, `power` | the last pieces the downstream ports need; each is small and platform-shaped |
 
@@ -372,9 +378,10 @@ Taken while building M4:
 
 Still open:
 
-1. **PDF scope** — P1–P2 shipped. P3 (font encodings: `Differences`, WinAnsi/MacRoman/
-   Standard) is the open question: it is what makes text from office suites read without
-   mojibake. Roughly three days.
+1. **PDF scope** — P1–P3 shipped. P4 is the remaining proof: a corpus from real documents,
+   a fuzz target, and a "never panics, never exceeds the limit" property test. The
+   integration tests cover the hostile shapes; a fuzzer would cover the ones nobody thought
+   of.
 2. **Encrypted PDFs** — refused in P1, and still the recommendation: adding RC4/AES would
    add a crypto dependency and an attack surface for a document a person can unlock in the
    program that produced it.

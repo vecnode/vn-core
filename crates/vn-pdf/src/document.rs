@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 
 use crate::cmap::parse_to_unicode;
 use crate::content;
-use crate::encoding::{decode_cp1252, decode_text_string, latin1_to_string};
+use crate::encoding::{BaseEncoding, decode_text_string, glyph_name_to_text, latin1_to_string};
 use crate::filter::{InflateError, inflate};
 use crate::layout;
 use crate::object::{Budget, Cursor, Value, find, read_number_token, read_value, skip_whitespace};
@@ -764,8 +764,11 @@ fn collect_fonts(
 pub(crate) enum FontDecoder {
     /// A character map, with the width of a character code in bytes.
     CMap(BTreeMap<u32, String>, usize),
-    /// One byte per character.
-    Cp1252,
+    /// One byte per code, read through a base encoding and a `/Differences` override.
+    SingleByte {
+        base: BaseEncoding,
+        differences: BTreeMap<u8, String>,
+    },
     /// Nothing can be read from this font, and the reason was already reported.
     Silent,
 }
@@ -789,7 +792,17 @@ impl FontDecoder {
                 }
                 text
             }
-            Self::Cp1252 => decode_cp1252(bytes),
+            Self::SingleByte { base, differences } => {
+                let mut text = String::with_capacity(bytes.len());
+                for byte in bytes {
+                    if let Some(mapped) = differences.get(byte) {
+                        text.push_str(mapped);
+                    } else if let Some(character) = base.decode(*byte) {
+                        text.push(character);
+                    }
+                }
+                text
+            }
             Self::Silent => String::new(),
         }
     }
@@ -824,7 +837,68 @@ fn build_font_decoder(
         return FontDecoder::Silent;
     }
 
-    FontDecoder::Cp1252
+    let (base, differences) = single_byte_encoding(objects, font_dict);
+    FontDecoder::SingleByte { base, differences }
+}
+
+/// A one-byte font's base encoding and its `/Differences` override.
+///
+/// WinAnsi is the default even where the specification would name the font's built-in
+/// encoding: every generator the suite reads writes WinAnsi bytes when it declares nothing,
+/// and a Standard default would turn `ç` into a box in the common case.
+fn single_byte_encoding(
+    objects: &[Object],
+    font_dict: Option<&Value>,
+) -> (BaseEncoding, BTreeMap<u8, String>) {
+    let encoding = font_dict
+        .and_then(|dict| dict.dict_get("Encoding"))
+        .and_then(|value| resolve(objects, value));
+    match encoding {
+        Some(Value::Name(name)) => (
+            BaseEncoding::from_name(name).unwrap_or(BaseEncoding::WinAnsi),
+            BTreeMap::new(),
+        ),
+        Some(dict @ Value::Dict(_)) => {
+            let base = dict
+                .dict_get("BaseEncoding")
+                .and_then(|value| resolve(objects, value))
+                .and_then(Value::as_name)
+                .and_then(BaseEncoding::from_name)
+                .unwrap_or(BaseEncoding::WinAnsi);
+            let differences = dict
+                .dict_get("Differences")
+                .and_then(|value| resolve(objects, value))
+                .and_then(Value::as_array)
+                .map(|array| parse_differences(objects, array))
+                .unwrap_or_default();
+            (base, differences)
+        }
+        _ => (BaseEncoding::WinAnsi, BTreeMap::new()),
+    }
+}
+
+/// A `/Differences` array: a code, then one glyph name per code from there on.
+fn parse_differences(objects: &[Object], array: &[Value]) -> BTreeMap<u8, String> {
+    let mut differences = BTreeMap::new();
+    let mut code: i64 = 0;
+    // A Differences array is a handful of names; the cap is for a malformed one.
+    for item in array.iter().take(1_000) {
+        match resolve(objects, item) {
+            Some(Value::Number(number)) => code = *number as i64,
+            Some(Value::Name(name)) => {
+                if (0..=255).contains(&code) {
+                    // A code the array defines is no longer the base encoding's character,
+                    // even when the glyph name is one this reader does not know: an empty
+                    // mapping is the honest answer, not a silent fallback.
+                    let text = glyph_name_to_text(name).unwrap_or_default();
+                    differences.insert(code as u8, text);
+                }
+                code += 1;
+            }
+            _ => {}
+        }
+    }
+    differences
 }
 
 fn page_size(objects: &[Object], media_box: Option<&Value>) -> (f32, f32) {

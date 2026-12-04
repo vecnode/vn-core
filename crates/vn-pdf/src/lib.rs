@@ -15,8 +15,9 @@
 //! - inflates `FlateDecode` streams through `miniz_oxide`, **with a hard output limit**;
 //! - reads content streams (`Tf`, `TL`, `Td`, `TD`, `Tm`, `T*`, `Tj`, `TJ`, `'`, `"`,
 //!   `q`/`Q`/`cm`) into positioned runs;
-//! - decodes text through `/ToUnicode` (bfchar/bfrange), otherwise cp1252 for a one-byte
-//!   font, and refuses to invent characters for a two-byte font with no map;
+//! - decodes text through `/ToUnicode` (bfchar/bfrange) when present, otherwise the font's
+//!   `/Encoding` — WinAnsi, MacRoman or Standard, with a `/Differences` array of glyph
+//!   names — and refuses to invent characters for a two-byte font with no map;
 //! - turns runs sharing a baseline into rows, which is what makes a positioned form
 //!   readable.
 //!
