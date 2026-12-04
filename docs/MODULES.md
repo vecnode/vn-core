@@ -47,8 +47,16 @@ interface is clear and at least two applications need it; not yet built), **down
 
 ## Next (interface clear, two consumers)
 
+The full design, security model and priority order for the candidates below is in
+[`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md). In particular, **PDF** and **Docker**
+are worked out there in detail: `vn-pdf` (pure Rust, bounded, phased) and `vn-docker`
+(a validated client, not a manager).
+
 | Area | Why it is not here yet | Shape it should take |
 | --- | --- | --- |
+| **Safe file walk** | Three applications walk a folder three ways, each with its own depth and symlink rule. | `vn-platform::walk`: depth/entry caps, symlinks refused, cancellation, skips recorded rather than fatal. |
+| **Download + verify + unpack** | It is three primitives in one pipeline; each needs its own error and its own cancel point. | `vn-net::download` (the writer half already exists in `http::get_to_writer`), `vn-platform::archive` (path-escape refusal, entry/byte/ratio caps), `vn-platform::hash` (exists). |
+| **PDF text** | The vn-finance parser is 1,600 lines, works, and has an unbounded inflate — a decompression bomb. | `vn-pdf`: pure Rust, `miniz_oxide` only, `Limits` on every budget; text and positions, never a renderer. |
 | **Download + verify + unpack** | It is three primitives in one pipeline; each needs its own error and its own cancel point. | `vn-net::download` (already the writer/stream half in `http::get_to_writer`), `vn-platform::archive` (zip unpack with a path-escape refusal), `vn-platform::hash` (exists) — one `install` helper built from them. |
 | **Tray** | `tray-icon` + `ksni` is a platform matrix, and vn-ranger is the only application with a working one today. | `vn-platform::tray` behind a `tray` feature: one menu model, one event queue, `poll()`; vn-personal's stub becomes the second consumer. |
 | **Autostart** | The per-OS text builders are pure and tested in vn-ranger; no second application has enabled it. | `vn-platform::autostart`: entry text built without I/O, then one idempotent writer per OS. |

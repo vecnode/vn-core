@@ -130,6 +130,7 @@ cargo. There is no installer and no signing.
 | [`docs/PORT-PLAN.md`](docs/PORT-PLAN.md) | how each downstream application moves onto it |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |
+| [`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) | what to move upstream next: Docker, PDF, download, walk — with the design and the security model |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | the dependency law and each crate's contract |
 | [`docs/UI.md`](docs/UI.md) | the design system: brand, palette, type, widgets |
 | [`AGENTS.md`](AGENTS.md) | how to work in this repository |

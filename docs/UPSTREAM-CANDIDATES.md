@@ -1,0 +1,315 @@
+# Upstream candidates: what else the applications need
+
+Answer to the review request: which downstream functionality is worth moving into the
+core as pure, safe Rust, with the two asked-about cases — **Docker** and **PDF** — worked
+out in detail. Nothing here is implemented yet; this is the design and the argument.
+
+The rule is unchanged: a module moves here when **two applications need it** and its
+interface can be stated without a domain type. Where only one application needs it today
+(Docker), that is said plainly and the case is made on its own merits.
+
+## 1. The shortlist
+
+| Candidate | Consumers today | Purity | Risk | Effort | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| **Safe file walk** | finance (corpus), personal (library, downloads), ranger (clean preview) | pure `std` | low | 3 d | **do first** |
+| **Download + verify + unpack** | launcher (install), personal (downloads) | `vn-net` + `zip` | medium | 4–5 d | **do first** |
+| **PDF text** | finance (receipts), personal (document preview/search) | `miniz_oxide` only | **high** | 10–15 d | **yes, phased** |
+| **Docker client** | personal (today), any suite tool later | runs the CLI | medium | 4–6 d | **yes, narrow** |
+| **Archive unpack** | launcher, personal | `zip`/`tar` | medium | 3 d | with download |
+| **Git wrapper** | personal | runs `git` | low | 2–3 d | later |
+| **Program detection (`PATH`)** | launcher, ranger (dependencies page) | pure `std` | low | 1–2 d | later |
+| **Autostart entries** | ranger, launcher | pure `std` | low | 3 d | later |
+| **Tray** | ranger (working), personal (stub) | `tray-icon`/`ksni` | medium | 5–8 d | later |
+| **Watch a folder** | ranger | `notify` | low | 2 d | later |
+| **Elevation / battery** | ranger | safe OS wrappers | medium | 2–3 d | later |
+| **SQLite (Zotero)** | personal | large parser or `rusqlite` | high | 15 d+ | **no** for now |
+| **MCP server** | personal | domain | medium | — | stays downstream |
+
+`vn-core` is untouched by all of this: every candidate is a new crate or a module in
+`vn-platform`/`vn-net`, and none adds a dependency to the vocabulary.
+
+## 2. PDF — yes, as a real crate, with limits stated first
+
+### What vn-finance has today
+
+`crates/core/src/pdf.rs` is 1,613 lines and does more than the survey first suggested:
+
+- scans the object graph (`N 0 obj << … >> stream … endstream`) without an xref table;
+- inflates `FlateDecode` streams through **`miniz_oxide`** (pure Rust, no C);
+- decodes text through `/ToUnicode` CMaps (`bfchar`/`bfrange`) and falls back to cp1252;
+- walks the page tree and the content streams (`Tj`, `TJ`, `'`, `"`), producing
+  `PdfTextItem`s that `items_to_rows` turns into lines;
+- refuses an encrypted file with a sentence, and warns when `/ObjStm` is present;
+- returns `PdfText { pages, problems }` — it is allowed to be partial and say so.
+
+It is a good parser. It is **not yet safe to make shared**:
+
+1. **Unbounded inflate.** `miniz_oxide::inflate::decompress_to_vec_zlib` is called with no
+   limit. A PDF that expands to gigabytes is a decompression bomb; `miniz_oxide` offers
+   `decompress_to_vec_zlib_with_limit`, and the shared module must use it.
+2. **No total budget.** Object count, page count, page-tree depth (there is a depth cap of
+   64 in `read_value`, but not a global one) and extracted text size are unbounded.
+3. **No Object Streams.** Compressed object streams (`/ObjStm`) and cross-reference
+   streams are the normal layout of anything produced by a modern office suite; refusing
+   them means real invoices are only partially read.
+4. **cp1252 only** for fonts without a `ToUnicode` map; no `Differences` array, no
+   WinAnsi/MacRoman distinction.
+5. **No fuzzing or corpus of hostile files.** The tests cover real documents and a
+   truncated file, not an adversarial one.
+
+Those five are exactly the work an upstream crate does once instead of four times.
+
+### Proposed crate: `vn-pdf`
+
+Pure Rust, no I/O, no `unsafe`, one dependency (`miniz_oxide`, already in the tree, MIT /
+Zlib / Apache-2.0). Nothing about tax, receipts or Portuguese: it reads a PDF and returns
+pages of positioned text; the caller decides what the text means.
+
+```rust
+pub struct Limits {
+    pub max_file_bytes: usize,      // 64 MiB default
+    pub max_objects: usize,         // 100_000
+    pub max_page_depth: usize,      // 32
+    pub max_pages: usize,           // 2_000
+    pub max_inflate_bytes: usize,   // 256 MiB across the whole document
+    pub max_text_bytes: usize,      // 16 MiB
+}
+
+pub struct Document {
+    pub pages: Vec<Page>,
+    pub metadata: Metadata,         // title, author, producer, page count
+}
+
+pub struct Page {
+    pub number: u32,
+    pub width: f32,
+    pub height: f32,
+    pub text: String,               // reading order, lines joined with '\n'
+    pub items: Vec<TextItem>,       // x, y, size, font, text — for a layout-aware caller
+}
+
+pub enum PdfError {
+    NotPdf,
+    Encrypted,
+    Malformed { detail: String },
+    UnsupportedFilter(String),
+    LimitExceeded(&'static str),
+}
+
+pub fn load(bytes: &[u8], limits: &Limits) -> Result<Document, PdfError>;
+pub fn extract_text(bytes: &[u8]) -> Result<Document, PdfError>; // defaults
+pub fn looks_like_pdf(bytes: &[u8]) -> bool;
+```
+
+### Phases, each shippable
+
+| Phase | Work | Value | Days |
+| --- | --- | --- | --- |
+| **P1 — harden** | Port the existing parser behind `Limits`; bounded inflate; object/page/text budgets; typed errors; keep `items_to_rows` as `layout::rows`. | A safe parser equal to today's, for every application. | 4–5 |
+| **P2 — modern layouts** | `/ObjStm` and `/XRef` streams; `/Prev` chains; indirect `/Length`. | Reads what office suites actually emit. | 3–4 |
+| **P3 — fonts** | `Differences`, WinAnsi/MacRoman/Standard encodings, widths, a CMap cache. | Text that is not mojibake. | 3 |
+| **P4 — proof** | Corpus from vn-finance's three fixtures + generated documents; a fuzz target; a "never panics, never exceeds the limit" property test; a memory ceiling tested with a 1,000:1 inflate. | The reason to trust it. | 3–4 |
+
+Roughly **two to three focused weeks** for P1–P3, one more for P4. P1 alone makes the
+existing code safe and shareable in a week.
+
+### What it will not do, and should not
+
+- **Not a renderer.** No rasterisation, no forms, no annotations, no signatures, no
+  embedded files, no JavaScript. Those are a different program (and a much larger one).
+- **No password-protected PDFs in v1.** Refusing with a typed `Encrypted` is honest and
+  costs nothing; RC4/AES support would add a crypto dependency and an attack surface for a
+  document a person can unlock in the program that produced it.
+- **No tax intelligence.** Which line is the VAT is `vn-finance`'s decision and stays
+  there; the crate returns text and positions.
+
+### Why it is worth it beyond vn-finance
+
+vn-personal has a document library: a text preview and a full-text search over the
+documents it stores is the same crate, and it is the difference between a file manager and
+a document manager. That is the second consumer the rule asks for.
+
+## 3. Docker — yes, but a *client*, not a manager
+
+### What vn-personal has today
+
+- `crates/core/src/docker.rs`: argv builders (`ps`, `logs`, `stop`, `start`, `rm`,
+  `rmi`, `system prune`) and a total `parse_ps_line` over `docker ps --format json`;
+- `crates/host/src/docker.rs`: runs those through the shared runner, maps a permission
+  error to a hint, and can stop/remove **every** container on the machine;
+- `crates/core/src/apps.rs`: the run flags that make an app container reasonable —
+  `--cap-drop ALL`, `--security-opt no-new-privileges`, `--pids-limit`, and published
+  ports bound to `127.0.0.1` only.
+
+The argv-as-data discipline is already right. What is missing upstream is the shared
+version: validated identifiers, timeouts, output caps, and a surface that cannot express
+the dangerous operations by accident.
+
+### The split
+
+```
+vn-docker        pure: identifiers, argv, models, parsers          (no I/O)
+vn-platform::docker   executes a vn-docker Command through runner  (no shell)
+```
+
+`vn-docker` has no dependencies and is testable with a string. `vn-platform::docker` is
+the executor, and it is the only part that needs a machine.
+
+### The operations it offers — and the ones it does not
+
+| Safe by default | Needs an explicit variant the caller must write | Deliberately absent |
+| --- | --- | --- |
+| `ps`, `inspect`, `logs`, `stats` (one-shot), `version`, `info` | `stop`, `restart`, `start`, `remove_container`, `remove_image` | `system prune`, `docker run` with arbitrary flags, `exec`, `cp`, `volume rm`, `network rm` |
+| reading state | changing one named object | anything bulk, anything privileged |
+
+A bulk operation is a loop the caller writes over the objects it listed: the module never
+offers "stop everything", because that is a product decision with a confirmation in front
+of it, not a primitive.
+
+### Security design
+
+1. **No shell, ever.** Every call is an argument vector (`Command::new("docker").args(...)`),
+   so a container name cannot become a second command.
+2. **Identifiers are validated.** A `ContainerId` is either 12–64 hex characters or a name
+   matching `[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}` — no slashes, no spaces, no leading `-`,
+   which also stops an argument from being read as a flag.
+3. **Every call has a timeout and an output cap** (for example 15 s and 1 MiB; `logs` is
+   line-capped separately), and cancellation is checked between lines.
+4. **No elevation.** A permission error becomes a sentence ("your account is not in the
+   `docker` group"), never a retry with `sudo`.
+5. **No daemon socket, no TLS, no credential.** The module runs the CLI the person already
+   has; it does not speak the Engine API, does not read `/var/run/docker.sock` itself, and
+   stores nothing.
+6. **The container's own policy is not the module's.** `--cap-drop`, `--pids-limit` and
+   `127.0.0.1` publishing belong to the application that plans the container
+   (`vn-personal`'s `AppPlan`), because they depend on what the container is for. The
+   module supplies the argv types; the product supplies the policy.
+7. **The honest limit:** on Linux, access to Docker is root-equivalent — a member of the
+   `docker` group can mount the host filesystem into a container. No client library can
+   make that safe. `SECURITY.md` should say so in those words, and an application that
+   offers Docker should say it in its own.
+
+### API sketch
+
+```rust
+pub struct ContainerId(String);                 // validated on construction
+pub struct Container { pub id, name, image, state: State, status, ports: Vec<Port> }
+pub enum State { Running, Exited(i32), Created, Paused, Restarting, Dead, Unknown }
+
+pub enum Command {
+    Ps { all: bool },
+    Inspect(ContainerId),
+    Logs { id: ContainerId, lines: u16 },
+    Start(ContainerId),
+    Stop { id: ContainerId, timeout_seconds: u8 },
+    Restart(ContainerId),
+    RemoveContainer(ContainerId),
+    RemoveImage(ImageId),
+}
+
+impl Command { pub fn argv(&self) -> Vec<String>; }
+
+pub fn parse_ps(json_lines: &str) -> Result<Vec<Container>, DockerError>;
+pub fn parse_inspect(json: &str) -> Result<Container, DockerError>;
+```
+
+Tests: argv snapshots (an identifier can never become a flag), parser fixtures from
+`docker ps --format json`, a fake `docker` executable on `PATH` for the executor (a short
+script that echoes its argv), and a refusal test for `"../../etc"`, `"-v"`, `"a b"`.
+
+**Effort:** 4–6 days including the parser, the executor and the fake-binary tests.
+
+**Consumer note:** today it is vn-personal only. It is still worth it because the Docker
+code is the most security-sensitive plumbing in that application, and one reviewed client
+is better than a growing one-off — but it is honestly a one-consumer module.
+
+## 4. Files and downloads — the highest-value pair
+
+### 4.1 Safe walk (`vn-platform::walk`)
+
+Every application walks a folder and every one does it differently. A shared walker with
+the policies written once:
+
+```rust
+pub struct WalkOptions {
+    pub max_depth: u8,            // 8
+    pub max_entries: usize,       // 100_000
+    pub follow_symlinks: bool,    // false
+    pub include_hidden: bool,
+    pub skip: &'static [&'static str], // .git, node_modules, target
+}
+pub enum Visit { Continue, Stop }
+pub fn walk(root, &options, cancel: &AtomicBool, visit: &mut dyn FnMut(Entry) -> Visit) -> WalkReport;
+```
+
+It refuses to follow a symlink out of the root, never yields a device/fifo/socket, treats a
+permission error as a recorded skip rather than a failure, and reports what it skipped.
+Consumers: finance (corpus, rule packs), personal (library, downloads), ranger (clean
+preview already does this by hand with `MAX_DEPTH = 8` and a symlink refusal).
+
+### 4.2 Download, verify, unpack
+
+vn-launcher's own `PLAN.md` lists downloading, verifying, unpacking and installing as
+deliberately deferred — the primitives do not exist there yet, which is the best moment to
+put them in the core rather than write them twice.
+
+```rust
+// vn-net
+pub fn download_to(client, url, destination, expected_sha256: Option<&str>,
+                   cancel, progress) -> Result<Downloaded, DownloadError>;
+// writes <dest>.part, fsyncs, verifies, renames; never overwrites without being told
+
+// vn-platform::archive
+pub fn unpack_zip(archive, destination, &ArchiveLimits, cancel) -> Result<Unpacked, ArchiveError>;
+```
+
+`unpack_zip` refuses: absolute paths, `..` components, symlinks and hard links, duplicate
+entries, case-insensitive collisions (a Windows problem a Linux test must still model),
+more than N entries, more than N total bytes, and a compression ratio above a limit. It
+unpacks into a temporary directory beside the destination and renames when complete.
+
+**Effort:** walk 3 d, download 2–3 d, archive 3 d, tests included.
+
+## 5. Smaller candidates, and why they are later
+
+| Module | What it is | Why later |
+| --- | --- | --- |
+| `vn-platform::git` | `status` (porcelain), `pull`, `clone` as argv; no credentials in argv; root must contain `.git` | one consumer today; simple when needed |
+| `vn-platform::detect` | absolute candidates for a program on `PATH`, honouring `PATHEXT`, absolute entries only | launcher-specific today |
+| `vn-platform::autostart` | plist/desktop/registry text built with no I/O, then one idempotent writer | ranger is the only consumer; the pure part is 2–3 days |
+| `vn-platform::tray` | one menu model, one event queue, `poll()`; `tray-icon` + `ksni` | a platform matrix, and only ranger has a working tray |
+| `vn-platform::watch` | `notify` over one root, feeding the existing `vn_core::debounce` | one consumer |
+| `vn-platform::elevation`, `::power` | is-elevated / can-elevate, on-battery | OS-specific, one consumer |
+| **SQLite for Zotero** | a reader for the Zotero database | a database engine is not a primitive; the app owns that risk, and a pure-Rust reader is a project of its own |
+| **MCP server** | the tool table and transport | a product protocol, not a foundation |
+
+## 6. What must stay downstream
+
+Tax rules, receipt interpretation, the obligation engine; the ranger's rules, findings,
+quarantine policy and collectors; the personal assistant's Docker app plans, script
+allow-list and library policy; the launcher's catalogue and manifest semantics; every page
+and every string. The core provides *safe traversal, parsing and execution*; the products
+decide what is worth doing with them.
+
+## 7. Recommended order
+
+| Milestone | Contents | Why this order |
+| --- | --- | --- |
+| **M4 — files** | `walk`, `download`, `verify`, `unpack_zip` | unblocks the launcher's install path and removes three hand-written walkers; low risk |
+| **M5 — documents** | `vn-pdf` P1 (hardened, bounded), then P2–P3 | the largest reuse, and the current code has a real decompression-bomb defect to close |
+| **M6 — tools** | `vn-docker` (pure) + `vn-platform::docker` executor | explicitly wanted; one consumer, but the security posture is best centralised |
+| **M7 — desktop** | `autostart`, `detect`, `tray`, `watch`, `elevation`, `power` | the last pieces the downstream ports need; each is small and platform-shaped |
+
+Each milestone keeps the gate green, adds its own tests and a `docs/MODULES.md` row.
+
+## 8. Decisions to take before implementation
+
+1. **PDF scope** — P1 only (safe, equal to today) or P1–P3 (modern layouts and fonts)?
+   The estimate is one week versus three.
+2. **Encrypted PDFs** — refuse in v1 (recommended) or add RC4/AES later?
+3. **Docker surface** — the safe subset above (recommended), or also `run` so the module can
+   create containers? `run` means the module owns the capability policy, which is why I
+   would keep it in the application.
+4. **Archive formats** — `zip` only at first (the suite's releases are zips), or `tar.gz`
+   as well for Linux/macOS tooling?
