@@ -1,157 +1,152 @@
-# egui-app
+# vn-core
 
-A cross-platform desktop application template built with [egui](https://github.com/emilk/egui) and [eframe](https://github.com/emilk/egui/tree/master/crates/eframe).
+**The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-![egui-app screenshot](assets/print.png)
+`vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
+[`vn-ranger`](https://github.com/vecnode/vn-ranger),
+[`vn-personal`](https://github.com/vecnode/vn-personal) and
+[`vn-launcher`](https://github.com/vecnode/vn-launcher). Those four applications had
+already converged by copying — two of them shared a `widgets.rs` at 98 % line similarity
+and a `theme.rs` at 93 %, and all four reimplemented the same single-instance lock, atomic
+file write, path policy, process runner, theme, fonts, icons and release workflow. This
+repository is that shared foundation, written once, tested once, and versioned once.
 
-## Features
+It is two things:
 
-- Immediate-mode GUI + windowing - [`eframe`](https://crates.io/crates/eframe) / [`egui`](https://crates.io/crates/egui)
-- Dockable, resizable panes - [`egui_tiles`](https://crates.io/crates/egui_tiles) (Phosphor move handle in each pane; splitters, tabs)
-- Layout lock — top-bar lock/unlock button (right side) freezes pane dragging and resizing
-- Automatic OS theme — starts in the OS light/dark setting (safe Rust via egui/winit); top-bar toggle switches light/dark
-- Layout persistence — the panel layout is saved to a per-user config file and restored on the next launch ([`serde`](https://crates.io/crates/serde) + [`serde_json`](https://crates.io/crates/serde_json))
-- Line / scatter plots - [`egui_plot`](https://crates.io/crates/egui_plot)
-- Native file picker - [`egui-file-dialog`](https://crates.io/crates/egui-file-dialog) 
-- Icon glyph font - [`egui-phosphor`](https://crates.io/crates/egui-phosphor)
-- In-app log viewer - [`egui_logger`](https://crates.io/crates/egui_logger) 
-- Structured logging - [`log`](https://crates.io/crates/log) 
-- Bundled app icon - [`image`](https://crates.io/crates/image) + [`embed-resource`](https://crates.io/crates/embed-resource)
+1. **six crates** — the foundation an application in the suite builds on;
+2. **one reference application** — `vn-core-demo`, a small but complete desktop app that
+   exercises every shared capability and is the template a new `vn-*` application starts
+   from.
 
-Platforms:
+![The reference application, overview](docs/screenshots/overview.png)
 
-- **Theme** — starts in the OS light/dark setting, read in safe Rust via
-  egui/winit (native APIs on each platform, no shelling out); the top-bar
-  toggle then switches light/dark. The whole app — panes included — follows
-  the theme.
-- **Windows** — `build.rs` embeds `assets/icon.ico` into the `.exe`.
-- **Linux** — window/taskbar icon via the bundled PNG; desktop-entry template in
-  `assets/linux/`.
-- **macOS** — window/dock icon at runtime; `build_app.sh --bundle` produces a
-  proper `.app` bundle with `assets/icon.icns` and `Info.plist`.
-- **Linux / macOS** — builds and runs unmodified with the same `cargo` commands.
+## The crates
 
-## Prerequisites
+| Crate | What it is | Depends on |
+| --- | --- | --- |
+| **`vn-core`** | Pure, clock-free primitives: civil time, human sizes, `Load`, jobs, notices, log-line classification, debounce, schedule, target data, release tags. | `serde` |
+| **`vn-platform`** | The only crate that touches the machine: folders, atomic JSON files, the single-instance lock, the process runner, the URL/path opener, hashing, logging. | `vn-core` |
+| **`vn-net`** | The opt-in network half: a bounded HTTP `GET` and a TTL response cache. Applications that promise "no socket" never depend on it. | `vn-platform` |
+| **`vn-ui`** | The egui kit: a 30-token palette with two modes, the widget vocabulary, painter-drawn icons, embedded Inter and JetBrains Mono, the modal surface, the suite crystal. | `vn-core`, `egui` |
+| **`vn-ui-test`** | A headless egui harness: draw a page without a window and assert what text was painted where. | `egui` |
+| **`vn-shell`** | The eframe shell: launch sequence, top bar, rail, page header, notice, keyboard map, preferences, job board. Generic over the application's screens and actions. | `vn-ui`, `eframe` |
 
-- **Rust** (stable, edition 2024; tested with 1.94). Install via [rustup](https://rustup.rs/).
-- **Linux only** — the system libraries required by `winit`/`wgpu`. On Debian/Ubuntu:
+The dependency law is one-way and enforced by `cargo xtask audit`:
 
-  ```sh
-  sudo apt install libxcb1-dev libxkbcommon-dev libgtk-3-dev
-  ```
-
-  Other distributions have equivalent packages; see the
-  [eframe template](https://github.com/emilk/egui_template) for details.
-
-## Quick start
-
-```sh
-# Development build + run (fast, unoptimized) -> target/debug/
-cargo run
-
-# Distribution build -> target/release/
-cargo build --release
+```
+vn-core  ←  vn-platform  ←  vn-shell  ←  application
+   ↑             ↑             ↑
+   └── vn-net    └── vn-ui ────┘
+                      ↑
+                  vn-ui-test (dev-dependency only)
 ```
 
-### One-command scripts
+`vn-core` and `vn-ui` may not name the filesystem, a process, a socket or a sleeping
+thread; `vn-ui` does not depend on `eframe`, so it can be drawn in a headless test. That is
+what makes "pure" and "real-time" checkable rather than aspirational.
 
-The repository ships convenience scripts that build **and** run the app:
+![The job board: background work with a progress line and an outcome](docs/screenshots/tasks-running.png)
 
-```sh
-# Windows (cmd or PowerShell)
-build_app.bat                # debug build + run
-build_app.bat --release      # release build + run
-build_app.bat --build-only   # build without launching
-distribute_app.bat           # package the release build (zip + SHA-256)
+## What an application supplies
 
-# Linux / macOS
-./build_app.sh
-./build_app.sh --release
-./build_app.sh --build-only
-./build_app.sh --bundle         # macOS only: also create a .app bundle with the icon
-./distribute_app.sh             # package the release build (tar.gz / .app zip + SHA-256)
+A new `vn-*` application writes its domain, its pages and this:
+
+```rust
+// branding.rs — the entire visual customisation
+pub const BRAND: Brand = Brand {
+    name: "vn-finance",
+    tagline: "A local tax assistant for the self-employed.",
+    accent: Accent::TEAL,
+    mark: Mark::TEAL,
+    geometry: Geometry::SPACIOUS,
+};
+
+// screen.rs — navigation as data
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Screen { Overview, Ledger, Settings }
+
+impl vn_shell::screen::Screen for Screen {
+    const ALL: &'static [Self] = &[Self::Overview, Self::Ledger, Self::Settings];
+    fn slug(self) -> &'static str { /* stable, untranslated */ }
+    fn label(self) -> &'static str { /* the rail */ }
+    fn subtitle(self) -> &'static str { /* the page header */ }
+    fn icon(self) -> Icon { /* painter-drawn */ }
+}
 ```
 
-## Layout persistence
+Everything else — the rail, the page header, the notice, the theme switch, the title-bar
+palette repair, the keyboard map, the job board, the preferences file, the logger, the
+window icon — comes from the crates. [`apps/vn-core-demo/src/main.rs`](apps/vn-core-demo/src/main.rs)
+is the launch sequence to copy.
 
-The dock layout (panes, splits and tabs) is saved automatically whenever you
-drag or resize a pane, and restored on the next launch. The file is JSON in
-the platform's per-user config directory, so it also works in distributed
-builds:
+## Using it downstream
 
-- **Windows** — `%APPDATA%\user\egui-app\config\layout.json`
-- **Linux** — `~/.config/user/egui-app/layout.json`
-- **macOS** — `~/Library/Application Support/com.user.egui-app/layout.json`
+Depend on an exact tag, never a branch:
 
-A corrupt or missing file simply falls back to the default layout.
+```toml
+[workspace.dependencies]
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", package = "vn-core" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", package = "vn-shell" }
+```
 
-## Distribution
+All six crates are versioned together: a graph of `vn-ui 0.1` and `vn-shell 0.2` is a
+support question nobody should have to answer. `main` is the released line; `dev` is where
+the next release is built. The migration procedure per application is in
+[`docs/PORT-PLAN.md`](docs/PORT-PLAN.md).
 
-`distribute_app.bat` (Windows) and `distribute_app.sh` (Linux/macOS) build a
-release binary and package it into `dist/`:
+## Running it
 
-| Platform | Output |
+```bash
+cargo run                    # the reference application (debug)
+cargo run --release          # the reference application (release)
+cargo test --workspace       # the suite's tests
+cargo xtask ci               # the gate CI runs: fmt, clippy, tests, audits
+cargo xtask dist             # build and package dist/vn-core-demo-<version>-<os>-<arch>.zip
+cargo doc --open             # the API documentation
+```
+
+`cargo xtask` runs with the `ci` profile where it matters: dependencies unoptimised, line
+tables only, no incremental artefacts — which is what keeps a cold gate at minutes rather
+than tens of minutes.
+
+## What is guaranteed
+
+- **Pure Rust, no `unsafe`.** `unsafe_code = "forbid"` in every crate, plus a textual
+  audit over all sources.
+- **No telemetry, no network by default.** `vn-core`, `vn-platform`, `vn-ui`, `vn-ui-test`
+  and `vn-shell` contain no socket. `vn-net` is the only crate that opens one, and the
+  audit proves the reference application's dependency graph does not contain it.
+- **Safe files.** Every write is a temporary file, `sync_all`, rename and directory sync;
+  a corrupt settings file is reported and replaced by defaults, never a crash.
+- **Safe URLs.** A URL handed to the operating system must use `http`, `https` or
+  `mailto` and must contain no shell metacharacter.
+- **One window per data folder.** An advisory lock, released by the operating system even
+  when the process is killed, plus a wake flag so a second launch raises the first.
+- **A window that does not block.** Work goes to the job board; the UI thread only draws.
+  A job that panics becomes a reported failure; a cancelled job is cancelled, not failed.
+
+## Releases
+
+A `v*` tag publishes `vn-core-demo` for Windows x86_64, Linux x86_64 and macOS aarch64 as
+one folder zipped whole, plus a source archive and `SHA256SUMS.txt`. There is no installer
+and no signing. The archive ships the binary, the licences and the font licences; the
+application creates its data folder on first launch.
+
+## Documentation
+
+| Document | What it answers |
 | --- | --- |
-| Windows | `dist/egui-app-<version>-windows-x86_64.zip` — portable exe (icon embedded), LICENSE, README |
-| Linux | `dist/egui-app-<version>-linux-<arch>.tar.gz` — binary + desktop file + icon |
-| macOS | `dist/egui-app-<version>-macos-<arch>.zip` — a proper `.app` bundle with the icon |
+| [`docs/PLAN.md`](docs/PLAN.md) | what this repository is, the survey behind it, and the architecture |
+| [`docs/PORT-PLAN.md`](docs/PORT-PLAN.md) | how each downstream application moves onto it |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | the dependency law and each crate's contract |
+| [`docs/UI.md`](docs/UI.md) | the design system: brand, palette, type, widgets |
+| [`AGENTS.md`](AGENTS.md) | how to work in this repository |
+| [`SECURITY.md`](SECURITY.md) | the threat model and how to report a problem |
 
-Every archive gets a **SHA-256 checksum** file (`.sha256`) for download
-integrity. Security notes:
+## Licence
 
-- The Windows exe and macOS app are **unsigned** (no code-signing cert in the
-  repo), so SmartScreen/Gatekeeper may warn — sign them before broad
-  distribution (planned for CI later).
-- Nothing but the binary, LICENSE and README is bundled; no user data or
-  build artifacts leave the machine.
-
-## Repository
-
-- `src/main.rs` — entry point: logging, fonts, icon, OS-theme preference, `eframe::run_native`.
-- `src/app.rs` — `TemplateApp`: application state, top bar (theme + lock), per-frame UI.
-- `src/dock.rs` — the dockable workspace (demo panes + the Log pane); add your own panes here.
-- `src/icon.rs` — decodes the embedded `assets/icon.png` for the window icon.
-- `src/logging.rs` — logger installation.
-- `src/persist.rs` — saves/restores the dock layout (per-user config dir).
-- `build.rs` — embeds `assets/icon.ico` into the Windows executable.
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) for a full tour of the codebase.
-
-
-## Assets & icons
-
-`assets/` holds the application icon and platform packaging files:
-
-| File | Purpose |
-| --- | --- |
-| `icon.png` (512), `icon-32/128/256.png` | Master PNGs; the 512 is embedded in the binary and used as the window/taskbar icon on Linux |
-| `icon.ico` | Windows multi-size icon, embedded into `egui_app.exe` by `build.rs` |
-| `icon.icns` | macOS icon, used by the `.app` bundle (`build_app.sh --bundle`) |
-| `windows/app.rc` | Windows resource script referenced by `build.rs` |
-| `macos/Info.plist` | Bundle metadata template for macOS |
-| `linux/egui-app.desktop` | Desktop-entry template (see comments inside for install steps) |
-| `generate_icons.ps1` | Regenerates the whole icon set — run it and commit the new PNGs/ICO/ICNS |
-
-The icon is deliberately a solid black square (one color, no transparency) —
-swap the files and re-run the generator if you want a different look.
-
-## Development workflow
-
-```sh
-cargo run          # run in debug mode
-cargo test         # unit tests
-cargo clippy       # lint (no warnings expected)
-cargo fmt          # format the code
-cargo doc --open   # local documentation
-```
-
-Contributors and AI agents: please read [AGENTS.md](AGENTS.md) first.
-
-## Security
-
-See [SECURITY.md](SECURITY.md) for the supported-versions policy and how to report
-a vulnerability.
-
-## License
-
-Licensed under [MIT](LICENSE), © 2026 vecnode.
+GNU Affero General Public License v3.0 **or later** — see [`LICENSE`](LICENSE) and
+[`NOTICE`](NOTICE). The fonts are under the SIL Open Font License 1.1; their licences are
+in [`assets/fonts`](assets/fonts).

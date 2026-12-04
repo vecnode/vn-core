@@ -1,0 +1,206 @@
+# Architecture
+
+This document states the rules the code is held to. The reasoning behind the repository
+is in [`PLAN.md`](PLAN.md); the per-application migration is in
+[`PORT-PLAN.md`](PORT-PLAN.md).
+
+## 1. The dependency law
+
+```
+vn-core  ←  vn-platform  ←  vn-shell  ←  application
+   ↑             ↑             ↑
+   └── vn-net    └── vn-ui ────┘
+                      ↑
+                  vn-ui-test (dev-dependency only)
+```
+
+| Rule | Why it exists | How it is enforced |
+| --- | --- | --- |
+| `vn-core` depends on nothing but `serde` | A pure crate can be tested with no machine, no clock and no filesystem | `xtask audit`: `std::fs`, `std::process`, `std::net` and `thread::sleep` are refused |
+| `vn-platform` is the only crate that touches the machine | One place to review for a path escape, a partial write or an orphan process | Code review plus the dependency graph |
+| `vn-net` is the only crate that opens a socket | Two applications promise in print that they have no socket, and prove it from their lockfile | It is a separate crate, never a feature; `xtask audit` walks the application graph with `cargo tree` |
+| `vn-ui` depends on `egui` but not `eframe` | A drawing crate can be exercised headlessly; a window cannot | Manifest |
+| `vn-shell` is the only crate that depends on `eframe` | One window, one event loop, one place where the frame is owned | Manifest |
+| No crate ships `unsafe` | The suite's safety claim | `unsafe_code = "forbid"` in every crate plus a textual audit |
+
+`vn-ui-test` depends only on `egui`, so `vn-ui` (or an application) can use it as a
+dev-dependency without a cycle.
+
+## 2. The crates
+
+### 2.1 `vn-core` — the vocabulary
+
+Pure functions and small types, no I/O, no clock. Every value a program would otherwise
+fetch from the machine is *passed in*.
+
+| Module | Contract |
+| --- | --- |
+| `time` | Civil date ↔ days arithmetic (Hinnant), ISO-8601 formatting. Never reads a clock. |
+| `bytes` | `format_bytes` (binary units) and `percent` (bounded, zero-safe). |
+| `load` | `Load<T>` and `LoadState`: absent, loaded, or present-and-wrong-with-defaults. |
+| `job` | `JobId`, `JobOutcome`, `Progress`, `JobRow`. A cancelled job is not a failure. |
+| `notice` | `Notice` and its `Tone`. One sentence, one tone. |
+| `output` | Classify a child's line; strip ANSI; split a chunk keeping the tail. |
+| `debounce` | A quiet period after a burst, replayed by the caller's timestamps. |
+| `schedule` | A seeded, bounded-jitter interval, and "the machine slept" detection. |
+| `target` | `Os`, `Arch`, `Target` as data, with asset-name matching. |
+| `version` | `Tag::parse` and `is_newer`, total and honest about pre-releases. |
+
+**Non-goals:** configuration schemas, domain types, anything that needs a `Path`.
+
+### 2.2 `vn-platform` — the machine
+
+The only crate that reads a file, takes a lock, starts a process, opens a URL or installs
+a logger. It never depends on egui.
+
+| Module | Contract |
+| --- | --- |
+| `paths` | One folder policy: absolute environment override → per-user directories → writability probe → local/temp fallback, with a note explaining any move. |
+| `store` | `JsonFile<T>` and `write_atomic`: unique temp, `sync_all`, rename (retried on Windows sharing violations), directory sync. A corrupt file is `Load::invalid`, not an error. |
+| `instance` | `InstanceGuard`: advisory exclusive lock released by the OS; `request_wake`/`take_wake`; `request_stop`/`take_stop`. `try_lock_exclusive` returning `Ok(false)` is *held*, not success. |
+| `runner` | Process groups (a job object on Windows), streamed lines, cooperative cancel via `AtomicBool`, `CREATE_NO_WINDOW`, `capture`, `available`. |
+| `open` | URL scheme allow-list and shell-metacharacter refusal; open a path; reveal it. |
+| `hash` | Streaming SHA-256 with a size cap, plus a size+mtime cache that cannot report a stale digest as current. |
+| `log` | One logger: env-filtered, timestamped, appending to `<data>/logs/<app>.log`, echoed to stderr in development. |
+
+**Non-goals:** networking (that is `vn-net`), any UI, any domain decision.
+
+### 2.3 `vn-net` — the opt-in network half
+
+`http::Client` is a `GET` with a 10 s connect and 25 s global timeout, the **platform**
+certificate verifier (not a bundled root store), a status returned as data, and a byte cap
+enforced while reading. `cache::ResponseCache` is a TTL cache written through `JsonFile`.
+
+An application that must not open a socket does not depend on this crate. That is the
+whole design: a disabled optional dependency still appears in `Cargo.lock`, and the
+no-network audit reads the graph, so a feature flag would not survive it.
+
+### 2.4 `vn-ui` — the kit
+
+| Module | Contract |
+| --- | --- |
+| `theme` | `Brand` (name, tagline, accent, mark, geometry), `Accent` presets, a 30-token `Palette` built from the brand, the type scale, `install`/`apply`/`palette`/`is_dark`, and `refresh_window_theme`. |
+| `widgets` | The vocabulary: cards, sections, KPIs, pills, badges, chips, buttons, fields, empty states, the table and its cells. Takes `&str`, never a domain type. |
+| `icons` | Painter-drawn line icons on a 16-unit grid. No SVG, no glyph font. |
+| `fonts` | Inter (regular and semibold) and JetBrains Mono, embedded; egui's own families remain as fallback. |
+| `modal` | One modal surface: dimmed backdrop, title row, size limits. |
+| `brand` | The suite crystal: geometry shared, inlay from the brand's `Mark`; the window icon is rasterised from the same numbers. |
+
+The visual customisation of a whole application is the `Brand` value. The neutral tokens,
+the spacing, the type scale and the contrast tests are shared.
+
+Colour is a contract, not a taste: every text pair clears WCAG AA (4.5:1) in both modes,
+and a control boundary and the scroll handle clear 3:1. Four accent families are tested in
+both modes, so a new brand cannot silently fail the floor.
+
+### 2.5 `vn-shell` — the window
+
+The only `eframe` dependency. Generic over an application's `Screen` enum and its action
+type; it never matches on either.
+
+```rust
+let output = chrome.show(ui, &view, &mut |ui, screen| {
+    pages::show(ui, screen, &mut state)   // returns Vec<Action>
+});
+for event in output.events { /* SetScreen, SetDark, DismissNotice */ }
+for action in output.actions { /* the application's own enum */ }
+```
+
+`Chrome` owns: the top bar (mark, name, tagline, theme switch, spinner, status slot), the
+rail (groups from `Screen::group`, labels, icons, badge counts from a closure, order from
+`Screen::ALL`), the page header (label, subtitle, tools slot), the scroll reset on a screen
+change, the notice toast, and `Ctrl/Cmd+1..9`. It persists a screen slug and the palette.
+
+`jobs::Jobs` is the background-work board: `spawn` returns a `JobId` before the thread
+starts, progress and outcome arrive as events, the worker calls `request_repaint`, a panic
+becomes `Failed`, a cancelled flag becomes `Cancelled`, and a finished job leaves the
+cancel registry.
+
+`prefs::Prefs` is a `JsonFile<WindowPrefs>` holding the screen slug and the palette.
+
+`launch` assembles the viewport (title, app id, start/min size, icon) and installs the
+fonts, the brand and the palette before the first frame.
+
+**Non-goals:** domain state, a router, a plugin system, a second viewport.
+
+### 2.6 `vn-ui-test` — the headless window
+
+`draw(width, height, |ui| …)` runs `SETTLED` passes in a fresh context and returns the
+painted strings with their rectangles; `step` does one pass against a context the caller
+owns. Textures are discarded explicitly, because epaint asserts that a delta was handled
+and a headless test has no renderer. This is how a page can be tested on a CI runner with
+no GPU and no display.
+
+## 3. The frame
+
+```
+eframe::App::ui(ui)
+  └─ DemoApp::frame
+       ├─ jobs.pump()                      drain worker events into the log
+       ├─ take_wake()                      a second launch asked to come forward
+       ├─ Chrome::show
+       │    ├─ theme::apply                 only when the palette changed
+       │    ├─ theme::refresh_window_theme  one message per window, once focused
+       │    ├─ top bar · rail · page header
+       │    ├─ page callback → Vec<Action>  the application draws and decides
+       │    ├─ notice toast
+       │    └─ Ctrl/Cmd+1..9
+       ├─ persist the preferences when they changed
+       └─ handle each Action                spawn work, store data, notice
+```
+
+The page callback is a closure rather than a trait on purpose: the four applications
+already have a `show` function returning their own actions, and a closure adapts to it
+without a wrapper type, a lifetime parameter on the application struct, or requiring
+`World` to implement anything.
+
+## 4. Threads and the real-time promise
+
+The UI thread never blocks: it draws, drains channels and returns. Anything slow goes to
+`Jobs::spawn` (or an application's own worker thread) and comes back as an event. The worker
+asks the context to repaint because a channel receive cannot wake egui by itself.
+
+The promise is checkable rather than aspirational: `xtask audit` refuses `thread::sleep`,
+`std::fs`, `std::process` and `std::net` in `vn-core` and `vn-ui`, and the first three in
+`vn-shell`.
+
+## 5. Files and data
+
+- **Where.** `Paths::for_app(name, prefix)` applies one policy to every application. A
+  folder that cannot be written is replaced, and `fallback_note` says so.
+- **How.** `write_atomic` is the only writer: temp file, `sync_all`, rename, directory
+  sync, retry on a Windows sharing violation.
+- **What if it is wrong.** `Load` distinguishes missing from corrupt. Corrupt yields the
+  defaults plus a sentence; the window still opens.
+- **Preferences.** `window.json` holds the screen slug and the palette. The slug is stable
+  and untranslated; it is the one value with a contract outside the process.
+
+## 6. Audits
+
+`cargo xtask audit` runs four checks, and `cargo xtask ci` runs them after the tests:
+
+1. **unsafe** — no `unsafe ` in any crate or application source;
+2. **layers** — `vn-core`/`vn-ui` name no filesystem, process, socket or sleeping thread;
+   `vn-shell` names no filesystem, process or socket (test modules are excluded);
+3. **network** — `cargo tree -p vn-core-demo` contains no HTTP/TLS crate;
+4. **text** — no mojibake in a source or document.
+
+The workspace also sets `unsafe_code = "forbid"`, `missing_docs = "warn"`, and denies
+`unwrap_used`, `expect_used`, `panic`, `todo`, `dbg_macro` and `unimplemented` in library
+code. Tests stand the panic lints down at crate level.
+
+## 7. Versioning and release
+
+- One workspace version, one tag per release (`v0.1.0`); every crate moves together.
+- Downstream pins an exact tag; `main` is released, `dev` is the next release.
+- `0.x` minor bumps may break the API; patch bumps may not. Each release carries an
+  `Upgrading` note naming the downstream files a change touches.
+- The release workflow builds one archive per platform from the same tree and the same
+  command, then publishes only after every archive and `SHA256SUMS.txt` are attached.
+
+## 8. What must not enter this repository
+
+Domain logic. A tax rule, a scan collector, a quarantine decision, a document library, a
+launcher catalogue, a Portuguese string — none of it belongs here. The rule is: a crate
+enters `vn-core` only when at least two downstream applications need it, and a change that
+is useful to one application belongs in that application.
