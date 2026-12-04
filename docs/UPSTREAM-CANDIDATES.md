@@ -74,15 +74,16 @@ belongs to in §3.
 
 ### 2.3 Wave three — the honest parser
 
-Unreleased: the two modules below are on `dev`, and §10 carries the rest of the wave.
+Released in **0.1.6**: five modules, and §10 carries the account of the wave and of the parser
+door it established.
 
 | Module | Crate | Since |
 | --- | --- | --- |
-| A bounded report of what a parser could not use | `vn-core::report` | unreleased on `dev` |
-| ISO-8601 parsing, with the offset kept as written | `vn-core::time` | unreleased on `dev` |
-| Shell-style matching that cannot backtrack | `vn-core::glob` | unreleased on `dev` |
-| Body signatures: the hex vocabulary and the `.ndb` line | `vn-signature` | unreleased on `dev` |
-| The shape of an executable, from its header | `vn-binary` | unreleased on `dev` |
+| A bounded report of what a parser could not use | `vn-core::report` | 0.1.6 |
+| ISO-8601 parsing, with the offset kept as written | `vn-core::time` | 0.1.6 |
+| Shell-style matching that cannot backtrack | `vn-core::glob` | 0.1.6 |
+| Body signatures: the hex vocabulary and the `.ndb` line | `vn-signature` | 0.1.6 |
+| The shape of an executable, from its header | `vn-binary` | 0.1.6 |
 
 Two of the wave-one modules were argued at length in the first version of this page, and both
 arguments held. **`vn-pdf`** (P1–P4) closed a real defect: the finance parser inflated a stream
@@ -636,11 +637,11 @@ made `vn-pdf` work, and they are not optional:
 
 | # | Module | What it is | Evidence | Consumers | Class | State |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `vn_core::report` | `Problems`: bounded, deduplicated, `truncated`, a sentence per problem | `vn-pdf` typed enum + `Vec<Problem>`; ranger `notes: Vec<String>`; the launcher **silently skips** a malformed checksum line | 3 | A | **shipped on `dev`** |
-| 2 | `vn_core::time::parse_iso` | `DateParts` as written, `to_unix` with the offset applied, `is_valid_civil` for the strict question | finance parses a date and stops; the launcher parses an instant and refuses anything shorter; both accept 31 February | 2 | F/A | **shipped on `dev`** |
-| 3 | `vn_core::glob` | `*` and `?`, case-insensitive, two-pointer — a pattern cannot backtrack | ranger's own, with the "no regex in a pack" argument already written beside it | 1 + rule | F | **shipped on `dev`** |
-| 4 | `vn-signature` (crate) | `.ndb` lines, the byte-pattern engine (`??`, `{n}` gaps, alternatives), offsets, under a `Limits` | ranger `content/pattern.rs` and `content/ndb.rs`, ~30 KB, already well tested | 1 | P | **shipped on `dev`** |
-| 5 | `vn-binary` (crate) | PE/ELF/Mach-O header into `Structure`: sections, writable-and-executable sections, imports, entropy, appended bytes, signature blob | ranger `native/structs.rs`, with `object` already a dependency there | 1 | A | **shipped on `dev`** |
+| 1 | `vn_core::report` | `Problems`: bounded, deduplicated, `truncated`, a sentence per problem | `vn-pdf` typed enum + `Vec<Problem>`; ranger `notes: Vec<String>`; the launcher **silently skips** a malformed checksum line | 3 | A | **shipped in 0.1.6** |
+| 2 | `vn_core::time::parse_iso` | `DateParts` as written, `to_unix` with the offset applied, `is_valid_civil` for the strict question | finance parses a date and stops; the launcher parses an instant and refuses anything shorter; both accept 31 February | 2 | F/A | **shipped in 0.1.6** |
+| 3 | `vn_core::glob` | `*` and `?`, case-insensitive, two-pointer — a pattern cannot backtrack | ranger's own, with the "no regex in a pack" argument already written beside it | 1 + rule | F | **shipped in 0.1.6** |
+| 4 | `vn-signature` (crate) | `.ndb` lines, the byte-pattern engine (`??`, `{n}` gaps, alternatives), offsets, under a `Limits` | ranger `content/pattern.rs` and `content/ndb.rs`, ~30 KB, already well tested | 1 | P | **shipped in 0.1.6** |
+| 5 | `vn-binary` (crate) | PE/ELF/Mach-O header into `Structure`: sections, writable-and-executable sections, imports, entropy, appended bytes, signature blob | ranger `native/structs.rs`, with `object` already a dependency there | 1 | A | **shipped in 0.1.6** |
 
 Items 1–5 shipped. Items 1–3 are pure vocabulary and belong here under the existing rules; 4–5
 were admitted through the parser door, and whether that was the right door is the port's

@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — wave three, the honest parser
+## 0.1.6 — wave three, the honest parser
 
 Wave two moved the code a frame runs. Wave three is the code that reads bytes nobody trusts:
 the first two modules are the vocabulary a partial parser needs — a bounded report of what it
