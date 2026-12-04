@@ -119,7 +119,7 @@ the clock fails the gate rather than the review.
 
 Roughly **two weeks** of focused work, split into four releases. The order in §8 is by
 value density, not by size: the three cheapest modules are the three with four consumers.
-Items 1–3 are shipped on `dev`; 4–7 are ahead.
+Items 1–5 are shipped on `dev`; 6–7 are ahead.
 
 ## 5. The modules
 
