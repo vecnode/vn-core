@@ -476,3 +476,93 @@ fn widget_tone(tone: Tone, palette: &theme::Palette) -> (egui::Color32, egui::Co
     };
     tone.colours(palette)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vn_ui::icons::Icon;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum TestScreen {
+        One,
+        Two,
+    }
+
+    impl Screen for TestScreen {
+        const ALL: &'static [Self] = &[Self::One, Self::Two];
+
+        fn slug(self) -> &'static str {
+            match self {
+                Self::One => "one",
+                Self::Two => "two",
+            }
+        }
+
+        fn label(self) -> &'static str {
+            match self {
+                Self::One => "First",
+                Self::Two => "Second",
+            }
+        }
+
+        fn subtitle(self) -> &'static str {
+            "A test screen."
+        }
+
+        fn group(self) -> &'static str {
+            "Tests"
+        }
+
+        fn icon(self) -> Icon {
+            Icon::Dashboard
+        }
+    }
+
+    fn chrome() -> Chrome {
+        let meta = AppMeta {
+            brand: vn_ui::theme::Brand::CORE,
+            app_id: "vn-core-test",
+            version: "0.1.0",
+        };
+        Chrome::new(meta, TestScreen::One, &WindowPrefs::default())
+    }
+
+    #[test]
+    fn the_rail_draws_every_screen_its_group_and_the_foot() {
+        let mut chrome = chrome();
+        let drawn = vn_ui_test::draw(1_200.0, 800.0, |ui| {
+            let view = View::<TestScreen>::default();
+            let _ = chrome.show(ui, &view, &mut |_ui, _screen| Vec::<()>::new());
+        });
+        assert!(drawn.contains("First"), "{}", drawn.transcript());
+        assert!(drawn.contains("Second"), "{}", drawn.transcript());
+        assert!(drawn.contains("TESTS"), "the rail group heading");
+        assert!(drawn.contains("Data stays"), "the foot");
+    }
+
+    #[test]
+    fn the_page_callback_is_handed_the_screen_that_is_showing() {
+        let mut chrome = chrome();
+        let mut seen = None;
+        let _ = vn_ui_test::draw(1_200.0, 800.0, |ui| {
+            let view = View::<TestScreen>::default();
+            let _ = chrome.show(ui, &view, &mut |_ui, screen| {
+                seen = Some(screen);
+                Vec::<()>::new()
+            });
+        });
+        assert_eq!(seen, Some(TestScreen::One));
+    }
+
+    #[test]
+    fn the_preferences_carry_the_screen_and_the_palette() {
+        let mut chrome = chrome();
+        let _ = vn_ui_test::draw(800.0, 600.0, |ui| {
+            let view = View::<TestScreen>::default();
+            let _ = chrome.show(ui, &view, &mut |_ui, _screen| Vec::<()>::new());
+        });
+        let prefs = chrome.prefs();
+        assert_eq!(prefs.screen, "one");
+        assert!(!prefs.dark);
+    }
+}

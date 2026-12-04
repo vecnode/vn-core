@@ -69,7 +69,12 @@ impl Os {
     pub fn matches(self, asset: &str) -> bool {
         let name = asset.to_ascii_lowercase();
         match self {
-            Self::Windows => name.contains("windows") || name.contains("win32") || name.contains("win64"),
+            Self::Windows => {
+                name.contains("windows")
+                    || name.contains("win32")
+                    || name.contains("win64")
+                    || name.contains("win-")
+            }
             Self::Linux => name.contains("linux"),
             Self::MacOs => name.contains("macos") || name.contains("darwin") || name.contains("osx"),
         }

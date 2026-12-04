@@ -174,6 +174,20 @@ impl Jobs {
     }
 }
 
+impl Drop for Jobs {
+    /// Ask every running job to stop when the board is dropped.
+    ///
+    /// This does not join the threads — a process that is closing does not wait for a
+    /// download — but a cooperative job sees the flag and can finish its own clean-up
+    /// before the process exits, which is the difference between a temp file removed and
+    /// one left behind.
+    fn drop(&mut self) {
+        for flag in self.cancels.values() {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3646,6 +3646,7 @@ dependencies = [
  "vn-core",
  "vn-platform",
  "vn-ui",
+ "vn-ui-test",
 ]
 
 [[package]]
