@@ -67,6 +67,8 @@ single-user desktop window has nobody to authenticate to.
 | Turn a few kilobytes of PDF into gigabytes of memory | Every stream inflates through the bounded API, against one document-wide budget; exceeding it is `PdfError::LimitExceeded` | `vn_pdf::filter`, `vn_pdf::load` |
 | Make a PDF parser allocate or recurse without limit | File, object, value, page, depth and text budgets, all enforced while reading | `vn_pdf::Limits` |
 | Escape an archive into `~/.bashrc` | A zip entry is validated component by component: `..`, absolute paths, drive letters, device names, symlinks and duplicates are refusals; the tree is staged and renamed | `vn_platform::archive` |
+| Turn a container name into a flag or a second command | Identifiers are validated on construction (no leading `-`, no whitespace, no slash in a name); every call is an argv and never a shell | `vn_docker`, `vn_platform::docker` |
+| Hang a window on Docker, or flood it with output | Every call has a deadline and a per-stream cap, and a child that outlives the deadline is killed | `vn_platform::runner::capture_with` |
 
 ## 4. Properties the code enforces
 
@@ -111,6 +113,10 @@ document it; a reader should not assume otherwise:
   and the problems it met; it does not draw a page, fill a form, execute JavaScript or
   decide what a number means. An archive is unpacked with a refusal list, but what an
   unpacked program then does is the application's decision.
+- **It does not make Docker safe.** On Linux, access to the Docker daemon is root-equivalent:
+  a member of the `docker` group can mount the host filesystem into a container. `vn-docker`
+  is a validated client, not a sandbox, and an application that offers Docker must say this
+  in its own words.
 - **It does not protect against an attacker who is already the user** — or root, or able to
   read process memory. No local-first desktop application can.
 
@@ -122,7 +128,7 @@ document it; a reader should not assume otherwise:
   applies; `THIRD-PARTY-NOTICES.md` names the direct dependencies and the typefaces.
 - **The dependency surface is audited.** `cargo xtask audit` fails if a crate declares a
   dependency its source never names — an unused dependency is pure supply-chain risk.
-  There are 31 direct dependencies in the whole workspace and none in `vn-core`.
+  There are 33 direct dependency declarations in the whole workspace and none in `vn-core`.
 - **Cryptography is not hand-rolled.** SHA-256 is `sha2` (RustCrypto); TLS is `rustls` with
   `ring` and the operating system's certificate verifier. A "small pure-Rust replacement"
   for either would be a vulnerability, not a simplification.

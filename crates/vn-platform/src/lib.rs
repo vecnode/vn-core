@@ -13,6 +13,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod archive;
+pub mod docker;
 pub mod hash;
 pub mod instance;
 pub mod log;

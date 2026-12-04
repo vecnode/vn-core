@@ -3413,6 +3413,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vn-docker"
+version = "0.1.2"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "vn-net"
 version = "0.1.2"
 dependencies = [
@@ -3444,6 +3451,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "vn-core",
+ "vn-docker",
  "zip",
 ]
 

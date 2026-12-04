@@ -17,7 +17,7 @@ interface can be stated without a domain type. Where only one application needs 
 | **Safe file walk** | finance (corpus), personal (library, downloads), ranger (clean preview) | pure `std` | low | 3 d | **shipped** — `vn-platform::walk` |
 | **Download + verify + unpack** | launcher (install), personal (downloads) | `vn-net` + `zip` | medium | 4–5 d | **shipped** — `vn-net::download`, `vn-net::install_zip`, `vn-platform::archive` |
 | **PDF text** | finance (receipts), personal (document preview/search) | `miniz_oxide` only | **high** | 10–15 d | **P1–P3 shipped** — `vn-pdf` |
-| **Docker client** | personal (today), any suite tool later | runs the CLI | medium | 4–6 d | **yes, narrow** |
+| **Docker client** | personal (today), any suite tool later | runs the CLI | medium | 4–6 d | **shipped** — `vn-docker` + `vn-platform::docker` |
 | **Archive unpack** | launcher, personal | `zip`/`tar` | medium | 3 d | **shipped** — `vn-platform::archive` |
 | **Git wrapper** | personal | runs `git` | low | 2–3 d | later |
 | **Program detection (`PATH`)** | launcher, ranger (dependencies page) | pure `std` | low | 1–2 d | later |
@@ -162,7 +162,7 @@ vn-personal has a document library: a text preview and a full-text search over t
 documents it stores is the same crate, and it is the difference between a file manager and
 a document manager. That is the second consumer the rule asks for.
 
-## 3. Docker — yes, but a *client*, not a manager
+## 3. Docker — shipped as a *client*, not a manager
 
 ### What vn-personal has today
 
@@ -251,6 +251,23 @@ Tests: argv snapshots (an identifier can never become a flag), parser fixtures f
 script that echoes its argv), and a refusal test for `"../../etc"`, `"-v"`, `"a b"`.
 
 **Effort:** 4–6 days including the parser, the executor and the fake-binary tests.
+
+### What shipped (M6)
+
+`crates/vn-docker` is the safe vocabulary and `vn-platform::docker` is the executor. The
+identifiers are validated once (`ContainerId`, `ImageId`), every allowed operation is one
+`Command` with an `argv()`, and the surface is closed: `ps`, `inspect`, `logs`, `stats`,
+`version`, `info`, `start`, `stop`, `restart`, `rm`, `rmi` — no `run`, `exec`, `cp`,
+`system prune`, volume or network operation. The parsers read `docker ps --format json` and
+`docker inspect` into `Container { id, name, image, state, status, ports }`; a missing field
+is a default or a typed error.
+
+The executor runs the argv through `runner::capture_with`, which reads the pipes on their
+own threads, charges every read to a cap, and kills a child that outlives its deadline. A
+permission error becomes `DockerError::Denied` — a sentence, not an elevation. Tests cover
+argv snapshots, identifier refusals, both parsers, an exited container, a missing program,
+a permission refusal, a timeout and an output flood; the script-based ones run on the Unix
+CI job.
 
 **Consumer note:** today it is vn-personal only. It is still worth it because the Docker
 code is the most security-sensitive plumbing in that application, and one reviewed client
@@ -358,7 +375,7 @@ decide what is worth doing with them.
 | --- | --- | --- |
 | **M4 — files** | `walk`, `download`, `verify`, `unpack_zip` — **done** | unblocks the launcher's install path and removes three hand-written walkers; low risk |
 | **M5 — documents** | `vn-pdf` P1–P3 (**done**); P4 (fuzz/corpus) is the remaining proof | the largest reuse, and the current code had a real decompression-bomb defect to close |
-| **M6 — tools** | `vn-docker` (pure) + `vn-platform::docker` executor | explicitly wanted; one consumer, but the security posture is best centralised |
+| **M6 — tools** | `vn-docker` (pure) + `vn-platform::docker` executor — **done** | explicitly wanted; one consumer, but the security posture is best centralised |
 | **M7 — desktop** | `autostart`, `detect`, `tray`, `watch`, `elevation`, `power` | the last pieces the downstream ports need; each is small and platform-shaped |
 
 Each milestone keeps the gate green, adds its own tests and a `docs/MODULES.md` row.
@@ -385,6 +402,5 @@ Still open:
 2. **Encrypted PDFs** — refused in P1, and still the recommendation: adding RC4/AES would
    add a crypto dependency and an attack surface for a document a person can unlock in the
    program that produced it.
-3. **Docker surface** — the safe subset above (recommended), or also `run` so the module can
-   create containers? `run` means the module owns the capability policy, which is why I
-   would keep it in the application.
+3. **Docker surface** — settled: the safe subset shipped, `run` stays in the application
+   because it owns the capability policy.

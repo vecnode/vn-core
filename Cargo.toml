@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
   "crates/vn-core",
+  "crates/vn-docker",
   "crates/vn-platform",
   "crates/vn-net",
   "crates/vn-pdf",
@@ -48,6 +49,7 @@ semicolon_if_nothing_returned = "warn"
 
 [workspace.dependencies]
 vn-core = { path = "crates/vn-core" }
+vn-docker = { path = "crates/vn-docker" }
 vn-platform = { path = "crates/vn-platform" }
 vn-net = { path = "crates/vn-net" }
 vn-pdf = { path = "crates/vn-pdf" }

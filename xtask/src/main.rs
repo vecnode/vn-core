@@ -19,9 +19,10 @@ use std::time::Instant;
 
 /// The crates that must not name a side effect.
 ///
-/// `vn-pdf` is pure in the same sense as `vn-core`: it takes bytes and returns pages, and
-/// an application's file policy stays in the application.
-const PURE_CRATES: [&str; 3] = ["vn-core", "vn-ui", "vn-pdf"];
+/// `vn-pdf` and `vn-docker` are pure in the same sense as `vn-core`: one takes bytes and
+/// returns pages, the other takes strings and returns an argv, and an application's file
+/// and process policy stays in the application.
+const PURE_CRATES: [&str; 4] = ["vn-core", "vn-ui", "vn-pdf", "vn-docker"];
 
 /// Crates that may not touch the filesystem, a process or a socket, but may own threads.
 const PURE_SHELL_CRATES: [&str; 1] = ["vn-shell"];
@@ -476,6 +477,7 @@ fn graph_has_no_socket(root: &Path) -> Result<(), String> {
 fn core_is_independent(root: &Path) -> Result<(), String> {
     for crate_name in [
         "vn-core",
+        "vn-docker",
         "vn-platform",
         "vn-net",
         "vn-pdf",

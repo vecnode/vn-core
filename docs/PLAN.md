@@ -1,6 +1,7 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.1.2 released; `dev` carries `vn-pdf` P2–P3 (unreleased). **Target:** the next tag.
+**Status:** 0.1.2 released; `dev` carries `vn-pdf` P2–P3 and `vn-docker` (unreleased).
+**Target:** the next tag.
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,
@@ -129,6 +130,7 @@ vn-core/
   Cargo.toml                 workspace: members, lints, profiles, versions
   crates/
     vn-core/                 pure: time, bytes, jobs, notices, load, target
+    vn-docker/               Docker as data: identifiers, argv, JSON parsers
     vn-platform/             OS side effects: paths, store, instance, runner,
                              opener, hash, walk, archive, log
     vn-net/                  HTTP, download/install, cache, GitHub releases, Ollama,
@@ -162,6 +164,7 @@ vn-core        ← vn-platform ← vn-shell ← app
                           vn-ui-test (dev-dependency only)
 
 vn-pdf  (bytes → pages; miniz_oxide is its only dependency — no vn-* crate)
+vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* crate)
 ```
 
 Written as rules, enforced by `xtask audit`:
@@ -206,7 +209,8 @@ Written as rules, enforced by `xtask audit`:
 | `paths.rs` (4 copies) | `vn-platform::paths` | generic, app name is a parameter |
 | `runner.rs` / `launch.rs` / `opener` | `vn-platform::runner`, `::open` | generic |
 | `hash.rs` | `vn-platform::hash` | generic |
-| `pdf.rs` (1,613 lines, unbounded inflate) | `vn-pdf` (P1) | generic: bytes → pages, no tax |
+| `pdf.rs` (1,613 lines, unbounded inflate) | `vn-pdf` (P1–P3) | generic: bytes → pages, no tax |
+| `docker.rs` argv + `parse_ps_line` | `vn-docker` + `vn-platform::docker` | generic: identifiers, argv, parsers; the app keeps its policy |
 | `time.rs` / `dates.rs` | `vn-core::time` | generic |
 | `format_bytes` | `vn-core::bytes` | generic |
 | `Load<T>`, `JobId`, `JobOutcome` | `vn-core::load`, `::job` | generic |
@@ -383,8 +387,21 @@ for problem in &document.problems {
 `load(bytes, &Limits)` is the only entry point that matters: it takes bytes and
 returns pages, so an application reads the file under its own path policy. A
 `PdfError` means there is no document; a `Problem` means there is one, with a
-named gap. The crate is P1 of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) §2:
-P2 (`/ObjStm`, xref streams) and P3 (font encodings) are still ahead.
+named gap. The crate is P1–P3 of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) §2;
+P4 (a fuzz target and a real corpus) is the remaining proof.
+
+### 4.10 `vn-docker` — commands as data, and one executor
+
+```rust
+let command = vn_docker::Command::Logs { id: ContainerId::parse("web")?, lines: 200 };
+let output = vn_platform::docker::run(&command, &docker::Options::default())?;
+```
+
+`vn-docker` validates an identifier once and builds the argv; it has no
+`run`, `exec`, `prune`, `cp`, volume or network operation, so a caller cannot
+express one by accident. `vn-platform::docker` runs that argv through the one
+runner with a deadline, a per-stream cap, and a permission error turned into a
+sentence rather than an elevation.
 
 ---
 
@@ -557,12 +574,13 @@ boundary, with the application green at every commit. No big-bang rewrite.
 | M3 | UI kit + shell | **delivered**: theme/widgets/icons/fonts/modal; chrome, launch, prefs; the demo with four screens, jobs and a settings file; headless render tests |
 | M4 | Files and install | **delivered in 0.1.1**: `walk`, `download`/`install_zip`, `unpack_zip`, and the demo's folder job |
 | M5 | Documents | **P1 in 0.1.2, P2–P3 on `dev` (unreleased)**: `vn-pdf`, the bounded text reader; P4 (fuzz/corpus) is the remaining proof |
-| M6 | The release line | **running**: `v0.1.0`, `v0.1.2`, `v0.1.2`; one universal archive and `SHA256SUMS.txt` per tag |
-| M7 | Downstream ports | ahead: launcher → personal → finance → ranger, each on its own branch |
+| M6 | Tools | **`vn-docker` on `dev` (unreleased)**: validated identifiers, one argv per operation, total parsers; the executor in `vn-platform::docker` |
+| M7 | The release line | **running**: `v0.1.0`, `v0.1.1`, `v0.1.2`; one universal archive and `SHA256SUMS.txt` per tag |
+| M8 | Downstream ports | ahead: launcher → personal → finance → ranger, each on its own branch |
 
 The first three milestones were the first pull request. M4 shipped in 0.1.1, M5's P1 in
-0.1.2 and P2–P3 on `dev`; `vn-pdf` P4 and the downstream ports are the work ahead. A port
-is one repository at a time and is not blocked by the next tag.
+0.1.2 and P2–P3 on `dev`; M6 (Docker) is on `dev`. `vn-pdf` P4 and the downstream ports are
+the work ahead. A port is one repository at a time and is not blocked by the next tag.
 
 ---
 

@@ -35,6 +35,7 @@ interface is clear and at least two applications need it; not yet built), **down
 | Safe file walk | three hand-written walkers in finance, personal and ranger | `walk`: depth/entry caps, deterministic order, symlinks recorded and not followed, every problem a skip | `vn-platform` |
 | Zip unpack | launcher install, personal downloads | `archive`: path-escape refusal, entry/byte/ratio budgets, staged then renamed | `vn-platform` |
 | Download + verify | launcher install, personal downloads | `download`: part file, streamed SHA-256, digest check, rename; `install_zip` as the pipeline | `vn-net` |
+| Docker CLI | `vnp-core/docker.rs` argv, `vnp-host/docker.rs` execution | `vn-docker`: validated ids, one argv per operation, total parsers; `vn-platform::docker` executes it with a deadline and a cap. Unreleased on `dev`. | `vn-docker`, `vn-platform` |
 | PDF text (P1–P3) | `vnf-core/pdf.rs` (1,613 lines, unbounded inflate) | `load(bytes, &Limits)`: objects, object streams, xref streams, `/Prev`, indirect `/Length`, bounded FlateDecode, `/ToUnicode`, WinAnsi/MacRoman/Standard + `/Differences`, rows. P4 (fuzz/corpus) remains. | `vn-pdf` |
 | Logging | ad hoc in four applications | `log`: env filter, timestamp, file under the data folder | `vn-platform` |
 | HTTP with the OS trust store | `vnl-native/http.rs`, `vnp-host/ollama.rs` | `http`: bounded `GET`/`POST`, platform verifier | `vn-net` |
@@ -53,8 +54,8 @@ interface is clear and at least two applications need it; not yet built), **down
 
 The full design, security model and priority order for the candidates below is in
 [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md). In particular, **PDF** is shipped as
-`vn-pdf` P1 with P2–P3 remaining, and **Docker** is worked out there as a validated client,
-not a manager (`vn-docker`).
+`vn-pdf` P1–P3 with P4 remaining, and **Docker** shipped as a validated client, not a
+manager (`vn-docker`, unreleased on `dev`).
 
 | Area | Why it is not here yet | Shape it should take |
 | --- | --- | --- |
@@ -62,7 +63,7 @@ not a manager (`vn-docker`).
 | **Tray** | `tray-icon` + `ksni` is a platform matrix, and vn-ranger is the only application with a working one today. | `vn-platform::tray` behind a `tray` feature: one menu model, one event queue, `poll()`; vn-personal's stub becomes the second consumer. |
 | **Autostart** | The per-OS text builders are pure and tested in vn-ranger; no second application has enabled it. | `vn-platform::autostart`: entry text built without I/O, then one idempotent writer per OS. |
 | **Detect a program on PATH** | vn-launcher is the only caller, but the *rule* (absolute entries only, `PATHEXT`, no shell) is worth centralising. | `vn-platform::detect`: take a program name and return absolute candidates; the install spec stays in the launcher. |
-| **Docker CLI** | One application (vn-personal), and its argv builders carry product decisions (`--cap-drop ALL`, pid limits). | `vn-platform::docker`: argv as data, `ps` parsing, service-name validation — the product keeps its flags. |
+| **Docker CLI** | One application (vn-personal), and its argv builders carry product decisions (`--cap-drop ALL`, pid limits). **Shipped on `dev`** as `vn-docker` + `vn-platform::docker`; the product keeps its flags. | — |
 | **Git / GitHub CLI** | vn-personal shells out to `git` and to `curl`; a second caller is likely. | `vn-platform::git`: argv-as-data operations with a status and a streamed line; no credentials in the core. |
 | **Elevation and power** | vn-ranger only, and both are OS-specific by nature. | `vn-platform::elevation` (is it elevated, can it elevate), `vn-platform::power` (on battery) once a second application needs them. |
 | **Watch a folder** | vn-ranger wraps `notify`; vn-finance and vn-personal read on demand. | `vn-platform::watch`, with the pure `debounce` already here. |

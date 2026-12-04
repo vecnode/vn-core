@@ -13,6 +13,7 @@ vn-core  ←  vn-platform  ←  vn-shell  ←  application
    └── vn-sys
 
 vn-pdf  (bytes → pages; miniz_oxide is its only dependency — no vn-* crate)
+vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* crate)
 ```
 
 | Rule | Why it exists | How it is enforced |
@@ -132,6 +133,23 @@ is decided by the file position of the definition, so an incremental update wins
 **Non-goals:** rendering, forms, annotations, JavaScript and encryption. Character widths
 are not read either: the reader keeps the **start** of each run, which is what rows need,
 and an approximated advance would add error to the one coordinate that matters.
+
+### 2.3c `vn-docker` — commands as data
+
+`vn-docker` is the safe vocabulary, and `vn-platform::docker` is the executor: the split
+that keeps the argv and the parsers testable with strings while the machine stays in one
+place.
+
+| Module | Contract |
+| --- | --- |
+| `ContainerId`, `ImageId` | Validated on construction: 12–64 hex or a name for a container; a reference that cannot begin with `-` for an image. |
+| `Command` | `Ps`, `Inspect`, `Logs`, `Stats`, `Version`, `Info`, `Start`, `Stop`, `Restart`, `RemoveContainer`, `RemoveImage`; `argv()` is the whole call, `changes()` says whether it mutates. |
+| `parse_ps`, `parse_inspect` | The CLI's JSON into `Container { id, name, image, state, status, ports }`; a missing field is a default or a typed error, never a panic. |
+
+`vn-platform::docker::run` runs the argv through `runner::capture_with` with a deadline and
+a per-stream cap, and turns a permission error into a sentence rather than an elevation.
+**Deliberately absent:** `run`, `exec`, `cp`, `system prune`, `volume rm`, `network rm`, and
+every bulk operation — those are the application's policy, not a primitive.
 
 ### 2.4 `vn-ui` — the kit
 

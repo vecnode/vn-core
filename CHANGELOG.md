@@ -18,6 +18,12 @@ The suite follows a single workspace version: every crate is released together.
 - **`vn-pdf` tests** — seven fixtures for the modern layouts (an object stream behind an xref
   stream, metadata in the xref dictionary, a `/Prev` chain and cycle, a lying `/N`, a
   top-level update, an indirect `/Length`) and eight for the encodings.
+- **`vn-docker`** — Docker as data: validated container and image identifiers, one argv per
+  allowed operation, and total parsers for `docker ps --format json` and `docker inspect`.
+  No `run`, `exec`, `prune`, `cp`, volume or network operation, and no shell.
+- **`vn-platform::docker`** — the executor: one argv through the runner with a deadline and
+  a per-stream cap; a permission error becomes a sentence, not an elevation. `capture_with`
+  in `vn-platform::runner` is the bounded capture both use.
 
 ### Changed
 
