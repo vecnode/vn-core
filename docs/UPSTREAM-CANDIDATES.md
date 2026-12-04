@@ -635,9 +635,9 @@ made `vn-pdf` work, and they are not optional:
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `vn_core::report` | `Problems`: bounded, deduplicated, `truncated`, a sentence per problem | `vn-pdf` typed enum + `Vec<Problem>`; ranger `notes: Vec<String>`; the launcher **silently skips** a malformed checksum line | 3 | A | **shipped on `dev`** |
 | 2 | `vn_core::time::parse_iso` | `DateParts` as written, `to_unix` with the offset applied, `is_valid_civil` for the strict question | finance parses a date and stops; the launcher parses an instant and refuses anything shorter; both accept 31 February | 2 | F/A | **shipped on `dev`** |
-| 3 | `vn_core::glob` | `*` and `?`, case-insensitive, two-pointer — a pattern cannot backtrack | ranger's own, with the "no regex in a pack" argument already written beside it | 1 + rule | F | 1 d |
-| 4 | `vn-signature` (crate) | `.ndb` lines, the byte-pattern engine (`??`, `{n}` gaps, alternatives), offsets, under a `Limits` | ranger `content/pattern.rs` and `content/ndb.rs`, ~30 KB, already well tested | 1 | P | 4–5 d |
-| 5 | `vn-binary` (crate) | PE/ELF/Mach-O header into `Structure`: sections, writable-and-executable sections, imports, entropy, appended bytes, signature blob | ranger `native/structs.rs`, with `object` already a dependency there | 1 | A | 3 d |
+| 3 | `vn_core::glob` | `*` and `?`, case-insensitive, two-pointer — a pattern cannot backtrack | ranger's own, with the "no regex in a pack" argument already written beside it | 1 + rule | F | ahead — 1 d |
+| 4 | `vn-signature` (crate) | `.ndb` lines, the byte-pattern engine (`??`, `{n}` gaps, alternatives), offsets, under a `Limits` | ranger `content/pattern.rs` and `content/ndb.rs`, ~30 KB, already well tested | 1 | P | ahead — 4–5 d |
+| 5 | `vn-binary` (crate) | PE/ELF/Mach-O header into `Structure`: sections, writable-and-executable sections, imports, entropy, appended bytes, signature blob | ranger `native/structs.rs`, with `object` already a dependency there | 1 | A | ahead — 3 d |
 
 Items 1–3 are pure vocabulary and belong here under the existing rules. Items 4–5 are a
 decision about what this repository *is*, and the recommendation is to take them only after the

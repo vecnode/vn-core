@@ -279,9 +279,9 @@ mod tests {
     }
 
     #[test]
-    fn a_truncated_collection_with_nothing_kept_does_not_print_a_stray_separator() {
-        // Reachable only by a caller that pushes more than it allowed: the display must say
-        // "and N more" without a leading "; ".
+    fn a_problem_dropped_after_a_clear_is_still_counted() {
+        // The separator must not double up when the kept list is rebuilt: the display reads
+        // "three; and 1 more", not "; and 1 more" or "three;; and 1 more".
         let mut problems = Problems::new(1);
         problems.push("a", "one");
         problems.push("b", "two");
