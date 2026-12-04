@@ -1,6 +1,6 @@
 # vn-core — the suite's shared core
 
-**Status:** proposed, `dev` branch. **Target:** vn-core 0.1.1.
+**Status:** delivered through 0.1.2, `dev` branch. **Target:** vn-core 0.1.2.
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,
@@ -144,7 +144,7 @@ vn-core/
     fonts/                   Inter (x2), JetBrains Mono + OFL licences
   docs/
     PLAN.md                  this document
-    PORT-PLAN.md             how each downstream moves onto 0.1.1
+    PORT-PLAN.md             how each downstream moves onto 0.1.2
     MODULES.md               which downstream module lives here, and which is next
     ARCHITECTURE.md          the dependency law, module by module
     UI.md                    the design system in one page
@@ -395,10 +395,10 @@ The point of the exercise is that this is small. A new `vn-*` application is:
 ```toml
 # Cargo.toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.1", package = "vn-core" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.1", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.1", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.1", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.2", package = "vn-core" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.2", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.2", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.2", package = "vn-shell" }
 ```
 
 ```rust
@@ -450,7 +450,7 @@ theme switch, the title-bar palette repair — comes from the crates.
 
 ## 6. Versioning and how downstream updates
 
-* One workspace version, one git tag per release (`v0.1.1`). Every crate is
+* One workspace version, one git tag per release (`v0.1.2`). Every crate is
   versioned together even when only one changed: a mixed graph of `vn-ui 0.1`
   and `vn-shell 0.2` is a support question nobody should have to answer.
 * Downstream depends on an exact tag, not a branch. `main` is the released
@@ -490,7 +490,7 @@ Two workflows, both deliberately small.
 One job, one archive:
 
 ```
-vn-core-0.1.1-universal.zip
+vn-core-0.1.2-universal.zip
 ```
 
 It is the tagged source tree plus `run.sh` and `run.bat`. That is the only
@@ -549,19 +549,20 @@ boundary, with the application green at every commit. No big-bang rewrite.
 
 ## 9. Milestones
 
-| # | Milestone | Acceptance |
+| # | Milestone | State |
 | --- | --- | --- |
-| M0 | Plan + governance | this document and `PORT-PLAN.md` on `dev`; `main` protected; `dev` created |
-| M1 | Workspace skeleton | the crates + demo + xtask compile; `cargo xtask ci` green |
-| M2 | Core + platform | time, bytes, load, jobs, notices; paths, store, instance, runner, open, hash, log; unit tests for each; audits pass |
-| M3 | UI kit + shell | theme/widgets/icons/fonts/modal/table; chrome, launch, prefs; demo app with 4 screens, jobs and a settings file; headless render tests |
-| M4 | Platform breadth | autostart, tray, `vn-net` http/cache; feature-gated and documented |
-| M5 | First release | `v0.1.1` tag, one universal archive + checksums, published |
-| M6 | Downstream ports | launcher → personal → finance → ranger, each on its own branch |
+| M0 | Plan + governance | **delivered**: this document and `PORT-PLAN.md` on `dev`; `main` protected; `dev` created |
+| M1 | Workspace skeleton | **delivered**: the crates + demo + xtask compile; `cargo xtask ci` green |
+| M2 | Core + platform | **delivered**: time, bytes, load, jobs, notices; paths, store, instance, runner, open, hash, log; a unit test for each; audits pass |
+| M3 | UI kit + shell | **delivered**: theme/widgets/icons/fonts/modal; chrome, launch, prefs; the demo with four screens, jobs and a settings file; headless render tests |
+| M4 | Files and install | **delivered in 0.1.1**: `walk`, `download`/`install_zip`, `unpack_zip`, and the demo's folder job |
+| M5 | Documents | **P1 delivered in 0.1.2**: `vn-pdf`, the bounded text reader; P2 (`/ObjStm`, xref streams) and P3 (font encodings) ahead |
+| M6 | The release line | **running**: `v0.1.0`, `v0.1.2`, `v0.1.2`; one universal archive and `SHA256SUMS.txt` per tag |
+| M7 | Downstream ports | ahead: launcher → personal → finance → ranger, each on its own branch |
 
-M0–M3 are the content of the first pull request. M4 follows it. M5 is a tag
-after the API has survived the first port. M6 is one repository at a time and
-is not blocked by M5.
+The first three milestones were the first pull request. M4 shipped in 0.1.1 and
+M5's P1 in 0.1.2; `vn-pdf` P2–P3 and the downstream ports are the work ahead.
+A port is one repository at a time and is not blocked by the next tag.
 
 ---
 
