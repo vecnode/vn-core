@@ -21,6 +21,14 @@ work. The first module of that wave is `vn-core::text`.
 - **`xtask audit`** — a seventh check, `vocabulary`: `vn-core` may not name the clock, a
   thread, a lock or a hash map. A timestamp is a parameter, nothing in the vocabulary is
   shared between threads, and output order comes from `Ord`.
+- **`vn-core::search`** — `Query`, `find`, `fold` and `Hit`. A query is folded once
+  (case plus the Portuguese diacritics) and the scan is Knuth–Morris–Pratt over folded
+  characters, so `acao` finds `Ação` and a four-thousand-character haystack costs one pass.
+  The hit is a byte range into the original string, ready to highlight. `unicode-normalization`
+  is deliberately not a dependency: the table is written out.
+- **`vn-core::color`** — `Rgb`, a `Copy` value of three bytes: `parse` (with the ASCII guard
+  that stops a slice inside `#€€`), relative luminance, the WCAG contrast ratio, the ink that
+  wins, and a mix for a hover state. `Display` writes `#rrggbb` without allocating.
 
 ### Docs
 

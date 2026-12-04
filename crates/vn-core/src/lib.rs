@@ -17,30 +17,36 @@
 //! - [`target`] — the platform an asset is chosen for, as data;
 //! - [`version`] — a release tag and whether it is newer;
 //! - [`text`] — the strings a frame draws: cut, flattened and display-safe, without allocating
-//!   on the common path.
+//!   on the common path;
+//! - [`search`] — case and diacritic folding, and the byte range a match occupies;
+//! - [`color`] — an sRGB value, its contrast, and the ink that is readable on it.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod bytes;
+pub mod color;
 pub mod debounce;
 pub mod job;
 pub mod load;
 pub mod notice;
 pub mod output;
 pub mod schedule;
+pub mod search;
 pub mod target;
 pub mod text;
 pub mod time;
 pub mod version;
 
 pub use bytes::{format_bytes, percent};
+pub use color::Rgb;
 pub use debounce::Debounce;
 pub use job::{JobId, JobOutcome, JobRow, Progress};
 pub use load::{Load, LoadState};
 pub use notice::{Notice, Tone};
 pub use output::{LogEntry, Stream, classify, strip_ansi};
+pub use search::{Hit, Query, fold};
 pub use target::{Arch, Os, Target};
 pub use text::{elide, elide_middle, one_line, safe, shorten_path};
 pub use version::Tag;

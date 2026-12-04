@@ -50,6 +50,8 @@ fetch from the machine is *passed in*.
 | `target` | `Os`, `Arch`, `Target` as data, with asset-name matching. |
 | `version` | `Tag::parse` and `is_newer`, total and honest about pre-releases. |
 | `text` | `elide`, `elide_middle`, `one_line`, `safe`, `shorten_path`: a cut on a character boundary, and the removal of what deceives a screen. Borrows when it can. |
+| `search` | `Query`, `find`, `fold`, `Hit`: case and diacritic folding, a Knuth–Morris–Pratt scan, and the byte range of the match in the original. |
+| `color` | `Rgb`: parse, relative luminance, the WCAG contrast ratio, the ink that wins, a mix. `Copy`, and no allocation. |
 
 **Non-goals:** configuration schemas, domain types, anything that needs a `Path`.
 

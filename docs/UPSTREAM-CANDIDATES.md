@@ -111,7 +111,7 @@ the clock fails the gate rather than the review.
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `vn_core::text` | elide, one line, display-safe, shorten path | **three** truncation rules — launcher adds `…`, finance cuts silently, ranger carries a flag; no bidi treatment anywhere | 4 | F | 2 d |
 | 2 | `vn_core::search` | case and diacritic folding, match ranges | 4 hand-written `trim().to_lowercase().contains()` chains; **none folds accents** | 4 | F | 3 d |
-| 3 | `vn_core::color` | sRGB value, luminance, WCAG contrast, ink, mix | `vn-launcher/core/color.rs` (190 lines, with a regression test for a panic reachable by typing); 4 `theme.rs` copies of the same arithmetic | 4 + `vn-ui` | F | 1.5 d |
+| 3 | `vn_core::color` | sRGB value, luminance, WCAG contrast, ink, mix | `vn-launcher/core/color.rs` (190 lines, with a regression test for a panic reachable by typing); 4 `theme.rs` copies of the same arithmetic | 4 | F | 1.5 d |
 | 4 | `vn_core::time` (age, duration) | `Age` and `Elapsed` as `Display` | `describe_age` duplicated in ranger and personal; ad-hoc `age / 86_400` day counts elsewhere | 3 | F | 1 d |
 | 5 | `vn_core::window` | fixed-capacity history, EMA, rate | ranger `Timeline` (VecDeque, cap 500); personal `OutputState` (cap 5 000) | 3 | P | 2 d |
 | 6 | `vn_core::diff` | keyed, ordered, capped set diff | ranger `diff.rs` (identity is pid **and** start time); finance `rollover` | 3 | P | 2.5 d |
@@ -119,6 +119,7 @@ the clock fails the gate rather than the review.
 
 Roughly **two weeks** of focused work, split into four releases. The order in §8 is by
 value density, not by size: the three cheapest modules are the three with four consumers.
+Items 1–3 are shipped on `dev`; 4–7 are ahead.
 
 ## 5. The modules
 
@@ -177,6 +178,8 @@ is the toolkit's question, and `vn-ui` already asks egui.
 
 ### 5.2 `vn_core::search` — finding a Portuguese word
 
+**Shipped on `dev`.** `Query`, `find`, `fold` and `Hit`: a builder, a scan and a range.
+
 #### What exists today
 
 Four applications filter a list by a query, and every one of them does the same three things:
@@ -217,15 +220,20 @@ when it lowercases first and slices the original after.
 
 #### The contract
 
-Class F. The ASCII path borrows (`Cow::Borrowed`) and matches with
-`eq_ignore_ascii_case`; the folding table is a `match` over the Latin letters the suite meets
-(`á à â ã ä å`, `ç`, `é è ê ë`, `í ì î ï`, `ñ`, `ó ò ô õ ö`, `ú ù û ü`, `ý ÿ`), written out
-because `unicode-normalization` is a dependency the whole suite would inherit. `Query` is
-built once per keystroke, not once per row.
+Class F. `fold` borrows when there is nothing to change, and `find` allocates nothing at all:
+the automaton is built in `Query::new`, once per keystroke, and capped at 256 characters so a
+pasted megabyte cannot buy a megabyte of table. The scan is Knuth–Morris–Pratt over folded
+characters, so a haystack of four thousand `a`s costs one pass rather than sixteen million
+steps, and the range it returns points into the original string. The folding table is a
+`match` over the Latin letters the suite meets (`á à â ã ä å`, `ç`, `é è ê ë`, `í ì î ï`, `ñ`,
+`ó ò ô õ ö`, `ú ù û ü`, `ý ÿ`), written out because `unicode-normalization` is a dependency
+the whole suite would inherit.
 
 Effort: 3 days, most of it the table and its tests.
 
 ### 5.3 `vn_core::color` — the colour that decides its own ink
+
+**Shipped on `dev`.** One type, five functions and a `Display`.
 
 #### What exists today
 
@@ -255,9 +263,12 @@ impl fmt::Display for Rgb;                          // "#rrggbb", written withou
 ```
 
 Class F, and trivially so: `Rgb` is `Copy` and every function is arithmetic on three bytes.
-The conversion to `egui::Color32` lives in `vn-ui`, because `vn-core` may not name egui — the
-toolkit keeps its WCAG tests and gains the core's arithmetic instead of maintaining a second
-one.
+The conversion to `egui::Color32` is a caller's line, and it is left for the change that needs
+it: `vn-ui` has no `vn-*` dependency today — its luminance and contrast helpers are test-only
+— so adding an edge for a bridge nothing calls yet would be a dependency bought with no
+consumer. `ink` returns one of the two extremes on purpose; a theme that wants a near-black
+substitutes it *after* the decision, which is what stops four themes from making the decision
+four ways.
 
 #### Why it is more than a tidying
 
@@ -449,7 +460,7 @@ product's decision, made one layer up.
 | Milestone | Contents | Why this order | State |
 | --- | --- | --- | --- |
 | **N1 — the string** | `text` | four consumers, two days, and the module the other three build on | **shipped on `dev`** |
-| **N2 — finding it** | `search`, `color` | a Portuguese filter and a readable tile are the two things a person sees on every page | next |
+| **N2 — finding it** | `search`, `color` | a Portuguese filter and a readable tile are the two things a person sees on every page | **shipped on `dev`** |
 | **N3 — watching it** | `time`, `window` | the two bounded histories and the two human descriptions; both are small and both are class F/P | next |
 | **N4 — handing it over** | `diff`, `csv` | the two modules that produce a file somebody else opens, and the one that needs its policy argued | last |
 
