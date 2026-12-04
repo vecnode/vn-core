@@ -18,8 +18,10 @@ vn-core = { workspace = true }
 vn-platform = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-log = { workspace = true }
 ureq = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# Building the archive an install test fetches: the writer is the same crate the reader
+# uses, so a fixture cannot disagree with the parser about the format.
+zip = { workspace = true }

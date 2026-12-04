@@ -1,19 +1,17 @@
 # vn-core
 
+OSS cross-platform pure Rust application template.
+
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
 [`vn-ranger`](https://github.com/vecnode/vn-ranger),
 [`vn-personal`](https://github.com/vecnode/vn-personal) and
-[`vn-launcher`](https://github.com/vecnode/vn-launcher). Those four applications had
-already converged by copying — two of them shared a `widgets.rs` at 98 % line similarity
-and a `theme.rs` at 93 %, and all four reimplemented the same single-instance lock, atomic
-file write, path policy, process runner, theme, fonts, icons and release workflow. This
-repository is that shared foundation, written once, tested once, and versioned once.
+[`vn-launcher`](https://github.com/vecnode/vn-launcher). 
 
 It is two things:
 
-1. **six crates** — the foundation an application in the suite builds on;
+1. **seven crates** — the foundation an application in the suite builds on;
 2. **one reference application** — `vn-core-demo`, a small but complete desktop app that
    exercises every shared capability and is the template a new `vn-*` application starts
    from.
@@ -22,10 +20,10 @@ It is two things:
 
 | Crate | What it is | Depends on |
 | --- | --- | --- |
-| **`vn-core`** | Pure, clock-free primitives: civil time, human sizes, `Load`, jobs, notices, log-line classification, debounce, schedule, target data, release tags. | `serde` |
-| **`vn-platform`** | The only crate that touches the machine: folders, atomic JSON files, the single-instance lock, the process runner, the URL/path opener, hashing, logging. | `vn-core` |
-| **`vn-net`** | The opt-in network half: a bounded HTTP `GET`/`POST`, a TTL response cache, GitHub releases as data, a typed local Ollama client, and connectivity facts. Applications that promise "no socket" never depend on it. | `vn-platform` |
-| **`vn-ui`** | The egui kit: a 30-token palette with two modes, the widget vocabulary, painter-drawn icons, embedded Inter and JetBrains Mono, the modal surface, the suite crystal. | `vn-core`, `egui` |
+| **`vn-core`** | Pure, clock-free primitives: civil time, human sizes, `Load`, jobs, notices, log-line classification, debounce, schedule, target data, release tags. | none |
+| **`vn-platform`** | The only crate that touches the machine: folders, atomic JSON files, the single-instance lock, the process runner, the URL/path opener, hashing, a bounded folder walk, a zip unpack, logging. | `vn-core` |
+| **`vn-net`** | The opt-in network half: a bounded HTTP `GET`/`POST`, a verified download and the install pipeline built on it, a TTL response cache, GitHub releases as data, a typed local Ollama client, and connectivity facts. Applications that promise "no socket" never depend on it. | `vn-platform` |
+| **`vn-ui`** | The egui kit: a 30-token palette with two modes, the widget vocabulary, painter-drawn icons, embedded Inter and JetBrains Mono, the modal surface, the suite crystal. | `egui` |
 | **`vn-ui-test`** | A headless egui harness: draw a page without a window and assert what text was painted where. | `egui` |
 | **`vn-shell`** | The eframe shell: launch sequence, top bar, rail, page header, notice, keyboard map, preferences, job board. Generic over the application's screens and actions. | `vn-ui`, `eframe` |
 | **`vn-sys`** | One snapshot of the machine: OS, architecture, hostname, cores, memory, uptime — read once, not once per field. | `vn-core` |
@@ -35,14 +33,9 @@ The dependency law is one-way and enforced by `cargo xtask audit`:
 ```
 vn-core  ←  vn-platform  ←  vn-shell  ←  application
    ↑             ↑             ↑
-   └── vn-net    └── vn-ui ────┘
-                      ↑
-                  vn-ui-test (dev-dependency only)
+   ├── vn-net    └── vn-ui ────┘
+   └── vn-sys
 ```
-
-`vn-core` and `vn-ui` may not name the filesystem, a process, a socket or a sleeping
-thread; `vn-ui` does not depend on `eframe`, so it can be drawn in a headless test. That is
-what makes "pure" and "real-time" checkable rather than aspirational.
 
 ## What an application supplies
 
@@ -80,16 +73,11 @@ Depend on an exact tag, never a branch:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", package = "vn-core" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.1", package = "vn-core" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.1", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.1", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.1", package = "vn-shell" }
 ```
-
-All six crates are versioned together: a graph of `vn-ui 0.1` and `vn-shell 0.2` is a
-support question nobody should have to answer. `main` is the released line; `dev` is where
-the next release is built. The migration procedure per application is in
-[`docs/PORT-PLAN.md`](docs/PORT-PLAN.md).
 
 ## Running it
 
@@ -118,6 +106,9 @@ than tens of minutes.
   audit proves the reference application's dependency graph does not contain it.
 - **Safe files.** Every write is a temporary file, `sync_all`, rename and directory sync;
   a corrupt settings file is reported and replaced by defaults, never a crash.
+- **A download is a file or nothing.** The bytes go to a part file and are hashed as they
+  arrive; only a matching digest renames it into place. An archive is unpacked with every
+  path, entry and byte budgeted, into a staging folder that is renamed when complete.
 - **Safe URLs.** A URL handed to the operating system must use `http`, `https` or
   `mailto` and must contain none of the characters that would become dangerous if a future
   change put the opener through a shell.
@@ -133,12 +124,6 @@ A `v*` tag publishes **one archive that runs on every operating system**:
 `run.bat`; unpack it and the launcher builds and starts the reference application with
 cargo. There is no installer and no signing.
 
-The archive is source rather than three binaries because a native executable is linked by
-one operating system and cannot run on another — building "one zip for three systems" from
-a single job would be either a cross-compilation with an SDK that cannot be redistributed,
-or a claim that is not true. What is true is that this tree, these crates and this command
-are identical on Windows, Linux and macOS. `cargo xtask dist` still builds a native archive
-for the machine it runs on, and a downstream product publishes native builds of its own.
 
 ## Documentation
 
@@ -147,6 +132,8 @@ for the machine it runs on, and a downstream product publishes native builds of 
 | [`docs/PLAN.md`](docs/PLAN.md) | what this repository is, the survey behind it, and the architecture |
 | [`docs/PORT-PLAN.md`](docs/PORT-PLAN.md) | how each downstream application moves onto it |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
+| [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |
+| [`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) | what to move upstream next: Docker, PDF — and what has already shipped: walk, download, unpack |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | the dependency law and each crate's contract |
 | [`docs/UI.md`](docs/UI.md) | the design system: brand, palette, type, widgets |
 | [`AGENTS.md`](AGENTS.md) | how to work in this repository |

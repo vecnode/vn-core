@@ -32,6 +32,9 @@ interface is clear and at least two applications need it; not yet built), **down
 | Running a process | `vnp-host/runner.rs`, `vnr-native/scan.rs` | `runner`: process groups, streamed lines, cancel | `vn-platform` |
 | Opening a URL or a file | `vnp-host/browser.rs`, `vnl-native/launch.rs` | `open`: scheme allow-list, path open, reveal | `vn-platform` |
 | Hashing | `vnr-native/hash.rs` | `hash`: streaming SHA-256, size cap, mtime cache | `vn-platform` |
+| Safe file walk | three hand-written walkers in finance, personal and ranger | `walk`: depth/entry caps, deterministic order, symlinks recorded and not followed, every problem a skip | `vn-platform` |
+| Zip unpack | launcher install, personal downloads | `archive`: path-escape refusal, entry/byte/ratio budgets, staged then renamed | `vn-platform` |
+| Download + verify | launcher install, personal downloads | `download`: part file, streamed SHA-256, digest check, rename; `install_zip` as the pipeline | `vn-net` |
 | Logging | ad hoc in four applications | `log`: env filter, timestamp, file under the data folder | `vn-platform` |
 | HTTP with the OS trust store | `vnl-native/http.rs`, `vnp-host/ollama.rs` | `http`: bounded `GET`/`POST`, platform verifier | `vn-net` |
 | API response cache | `vnl-native/cache.rs` | `cache`: TTL JSON cache | `vn-net` |
@@ -47,9 +50,14 @@ interface is clear and at least two applications need it; not yet built), **down
 
 ## Next (interface clear, two consumers)
 
+The full design, security model and priority order for the candidates below is in
+[`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md). In particular, **PDF** and **Docker**
+are worked out there in detail: `vn-pdf` (pure Rust, bounded, phased) and `vn-docker`
+(a validated client, not a manager).
+
 | Area | Why it is not here yet | Shape it should take |
 | --- | --- | --- |
-| **Download + verify + unpack** | It is three primitives in one pipeline; each needs its own error and its own cancel point. | `vn-net::download` (already the writer/stream half in `http::get_to_writer`), `vn-platform::archive` (zip unpack with a path-escape refusal), `vn-platform::hash` (exists) — one `install` helper built from them. |
+| **PDF text** | The vn-finance parser is 1,600 lines, works, and has an unbounded inflate — a decompression bomb. | `vn-pdf`: pure Rust, `miniz_oxide` only, `Limits` on every budget; text and positions, never a renderer. |
 | **Tray** | `tray-icon` + `ksni` is a platform matrix, and vn-ranger is the only application with a working one today. | `vn-platform::tray` behind a `tray` feature: one menu model, one event queue, `poll()`; vn-personal's stub becomes the second consumer. |
 | **Autostart** | The per-OS text builders are pure and tested in vn-ranger; no second application has enabled it. | `vn-platform::autostart`: entry text built without I/O, then one idempotent writer per OS. |
 | **Detect a program on PATH** | vn-launcher is the only caller, but the *rule* (absolute entries only, `PATHEXT`, no shell) is worth centralising. | `vn-platform::detect`: take a program name and return absolute candidates; the install spec stays in the launcher. |

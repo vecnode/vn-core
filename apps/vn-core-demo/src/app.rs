@@ -112,6 +112,35 @@ impl DemoApp {
                     Err("this failure was requested, to show the outcome".to_owned())
                 });
             }
+            Action::Scan => {
+                let root = self.paths.data_dir.clone();
+                self.jobs
+                    .spawn(format!("Scan {}", root.display()), now, move |cancel, report| {
+                        // A bounded walk, on a job thread, with the job's own cancel flag:
+                        // the window draws while this runs and stops it from the row.
+                        let options = vn_platform::walk::WalkOptions::new();
+                        let mut files = 0_u64;
+                        report(Progress::phase("walking"));
+                        let outcome = vn_platform::walk::walk(&root, &options, cancel, &mut |entry| {
+                            if entry.kind == vn_platform::walk::EntryKind::File {
+                                files += 1;
+                                if files.is_multiple_of(200) {
+                                    report(Progress::phase(format!("{files} files so far")));
+                                }
+                            }
+                            vn_platform::walk::Visit::Continue
+                        });
+                        report(Progress::phase(format!(
+                            "{} files, {} folders, {} bytes, {} skipped{}",
+                            outcome.files,
+                            outcome.directories,
+                            outcome.bytes,
+                            outcome.skipped_count(),
+                            if outcome.truncated { ", truncated" } else { "" }
+                        )));
+                        Ok(())
+                    });
+            }
             Action::Cancel(id) => {
                 self.jobs.cancel(id);
             }

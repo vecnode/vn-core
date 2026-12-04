@@ -13,6 +13,7 @@ publish = false
 [lints]
 workspace = true
 
+# No dependencies at all. A crate that owns the vocabulary the rest of the suite shares
+# must be usable by every application and testable with nothing but the standard library;
+# a dependency here would be inherited by all of them for one function.
 [dependencies]
-serde = { workspace = true }
-serde_json = { workspace = true }

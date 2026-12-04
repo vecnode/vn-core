@@ -12,6 +12,7 @@
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod archive;
 pub mod hash;
 pub mod instance;
 pub mod log;
@@ -19,7 +20,9 @@ pub mod open;
 pub mod paths;
 pub mod runner;
 pub mod store;
+pub mod walk;
 
+pub use archive::{ArchiveError, ArchiveLimits, Unpacked, unpack_zip};
 pub use instance::InstanceGuard;
 pub use paths::Paths;
 pub use store::{JsonFile, StoreError, folder_writable, write_atomic};

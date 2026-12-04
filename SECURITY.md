@@ -1,48 +1,163 @@
 # Security
 
-## What the suite is, and what that implies
+`vn-core` is the foundation of four local-first desktop applications that hold personal
+data — tax records, a document library, the startup entries and scan results of the machine
+they run on. This document states what that foundation protects, how, what it deliberately
+does not do, and how to report a problem.
 
-`vn-core` is the shared foundation of four local-first desktop applications. The data they
-handle is personal by construction: tax records, a document library, the startup entries
-and scanning results of the machine they run on. The security posture follows from that:
+It describes the **crates in this repository**. Each application documents its own domain's
+threat model on top of it; a claim here is a claim about the foundation, not a promise that
+an application built on it is safe.
 
-- **No telemetry. No analytics. No crash reporting.**
-- **No network in the foundation.** `vn-core`, `vn-platform`, `vn-ui`, `vn-ui-test` and
-  `vn-shell` contain no socket. `vn-net` is a separate, opt-in crate; the reference
-  application does not depend on it, and `cargo xtask audit` proves it from the graph.
-- **No `unsafe`.** `unsafe_code = "forbid"` in every crate, plus a textual audit.
-- **No cloud.** A user's data folder is the only place a user's data is written.
+---
 
-## The guarantees this repository implements
+## 1. What is being protected
 
-| Area | Guarantee | Where |
+| Asset | Where it lives | Who could reach it |
 | --- | --- | --- |
-| Files | Every write is a temp file, `sync_all`, rename, directory sync; a failed replace retries on Windows and never truncates the old value | `vn-platform::store` |
-| Corrupt state | A bad settings file is reported and replaced by defaults; the window still opens | `Load`, `JsonFile` |
-| One window | An advisory lock released by the OS even after a kill; a second launch wakes the first instead of writing beside it | `vn-platform::instance` |
-| Paths | An environment override must be absolute; a writable probe replaces an unusable folder and says so | `vn-platform::paths` |
-| External URLs | Scheme allow-list (`http`, `https`, `mailto`), refusal of shell metacharacters and whitespace, 2048-character cap | `vn-platform::open` |
-| Processes | Children own a process group; a cancel kills the group, not just the first process | `vn-platform::runner` |
-| Downloads (in `vn-net`) | 10 s connect / 25 s global timeout, platform certificate store, byte cap enforced while reading | `vn-net::http` |
-| Hashing | Streaming, bounded by a size cap; the cache cannot report a stale digest as current | `vn-platform::hash` |
+| The person's data folder | `Paths::data_dir` (per-user, OS-protected) | the signed-in account, and anything running as it |
+| The person's files (documents, PDFs, images) | inside that folder, or a folder the person chose | the same |
+| Machine facts (OS, memory, hostname) | `vn-sys`, read-only | the same |
+| Credentials | **not stored anywhere in this repository** | — |
+| The integrity of a release | the tag, the archive, `SHA256SUMS.txt` | anyone who can replace a download |
 
-## What this repository does not do
+The foundation stores no passwords, tokens, keys or cookies. `vn-net` can send a request;
+it does not persist a credential, and the core has no authentication scheme because a
+single-user desktop window has nobody to authenticate to.
 
-It does not sandbox an application, encrypt a data folder, verify a signature, or decide
-what a downstream application is allowed to delete. Those are the applications' decisions,
-and each one documents its own threat model. `vn-core` provides the safe primitives; it
-does not claim that an application built on it is safe by itself.
+## 2. Trust boundaries
 
-## Reporting a problem
+1. **The window ↔ the machine.** The UI (and `vn-ui`) is not allowed to touch the machine:
+   `xtask audit` refuses `std::fs`, `std::process`, `std::net` and `thread::sleep` under
+   `crates/vn-ui`, and the shell returns *actions* that the application carries out. A
+   drawing bug cannot become a file write.
+2. **The core ↔ the application.** No core crate depends on the example; an application
+   cannot make a primitive behave differently by editing its own code, and auditing the
+   foundation is auditing code the application did not change.
+3. **This process ↔ another local process.** The single-instance lock is advisory. It
+   prevents two windows of the *same* application from writing one folder; it does not and
+   cannot stop a different program with the same account from reading that folder.
+4. **The application ↔ the network.** Five of the seven crates contain no socket at all.
+   `vn-net` is the only transport, and it is a dependency an application adds on purpose.
+5. **The application ↔ a child process.** A child owns a process group; a cancel kills the
+   group, not just the first process. Arguments are passed as an argument vector, never
+   through a shell.
 
-Open a private security advisory on the repository
-(`https://github.com/vecnode/vn-core/security/advisories/new`) rather than a public issue.
-Include the version (a tag), the platform, and the smallest reproduction you can.
+## 3. What an attacker would have to do
 
-Please do not include personal data — a real tax record, a document, a scan of a real
-machine — in a report. A synthetic file that reproduces the behaviour is enough.
+| Attack | What stops it | Where |
+| --- | --- | --- |
+| Read or modify a data file as another user | Operating-system access control on the per-user folder | the OS; this repository does not weaken it |
+| Replace a settings file with a malformed one | Parsing is total: a corrupt file becomes `Load::invalid` and the defaults, never a panic or a partially applied value | `vn_platform::store`, `vn_core::load` |
+| Crash the window mid-write and leave a half file | Every write is temp file → `sync_all` → rename → directory sync; the old value survives a failure | `vn_platform::store::write_atomic` |
+| Point a data folder somewhere unexpected | An environment override must be absolute and is probed for write access; a refused folder is replaced and reported | `vn_platform::paths` |
+| Pass a URL that becomes a command | The scheme is allow-listed (`http`, `https`, `mailto`); operator characters, quotes, backslashes, control characters and whitespace are refused; the opener receives an argument vector | `vn_platform::open` |
+| Leave an orphan process after a cancel | Children own a process group / job object; a cancel kills the group | `vn_platform::runner` |
+| Feed a hostile HTTP response | Timeouts (10 s connect, 25 s global), the operating system's certificate store, a byte cap enforced while reading, and a status returned as data | `vn_net::http` |
+| Exhaust disk or memory with a download | Body cap and streaming read; a cancelled transfer stops between chunks | `vn_net::http::get_to_writer` |
+| Fill the disk with logs | The log rotates at 8 MiB, keeping one previous file | `vn_platform::log` |
+| Hash a 4 GiB file into memory | Streaming SHA-256 with a size cap; the cache is keyed by size and modification time so it cannot report a stale digest as current | `vn_platform::hash` |
+| Make one job's panic take the window down | A job runs on its own thread inside `catch_unwind`; a panic becomes `Failed`, reported like any other | `vn_shell::jobs` |
+| Race the lock to open two windows | The lock is an advisory exclusive lock; `try_lock_exclusive` returning `Ok(false)` is treated as held — the bug that let two windows open before | `vn_platform::instance` |
+| Trust a tampered download | `SHA256SUMS.txt` is published beside every archive; verifying it detects a changed byte in transit | the release page, not a signature — see §5 |
 
-## Supported versions
+## 4. Properties the code enforces
 
-The latest release tag on `main`. Fixes land on `dev`, are released as a new tag, and are
-named in `CHANGELOG.md`.
+- **No `unsafe`.** `unsafe_code = "forbid"` in every crate, plus an audit over all sources.
+  Operating-system access goes through crates that wrap it (`fs4`, `command-group`,
+  `sysinfo`, `ring`); those contain `unsafe` internally, which is why they are chosen
+  deliberately and named in `THIRD-PARTY-NOTICES.md`.
+- **No dependency at all in `vn-core`.** The vocabulary cannot pull a transport, a parser
+  or an allocator choice into an application.
+- **No socket outside `vn-net`.** The reference application's dependency graph is checked
+  with `cargo tree`, so "this application has no network" is a fact about the binary, not a
+  convention.
+- **No C toolchain in the default build.** The window, the cryptography and the system
+  snapshot are Rust crates; no C or C++ compiler is required on a supported platform.
+- **Bounded work.** Body caps, hash caps, a log rotation, a bounded instance lock retry and
+  a cancellation point between chunks: nothing in the foundation reads an unbounded input
+  into memory.
+- **Errors, not panics.** `unwrap`, `expect` and `panic` are denied in library code. A
+  failure is a typed error or a stated default.
+- **A logger that is local.** Lines go to `<data>/logs/<app>.log` and, in a development
+  build, to stderr. Nothing is sent anywhere.
+
+## 5. What this foundation does **not** do
+
+These are deliberate boundaries. An application that needs one of them must add it and
+document it; a reader should not assume otherwise:
+
+- **It does not encrypt data at rest.** Files are protected by the operating system's
+  account isolation and, if the person enabled it, full-disk encryption. A stolen disk is
+  outside what a library can solve.
+- **It does not sign releases.** The archive is the tagged source, and `SHA256SUMS.txt`
+  detects corruption in transit, not a malicious publisher. There is no code signing, no
+  notarisation and no attestation; build from source if that matters.
+- **It does not sandbox an application or a child process.** A process started by
+  `vn_platform::runner` has the account's rights. Privilege dropping, containers and
+  `--cap-drop` are the application's decisions.
+- **It does not verify a downloaded program** beyond whatever hash the caller checks. The
+  primitives exist (`hash`), the policy does not.
+- **It does not store secrets.** There is no keychain integration and no credential file.
+- **It does not sanitise a document.** A PDF, an archive entry or a path from a file is
+  data; parsing it safely is the domain's job, and path traversal inside an archive is not
+  handled here because the archive reader is not here yet (`docs/MODULES.md`).
+- **It does not protect against an attacker who is already the user** — or root, or able to
+  read process memory. No local-first desktop application can.
+
+## 6. Supply chain
+
+- **`Cargo.lock` is committed** and releases build with `--locked`: the dependency graph
+  that was tested is the graph that is built.
+- **Licences and sources are declared.** `deny.toml` is the allow-list a `cargo deny check`
+  applies; `THIRD-PARTY-NOTICES.md` names the direct dependencies and the typefaces.
+- **The dependency surface is audited.** `cargo xtask audit` fails if a crate declares a
+  dependency its source never names — an unused dependency is pure supply-chain risk.
+  There are 29 direct dependencies in the whole workspace and none in `vn-core`.
+- **Cryptography is not hand-rolled.** SHA-256 is `sha2` (RustCrypto); TLS is `rustls` with
+  `ring` and the operating system's certificate verifier. A "small pure-Rust replacement"
+  for either would be a vulnerability, not a simplification.
+- **Unsafe is isolated.** Our crates forbid it; the crates that need it are safe wrappers
+  with a narrow interface, and each is justified in its manifest or in
+  `THIRD-PARTY-NOTICES.md`.
+
+## 7. Reporting a vulnerability
+
+Do **not** open a public issue. Use a private security advisory:
+
+<https://github.com/vecnode/vn-core/security/advisories/new>
+
+Please include:
+
+- the version (a tag such as `v0.1.0`), the platform and the architecture;
+- the smallest reproduction you can — a code snippet against a crate API, a malformed file,
+  a sequence of actions;
+- what you expected and what happened;
+- whether the issue is in this repository or in an application built on it (the latter
+  belongs in that application's advisory, and can reference this one).
+
+Do not include personal data — a real tax record, a document, a scan of a real machine — in
+a report. A synthetic file that reproduces the behaviour is enough.
+
+There is no bounty programme and no formal response SLA. A confirmed report is fixed on
+`dev`, released as a new tag, and named in `CHANGELOG.md` with the version that carries the
+fix.
+
+## 8. Supported versions
+
+The latest release tag on `main`. `0.x` releases are supported until the next minor; a
+security fix is released as a patch on the newest line and, where it applies, noted for the
+older one.
+
+## 9. Hardening an application built on this foundation
+
+1. Keep `unsafe_code = "forbid"` and the audit list — they are the cheapest guarantees.
+2. Do not add `vn-net` unless the product genuinely needs a socket; if it does, say so in
+   the application's `SECURITY.md` in the same words this document uses.
+3. Treat a path from a file or a user as untrusted: resolve it, refuse `..`, and prefer a
+   handle over a path where the operating system allows it.
+4. Run as the signed-in user. Elevation, where an application needs it, is its own decision
+   with its own warning.
+5. Verify a download against a hash the release publishes, not one the download supplied.
+6. Keep the data folder inside the per-user directory; a shared or synced folder widens who
+   can read it.

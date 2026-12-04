@@ -48,8 +48,10 @@ fn main() -> eframe::Result<()> {
         .unwrap_or_else(|_| Paths::under("vn-core-demo", std::env::temp_dir().join("vn-core-demo")));
     let _ = paths.ensure();
 
-    // 2. The log, before anything that could fail.
-    let log = vn_platform::log::init("vn-core-demo", &paths.log_dir, "info").ok();
+    // 2. The log, before anything that could fail. A release window keeps warnings and
+    //    errors; a development build also keeps the framework's own info lines.
+    let level = if cfg!(debug_assertions) { "info" } else { "warn" };
+    let log = vn_platform::log::init("vn-core-demo", &paths.log_dir, level).ok();
 
     // 3. One window per data folder. A second launch wakes the first and leaves.
     let Some(guard) = InstanceGuard::acquire(&paths.data_dir).ok() else {
