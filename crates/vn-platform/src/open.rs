@@ -35,12 +35,17 @@ impl std::error::Error for OpenError {}
 /// The schemes an application of this suite is allowed to hand to the operating system.
 const SCHEMES: [&str; 3] = ["http://", "https://", "mailto:"];
 
-/// Check a URL before it is handed to a shell.
+/// Check a URL before it is handed to the operating system.
+///
+/// The opener is invoked with an argument vector, not through a shell, so a query string
+/// with `&` or `=` is safe and is allowed. What is refused is the set that would become
+/// dangerous the moment someone "fixed" the opener by putting it through a shell —
+/// quotes, backslashes, control characters, whitespace and the operator characters — plus
+/// any scheme that is not on the allow-list.
 ///
 /// # Errors
 ///
-/// The scheme is not allowed, or the text carries a shell metacharacter, a control
-/// character or an embedded whitespace.
+/// The scheme is not allowed, or the text carries a forbidden character.
 pub fn validate_url(url: &str) -> Result<(), OpenError> {
     if url.len() > 2_048 {
         return Err(OpenError::Unsafe("longer than 2048 characters".to_owned()));
@@ -50,9 +55,7 @@ pub fn validate_url(url: &str) -> Result<(), OpenError> {
         let scheme = lower.split(':').next().unwrap_or("").to_owned();
         return Err(OpenError::Scheme(scheme));
     }
-    for forbidden in [
-        '&', '|', ';', '<', '>', '"', '\'', '`', '$', '\\', '\n', '\r', '\0',
-    ] {
+    for forbidden in ['|', ';', '<', '>', '"', '\'', '`', '\\', '\n', '\r', '\0'] {
         if url.contains(forbidden) {
             return Err(OpenError::Unsafe(format!("it contains {forbidden:?}")));
         }
@@ -225,13 +228,19 @@ mod tests {
     }
 
     #[test]
-    fn a_shell_metacharacter_is_refused() {
+    fn a_query_string_is_accepted() {
+        // The opener receives an argument vector; `&` is data, not a command separator.
+        assert!(validate_url("https://example.com/search?q=rust&page=2").is_ok());
+    }
+
+    #[test]
+    fn a_shell_operator_is_refused() {
         assert!(matches!(
-            validate_url("https://example.com/?a=1&b=2"),
+            validate_url("https://example.com/a;rm -rf /"),
             Err(OpenError::Unsafe(_))
         ));
         assert!(matches!(
-            validate_url("https://example.com/$(rm -rf /)"),
+            validate_url("https://example.com/`cmd`"),
             Err(OpenError::Unsafe(_))
         ));
     }

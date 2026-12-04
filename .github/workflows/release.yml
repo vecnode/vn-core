@@ -76,7 +76,7 @@ jobs:
             arch: aarch64
             binary: vn-core-demo
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
 
@@ -96,7 +96,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libxkbcommon-dev libwayland-dev libx11-dev libxi-dev libgl1-mesa-dev
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxi-dev \
+            libgl1-mesa-dev
 
       - name: Build
         env:
@@ -138,7 +139,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
 
