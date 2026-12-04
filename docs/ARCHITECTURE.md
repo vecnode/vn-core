@@ -124,9 +124,13 @@ text. A budget that protects the process is a hard `PdfError::LimitExceeded`; a 
 the result truncates and says so in `Document::problems`, because half a document is still
 a document.
 
-**Non-goals:** rendering, forms, annotations, JavaScript, encryption, object streams
-(`/ObjStm`) and every font encoding beyond `/ToUnicode` and cp1252 — the last two are P2/P3
-in [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) §2.
+Object streams, cross-reference streams and `/Prev` chains are read: the xref is followed
+for `/Root`, `/Info` and `/Encrypt`, every `/ObjStm` is expanded, and a number defined twice
+is decided by the file position of the definition, so an incremental update wins.
+
+**Non-goals:** rendering, forms, annotations, JavaScript, encryption, and every font
+encoding beyond `/ToUnicode` and cp1252 — P3 in
+[`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) §2.
 
 ### 2.4 `vn-ui` — the kit
 

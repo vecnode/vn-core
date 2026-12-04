@@ -2,9 +2,21 @@
 //!
 //! This is the half of the reader that knows what a PDF *means*: `N 0 obj … endobj` is an
 //! object, `/Type /Page` is a page, `/ToUnicode` turns codes into characters. It is
-//! deliberately xref-free — the reference implementation scanned for object headers, and
-//! doing so is what lets a file with a broken xref still be read — and every scan is
-//! bounded by [`Limits`].
+//! deliberately xref-free for **finding** objects — the reference implementation scanned
+//! for object headers, and doing so is what lets a file with a broken xref still be read —
+//! and xref-aware for **understanding** the document: the cross-reference stream (or the
+//! classic table's trailer) is where `/Root`, `/Info` and `/Prev` live.
+//!
+//! Modern files put most of their objects in an object stream (`/ObjStm`): a compressed
+//! stream whose body is a table of `number offset` pairs followed by the objects
+//! themselves. An object found there has no `obj`/`endobj` wrapper, and its effective
+//! position in the file is the object stream's position — which is what decides between
+//! two versions of one number when a document has been updated in place. That rule is
+//! "the definition with the greatest file offset wins", and it is why [`Object::order`]
+//! exists: a top-level object is ordered by its header, an object in a stream by the
+//! stream's header plus its index.
+//!
+//! Every scan is bounded by [`Limits`].
 
 use std::collections::BTreeMap;
 
@@ -13,7 +25,7 @@ use crate::content;
 use crate::encoding::{decode_cp1252, decode_text_string, latin1_to_string};
 use crate::filter::{InflateError, inflate};
 use crate::layout;
-use crate::object::{Budget, Cursor, Value, find, read_value, skip_whitespace};
+use crate::object::{Budget, Cursor, Value, find, read_number_token, read_value, skip_whitespace};
 use crate::{Document, Limits, Metadata, Page, PdfError, Problem, TextItem};
 
 /// A4's width in points, used when a page does not say how big it is.
@@ -22,21 +34,44 @@ const DEFAULT_WIDTH: f32 = 595.0;
 /// A4's height in points.
 const DEFAULT_HEIGHT: f32 = 842.0;
 
+/// How many cross-reference sections one `/Prev` chain may have.
+const MAX_XREF_SECTIONS: usize = 64;
+
 /// One object of the file.
 struct Object {
     num: u32,
-    dict: Value,
+    /// Any PDF value: a dictionary, but also the number an indirect /Length names,
+    /// or an array a page's /Kids points at.
+    value: Value,
     /// The byte range of the stream body, between `stream` and `endstream`.
-    stream: Option<(usize, usize)>,
+    stream: Option<StreamRange>,
     decoded: Option<Vec<u8>>,
     decode_failed: bool,
+    /// Where the definition sits in the file: the header's offset, and the index inside
+    /// an object stream. The greater order wins when a number is defined twice.
+    order: (usize, u32),
+}
+
+/// Where a stream's bytes are, and how to be sure.
+struct StreamRange {
+    start: usize,
+    end: usize,
+    /// An indirect `/Length`, resolved after every object header has been read.
+    length_ref: Option<u32>,
 }
 
 /// What parsing the object headers produced, and whether a cap stopped it.
 struct Parsed {
     objects: Vec<Object>,
     objects_capped: bool,
-    values_capped: bool,
+}
+
+/// What the cross-reference stream or trailer says about the document.
+#[derive(Debug, Default)]
+struct Trailer {
+    root: Option<Value>,
+    info: Option<Value>,
+    encrypt: bool,
 }
 
 /// Read a PDF's text.
@@ -50,29 +85,23 @@ pub(crate) fn load(bytes: &[u8], limits: &Limits) -> Result<Document, PdfError> 
     if !crate::looks_like_pdf(bytes) {
         return Err(PdfError::NotPdf);
     }
-    // A raw substring is what the reference did, and it is conservative in the right
-    // direction: a document whose text happens to contain `/Encrypt` is refused, which
-    // costs one false negative and never opens a locked file.
-    if find(bytes, b"/Encrypt", 0).is_some() {
+
+    // The trailer is read first because it is where `/Encrypt` belongs in a file whose
+    // objects are compressed: the raw substring check below is a second net, not the only
+    // one.
+    let trailer = read_trailer(bytes);
+    if trailer.encrypt || find(bytes, b"/Encrypt", 0).is_some() {
         return Err(PdfError::Encrypted);
     }
 
     let mut problems: Vec<Problem> = Vec::new();
-    if find(bytes, b"/ObjStm", 0).is_some() {
-        problems.push(Problem::ObjectStreams);
-    }
+    let mut budget = Budget::new(limits.max_values);
 
-    let parsed = parse_objects(bytes, limits);
+    let parsed = parse_objects(bytes, limits, &mut budget);
     if parsed.objects_capped {
         return Err(PdfError::LimitExceeded {
             what: "objects",
             limit: limits.max_objects,
-        });
-    }
-    if parsed.values_capped {
-        return Err(PdfError::LimitExceeded {
-            what: "object values",
-            limit: limits.max_values,
         });
     }
     if parsed.objects.is_empty() {
@@ -81,16 +110,24 @@ pub(crate) fn load(bytes: &[u8], limits: &Limits) -> Result<Document, PdfError> 
         });
     }
     let mut objects = parsed.objects;
+    resolve_length_refs(&mut objects, bytes);
     decode_streams(&mut objects, bytes, limits, &mut problems)?;
+    expand_object_streams(&mut objects, limits, &mut budget, &mut problems)?;
+    if budget.exhausted() {
+        return Err(PdfError::LimitExceeded {
+            what: "object values",
+            limit: limits.max_values,
+        });
+    }
 
-    let pages = collect_pages(&objects, limits, &mut problems);
+    let pages = collect_pages(&objects, trailer.root.as_ref(), limits, &mut problems);
     if pages.is_empty() {
         return Err(PdfError::Malformed {
             detail: "no page could be read".to_owned(),
         });
     }
 
-    let metadata = read_metadata(&objects, bytes);
+    let metadata = read_metadata(&objects, &trailer);
     let mut result: Vec<Page> = Vec::new();
     let mut text_left = limits.max_text_bytes;
     let mut text_hit = false;
@@ -150,9 +187,8 @@ fn unique(problems: Vec<Problem>) -> Vec<Problem> {
     out
 }
 
-fn parse_objects(data: &[u8], limits: &Limits) -> Parsed {
+fn parse_objects(data: &[u8], limits: &Limits, budget: &mut Budget) -> Parsed {
     let mut objects: Vec<Object> = Vec::new();
-    let mut budget = Budget::new(limits.max_values);
     let mut from = 0_usize;
     let mut objects_capped = false;
 
@@ -162,51 +198,75 @@ fn parse_objects(data: &[u8], limits: &Limits) -> Parsed {
             break;
         }
         from = body_start;
-        if objects.iter().any(|object| object.num == num) {
-            continue;
-        }
         let mut cursor = Cursor::new(data, body_start);
-        let value = read_value(&mut cursor, 0, &mut budget);
-        if !matches!(value, Value::Dict(_)) {
-            continue;
+        let value = read_value(&mut cursor, 0, budget);
+
+        // A stream is only ever a dictionary followed by the keyword; every other value —
+        // the number an indirect `/Length` names, the array a `/Kids` points at — is kept
+        // as it is, because a reference may name it.
+        let mut stream = None;
+        if matches!(value, Value::Dict(_)) {
+            let mut probe = Cursor::new(data, cursor.pos);
+            skip_whitespace(&mut probe);
+            if probe.starts_with(b"stream") {
+                let mut start = probe.pos + 6;
+                if data.get(start) == Some(&b'\r') {
+                    start += 1;
+                }
+                if data.get(start) == Some(&b'\n') {
+                    start += 1;
+                }
+                let (declared, length_ref) = match value.dict_get("Length") {
+                    Some(Value::Number(length)) if *length >= 0.0 => (
+                        start
+                            .checked_add(*length as usize)
+                            .filter(|end| *end <= data.len()),
+                        None,
+                    ),
+                    Some(Value::Ref(number, _)) => (None, Some(*number)),
+                    _ => (None, None),
+                };
+                let endstream = find(data, b"endstream", start).unwrap_or(data.len());
+                let end = declared.unwrap_or(endstream);
+                stream = Some(StreamRange {
+                    start,
+                    end,
+                    length_ref,
+                });
+            }
         }
 
-        let mut stream = None;
-        let mut probe = Cursor::new(data, cursor.pos);
-        skip_whitespace(&mut probe);
-        if probe.starts_with(b"stream") {
-            let mut start = probe.pos + 6;
-            if data.get(start) == Some(&b'\r') {
-                start += 1;
+        // Never scan for object headers inside a stream's bytes: compressed data is noise
+        // and uncompressed content could spell `12 0 obj` and shadow a real object.
+        if let Some(range) = &stream {
+            from = from.max(range.end);
+        }
+
+        let order = (body_start, 0);
+        if let Some(existing) = objects.iter_mut().find(|object| object.num == num) {
+            // An incremental update appends a newer definition; the later one wins.
+            if existing.order <= order {
+                existing.value = value;
+                existing.stream = stream;
+                existing.decoded = None;
+                existing.decode_failed = false;
+                existing.order = order;
             }
-            if data.get(start) == Some(&b'\n') {
-                start += 1;
-            }
-            let declared = value
-                .dict_get("Length")
-                .and_then(Value::as_number)
-                .filter(|length| *length >= 0.0)
-                .map(|length| start.saturating_add(length as usize));
-            let endstream_at = find(data, b"endstream", start).unwrap_or(data.len());
-            let end = match declared {
-                Some(candidate) if candidate > start && candidate <= endstream_at => candidate,
-                _ => endstream_at,
-            };
-            stream = Some((start, end));
+            continue;
         }
         objects.push(Object {
             num,
-            dict: value,
+            value,
             stream,
             decoded: None,
             decode_failed: false,
+            order,
         });
     }
 
     Parsed {
         objects,
         objects_capped,
-        values_capped: budget.exhausted(),
     }
 }
 
@@ -276,6 +336,39 @@ fn is_word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
+/// Resolve every indirect `/Length` now that all headers are known.
+fn resolve_length_refs(objects: &mut [Object], data: &[u8]) {
+    for index in 0..objects.len() {
+        let Some((start, length_ref)) = objects[index]
+            .stream
+            .as_ref()
+            .map(|range| (range.start, range.length_ref))
+        else {
+            continue;
+        };
+        let Some(length_number) = length_ref else {
+            continue;
+        };
+        let Some(length) = objects
+            .iter()
+            .find(|object| object.num == length_number)
+            .and_then(|object| object.value.as_number())
+        else {
+            continue;
+        };
+        if length < 0.0 {
+            continue;
+        }
+        if let Some(end) = start
+            .checked_add(length as usize)
+            .filter(|end| *end <= data.len())
+            && let Some(range) = objects[index].stream.as_mut()
+        {
+            range.end = end;
+        }
+    }
+}
+
 /// Decode every stream once, remembering which ones refused, within one inflate budget.
 fn decode_streams(
     objects: &mut [Object],
@@ -285,10 +378,14 @@ fn decode_streams(
 ) -> Result<(), PdfError> {
     let mut inflate_left = limits.max_inflate_bytes;
     for index in 0..objects.len() {
-        let Some((start, end)) = objects[index].stream else {
+        let Some((start, end)) = objects[index]
+            .stream
+            .as_ref()
+            .map(|range| (range.start, range.end))
+        else {
             continue;
         };
-        let filters = filter_names(objects, &objects[index].dict);
+        let filters = filter_names(objects, &objects[index].value);
         if let Some(name) = filters.iter().find(|name| name.as_str() != "FlateDecode") {
             objects[index].decode_failed = true;
             problems.push(Problem::UnsupportedFilter(name.clone()));
@@ -316,18 +413,153 @@ fn decode_streams(
     Ok(())
 }
 
+/// Open every `/ObjStm`, adding the objects it holds to the map.
+///
+/// The body is a table of `number offset` pairs at the start of the stream, and the
+/// objects themselves begin at `/First`. A pair whose offset lands outside the stream is
+/// reported and skipped; a table that ends early is reported and the pairs that were read
+/// are used. Neither is a reason to lose the rest of the document.
+fn expand_object_streams(
+    objects: &mut Vec<Object>,
+    limits: &Limits,
+    budget: &mut Budget,
+    problems: &mut Vec<Problem>,
+) -> Result<(), PdfError> {
+    let streams: Vec<(u32, usize)> = objects
+        .iter()
+        .filter(|object| object.value.dict_get("Type").and_then(Value::as_name) == Some("ObjStm"))
+        .map(|object| (object.num, object.order.0))
+        .collect();
+
+    for (stream_num, stream_order) in streams {
+        let number_at = |objects: &[Object]| {
+            objects
+                .iter()
+                .find(|object| object.num == stream_num)
+                .map(|object| object.value.clone())
+        };
+        let Some(dict) = number_at(objects) else {
+            continue;
+        };
+        let count = dict
+            .dict_get("N")
+            .and_then(|value| resolve_number(objects, value));
+        let first = dict
+            .dict_get("First")
+            .and_then(|value| resolve_number(objects, value));
+        let (Some(count), Some(first)) = (count, first) else {
+            problems.push(Problem::ObjectStream(stream_num));
+            continue;
+        };
+        if count < 0.0 || first < 0.0 {
+            problems.push(Problem::ObjectStream(stream_num));
+            continue;
+        }
+        let count = count as usize;
+        let first = first as usize;
+
+        let Some(decoded) = objects
+            .iter_mut()
+            .find(|object| object.num == stream_num)
+            .and_then(|object| object.decoded.take())
+        else {
+            problems.push(Problem::ObjectStream(stream_num));
+            continue;
+        };
+        // A count that cannot fit in the stream is a lie about a stream we already hold;
+        // the pairs that are really there are still worth reading.
+        if count > limits.max_objects || count > decoded.len() {
+            problems.push(Problem::ObjectStream(stream_num));
+        }
+        if first > decoded.len() {
+            problems.push(Problem::ObjectStream(stream_num));
+            continue;
+        }
+
+        let mut cursor = Cursor::new(&decoded, 0);
+        let mut pairs: Vec<(u32, usize)> = Vec::new();
+        for _ in 0..count.min(limits.max_objects) {
+            skip_whitespace(&mut cursor);
+            let Some(number) = read_number_token(&mut cursor) else {
+                break;
+            };
+            skip_whitespace(&mut cursor);
+            let Some(offset) = read_number_token(&mut cursor) else {
+                break;
+            };
+            if number < 0.0 || offset < 0.0 {
+                break;
+            }
+            pairs.push((number as u32, offset as usize));
+        }
+        if pairs.len() != count {
+            problems.push(Problem::ObjectStream(stream_num));
+        }
+
+        for (index, (num, offset)) in pairs.into_iter().enumerate() {
+            if num == stream_num {
+                continue;
+            }
+            let Some(at) = first.checked_add(offset) else {
+                continue;
+            };
+            if at >= decoded.len() {
+                continue;
+            }
+            let mut value_cursor = Cursor::new(&decoded, at);
+            let value = read_value(&mut value_cursor, 0, budget);
+            if budget.exhausted() {
+                return Err(PdfError::LimitExceeded {
+                    what: "object values",
+                    limit: limits.max_values,
+                });
+            }
+            let order = (stream_order, index as u32 + 1);
+            if let Some(existing) = objects.iter_mut().find(|object| object.num == num) {
+                if existing.order <= order {
+                    existing.value = value;
+                    existing.stream = None;
+                    existing.decoded = None;
+                    existing.decode_failed = false;
+                    existing.order = order;
+                }
+                continue;
+            }
+            if objects.len() >= limits.max_objects {
+                return Err(PdfError::LimitExceeded {
+                    what: "objects",
+                    limit: limits.max_objects,
+                });
+            }
+            objects.push(Object {
+                num,
+                value,
+                stream: None,
+                decoded: None,
+                decode_failed: false,
+                order,
+            });
+        }
+    }
+    Ok(())
+}
+
 fn resolve<'a>(objects: &'a [Object], value: &'a Value) -> Option<&'a Value> {
     let mut current = value;
     for _ in 0..32 {
         match current {
             Value::Ref(num, _) => {
                 let target = objects.iter().find(|object| object.num == *num)?;
-                current = &target.dict;
+                current = &target.value;
             }
             other => return Some(other),
         }
     }
     None
+}
+
+fn resolve_number(objects: &[Object], value: &Value) -> Option<f64> {
+    resolve(objects, value).and_then(Value::as_number)
 }
 
 fn filter_names(objects: &[Object], dict: &Value) -> Vec<String> {
@@ -358,12 +590,26 @@ struct PageRef {
     contents: Vec<u32>,
 }
 
-fn collect_pages(objects: &[Object], limits: &Limits, problems: &mut Vec<Problem>) -> Vec<PageRef> {
+fn collect_pages(
+    objects: &[Object],
+    root: Option<&Value>,
+    limits: &Limits,
+    problems: &mut Vec<Problem>,
+) -> Vec<PageRef> {
     let mut sorted: Vec<&Object> = objects.iter().collect();
     sorted.sort_by_key(|object| object.num);
-    let catalog = sorted
-        .iter()
-        .find(|object| object.dict.dict_get("Type").and_then(Value::as_name) == Some("Catalog"));
+
+    // `/Root` from the trailer is the document's own answer; a scan for `/Type /Catalog`
+    // is the fallback for a file whose xref is broken.
+    let catalog = root
+        .and_then(|value| resolve(objects, value))
+        .filter(|value| value.dict_get("Type").and_then(Value::as_name) == Some("Catalog"))
+        .or_else(|| {
+            sorted
+                .iter()
+                .find(|object| object.value.dict_get("Type").and_then(Value::as_name) == Some("Catalog"))
+                .map(|object| &object.value)
+        });
 
     let mut walker = PageWalker {
         objects,
@@ -373,14 +619,14 @@ fn collect_pages(objects: &[Object], limits: &Limits, problems: &mut Vec<Problem
         page_hit: false,
     };
     if let Some(catalog) = catalog {
-        walker.visit(catalog.dict.dict_get("Pages"), 0, None, None);
+        walker.visit(catalog.dict_get("Pages"), 0, None, None);
     }
 
     if walker.pages.is_empty() {
         // No usable page tree: every object that calls itself a page is the best answer a
         // damaged or hand-built file offers, and saying so is part of the answer.
         for object in &sorted {
-            if object.dict.dict_get("Type").and_then(Value::as_name) != Some("Page") {
+            if object.value.dict_get("Type").and_then(Value::as_name) != Some("Page") {
                 continue;
             }
             if walker.pages.len() >= limits.max_pages {
@@ -388,9 +634,9 @@ fn collect_pages(objects: &[Object], limits: &Limits, problems: &mut Vec<Problem
                 break;
             }
             walker.pages.push(PageRef {
-                resources: object.dict.dict_get("Resources").cloned(),
-                media_box: object.dict.dict_get("MediaBox").cloned(),
-                contents: content_objects(objects, &object.dict),
+                resources: object.value.dict_get("Resources").cloned(),
+                media_box: object.value.dict_get("MediaBox").cloned(),
+                contents: content_objects(objects, &object.value),
             });
         }
         if !walker.pages.is_empty() {
@@ -604,27 +850,25 @@ fn page_size(objects: &[Object], media_box: Option<&Value>) -> (f32, f32) {
     }
 }
 
-fn read_metadata(objects: &[Object], data: &[u8]) -> Metadata {
-    let trailer = last_trailer(data);
-    let info = trailer
-        .as_ref()
-        .and_then(|dict| dict.dict_get("Info"))
-        .and_then(|value| resolve(objects, value));
-    if let Some(info) = info {
-        return Metadata {
+fn read_metadata(objects: &[Object], trailer: &Trailer) -> Metadata {
+    if let Some(info) = trailer.info.as_ref().and_then(|value| resolve(objects, value)) {
+        let metadata = Metadata {
             title: text_field(objects, info, "Title"),
             author: text_field(objects, info, "Author"),
             producer: text_field(objects, info, "Producer"),
         };
+        if metadata.title.is_some() || metadata.author.is_some() || metadata.producer.is_some() {
+            return metadata;
+        }
     }
     // A file whose trailer was lost often still has an object that looks like the info
     // dictionary; using it is better than reporting no metadata at all.
     for object in objects {
-        if object.dict.dict_get("Producer").is_some() || object.dict.dict_get("Title").is_some() {
+        if object.value.dict_get("Producer").is_some() || object.value.dict_get("Title").is_some() {
             return Metadata {
-                title: text_field(objects, &object.dict, "Title"),
-                author: text_field(objects, &object.dict, "Author"),
-                producer: text_field(objects, &object.dict, "Producer"),
+                title: text_field(objects, &object.value, "Title"),
+                author: text_field(objects, &object.value, "Author"),
+                producer: text_field(objects, &object.value, "Producer"),
             };
         }
     }
@@ -638,12 +882,107 @@ fn text_field(objects: &[Object], dict: &Value, key: &str) -> Option<String> {
     }
 }
 
-/// The last `trailer` dictionary in the file, parsed with a small fixed budget.
-fn last_trailer(data: &[u8]) -> Option<Value> {
-    let at = data.windows(7).rposition(|window| window == b"trailer")?;
-    let mut cursor = Cursor::new(data, at + 7);
-    let value = read_value(&mut cursor, 0, &mut Budget::new(1_000));
-    matches!(value, Value::Dict(_)).then_some(value)
+/// Read the document's trailer keys, following a `/Prev` chain.
+///
+/// The first keys seen win: the chain runs from the newest section to the oldest, so the
+/// newest `/Root`, `/Info` and `/Encrypt` are the ones the document means. Offsets are
+/// attacker-controlled, so each is clamped to the file, a chain longer than
+/// [`MAX_XREF_SECTIONS`] ends it, and a repeat ends it too.
+fn read_trailer(data: &[u8]) -> Trailer {
+    let mut trailer = Trailer::default();
+    let mut visited: Vec<usize> = Vec::new();
+    let mut next = startxref_offset(data);
+
+    while let Some(offset) = next {
+        if offset >= data.len() || visited.contains(&offset) || visited.len() >= MAX_XREF_SECTIONS {
+            break;
+        }
+        visited.push(offset);
+        let mut cursor = Cursor::new(data, offset);
+        skip_whitespace(&mut cursor);
+        let at = cursor.pos;
+
+        let dict = if data[at..].starts_with(b"xref") {
+            // A classic table: the trailer follows it.
+            let Some(trailer_at) = find(data, b"trailer", at) else {
+                break;
+            };
+            let mut cursor = Cursor::new(data, trailer_at + 7);
+            read_value(&mut cursor, 0, &mut Budget::new(10_000))
+        } else if data[at..].starts_with(b"trailer") {
+            let mut cursor = Cursor::new(data, at + 7);
+            read_value(&mut cursor, 0, &mut Budget::new(10_000))
+        } else {
+            // A cross-reference stream: `startxref` names its object header, so the body
+            // starts after `N G obj`. The window keeps a bad offset from wandering off.
+            let body_start = find_object_header(data, at)
+                .map(|(_, _, body)| body)
+                .filter(|body| *body >= at && *body <= at + 32)
+                .unwrap_or(at);
+            let mut cursor = Cursor::new(data, body_start);
+            let value = read_value(&mut cursor, 0, &mut Budget::new(10_000));
+            if value.dict_get("Type").and_then(Value::as_name) == Some("XRef") {
+                value
+            } else {
+                // `startxref` pointing at neither a table nor a stream: a damaged file
+                // often still has a `trailer` keyword somewhere after it.
+                let Some(trailer_at) = find(data, b"trailer", offset) else {
+                    break;
+                };
+                let mut cursor = Cursor::new(data, trailer_at + 7);
+                read_value(&mut cursor, 0, &mut Budget::new(10_000))
+            }
+        };
+
+        if !matches!(dict, Value::Dict(_)) {
+            break;
+        }
+        take_keys(&mut trailer, &dict);
+        next = dict
+            .dict_get("Prev")
+            .and_then(Value::as_number)
+            .filter(|number| *number >= 0.0)
+            .map(|number| number as usize);
+    }
+
+    if trailer.root.is_none()
+        && trailer.info.is_none()
+        && !trailer.encrypt
+        && let Some(at) = data.windows(7).rposition(|window| window == b"trailer")
+    {
+        let mut cursor = Cursor::new(data, at + 7);
+        let value = read_value(&mut cursor, 0, &mut Budget::new(10_000));
+        take_keys(&mut trailer, &value);
+    }
+    trailer
+}
+
+fn take_keys(trailer: &mut Trailer, dict: &Value) {
+    if trailer.root.is_none() {
+        trailer.root = dict.dict_get("Root").cloned();
+    }
+    if trailer.info.is_none() {
+        trailer.info = dict.dict_get("Info").cloned();
+    }
+    if dict.dict_get("Encrypt").is_some() {
+        trailer.encrypt = true;
+    }
+}
+
+/// The offset `startxref` names, from the end of the file.
+fn startxref_offset(data: &[u8]) -> Option<usize> {
+    let from = data.len().saturating_sub(2048);
+    let at = data[from..]
+        .windows(9)
+        .rposition(|window| window == b"startxref")?
+        + from;
+    let mut cursor = Cursor::new(data, at + 9);
+    skip_whitespace(&mut cursor);
+    let offset = read_number_token(&mut cursor)?;
+    if offset < 0.0 || offset.is_nan() {
+        return None;
+    }
+    Some(offset as usize)
 }
 
 #[cfg(test)]
@@ -654,10 +993,11 @@ mod tests {
     fn an_indirect_object_is_resolved_once() {
         let objects = vec![Object {
             num: 1,
-            dict: Value::Dict(vec![("Type".to_owned(), Value::Name("Page".to_owned()))]),
+            value: Value::Dict(vec![("Type".to_owned(), Value::Name("Page".to_owned()))]),
             stream: None,
             decoded: None,
             decode_failed: false,
+            order: (0, 0),
         }];
         let reference = Value::Ref(1, 0);
         let resolved = resolve(&objects, &reference).unwrap();
@@ -665,8 +1005,15 @@ mod tests {
     }
 
     #[test]
-    fn a_reference_chain_that_never_ends_resolves_to_nothing() {
+    fn a_reference_that_names_nothing_resolves_to_nothing() {
         let objects: Vec<Object> = Vec::new();
         assert!(resolve(&objects, &Value::Ref(9, 0)).is_none());
+    }
+
+    #[test]
+    fn a_startxref_offset_is_read_from_the_end_of_the_file() {
+        let data = b"%PDF-1.7\nstartxref\n1234\n%%EOF\n";
+        assert_eq!(startxref_offset(data), Some(1234));
+        assert_eq!(startxref_offset(b"%PDF-1.7\n%%EOF\n"), None);
     }
 }

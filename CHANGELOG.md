@@ -2,6 +2,26 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased
+
+### Added
+
+- **`vn-pdf` P2** — object streams (`/ObjStm`), cross-reference streams, `/Prev` chains and
+  indirect `/Length`: a document whose catalog and page tree are compressed is now read
+  whole. Objects are ordered by the file position of their definition, so an incremental
+  update wins over the version it replaces, and the object scan no longer looks for headers
+  inside a stream's bytes.
+- **`vn-pdf` tests** — seven end-to-end fixtures for the modern layouts: an object stream
+  behind an xref stream, metadata in the xref dictionary, a `/Prev` chain and a `/Prev`
+  cycle, a lying `/N`, a top-level update overriding an object-stream entry, and a scalar
+  object named by an indirect `/Length`.
+
+### Changed
+
+- `Problem::ObjectStreams` became `Problem::ObjectStream(u32)`: an object stream that
+  cannot be read is named by its object number, and a document whose object streams read
+  whole no longer reports a problem at all.
+
 ## 0.1.2 — the PDF reader
 
 The first document crate: `vn-pdf` P1, a bounded reader that closes the decompression-bomb

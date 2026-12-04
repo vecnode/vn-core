@@ -35,7 +35,7 @@ interface is clear and at least two applications need it; not yet built), **down
 | Safe file walk | three hand-written walkers in finance, personal and ranger | `walk`: depth/entry caps, deterministic order, symlinks recorded and not followed, every problem a skip | `vn-platform` |
 | Zip unpack | launcher install, personal downloads | `archive`: path-escape refusal, entry/byte/ratio budgets, staged then renamed | `vn-platform` |
 | Download + verify | launcher install, personal downloads | `download`: part file, streamed SHA-256, digest check, rename; `install_zip` as the pipeline | `vn-net` |
-| PDF text (P1) | `vnf-core/pdf.rs` (1,613 lines, unbounded inflate) | `load(bytes, &Limits)`: objects, page tree, bounded FlateDecode, `/ToUnicode`, cp1252, rows. P2 (`/ObjStm`, xref streams) and P3 (font encodings) follow. | `vn-pdf` |
+| PDF text (P1–P2) | `vnf-core/pdf.rs` (1,613 lines, unbounded inflate) | `load(bytes, &Limits)`: objects, object streams, xref streams, `/Prev`, indirect `/Length`, bounded FlateDecode, `/ToUnicode`, cp1252, rows. P3 (font encodings) follows. | `vn-pdf` |
 | Logging | ad hoc in four applications | `log`: env filter, timestamp, file under the data folder | `vn-platform` |
 | HTTP with the OS trust store | `vnl-native/http.rs`, `vnp-host/ollama.rs` | `http`: bounded `GET`/`POST`, platform verifier | `vn-net` |
 | API response cache | `vnl-native/cache.rs` | `cache`: TTL JSON cache | `vn-net` |
@@ -58,7 +58,7 @@ not a manager (`vn-docker`).
 
 | Area | Why it is not here yet | Shape it should take |
 | --- | --- | --- |
-| **PDF text (P2–P3)** | P1 shipped in `vn-pdf`. Modern office suites write `/ObjStm` and xref streams, and fonts beyond `/ToUnicode`/cp1252 need `Differences` and the standard encodings. | P2: object streams, xref streams, `/Prev`, indirect `/Length`. P3: `Differences`, WinAnsi/MacRoman/Standard, widths, a CMap cache. |
+| **PDF text (P3)** | P1–P2 shipped in `vn-pdf`. Fonts beyond `/ToUnicode`/cp1252 still need `Differences` and the standard encodings. | P3: `Differences`, WinAnsi/MacRoman/Standard, widths, a CMap cache. |
 | **Tray** | `tray-icon` + `ksni` is a platform matrix, and vn-ranger is the only application with a working one today. | `vn-platform::tray` behind a `tray` feature: one menu model, one event queue, `poll()`; vn-personal's stub becomes the second consumer. |
 | **Autostart** | The per-OS text builders are pure and tested in vn-ranger; no second application has enabled it. | `vn-platform::autostart`: entry text built without I/O, then one idempotent writer per OS. |
 | **Detect a program on PATH** | vn-launcher is the only caller, but the *rule* (absolute entries only, `PATHEXT`, no shell) is worth centralising. | `vn-platform::detect`: take a program name and return absolute candidates; the install spec stays in the launcher. |

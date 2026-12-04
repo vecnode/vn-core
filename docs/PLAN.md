@@ -1,6 +1,6 @@
 # vn-core — the suite's shared core
 
-**Status:** delivered through 0.1.2, `dev` branch. **Target:** vn-core 0.1.2.
+**Status:** 0.1.2 released; `dev` carries `vn-pdf` P2 (unreleased). **Target:** the next tag.
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,
@@ -556,13 +556,13 @@ boundary, with the application green at every commit. No big-bang rewrite.
 | M2 | Core + platform | **delivered**: time, bytes, load, jobs, notices; paths, store, instance, runner, open, hash, log; a unit test for each; audits pass |
 | M3 | UI kit + shell | **delivered**: theme/widgets/icons/fonts/modal; chrome, launch, prefs; the demo with four screens, jobs and a settings file; headless render tests |
 | M4 | Files and install | **delivered in 0.1.1**: `walk`, `download`/`install_zip`, `unpack_zip`, and the demo's folder job |
-| M5 | Documents | **P1 delivered in 0.1.2**: `vn-pdf`, the bounded text reader; P2 (`/ObjStm`, xref streams) and P3 (font encodings) ahead |
+| M5 | Documents | **P1 in 0.1.2, P2 on `dev` (unreleased)**: `vn-pdf`, the bounded text reader; P3 (font encodings) ahead |
 | M6 | The release line | **running**: `v0.1.0`, `v0.1.2`, `v0.1.2`; one universal archive and `SHA256SUMS.txt` per tag |
 | M7 | Downstream ports | ahead: launcher → personal → finance → ranger, each on its own branch |
 
-The first three milestones were the first pull request. M4 shipped in 0.1.1 and
-M5's P1 in 0.1.2; `vn-pdf` P2–P3 and the downstream ports are the work ahead.
-A port is one repository at a time and is not blocked by the next tag.
+The first three milestones were the first pull request. M4 shipped in 0.1.1, M5's P1 in
+0.1.2 and P2 is on `dev`; `vn-pdf` P3 and the downstream ports are the work ahead. A port
+is one repository at a time and is not blocked by the next tag.
 
 ---
 
