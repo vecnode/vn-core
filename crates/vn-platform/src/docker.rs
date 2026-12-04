@@ -233,6 +233,22 @@ mod tests {
         (directory, path.to_string_lossy().into_owned())
     }
 
+    /// Run the fake, retrying the one race a test can meet on Linux: a sibling test forks
+    /// while the script's file descriptor is still open, and the kernel reports
+    /// `ETXTBSY` until that short-lived child execs and the close-on-exec flag fires.
+    #[cfg(unix)]
+    fn run_fake(binary: &str, command: &Command, options: &Options) -> Result<Output, DockerError> {
+        for _ in 0..20 {
+            match run_with(binary, command, options) {
+                Err(DockerError::Unavailable { message, .. }) if message.contains("Text file busy") => {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                other => return other,
+            }
+        }
+        run_with(binary, command, options)
+    }
+
     #[test]
     fn a_missing_program_is_an_unavailable_error() {
         let error = run_with(
@@ -250,7 +266,7 @@ mod tests {
         let (_directory, binary) = fake(
             r#"echo '{"ID":"a1b2c3d4e5f6","Names":"web","Image":"nginx","State":"running","Status":"Up","Ports":""}'"#,
         );
-        let output = run_with(&binary, &Command::Ps { all: false }, &Options::default()).expect("an answer");
+        let output = run_fake(&binary, &Command::Ps { all: false }, &Options::default()).expect("an answer");
         let containers = vn_docker::parse_ps(&output.stdout).expect("a listing");
         assert_eq!(containers[0].name, "web");
         assert_eq!(containers[0].state, vn_docker::State::Running);
@@ -260,7 +276,7 @@ mod tests {
     #[test]
     fn a_nonzero_exit_is_a_failure_with_its_stderr() {
         let (_directory, binary) = fake("echo boom >&2; exit 3");
-        let error = run_with(&binary, &Command::Version, &Options::default()).expect_err("a refusal");
+        let error = run_fake(&binary, &Command::Version, &Options::default()).expect_err("a refusal");
         match error {
             DockerError::Failed { stderr, .. } => assert!(stderr.contains("boom"), "{stderr}"),
             other => panic!("unexpected: {other}"),
@@ -272,7 +288,7 @@ mod tests {
     fn a_permission_error_becomes_a_sentence_not_a_retry() {
         let (_directory, binary) =
             fake("echo 'permission denied while trying to connect to the daemon' >&2; exit 1");
-        let error = run_with(&binary, &Command::Version, &Options::default()).expect_err("a refusal");
+        let error = run_fake(&binary, &Command::Version, &Options::default()).expect_err("a refusal");
         assert!(matches!(error, DockerError::Denied { .. }), "{error:?}");
     }
 
@@ -287,7 +303,7 @@ mod tests {
             ..Options::default()
         };
         let started = Instant::now();
-        let error = run_with(&binary, &Command::Version, &options).expect_err("a refusal");
+        let error = run_fake(&binary, &Command::Version, &options).expect_err("a refusal");
         assert!(matches!(error, DockerError::Timeout { .. }), "{error:?}");
         assert!(started.elapsed() < Duration::from_secs(3));
     }
@@ -301,7 +317,7 @@ mod tests {
             max_bytes: 64,
             ..Options::default()
         };
-        let error = run_with(&binary, &Command::Version, &options).expect_err("a refusal");
+        let error = run_fake(&binary, &Command::Version, &options).expect_err("a refusal");
         assert!(matches!(error, DockerError::TooLarge { limit: 64 }), "{error:?}");
     }
 }
