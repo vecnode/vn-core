@@ -18,7 +18,10 @@ use std::process::{Command, ExitCode};
 use std::time::Instant;
 
 /// The crates that must not name a side effect.
-const PURE_CRATES: [&str; 2] = ["vn-core", "vn-ui"];
+///
+/// `vn-pdf` is pure in the same sense as `vn-core`: it takes bytes and returns pages, and
+/// an application's file policy stays in the application.
+const PURE_CRATES: [&str; 3] = ["vn-core", "vn-ui", "vn-pdf"];
 
 /// Crates that may not touch the filesystem, a process or a socket, but may own threads.
 const PURE_SHELL_CRATES: [&str; 1] = ["vn-shell"];
@@ -475,6 +478,7 @@ fn core_is_independent(root: &Path) -> Result<(), String> {
         "vn-core",
         "vn-platform",
         "vn-net",
+        "vn-pdf",
         "vn-ui",
         "vn-ui-test",
         "vn-shell",

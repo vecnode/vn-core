@@ -4,6 +4,7 @@ members = [
   "crates/vn-core",
   "crates/vn-platform",
   "crates/vn-net",
+  "crates/vn-pdf",
   "crates/vn-ui",
   "crates/vn-ui-test",
   "crates/vn-shell",
@@ -16,7 +17,7 @@ members = [
 default-members = ["apps/vn-core-demo"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.95"
@@ -49,6 +50,7 @@ semicolon_if_nothing_returned = "warn"
 vn-core = { path = "crates/vn-core" }
 vn-platform = { path = "crates/vn-platform" }
 vn-net = { path = "crates/vn-net" }
+vn-pdf = { path = "crates/vn-pdf" }
 vn-ui = { path = "crates/vn-ui" }
 vn-ui-test = { path = "crates/vn-ui-test" }
 vn-shell = { path = "crates/vn-shell" }
@@ -60,6 +62,9 @@ log = { version = "0.4.34", features = ["std"] }
 fs4 = "0.13.1"
 sha2 = "0.11.1"
 tempfile = "3.27.0"
+# The only dependency of the PDF reader: inflating a FlateDecode stream with a hard
+# output limit. Pure Rust, so a document cannot pull a C decompressor into the binary.
+miniz_oxide = "0.8.9"
 # Reading a zip is the one compression format the suite's own releases use, and the
 # unpack refuses a path escape rather than trusting the archive. Default features off:
 # the suite needs the deflate method and nothing else (no aes, bzip2, lzma or zstd).

@@ -30,6 +30,8 @@ crates/
   vn-core/        pure primitives — no I/O, no clock, no threads
   vn-platform/    the machine — folders, files, locks, processes, logger
   vn-net/         opt-in HTTP + response cache
+  vn-pdf/         bounded PDF text — bytes in, pages out, no I/O
+  vn-sys/         one snapshot of the machine (sysinfo)
   vn-ui/          egui kit — theme, widgets, icons, fonts, modal, mark
   vn-ui-test/     headless egui harness (dev-dependency)
   vn-shell/       eframe shell — launch, chrome, screens, prefs, jobs
@@ -59,9 +61,9 @@ xtask/            the repository's own commands
 ## Constraints
 
 - **`unsafe_code = "forbid"` stays.** Never introduce `unsafe`, including in a test.
-- **The layering stays.** `vn-core` and `vn-ui` may not name `std::fs`, `std::process`,
-  `std::net` or `thread::sleep`; `vn-shell` may not name the first three. `xtask audit`
-  enforces it; do not add a check that only the audit would miss.
+- **The layering stays.** `vn-core`, `vn-ui` and `vn-pdf` may not name `std::fs`,
+  `std::process`, `std::net` or `thread::sleep`; `vn-shell` may not name the first three.
+  `xtask audit` enforces it; do not add a check that only the audit would miss.
 - **`vn-net` stays separate.** Do not move the HTTP client behind a feature of a crate the
   no-network applications depend on: a disabled optional dependency still appears in
   `Cargo.lock`, and their audits read the graph.

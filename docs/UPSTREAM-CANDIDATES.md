@@ -2,9 +2,9 @@
 
 Answer to the review request: which downstream functionality is worth moving into the
 core as pure, safe Rust, with the two asked-about cases — **Docker** and **PDF** — worked
-out in detail. The two **do first** items in §4 are now implemented — `vn-platform::walk`,
-`vn-platform::archive` and `vn-net::download`/`install_zip` — and the rest is still the
-design and the argument.
+out in detail. The two **do first** items in §4 are implemented — `vn-platform::walk`,
+`vn-platform::archive` and `vn-net::download`/`install_zip` — and §2's **P1** shipped as
+the `vn-pdf` crate; the rest is still the design and the argument.
 
 The rule is unchanged: a module moves here when **two applications need it** and its
 interface can be stated without a domain type. Where only one application needs it today
@@ -16,7 +16,7 @@ interface can be stated without a domain type. Where only one application needs 
 | --- | --- | --- | --- | --- | --- |
 | **Safe file walk** | finance (corpus), personal (library, downloads), ranger (clean preview) | pure `std` | low | 3 d | **shipped** — `vn-platform::walk` |
 | **Download + verify + unpack** | launcher (install), personal (downloads) | `vn-net` + `zip` | medium | 4–5 d | **shipped** — `vn-net::download`, `vn-net::install_zip`, `vn-platform::archive` |
-| **PDF text** | finance (receipts), personal (document preview/search) | `miniz_oxide` only | **high** | 10–15 d | **yes, phased** |
+| **PDF text** | finance (receipts), personal (document preview/search) | `miniz_oxide` only | **high** | 10–15 d | **P1 shipped** — `vn-pdf` |
 | **Docker client** | personal (today), any suite tool later | runs the CLI | medium | 4–6 d | **yes, narrow** |
 | **Archive unpack** | launcher, personal | `zip`/`tar` | medium | 3 d | **shipped** — `vn-platform::archive` |
 | **Git wrapper** | personal | runs `git` | low | 2–3 d | later |
@@ -31,7 +31,7 @@ interface can be stated without a domain type. Where only one application needs 
 `vn-core` is untouched by all of this: every candidate is a new crate or a module in
 `vn-platform`/`vn-net`, and none adds a dependency to the vocabulary.
 
-## 2. PDF — yes, as a real crate, with limits stated first
+## 2. PDF — a real crate, P1 shipped
 
 ### What vn-finance has today
 
@@ -62,41 +62,51 @@ It is a good parser. It is **not yet safe to make shared**:
 
 Those five are exactly the work an upstream crate does once instead of four times.
 
-### Proposed crate: `vn-pdf`
+### What shipped (P1)
 
-Pure Rust, no I/O, no `unsafe`, one dependency (`miniz_oxide`, already in the tree, MIT /
-Zlib / Apache-2.0). Nothing about tax, receipts or Portuguese: it reads a PDF and returns
-pages of positioned text; the caller decides what the text means.
+`crates/vn-pdf` now holds a bounded reader with no I/O and no `unsafe`: the object graph,
+the page tree with inherited resources and media boxes, `FlateDecode` through
+`decompress_to_vec_zlib_with_limit`, `/ToUnicode` and cp1252, content operators into
+positioned runs, and `layout::rows`. Ten budgets are stated in `Limits` and spent while
+reading; a decompression bomb is `PdfError::LimitExceeded`, and a partial document carries
+a `Problem` per thing it could not use. `items_to_rows` is `vn_pdf::layout::rows`.
+
+### The crate: `vn-pdf` (P1 shipped)
+
+Pure Rust, no I/O, no `unsafe`, one dependency (`miniz_oxide`, MIT / Zlib / Apache-2.0).
+Nothing about tax, receipts or Portuguese: it reads a PDF and returns pages of positioned
+text; the caller decides what the text means.
 
 ```rust
 pub struct Limits {
-    pub max_file_bytes: usize,      // 64 MiB default
+    pub max_file_bytes: usize,      // 64 MiB
     pub max_objects: usize,         // 100_000
+    pub max_values: usize,          // 1_000_000 values inside objects
     pub max_page_depth: usize,      // 32
     pub max_pages: usize,           // 2_000
-    pub max_inflate_bytes: usize,   // 256 MiB across the whole document
+    pub max_inflate_bytes: usize,   // 256 MiB across the document
     pub max_text_bytes: usize,      // 16 MiB
 }
 
 pub struct Document {
     pub pages: Vec<Page>,
-    pub metadata: Metadata,         // title, author, producer, page count
+    pub metadata: Metadata,         // title, author, producer
+    pub problems: Vec<Problem>,     // what could not be used
 }
 
 pub struct Page {
-    pub number: u32,
+    pub number: u32,                // one-based
     pub width: f32,
     pub height: f32,
-    pub text: String,               // reading order, lines joined with '\n'
-    pub items: Vec<TextItem>,       // x, y, size, font, text — for a layout-aware caller
+    pub text: String,               // rows joined with '\n'
+    pub items: Vec<TextItem>,       // x, y, size, font, text
 }
 
 pub enum PdfError {
     NotPdf,
     Encrypted,
     Malformed { detail: String },
-    UnsupportedFilter(String),
-    LimitExceeded(&'static str),
+    LimitExceeded { what: &'static str, limit: usize },
 }
 
 pub fn load(bytes: &[u8], limits: &Limits) -> Result<Document, PdfError>;
@@ -104,17 +114,23 @@ pub fn extract_text(bytes: &[u8]) -> Result<Document, PdfError>; // defaults
 pub fn looks_like_pdf(bytes: &[u8]) -> bool;
 ```
 
+`UnsupportedFilter` was in the sketch and is not in the API: a filter the reader does not
+decode is one stream's problem (`Problem::UnsupportedFilter`), and the rest of the document
+is still readable. An error is reserved for "there is no document" and for a budget that
+protects the process.
+
 ### Phases, each shippable
 
 | Phase | Work | Value | Days |
 | --- | --- | --- | --- |
-| **P1 — harden** | Port the existing parser behind `Limits`; bounded inflate; object/page/text budgets; typed errors; keep `items_to_rows` as `layout::rows`. | A safe parser equal to today's, for every application. | 4–5 |
+| **P1 — harden** | Port the existing parser behind `Limits`; bounded inflate; object/page/text budgets; typed errors; keep `items_to_rows` as `layout::rows`. **Done** — `crates/vn-pdf`, 47 tests. | A safe parser equal to today's, for every application. | 4–5 |
 | **P2 — modern layouts** | `/ObjStm` and `/XRef` streams; `/Prev` chains; indirect `/Length`. | Reads what office suites actually emit. | 3–4 |
 | **P3 — fonts** | `Differences`, WinAnsi/MacRoman/Standard encodings, widths, a CMap cache. | Text that is not mojibake. | 3 |
 | **P4 — proof** | Corpus from vn-finance's three fixtures + generated documents; a fuzz target; a "never panics, never exceeds the limit" property test; a memory ceiling tested with a 1,000:1 inflate. | The reason to trust it. | 3–4 |
 
 Roughly **two to three focused weeks** for P1–P3, one more for P4. P1 alone makes the
-existing code safe and shareable in a week.
+existing code safe and shareable in a week — and it is shipped: the old parser inflated with
+no limit, which is the defect this crate closes first.
 
 ### What it will not do, and should not
 
@@ -327,7 +343,7 @@ decide what is worth doing with them.
 | Milestone | Contents | Why this order |
 | --- | --- | --- |
 | **M4 — files** | `walk`, `download`, `verify`, `unpack_zip` — **done** | unblocks the launcher's install path and removes three hand-written walkers; low risk |
-| **M5 — documents** | `vn-pdf` P1 (hardened, bounded), then P2–P3 | the largest reuse, and the current code has a real decompression-bomb defect to close |
+| **M5 — documents** | `vn-pdf` P1 (**done**), then P2–P3 | the largest reuse, and the current code had a real decompression-bomb defect to close |
 | **M6 — tools** | `vn-docker` (pure) + `vn-platform::docker` executor | explicitly wanted; one consumer, but the security posture is best centralised |
 | **M7 — desktop** | `autostart`, `detect`, `tray`, `watch`, `elevation`, `power` | the last pieces the downstream ports need; each is small and platform-shaped |
 
@@ -348,9 +364,12 @@ Taken while building M4:
 
 Still open:
 
-1. **PDF scope** — P1 only (safe, equal to today) or P1–P3 (modern layouts and fonts)?
-   The estimate is one week versus three.
-2. **Encrypted PDFs** — refuse in v1 (recommended) or add RC4/AES later?
+1. **PDF scope** — P1 shipped. P2 (object streams, xref streams) and P3 (font encodings)
+   are the open question: they are what makes modern office-suite PDFs read fully. Roughly
+   one more week for P2 and three days for P3.
+2. **Encrypted PDFs** — refused in P1, and still the recommendation: adding RC4/AES would
+   add a crypto dependency and an attack surface for a document a person can unlock in the
+   program that produced it.
 3. **Docker surface** — the safe subset above (recommended), or also `run` so the module can
    create containers? `run` means the module owns the capability policy, which is why I
    would keep it in the application.
