@@ -68,6 +68,9 @@ single-user desktop window has nobody to authenticate to.
 | Make a PDF parser allocate or recurse without limit | File, object, value, page, depth and text budgets, all enforced while reading | `vn_pdf::Limits` |
 | Escape an archive into `~/.bashrc` | A zip entry is validated component by component: `..`, absolute paths, drive letters, device names, symlinks and duplicates are refusals; the tree is staged and renamed | `vn_platform::archive` |
 | Turn a container name into a flag or a second command | Identifiers are validated on construction (no leading `-`, no whitespace, no slash in a name); every call is an argv and never a shell | `vn_docker`, `vn_platform::docker` |
+| Make a PATH lookup run a program from a relative folder | Only absolute `PATH` entries are searched; a name with a path separator is refused | `vn_platform::detect` |
+| Make an application start at sign-in without the person's knowledge | The entry is a file in the person's own autostart folder, created only by an explicit call, removable by name, with no elevation | `vn_platform::autostart` |
+| Pass a credential through git | A URL whose userinfo contains a password is refused; the key is never read, and the remote is one argv element after `--` | `vn_platform::git` |
 | Hang a window on Docker, or flood it with output | Every call has a deadline and a per-stream cap, and a child that outlives the deadline is killed | `vn_platform::runner::capture_with` |
 
 ## 4. Properties the code enforces

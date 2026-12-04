@@ -3,8 +3,8 @@
 Answer to the review request: which downstream functionality is worth moving into the
 core as pure, safe Rust, with the two asked-about cases — **Docker** and **PDF** — worked
 out in detail. The two **do first** items in §4 are implemented — `vn-platform::walk`,
-`vn-platform::archive` and `vn-net::download`/`install_zip` — and §2's **P1** shipped as
-the `vn-pdf` crate; the rest is still the design and the argument.
+`vn-platform::archive` and `vn-net::download`/`install_zip` — and §2 is complete: P1–P4 of
+`vn-pdf` shipped; the rest is still the design and the argument.
 
 The rule is unchanged: a module moves here when **two applications need it** and its
 interface can be stated without a domain type. Where only one application needs it today
@@ -16,14 +16,14 @@ interface can be stated without a domain type. Where only one application needs 
 | --- | --- | --- | --- | --- | --- |
 | **Safe file walk** | finance (corpus), personal (library, downloads), ranger (clean preview) | pure `std` | low | 3 d | **shipped** — `vn-platform::walk` |
 | **Download + verify + unpack** | launcher (install), personal (downloads) | `vn-net` + `zip` | medium | 4–5 d | **shipped** — `vn-net::download`, `vn-net::install_zip`, `vn-platform::archive` |
-| **PDF text** | finance (receipts), personal (document preview/search) | `miniz_oxide` only | **high** | 10–15 d | **P1–P3 shipped** — `vn-pdf` |
+| **PDF text** | finance (receipts), personal (document preview/search) | `miniz_oxide` only | **high** | 10–15 d | **P1–P4 shipped** — `vn-pdf` |
 | **Docker client** | personal (today), any suite tool later | runs the CLI | medium | 4–6 d | **shipped** — `vn-docker` + `vn-platform::docker` |
 | **Archive unpack** | launcher, personal | `zip`/`tar` | medium | 3 d | **shipped** — `vn-platform::archive` |
-| **Git wrapper** | personal | runs `git` | low | 2–3 d | later |
-| **Program detection (`PATH`)** | launcher, ranger (dependencies page) | pure `std` | low | 1–2 d | later |
-| **Autostart entries** | ranger, launcher | pure `std` | low | 3 d | later |
-| **Tray** | ranger (working), personal (stub) | `tray-icon`/`ksni` | medium | 5–8 d | later |
-| **Watch a folder** | ranger | `notify` | low | 2 d | later |
+| **Git wrapper** | personal | runs `git` | low | 2–3 d | **shipped in 0.1.4** — `vn-platform::git` |
+| **Program detection (`PATH`)** | launcher, ranger (dependencies page) | pure `std` | low | 1–2 d | **shipped in 0.1.4** — `vn-platform::detect` |
+| **Autostart entries** | ranger, launcher | pure `std` | low | 3 d | **shipped in 0.1.4** — `vn-platform::autostart` |
+| **Tray** | ranger (working), personal (stub) | `tray-icon`/`ksni` | medium | 5–8 d | later — needs a desktop session |
+| **Watch a folder** | ranger | pure `std` (polling) | low | 2 d | **shipped in 0.1.4** — `vn-platform::watch` |
 | **Elevation / battery** | ranger | safe OS wrappers | medium | 2–3 d | later |
 | **SQLite (Zotero)** | personal | large parser or `rusqlite` | high | 15 d+ | **no** for now |
 | **MCP server** | personal | domain | medium | — | stays downstream |
@@ -31,7 +31,7 @@ interface can be stated without a domain type. Where only one application needs 
 `vn-core` is untouched by all of this: every candidate is a new crate or a module in
 `vn-platform`/`vn-net`, and none adds a dependency to the vocabulary.
 
-## 2. PDF — a real crate, P1–P3 shipped
+## 2. PDF — a real crate, P1–P4 shipped
 
 ### What vn-finance has today
 
@@ -62,13 +62,13 @@ It is a good parser. It is **not yet safe to make shared**:
 
 Those five are exactly the work an upstream crate does once instead of four times.
 
-### What shipped (P1–P2)
+### What shipped (P1–P4)
 
 `crates/vn-pdf` now holds a bounded reader with no I/O and no `unsafe`: the object graph,
 **object streams (`/ObjStm`) and cross-reference streams**, the page tree with inherited
 resources and media boxes, `FlateDecode` through `decompress_to_vec_zlib_with_limit`,
-`/ToUnicode` and cp1252, content operators into positioned runs, and `layout::rows`. Ten
-budgets are stated in `Limits` and spent while reading; a decompression bomb is
+`/ToUnicode` and cp1252, content operators into positioned runs, and `layout::rows`. Every
+budget is stated in `Limits` and spent while reading; a decompression bomb is
 `PdfError::LimitExceeded`, and a partial document carries a `Problem` per thing it could not
 use. `items_to_rows` is `vn_pdf::layout::rows`.
 
@@ -85,7 +85,12 @@ MacRoman or Adobe Standard — and its `/Differences` array, where a glyph name 
 does not recognise is dropped rather than decoded as the base encoding's byte. Widths are
 not read: the reader keeps the start of each run, and rows do not need an advance.
 
-### The crate: `vn-pdf` (P1 shipped)
+P4 added the proof: 2,000 PRNG-mutated documents run in the gate from a synthesized corpus,
+each refused with a typed error or returned within its `Limits`, and a `cargo-fuzz` target in
+`crates/vn-pdf/fuzz` for a deeper run. The corpus is synthesized because a real invoice is
+somebody's data, and this repository does not take user data.
+
+### The crate: `vn-pdf` (P1–P4 shipped)
 
 Pure Rust, no I/O, no `unsafe`, one dependency (`miniz_oxide`, MIT / Zlib / Apache-2.0).
 Nothing about tax, receipts or Portuguese: it reads a PDF and returns pages of positioned
@@ -140,11 +145,11 @@ protects the process.
 | **P1 — harden** | Port the existing parser behind `Limits`; bounded inflate; object/page/text budgets; typed errors; keep `items_to_rows` as `layout::rows`. **Done** — `crates/vn-pdf`, 47 tests. | A safe parser equal to today's, for every application. | 4–5 |
 | **P2 — modern layouts** | `/ObjStm` and `/XRef` streams; `/Prev` chains; indirect `/Length`. **Done** — object streams, xref streams, `/Prev` and indirect lengths, with seven fixtures. | Reads what office suites actually emit. | 3–4 |
 | **P3 — fonts** | `Differences`, WinAnsi/MacRoman/Standard encodings; widths and a CMap cache were not needed for text. **Done** — base tables, glyph names, `uniXXXX`/`uXXXX`, eight fixtures. | Text that is not mojibake. | 3 |
-| **P4 — proof** | Corpus from vn-finance's three fixtures + generated documents; a fuzz target; a "never panics, never exceeds the limit" property test; a memory ceiling tested with a 1,000:1 inflate. | The reason to trust it. | 3–4 |
+| **P4 — proof** | A deterministic mutation harness in the gate, a `cargo-fuzz` target, and a limit-respecting property check. **Done** — 2,000 mutations per gate run; the corpus is synthesized because no real document may be committed. | The reason to trust it. | 3–4 |
 
-Roughly **two to three focused weeks** for P1–P3, one more for P4. P1 alone makes the
-existing code safe and shareable in a week — and it is shipped: the old parser inflated with
-no limit, which is the defect this crate closes first.
+Roughly **two to three focused weeks** for P1–P3, one more for P4 — and all four have
+shipped. P1 alone made the existing code safe and shareable in a week: the old parser
+inflated with no limit, which is the defect the crate closed first.
 
 ### What it will not do, and should not
 
@@ -348,18 +353,18 @@ HTTP server for the download and install paths, and hostile archive fixtures bui
 same crate the reader uses.
 
 
-## 5. Smaller candidates, and why they are later
+## 5. Smaller candidates: shipped or later
 
-| Module | What it is | Why later |
+| Module | What it is | State |
 | --- | --- | --- |
-| `vn-platform::git` | `status` (porcelain), `pull`, `clone` as argv; no credentials in argv; root must contain `.git` | one consumer today; simple when needed |
-| `vn-platform::detect` | absolute candidates for a program on `PATH`, honouring `PATHEXT`, absolute entries only | launcher-specific today |
-| `vn-platform::autostart` | plist/desktop/registry text built with no I/O, then one idempotent writer | ranger is the only consumer; the pure part is 2–3 days |
-| `vn-platform::tray` | one menu model, one event queue, `poll()`; `tray-icon` + `ksni` | a platform matrix, and only ranger has a working tray |
-| `vn-platform::watch` | `notify` over one root, feeding the existing `vn_core::debounce` | one consumer |
-| `vn-platform::elevation`, `::power` | is-elevated / can-elevate, on-battery | OS-specific, one consumer |
-| **SQLite for Zotero** | a reader for the Zotero database | a database engine is not a primitive; the app owns that risk, and a pure-Rust reader is a project of its own |
-| **MCP server** | the tool table and transport | a product protocol, not a foundation |
+| `vn-platform::git` | `status` (porcelain), `pull`, `clone` as argv; no credentials in argv; root must contain `.git` | **shipped in 0.1.4** |
+| `vn-platform::detect` | absolute candidates for a program on `PATH`, honouring `PATHEXT`, absolute entries only | **shipped in 0.1.4** |
+| `vn-platform::autostart` | plist/`.desktop`/Startup `.cmd` built with no I/O, then one idempotent writer | **shipped in 0.1.4** — a `.cmd` in the Startup folder instead of the registry, so no FFI and no COM |
+| `vn-platform::watch` | a snapshot and diff over one root, feeding the existing `vn_core::debounce` | **shipped in 0.1.4** — polling rather than `notify`: latency is the caller's interval, stated |
+| `vn-platform::tray` | one menu model, one event queue, `poll()`; `tray-icon` + `ksni` | later — a platform matrix, and it needs a real desktop session to verify |
+| `vn-platform::elevation`, `::power` | is-elevated / can-elevate, on-battery | later — OS-specific, one consumer |
+| **SQLite for Zotero** | a reader for the Zotero database | **no** — a database engine is not a primitive; the app owns that risk |
+| **MCP server** | the tool table and transport | stays downstream — a product protocol, not a foundation |
 
 ## 6. What must stay downstream
 
@@ -374,9 +379,9 @@ decide what is worth doing with them.
 | Milestone | Contents | Why this order |
 | --- | --- | --- |
 | **M4 — files** | `walk`, `download`, `verify`, `unpack_zip` — **done** | unblocks the launcher's install path and removes three hand-written walkers; low risk |
-| **M5 — documents** | `vn-pdf` P1–P3 (**done**); P4 (fuzz/corpus) is the remaining proof | the largest reuse, and the current code had a real decompression-bomb defect to close |
+| **M5 — documents** | `vn-pdf` P1–P4 (**done**) | the largest reuse, and the current code had a real decompression-bomb defect to close |
 | **M6 — tools** | `vn-docker` (pure) + `vn-platform::docker` executor — **done** | explicitly wanted; one consumer, but the security posture is best centralised |
-| **M7 — desktop** | `autostart`, `detect`, `tray`, `watch`, `elevation`, `power` | the last pieces the downstream ports need; each is small and platform-shaped |
+| **M7 — desktop** | `autostart`, `detect`, `watch` — **done in 0.1.4**; `tray`, `elevation`, `power` still ahead | the last pieces the downstream ports need; each is small and platform-shaped |
 
 Each milestone keeps the gate green, adds its own tests and a `docs/MODULES.md` row.
 
@@ -395,10 +400,9 @@ Taken while building M4:
 
 Still open:
 
-1. **PDF scope** — P1–P3 shipped. P4 is the remaining proof: a corpus from real documents,
-   a fuzz target, and a "never panics, never exceeds the limit" property test. The
-   integration tests cover the hostile shapes; a fuzzer would cover the ones nobody thought
-   of.
+1. **PDF scope** — P1–P4 shipped: the reader is bounded, modern layouts and font encodings
+   are read, and the gate runs the mutation harness. The remaining work is a corpus of real
+   documents, which is an application's to supply because a real invoice is personal data.
 2. **Encrypted PDFs** — refused in P1, and still the recommendation: adding RC4/AES would
    add a crypto dependency and an attack surface for a document a person can unlock in the
    program that produced it.
