@@ -2,7 +2,10 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased
+## 0.1.1 — the file modules
+
+The first release after the extraction: the two **do first** upstream candidates, built
+with their refusal lists and their budgets.
 
 ### Added
 

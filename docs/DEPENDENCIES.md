@@ -4,7 +4,7 @@ The suite is four desktop applications that people run on their own machines; ev
 that enters the graph is compiled by them, shipped to them, and audited by somebody. The
 policy is therefore conservative and written down.
 
-## The numbers at 0.1.0
+## The numbers at 0.1.1
 
 | Measure | Value |
 | --- | --- |
@@ -13,7 +13,7 @@ policy is therefore conservative and written down.
 | Direct dependency declarations across the eight crates and the application | 30 |
 | Packages in `Cargo.lock`, all platforms and dev-dependencies included | 445 |
 | Declared dependencies whose source never names them | **0** — `cargo xtask audit` fails otherwise |
-| Release binary (`vn-core-demo`, Windows x86_64, 0.1.0) | 13.7 MB |
+| Release binary (`vn-core-demo`, Windows x86_64) | 13.7 MB, measured at 0.1.0 |
 
 `vn-core` is the vocabulary every application imports, so it has no dependencies at all: a
 `serde` or a JSON crate there would be inherited by every product for one helper.
