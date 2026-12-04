@@ -1,0 +1,18 @@
+[package]
+name = "vn-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "The pure, clock-free foundation of the vn-* desktop suite: time, bytes, jobs, notices, loading and target data"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

@@ -1,0 +1,23 @@
+[package]
+name = "vn-core-demo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "The reference application of the vn-* suite: every shared crate, one small product"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+vn-core = { workspace = true }
+vn-platform = { workspace = true }
+vn-ui = { workspace = true }
+vn-shell = { workspace = true }
+egui = { workspace = true }
+eframe = { workspace = true }
+log = { workspace = true }

@@ -1,0 +1,481 @@
+//! The repository's own commands, run through `cargo xtask`.
+//!
+//! One gate, the same one CI runs, and three audits that keep the promises the plan makes
+//! in machine-checkable form:
+//!
+//! - **no unsafe** anywhere in the workspace sources;
+//! - **no side effects in the pure and drawing crates** — `vn-core` and `vn-ui` may not
+//!   name the filesystem, a process, a socket or a sleeping thread, which is what makes
+//!   "pure" and "real-time" checkable rather than aspirational;
+//! - **no socket in the reference application's graph** — proven with `cargo tree`, since
+//!   the lockfile necessarily contains `vn-net`'s dependencies when `vn-net` is a member.
+//!
+//! The commands are deliberately dependency-free: a build harness that needs compiling
+//! for a minute has already failed at being a harness.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+use std::time::Instant;
+
+/// The crates that must not name a side effect.
+const PURE_CRATES: [&str; 2] = ["vn-core", "vn-ui"];
+
+/// Crates that may not touch the filesystem, a process or a socket, but may own threads.
+const PURE_SHELL_CRATES: [&str; 1] = ["vn-shell"];
+
+/// Words that give an application a socket.
+const NETWORK_CRATES: [&str; 10] = [
+    "ureq",
+    "rustls",
+    "ring",
+    "reqwest",
+    "hyper",
+    "native-tls",
+    "openssl",
+    "openssl-sys",
+    "curl",
+    "curl-sys",
+];
+
+fn main() -> ExitCode {
+    let task = std::env::args().nth(1).unwrap_or_else(|| "ci".to_owned());
+    match task.as_str() {
+        "ci" => ci(),
+        "fmt" => step("fmt", &["fmt", "--all", "--", "--check"]),
+        "fmt-fix" => step("fmt", &["fmt", "--all"]),
+        "lint" => lint(),
+        "test" => test(),
+        "doc" => step("doc", &["doc", "--workspace", "--no-deps"]),
+        "audit" => audit(),
+        "dist" => dist(),
+        "version" => {
+            println!("vn-core {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
+        "help" | "-h" | "--help" => {
+            help();
+            ExitCode::SUCCESS
+        }
+        other => {
+            eprintln!("unknown task: {other}");
+            help();
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn help() {
+    println!(
+        "cargo xtask <task>
+
+  ci        the gate: fmt, clippy, tests and the audits (the default)
+  fmt       check formatting
+  fmt-fix   format the tree
+  lint      clippy with warnings denied
+  test      the test suite (the application is checked, not tested)
+  doc       build the API documentation
+  audit     the unsafe, layering and no-socket audits
+  dist      build the release binary and package it into dist/
+  version   print the workspace version"
+    );
+}
+
+fn ci() -> ExitCode {
+    let start = Instant::now();
+    if step("fmt", &["fmt", "--all", "--", "--check"]) != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
+    if lint() != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
+    if test() != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
+    if audit() != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
+    println!("\nci: ok in {:.1}s", start.elapsed().as_secs_f32());
+    ExitCode::SUCCESS
+}
+
+fn lint() -> ExitCode {
+    step(
+        "clippy",
+        &[
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--profile",
+            "ci",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )
+}
+
+fn test() -> ExitCode {
+    // The application is checked, not tested: linking wgpu for zero tests is the slowest
+    // useful thing the gate could do.
+    if step(
+        "test",
+        &[
+            "test",
+            "--workspace",
+            "--exclude",
+            "vn-core-demo",
+            "--exclude",
+            "xtask",
+            "--profile",
+            "ci",
+        ],
+    ) != ExitCode::SUCCESS
+    {
+        return ExitCode::FAILURE;
+    }
+    step("check app", &["check", "-p", "vn-core-demo", "--profile", "ci"])
+}
+
+fn audit() -> ExitCode {
+    let root = workspace_root();
+    let mut failed = false;
+
+    // 1. No unsafe anywhere we write.
+    let sources = rust_sources(&root);
+    let mut unsafe_hits = Vec::new();
+    for path in &sources {
+        if let Ok(text) = std::fs::read_to_string(path)
+            && let Some(line) = first_code_line_with(&text, "unsafe ")
+        {
+            unsafe_hits.push(format!("{}: {}", relative(path, &root), line));
+        }
+    }
+    if unsafe_hits.is_empty() {
+        println!("audit unsafe: ok ({} files)", sources.len());
+    } else {
+        eprintln!("audit unsafe: FAILED");
+        for hit in unsafe_hits {
+            eprintln!("  {hit}");
+        }
+        failed = true;
+    }
+
+    // 2. The pure and drawing crates name no side effect.
+    for name in PURE_CRATES {
+        if let Some(found) = side_effects(&root, name) {
+            eprintln!("audit layers: {name} names {found}");
+            failed = true;
+        } else {
+            println!("audit layers: {name} is pure");
+        }
+    }
+    for name in PURE_SHELL_CRATES {
+        if let Some(found) = shell_side_effects(&root, name) {
+            eprintln!("audit layers: {name} names {found}");
+            failed = true;
+        } else {
+            println!("audit layers: {name} does no I/O of its own");
+        }
+    }
+
+    // 3. The reference application's graph has no socket.
+    match graph_has_no_socket(&root) {
+        Ok(()) => println!("audit network: the application graph has no socket"),
+        Err(message) => {
+            eprintln!("audit network: {message}");
+            failed = true;
+        }
+    }
+
+    // 4. No mojibake in a source or document.
+    match mojibake(&root) {
+        Ok(()) => println!("audit text: no mojibake"),
+        Err(hits) => {
+            eprintln!("audit text: mojibake found");
+            for hit in hits {
+                eprintln!("  {hit}");
+            }
+            failed = true;
+        }
+    }
+
+    if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn dist() -> ExitCode {
+    let root = workspace_root();
+    if step("build", &["build", "--release", "--locked", "-p", "vn-core-demo"]) != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
+    let version = env!("CARGO_PKG_VERSION");
+    let os = std::env::consts::OS;
+    let arch = std::env::consts::ARCH;
+    let stem = format!("vn-core-demo-{version}-{os}-{arch}");
+    let folder = root.join("dist").join(format!("vn-core-demo-{version}"));
+    let _ = std::fs::remove_dir_all(&folder);
+    if let Err(error) = std::fs::create_dir_all(&folder) {
+        eprintln!("could not create {}: {error}", folder.display());
+        return ExitCode::FAILURE;
+    }
+    let binary = if cfg!(windows) {
+        root.join("target/release/vn-core-demo.exe")
+    } else {
+        root.join("target/release/vn-core-demo")
+    };
+    let mut files = vec![binary];
+    for name in ["README.md", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md"] {
+        let path = root.join(name);
+        if path.exists() {
+            files.push(path);
+        }
+    }
+    for file in &files {
+        let name = file.file_name().unwrap_or_default();
+        if let Err(error) = std::fs::copy(file, folder.join(name)) {
+            eprintln!("could not copy {}: {error}", file.display());
+            return ExitCode::FAILURE;
+        }
+    }
+
+    // The typefaces are embedded in the binary, but their licences must travel with it.
+    let fonts = folder.join("fonts");
+    if let Err(error) = std::fs::create_dir_all(&fonts) {
+        eprintln!("could not create {}: {error}", fonts.display());
+        return ExitCode::FAILURE;
+    }
+    if let Ok(entries) = std::fs::read_dir(root.join("assets/fonts")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let text = name.to_string_lossy();
+            if text.starts_with("LICENSE-") || text == "README.md" {
+                let _ = std::fs::copy(entry.path(), fonts.join(&name));
+            }
+        }
+    }
+
+    let archive = root.join("dist").join(format!("{stem}.zip"));
+    let _ = std::fs::remove_file(&archive);
+    let status = if cfg!(windows) {
+        Command::new("tar")
+            .args(["-a", "-c", "-f"])
+            .arg(&archive)
+            .arg("-C")
+            .arg(root.join("dist"))
+            .arg(folder.file_name().unwrap_or_default())
+            .status()
+    } else {
+        Command::new("zip")
+            .args(["-qr"])
+            .arg(&archive)
+            .arg(folder.file_name().unwrap_or_default())
+            .current_dir(root.join("dist"))
+            .status()
+    };
+    match status {
+        Ok(status) if status.success() => {
+            println!("dist: {}", relative(&archive, &root));
+            ExitCode::SUCCESS
+        }
+        Ok(_) => {
+            eprintln!("dist: the archiver failed");
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("dist: could not run the archiver: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn step(label: &str, args: &[&str]) -> ExitCode {
+    let start = Instant::now();
+    let status = Command::new(cargo())
+        .args(args)
+        .current_dir(workspace_root())
+        .status();
+    match status {
+        Ok(status) if status.success() => {
+            println!("{label}: ok in {:.1}s", start.elapsed().as_secs_f32());
+            ExitCode::SUCCESS
+        }
+        Ok(status) => {
+            eprintln!("{label}: failed ({status})");
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("{label}: could not run cargo: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn cargo() -> String {
+    std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned())
+}
+
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn relative(path: &Path, root: &Path) -> String {
+    path.strip_prefix(root).unwrap_or(path).display().to_string()
+}
+
+/// Every `.rs` file under the workspace's crates and apps.
+///
+/// `xtask` is excluded from the textual audits on purpose: the audit's own needles
+/// (`unsafe `, the mojibake sequences) live in its source, and the harness is covered by
+/// `unsafe_code = "forbid"` at workspace level like every other crate.
+fn rust_sources(root: &Path) -> Vec<PathBuf> {
+    let mut sources = Vec::new();
+    for folder in ["crates", "apps"] {
+        collect_rust(&root.join(folder), &mut sources);
+    }
+    sources
+}
+
+fn collect_rust(folder: &Path, into: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rust(&path, into);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            into.push(path);
+        }
+    }
+}
+
+/// The first line that contains `needle` outside a comment.
+fn first_code_line_with(text: &str, needle: &str) -> Option<String> {
+    for (number, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("//") {
+            continue;
+        }
+        if trimmed.contains(needle) {
+            return Some(format!("{}: {}", number + 1, trimmed));
+        }
+    }
+    None
+}
+
+/// Everything before the test module, which is where unit tests live by convention.
+fn production_part(text: &str) -> &str {
+    match text.find("#[cfg(test)]") {
+        Some(index) => &text[..index],
+        None => text,
+    }
+}
+
+/// A side effect named by a crate's sources, if any.
+fn side_effects(root: &Path, crate_name: &str) -> Option<String> {
+    let folder = root.join("crates").join(crate_name).join("src");
+    let mut sources = Vec::new();
+    collect_rust(&folder, &mut sources);
+    for path in sources {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let production = production_part(&text);
+        for needle in ["std::fs::", "std::process::", "std::net::", "thread::sleep"] {
+            if let Some(line) = first_code_line_with(production, needle) {
+                return Some(format!("{needle} at {}:{}", relative(&path, root), line));
+            }
+        }
+    }
+    None
+}
+
+/// A filesystem, process or socket use in a crate that may own threads but not I/O.
+fn shell_side_effects(root: &Path, crate_name: &str) -> Option<String> {
+    let folder = root.join("crates").join(crate_name).join("src");
+    let mut sources = Vec::new();
+    collect_rust(&folder, &mut sources);
+    for path in sources {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let production = production_part(&text);
+        for needle in ["std::fs::", "std::process::", "std::net::"] {
+            if let Some(line) = first_code_line_with(production, needle) {
+                return Some(format!("{needle} at {}:{}", relative(&path, root), line));
+            }
+        }
+    }
+    None
+}
+
+/// Whether the reference application's dependency graph is free of a socket.
+fn graph_has_no_socket(root: &Path) -> Result<(), String> {
+    let output = Command::new(cargo())
+        .args(["tree", "-p", "vn-core-demo", "--edges", "normal", "--offline"])
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("could not run cargo tree: {error}"))?;
+    if !output.status.success() {
+        return Err("cargo tree failed".to_owned());
+    }
+    let tree = String::from_utf8_lossy(&output.stdout).to_ascii_lowercase();
+    let found: Vec<&str> = NETWORK_CRATES
+        .iter()
+        .copied()
+        .filter(|name| {
+            tree.lines().any(|line| {
+                line.split_whitespace()
+                    .next()
+                    .is_some_and(|crate_at_version| crate_at_version.starts_with(name))
+            })
+        })
+        .collect();
+    if found.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("the application graph contains {}", found.join(", ")))
+    }
+}
+
+fn mojibake(root: &Path) -> Result<(), Vec<String>> {
+    let mut hits = Vec::new();
+    for folder in ["crates", "apps", "docs"] {
+        let mut files = Vec::new();
+        collect_text(&root.join(folder), &mut files);
+        for path in files {
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            for (number, line) in text.lines().enumerate() {
+                if line.contains("â€") || line.contains("Ã©") || line.contains("Ã£") {
+                    hits.push(format!("{}:{}", relative(&path, root), number + 1));
+                }
+            }
+        }
+    }
+    if hits.is_empty() { Ok(()) } else { Err(hits) }
+}
+
+fn collect_text(folder: &Path, into: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_text(&path, into);
+        } else if path
+            .extension()
+            .is_some_and(|extension| extension == "rs" || extension == "md")
+        {
+            into.push(path);
+        }
+    }
+}

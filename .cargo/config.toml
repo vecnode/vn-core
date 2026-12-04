@@ -1,0 +1,4 @@
+[alias]
+# `cargo xtask ci` is the same gate CI runs. It is an alias rather than a script so it
+# behaves the same in PowerShell, bash and the runner.
+xtask = "run --quiet --package xtask --"

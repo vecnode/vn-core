@@ -1,0 +1,157 @@
+//! The modal surface: a dimmed backdrop, a centred panel and a title row.
+//!
+//! egui's own [`egui::Modal`] already blocks the page behind, swallows a click on the
+//! backdrop and consumes Escape. This module adds what the product needs on top of that —
+//! the surface, the title row with its way out, and the body's spacing — so the log
+//! window and the confirmation cannot drift apart, and a third one costs a call.
+
+use egui::{Align, Context, Layout, RichText, Ui};
+
+use crate::theme;
+use crate::widgets;
+
+/// The widest a modal grows, whatever it asks for.
+pub const MAX_WIDTH: f32 = 760.0;
+/// The narrowest a modal is allowed to be squeezed to.
+pub const MIN_WIDTH: f32 = 260.0;
+/// The air a modal keeps from the window's edges.
+pub const EDGE: f32 = 48.0;
+
+/// A modal's requested size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Size {
+    width: f32,
+    height: Option<f32>,
+}
+
+impl Size {
+    /// A width that grows with the body.
+    #[must_use]
+    pub fn width(width: f32) -> Self {
+        Self { width, height: None }
+    }
+
+    /// A width and a minimum body height.
+    #[must_use]
+    pub fn fixed(width: f32, height: f32) -> Self {
+        Self {
+            width,
+            height: Some(height),
+        }
+    }
+
+    /// The same size inside a window that is only `available` wide.
+    #[must_use]
+    pub fn fitted(self, available: f32) -> Self {
+        Self {
+            width: self
+                .width
+                .clamp(MIN_WIDTH, MAX_WIDTH)
+                .min(available.max(MIN_WIDTH)),
+            height: self.height,
+        }
+    }
+
+    /// The width this size draws at.
+    #[must_use]
+    pub fn drawing_width(self) -> f32 {
+        self.width
+    }
+
+    /// The minimum body height, when one was asked for.
+    #[must_use]
+    pub fn minimum_height(self) -> Option<f32> {
+        self.height
+    }
+}
+
+/// What a modal produced: whether it asked to close, and the body's own value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shown<R> {
+    /// The modal was asked to close — its own button, a click on the backdrop, or Escape.
+    pub closed: bool,
+    /// What the body returned.
+    pub inner: R,
+}
+
+/// Draw one modal and report what the person did.
+pub fn show<R>(ctx: &Context, id: &str, title: &str, size: Size, add: impl FnOnce(&mut Ui) -> R) -> Shown<R> {
+    let palette = theme::palette(ctx);
+    let fitted = size.fitted(ctx.content_rect().width() - EDGE);
+    let frame = egui::Frame::new()
+        .fill(palette.surface)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(theme::radius())
+        .inner_margin(egui::Margin::symmetric(20, 16));
+    let response = egui::Modal::new(egui::Id::unique(("vn-modal", id)))
+        .frame(frame)
+        .show(ctx, |ui| {
+            ui.set_width(fitted.drawing_width());
+            if let Some(height) = fitted.minimum_height() {
+                ui.set_min_height(height);
+            }
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(title)
+                        .size(theme::SECTION_TITLE)
+                        .strong()
+                        .color(palette.text),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::chip(ui, false, "fechar").clicked() {
+                        ui.close();
+                    }
+                });
+            });
+            ui.add_space(10.0);
+            add(ui)
+        });
+    Shown {
+        closed: response.should_close(),
+        inner: response.inner,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_width_is_clamped_to_what_a_modal_may_be() {
+        assert_eq!(Size::width(10_000.0).fitted(2_000.0).drawing_width(), MAX_WIDTH);
+        assert_eq!(Size::width(10.0).fitted(2_000.0).drawing_width(), MIN_WIDTH);
+        assert_eq!(Size::width(480.0).fitted(2_000.0).drawing_width(), 480.0);
+    }
+
+    #[test]
+    fn a_narrow_window_squeezes_a_modal_inside_it() {
+        assert_eq!(Size::width(760.0).fitted(400.0).drawing_width(), 400.0);
+        assert_eq!(
+            Size::fixed(760.0, 460.0).fitted(400.0).minimum_height(),
+            Some(460.0)
+        );
+        assert_eq!(Size::width(760.0).minimum_height(), None);
+    }
+
+    #[test]
+    fn a_modal_draws_on_a_fresh_context() {
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1_280.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let mut drawn = None;
+        let mut output = ctx.run_pass(input, |ctx| {
+            let shown = show(ctx, "teste", "Título", Size::width(480.0), |ui| {
+                ui.label("corpo");
+            });
+            drawn = Some((shown.closed, shown.inner));
+        });
+        // There is no renderer in a test: the texture deltas must be dropped on purpose.
+        output.textures_delta.clear();
+        assert_eq!(drawn, Some((false, ())));
+    }
+}

@@ -1,0 +1,166 @@
+//! Draw an egui interface without a window, and look at what it painted.
+//!
+//! Three applications grew their own version of this harness, each between 280 and 1,280
+//! lines, each discovering the same two things:
+//!
+//! - a page needs more than one pass before it is laid out (fonts arrive on the second,
+//!   sizes settle on the third), so a test that draws once asserts against a half-drawn
+//!   page;
+//! - the useful assertion is not "it did not panic" but *what text was painted where*, so
+//!   the harness walks the produced shapes and returns the strings and their rectangles.
+//!
+//! There is no GPU, no display and no event loop here: an [`egui::Context`] runs one frame
+//! with `RawInput` and hands back the shapes. That is what lets a CI runner on any
+//! platform check that every page of a desktop application draws.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+use egui::{Context, FullOutput, RawInput, Rect, Shape, Ui};
+
+/// The number of passes a page needs before its layout is settled.
+pub const SETTLED: usize = 4;
+
+/// One drawn frame, reduced to what a test can assert about.
+#[derive(Default)]
+pub struct Drawn {
+    /// Every string painted, in paint order.
+    pub text: Vec<String>,
+    /// The rectangle of every painted string, in the same order.
+    pub text_rects: Vec<Rect>,
+    /// How many meshes were painted.
+    pub meshes: usize,
+    /// The full output, for a test that needs more than the summary.
+    pub output: Option<FullOutput>,
+}
+
+impl Drawn {
+    /// Whether any painted string contains `needle`.
+    #[must_use]
+    pub fn contains(&self, needle: &str) -> bool {
+        self.text.iter().any(|text| text.contains(needle))
+    }
+
+    /// Every painted string, one per line, for a failing assertion's message.
+    #[must_use]
+    pub fn transcript(&self) -> String {
+        self.text.join("\n")
+    }
+
+    /// The rectangle of the first painted string containing `needle`.
+    #[must_use]
+    pub fn rect_of(&self, needle: &str) -> Option<Rect> {
+        self.text
+            .iter()
+            .position(|text| text.contains(needle))
+            .and_then(|index| self.text_rects.get(index).copied())
+    }
+}
+
+/// Run a drawing function for [`SETTLED`] passes at a fixed size.
+///
+/// The context is fresh, so the first pass installs fonts and the last one is what a
+/// person would see.
+#[must_use]
+pub fn draw(width: f32, height: f32, mut view: impl FnMut(&mut Ui)) -> Drawn {
+    let context = Context::default();
+    let mut drawn = Drawn::default();
+    for _ in 0..SETTLED {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| view(ui));
+        let mut next = summarise(&output);
+        // Nothing uploads these textures, so the deltas must be discarded explicitly:
+        // epaint's own `Drop` asserts that a delta was handled, and a headless test has
+        // no renderer to handle it.
+        output.textures_delta.clear();
+        next.output = Some(output);
+        drawn = next;
+    }
+    drawn
+}
+
+/// Run one pass against a context the caller owns, so state persists between calls.
+#[must_use]
+pub fn step(context: &Context, width: f32, height: f32, mut view: impl FnMut(&mut Ui)) -> Drawn {
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
+        ..Default::default()
+    };
+    let mut output = context.run_ui(input, |ui| view(ui));
+    let mut drawn = summarise(&output);
+    output.textures_delta.clear();
+    drawn.output = Some(output);
+    drawn
+}
+
+/// Reduce a frame to its painted text and shape counts.
+#[must_use]
+pub fn summarise(output: &FullOutput) -> Drawn {
+    let mut drawn = Drawn::default();
+    for clipped in &output.shapes {
+        collect(&clipped.shape, &mut drawn);
+    }
+    drawn
+}
+
+fn collect(shape: &Shape, drawn: &mut Drawn) {
+    match shape {
+        Shape::Text(text) => {
+            drawn.text.push(text.galley.text().to_owned());
+            drawn.text_rects.push(text.visual_bounding_rect());
+        }
+        Shape::Mesh(_) => drawn.meshes += 1,
+        Shape::Vec(shapes) => {
+            for shape in shapes {
+                collect(shape, drawn);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_label_is_painted_and_found() {
+        let drawn = draw(400.0, 200.0, |ui| {
+            ui.heading("Overview");
+            ui.label("one window");
+        });
+        assert!(drawn.contains("Overview"));
+        assert!(drawn.contains("one window"));
+        assert!(drawn.transcript().contains("Overview"));
+    }
+
+    #[test]
+    fn a_layout_that_needs_settling_is_settled() {
+        let drawn = draw(400.0, 200.0, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("left");
+                ui.label("right");
+            });
+        });
+        let left = drawn.rect_of("left").expect("left painted");
+        let right = drawn.rect_of("right").expect("right painted");
+        assert!(left.right() <= right.left(), "left must precede right");
+    }
+
+    #[test]
+    fn the_same_context_can_be_stepped() {
+        let context = Context::default();
+        let first = step(&context, 300.0, 100.0, |ui| {
+            ui.label("first");
+        });
+        assert!(first.contains("first"));
+        let second = step(&context, 300.0, 100.0, |ui| {
+            ui.label("second");
+        });
+        assert!(second.contains("second"));
+    }
+}

@@ -1,0 +1,42 @@
+//! The pure foundation of the `vn-*` desktop suite.
+//!
+//! Nothing in this crate reads a clock, a file, an environment variable, a process or a
+//! socket. Every value a program would otherwise have to fetch from the machine is
+//! *passed in*, which is what makes the domain testable and what lets the same code run
+//! in a window, in a CLI and in a test.
+//!
+//! The modules are the vocabulary the rest of the suite shares:
+//!
+//! - [`time`] — civil dates and ISO-8601 strings, without a time-zone database;
+//! - [`bytes`] — human sizes and percentages;
+//! - [`load`] — the tri-state of a file that may be missing, valid or corrupt;
+//! - [`job`] — the identity and outcome of background work;
+//! - [`notice`] — the one sentence a window shows about what just happened;
+//! - [`output`] — one line of a child process, classified;
+//! - [`debounce`] and [`schedule`] — quiet periods and jittered intervals;
+//! - [`target`] — the platform an asset is chosen for, as data;
+//! - [`version`] — a release tag and whether it is newer.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+pub mod bytes;
+pub mod debounce;
+pub mod job;
+pub mod load;
+pub mod notice;
+pub mod output;
+pub mod schedule;
+pub mod target;
+pub mod time;
+pub mod version;
+
+pub use bytes::{format_bytes, percent};
+pub use debounce::Debounce;
+pub use job::{JobId, JobOutcome, JobRow, Progress};
+pub use load::{Load, LoadState};
+pub use notice::{Notice, Tone};
+pub use output::{LogEntry, Stream, classify, strip_ansi};
+pub use target::{Arch, Os, Target};
+pub use version::Tag;

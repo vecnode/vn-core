@@ -1,0 +1,25 @@
+//! The suite's interface kit, in egui.
+//!
+//! This crate draws; it does not own a window and it does not read the machine. That
+//! boundary is what makes it testable in a headless `Context` and reusable by any host —
+//! and it is enforced: `xtask audit` refuses `std::fs`, `std::process`, `std::net` or a
+//! blocking sleep anywhere under `crates/vn-ui`.
+//!
+//! What a downstream application supplies is a [`theme::Brand`]: a name, a tagline, an
+//! accent family, a mark and a geometry. Everything else — the 30-token palette, the type
+//! scale, the widget vocabulary, the icon set, the fonts, the modal surface — is here and
+//! identical across the suite.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+pub mod brand;
+pub mod fonts;
+pub mod icons;
+pub mod modal;
+pub mod theme;
+pub mod widgets;
+
+pub use brand::tile_inline;
+pub use theme::{Accent, Brand, Geometry, Mark, Palette};

@@ -1,0 +1,198 @@
+name: Release
+
+# A tag publishes a release, and the build is what attaches the archives to it. The
+# release is created as a draft and only published once every zip and `SHA256SUMS.txt`
+# are attached, so a half-finished release cannot be downloaded.
+#
+# Three platforms, one archive each — not because the code differs, but because a native
+# executable is linked by each platform's own linker. The *source* is the same; the
+# command is the same (`cargo build --release --locked`); only the target triple changes.
+#
+# The gate is called, not copied: the tree that is published is the tree the pull request
+# gate already tested.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and attach archives to'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  STEM: vn-core-demo
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  gate:
+    name: Gate
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  prepare:
+    name: Prepare release
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Create the draft release if it does not exist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --draft --title "${STEM} ${TAG#v}" --generate-notes
+
+  build:
+    name: ${{ matrix.system }}-${{ matrix.arch }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            system: linux
+            arch: x86_64
+            binary: vn-core-demo
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            system: windows
+            arch: x86_64
+            binary: vn-core-demo.exe
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            system: macos
+            arch: aarch64
+            binary: vn-core-demo
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+          cache-on-failure: true
+
+      # The window stack, at link time only. It is the one platform-specific step in the
+      # whole release: the same cargo command builds all three archives.
+      - name: Install the Linux window stack
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libxi-dev libgl1-mesa-dev
+
+      - name: Build
+        env:
+          RUSTFLAGS: ${{ matrix.os == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
+        run: cargo build --release --locked -p vn-core-demo --target ${{ matrix.target }}
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          NAME="${STEM}-${VERSION}-${{ matrix.system }}-${{ matrix.arch }}"
+          ROOT="${STEM}-${VERSION}"
+          mkdir -p "dist/${ROOT}/fonts"
+          cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" "dist/${ROOT}/"
+          cp README.md LICENSE NOTICE THIRD-PARTY-NOTICES.md "dist/${ROOT}/"
+          cp assets/fonts/LICENSE-*.txt assets/fonts/README.md "dist/${ROOT}/fonts/"
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            # bsdtar writes forward-slash entries; the GNU tar in Git Bash cannot make a
+            # zip at all, so the Windows bsdtar is called explicitly.
+            "/c/Windows/System32/tar.exe" -a -c -f "dist/${NAME}.zip" -C dist "${ROOT}"
+          else
+            (cd dist && zip -qr "${NAME}.zip" "${ROOT}")
+          fi
+          echo "ASSET=${NAME}.zip" >> "$GITHUB_ENV"
+
+      - name: Upload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          gh release upload "$TAG" "$ASSET" --clobber
+
+  source:
+    name: Source archive
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          NAME="${STEM}-${VERSION}-source"
+          ROOT="${STEM}-${VERSION}"
+          mkdir -p dist
+          # `git archive` follows the tracked tree: no target, no local data folder, and
+          # the executable bit on a script travels with it.
+          git archive --format=zip --prefix="${ROOT}/" -o "dist/${NAME}.zip" HEAD
+          echo "ASSET=${NAME}.zip" >> "$GITHUB_ENV"
+
+      - name: Upload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          gh release upload "$TAG" "$ASSET" --clobber
+
+  checksums:
+    name: SHA256SUMS.txt
+    needs: [build, source]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # A checksum file computed before the last upload is a lie, so this job waits for
+      # every archive and re-downloads what was actually published.
+      - name: Collect and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          mkdir -p assets
+          gh release download "$TAG" --pattern '*' --dir assets
+          rm -f assets/SHA256SUMS.txt
+          (cd assets && sha256sum ./* > SHA256SUMS.txt)
+          gh release upload "$TAG" assets/SHA256SUMS.txt --clobber
+
+  publish:
+    name: Publish
+    needs: checksums
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          gh release edit "$TAG" --draft=false

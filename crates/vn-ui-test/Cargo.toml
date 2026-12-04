@@ -1,0 +1,17 @@
+[package]
+name = "vn-ui-test"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "A headless egui harness for testing the vn-* interface: layout, painted text and a settled frame"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+egui = { workspace = true }

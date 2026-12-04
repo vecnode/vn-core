@@ -1,0 +1,30 @@
+[package]
+name = "vn-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "The vn-* suite's only crate that touches the machine: paths, atomic files, single instance, processes, the opener, hashing and logging"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+vn-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+env_logger = { workspace = true }
+directories = { workspace = true }
+fs4 = { workspace = true }
+sha2 = { workspace = true }
+# A child that owns its own process group (a job object on Windows), so cancelling a
+# job kills everything it spawned instead of orphaning a build.
+command-group = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

@@ -1,11 +1,11 @@
 # Rust / Cargo build output
 /target
 
-# Distribution output (distribute_app.bat / distribute_app.sh)
+# Local distribution output (`cargo xtask dist`)
 /dist
 
-# Cargo.lock is COMMITTED for this application (reproducible builds).
-# Do not add it to .gitignore.
+# Cargo.lock is COMMITTED: this repository ships an application, so the dependency graph
+# is locked. Do not add it here.
 
 # Editors / IDEs
 .vscode/
