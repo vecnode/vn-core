@@ -13,7 +13,10 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod archive;
+pub mod autostart;
+pub mod detect;
 pub mod docker;
+pub mod git;
 pub mod hash;
 pub mod instance;
 pub mod log;
@@ -22,6 +25,7 @@ pub mod paths;
 pub mod runner;
 pub mod store;
 pub mod walk;
+pub mod watch;
 
 pub use archive::{ArchiveError, ArchiveLimits, Unpacked, unpack_zip};
 pub use instance::InstanceGuard;
