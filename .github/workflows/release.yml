@@ -57,7 +57,7 @@ jobs:
           fi
           VERSION="${TAG#v}"
           cat > notes.md <<EOF
-          The shared core of the vn-* desktop suite: six pure-Rust crates and a reference
+          The shared core of the vn-* desktop suite: seven pure-Rust crates and a reference
           application, as one portable archive.
 
           \`vn-core-${VERSION}-universal.zip\` is the tagged source tree, \`run.sh\` and
@@ -101,7 +101,11 @@ jobs:
           # Run the reference application on any platform with a stable Rust toolchain.
           set -eu
           cd "$(dirname "$0")"
-          exec cargo run --release --locked -p vn-core-demo "$@"
+          if ! command -v cargo >/dev/null 2>&1; then
+            echo "vn-core needs a Rust toolchain: https://rustup.rs" >&2
+            exit 1
+          fi
+          exec cargo run --release --locked -p vn-core-demo -- "$@"
           EOF
           chmod +x "dist/${ROOT}/run.sh"
 
@@ -109,7 +113,12 @@ jobs:
           @echo off
           rem Run the reference application on Windows with a stable Rust toolchain.
           cd /d "%~dp0"
-          cargo run --release --locked -p vn-core-demo %*
+          where cargo >nul 2>nul
+          if errorlevel 1 (
+            echo vn-core needs a Rust toolchain: https://rustup.rs 1>&2
+            exit /b 1
+          )
+          cargo run --release --locked -p vn-core-demo -- %*
           EOF
 
           (cd dist && zip -qr "${NAME}.zip" "${ROOT}")

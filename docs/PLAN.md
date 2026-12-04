@@ -431,7 +431,7 @@ theme switch, the title-bar palette repair — comes from the crates.
   line; `dev` is where the next one is built.
 * `cargo xtask upgrade <tag>` (in each downstream, provided by the port) rewrites
   every `vn-*` dependency to the new tag in one commit, runs `cargo update -p`
-  for the six crates and prints the changelog section for the span.
+  for the seven crates and prints the changelog section for the span.
 * Semver is honoured for the API: `0.x` minor bumps may break, patch bumps may
   not. `docs/CHANGELOG.md` carries an `Upgrading` note per release that names
   the downstream files each change touches.

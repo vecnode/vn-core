@@ -13,7 +13,7 @@ repository is that shared foundation, written once, tested once, and versioned o
 
 It is two things:
 
-1. **six crates** — the foundation an application in the suite builds on;
+1. **seven crates** — the foundation an application in the suite builds on;
 2. **one reference application** — `vn-core-demo`, a small but complete desktop app that
    exercises every shared capability and is the template a new `vn-*` application starts
    from.
@@ -86,7 +86,7 @@ vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", pack
 vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.0", package = "vn-shell" }
 ```
 
-All six crates are versioned together: a graph of `vn-ui 0.1` and `vn-shell 0.2` is a
+All seven crates are versioned together: a graph of `vn-ui 0.1` and `vn-shell 0.2` is a
 support question nobody should have to answer. `main` is the released line; `dev` is where
 the next release is built. The migration procedure per application is in
 [`docs/PORT-PLAN.md`](docs/PORT-PLAN.md).
