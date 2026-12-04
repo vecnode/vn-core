@@ -25,7 +25,8 @@
 //! - [`diff`] — what appeared, what went away and what changed, in one ordered pass;
 //! - [`csv`] — a table written for a spreadsheet, with the formula hazard handled and a
 //!   bounded reader;
-//! - [`report`] — the bounded, deduplicated list of what a parser could not use.
+//! - [`report`] — the bounded, deduplicated list of what a parser could not use;
+//! - [`glob`] — `*` and `?` matching that cannot backtrack exponentially and does not allocate.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -36,6 +37,7 @@ pub mod color;
 pub mod csv;
 pub mod debounce;
 pub mod diff;
+pub mod glob;
 pub mod job;
 pub mod load;
 pub mod notice;
@@ -54,6 +56,7 @@ pub use color::Rgb;
 pub use csv::{CsvError, Formula, Policy, Row};
 pub use debounce::Debounce;
 pub use diff::{Change, DiffError, DiffReport, Side};
+pub use glob::glob;
 pub use job::{JobId, JobOutcome, JobRow, Progress};
 pub use load::{Load, LoadState};
 pub use notice::{Notice, Tone};
