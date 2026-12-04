@@ -1,0 +1,211 @@
+//! The reference application's state and frame loop.
+
+use std::time::{Duration, Instant};
+
+use vn_core::job::{JobOutcome, Progress};
+use vn_core::notice::Notice;
+use vn_platform::instance::InstanceGuard;
+use vn_platform::log::LogHandle;
+use vn_platform::paths::Paths;
+use vn_shell::chrome::{Chrome, FrameOutput, ShellEvent, View};
+use vn_shell::jobs::{JobEvent, Jobs};
+use vn_shell::meta::AppMeta;
+use vn_shell::prefs::Prefs;
+use vn_shell::screen::Screen;
+
+use crate::pages::{self, Action};
+use crate::screens::Demo;
+
+/// The application: chrome state, the job board, the preferences and the event list.
+pub struct DemoApp {
+    meta: AppMeta,
+    chrome: Chrome,
+    jobs: Jobs,
+    prefs: Prefs,
+    paths: Paths,
+    /// Kept alive for the life of the window; dropping it releases the lock.
+    log: Option<LogHandle>,
+    notice: Option<Notice>,
+    log_lines: Vec<String>,
+    clicks: u64,
+    started: Instant,
+    _guard: Option<InstanceGuard>,
+}
+
+impl DemoApp {
+    /// Build the application after the brand has been installed.
+    #[must_use]
+    pub fn new(
+        meta: AppMeta,
+        prefs: Prefs,
+        paths: Paths,
+        log: Option<LogHandle>,
+        guard: Option<InstanceGuard>,
+        context: egui::Context,
+    ) -> Self {
+        let chrome = Chrome::new(meta, Demo::Overview, prefs.value());
+        let mut app = Self {
+            meta,
+            chrome,
+            jobs: Jobs::new(context),
+            notice: None,
+            log_lines: Vec::new(),
+            clicks: 0,
+            started: Instant::now(),
+            prefs,
+            paths,
+            log,
+            _guard: guard,
+        };
+        if let Some(warning) = app.prefs.warning() {
+            app.notice = Some(Notice::warn(warning.to_owned()));
+        } else if let Some(note) = &app.paths.fallback_note {
+            app.notice = Some(Notice::warn(note.clone()));
+        }
+        if let Some(log) = &app.log {
+            app.log_line(format!("log: {}", log.path.display()));
+        }
+        app.log_line(format!("data: {}", app.paths.data_dir.display()));
+        app
+    }
+
+    fn log_line(&mut self, line: String) {
+        log::info!("{line}");
+        self.log_lines.push(line);
+    }
+
+    fn record(&mut self, event: JobEvent) {
+        match event {
+            JobEvent::Started(row) => {
+                self.log_line(format!("job {} started: {}", row.id, row.label));
+            }
+            JobEvent::Progress(id, progress) => {
+                self.log_line(format!("job {id}: {}", progress.label));
+            }
+            JobEvent::Finished(id, outcome) => match &outcome {
+                JobOutcome::Ok => self.log_line(format!("job {id} finished")),
+                JobOutcome::Cancelled => self.log_line(format!("job {id} cancelled")),
+                JobOutcome::Failed(message) => self.log_line(format!("job {id} failed: {message}")),
+            },
+        }
+    }
+
+    fn handle(&mut self, action: Action) {
+        let now = vn_platform::store::now_unix();
+        match action {
+            Action::Run => {
+                self.jobs.spawn("Sample job", now, |cancel, report| {
+                    for step in 0..=10 {
+                        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                            return Ok(());
+                        }
+                        report(Progress::at("working", step as f32 / 10.0));
+                        std::thread::sleep(Duration::from_millis(120));
+                    }
+                    Ok(())
+                });
+            }
+            Action::Fail => {
+                self.jobs.spawn("Job that fails", now, |_cancel, report| {
+                    report(Progress::phase("about to fail"));
+                    std::thread::sleep(Duration::from_millis(120));
+                    Err("this failure was requested, to show the outcome".to_owned())
+                });
+            }
+            Action::Cancel(id) => {
+                self.jobs.cancel(id);
+            }
+            Action::ClearFinished => self.jobs.clear_finished(),
+            Action::ShowNotice => {
+                self.notice = Some(Notice::info("A notice is one sentence, one tone, one place."));
+            }
+        }
+    }
+
+    fn frame(&mut self, ui: &mut egui::Ui) {
+        for event in self.jobs.pump() {
+            self.record(event);
+        }
+
+        if let Some(guard) = &self._guard
+            && guard.take_wake()
+        {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+
+        let running = self.jobs.running();
+        let log_lines = self.log_lines.len();
+        let uptime = self.started.elapsed().as_secs();
+        let notice = self.notice.clone();
+        let badges = move |screen: Demo| screen.badge(running, log_lines);
+        let status = move |ui: &mut egui::Ui| status(ui, uptime, running);
+        let view = View {
+            badges: Some(&badges),
+            status: Some(&status),
+            header_tools: None,
+            busy: running > 0,
+            notice,
+        };
+
+        let output: FrameOutput<Demo, Action> = self.chrome.show(ui, &view, &mut |ui, screen| {
+            let mut state = pages::State {
+                jobs: &mut self.jobs,
+                log: &mut self.log_lines,
+                clicks: &mut self.clicks,
+                notice: &mut self.notice,
+                paths: &self.paths,
+                meta: &self.meta,
+            };
+            pages::show(ui, screen, &mut state)
+        });
+
+        for event in output.events {
+            match event {
+                ShellEvent::DismissNotice => self.notice = None,
+                ShellEvent::SetDark(dark) => {
+                    self.log_line(format!("theme: {}", if dark { "dark" } else { "light" }));
+                }
+                ShellEvent::SetScreen(screen) => {
+                    self.log_line(format!("screen: {}", screen.slug()));
+                }
+            }
+        }
+
+        let prefs = self.chrome.prefs();
+        if prefs != *self.prefs.value() {
+            self.prefs.set(prefs);
+            if let Err(error) = self.prefs.save() {
+                self.notice = Some(Notice::error(format!("preferences not saved: {error}")));
+            }
+        }
+
+        for action in output.actions {
+            self.handle(action);
+        }
+    }
+}
+
+impl eframe::App for DemoApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.frame(ui);
+    }
+
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.panel_fill.to_normalized_gamma_f32()
+    }
+}
+
+/// The two status facts the top bar shows: how long the window has been up, and whether
+/// anything is running.
+fn status(ui: &mut egui::Ui, uptime: u64, running: usize) {
+    let palette = vn_ui::theme::palette(ui.ctx());
+    let colour = if running > 0 { palette.warn } else { palette.ok };
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(8.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 3.5, colour);
+    ui.label(
+        egui::RichText::new(format!("up {uptime}s · {running} running"))
+            .size(10.5)
+            .color(palette.text_3),
+    );
+}

@@ -1,37 +1,108 @@
-[package]
-name = "egui_app"
+[workspace]
+resolver = "3"
+members = [
+  "crates/vn-core",
+  "crates/vn-platform",
+  "crates/vn-net",
+  "crates/vn-ui",
+  "crates/vn-ui-test",
+  "crates/vn-shell",
+  "apps/vn-core-demo",
+  "xtask",
+]
+# A bare `cargo build` builds the reference application, not the build tool. `xtask`
+# stays a member (so `--workspace` reaches it) and out of the default set.
+default-members = ["apps/vn-core-demo"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
-description = "Cross-platform desktop application template built with egui/eframe"
-license = "MIT"
-repository = "https://github.com/vecnode/egui-app.git"
-readme = "README.md"
-keywords = ["egui", "eframe", "gui", "template", "cross-platform"]
+license = "AGPL-3.0-only"
+rust-version = "1.95"
+repository = "https://github.com/vecnode/vn-core"
+homepage = "https://github.com/vecnode/vn-core"
+authors = ["vecnode"]
+keywords = ["egui", "desktop", "local-first", "cross-platform", "template"]
+categories = ["gui", "template-engine"]
 
-[dependencies]
-# Per-user config directory for the persisted layout (already in the tree
-# via egui-file-dialog).
-directories = "6"
-eframe = "0.34.1"
-egui-file-dialog = "0.13.0"
-egui-phosphor = "0.12.0"
-egui_logger = "0.10.0"
-egui_plot = "0.35.0"
-# serde support is a default feature; used to persist the dock layout.
-egui_tiles = "0.15.0"
-# Decodes the bundled app icon (assets/icon.png) at startup. Only the PNG
-# decoder is enabled; no other image formats are pulled in.
-image = { version = "0.25", default-features = false, features = ["png"] }
-log = "0.4"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# The "safe Rust" promise in machine-checkable form. `unsafe_code = "forbid"` covers
+# every crate; the clippy table removes the panicking escape hatches from library code,
+# and `missing_docs` makes the public surface self-describing.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
 
-[build-dependencies]
-# Embeds assets/icon.ico into the Windows executable (build.rs).
-embed-resource = "3"
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+manual_let_else = "warn"
+redundant_else = "warn"
+semicolon_if_nothing_returned = "warn"
 
-# Smaller, faster release binaries. Build times increase slightly, which is
-# the right trade-off for distribution builds of a GUI application.
+[workspace.dependencies]
+vn-core = { path = "crates/vn-core" }
+vn-platform = { path = "crates/vn-platform" }
+vn-net = { path = "crates/vn-net" }
+vn-ui = { path = "crates/vn-ui" }
+vn-ui-test = { path = "crates/vn-ui-test" }
+vn-shell = { path = "crates/vn-shell" }
+
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.152", features = ["preserve_order"] }
+log = "0.4.34"
+env_logger = "0.11.11"
+directories = "6.0.0"
+fs4 = "0.13.1"
+sha2 = "0.11.1"
+tempfile = "3.27.0"
+command-group = "5.0.1"
+ureq = { version = "3.4.2", default-features = false, features = [
+  "rustls-no-provider",
+  "_ring",
+  "gzip",
+  "platform-verifier",
+] }
+
+# The interface, pinned suite-wide. Every `vn-*` draws with these versions: egui
+# types do not mix across releases, so a single application cannot be on 0.36 while
+# the shared kit is on 0.37.
+egui = "0.37.0"
+eframe = { version = "0.37.0", default-features = false, features = [
+  "default_fonts",
+  "wgpu",
+  "accesskit",
+  "clipboard",
+  "wayland",
+  "x11",
+] }
+
+# A debug build of egui is slow enough to feel broken; optimising the dependencies
+# while keeping our own crates fast to rebuild is the right trade for a desktop app.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+# CI compiles the same code without the development concessions: everything at
+# opt-level 0, line tables only, no incremental artefacts. This is what keeps a
+# cold check at minutes rather than tens of minutes.
+[profile.ci]
+inherits = "dev"
+opt-level = 0
+debug = "line-tables-only"
+incremental = false
+
+[profile.ci.package."*"]
+opt-level = 0
+debug = "line-tables-only"
+
 [profile.release]
 lto = "thin"
-strip = true
+codegen-units = 1
+strip = "debuginfo"

@@ -1,0 +1,65 @@
+name: CI
+
+# One fast job, on the cheapest runner, and it is the same command a contributor runs.
+#
+# Why not a three-runner matrix: the window's graphics stack is the expensive part of a
+# cold build, and a `#[cfg]` mistake is a *compile* error, not a runtime one. A Linux job
+# that type-checks every shared crate for Windows and macOS catches the mistake that a
+# second and third runner would catch, at a third of the price. The release workflow is
+# where each platform is actually linked and run.
+#
+# The job is named `Gate` because that name is the required status check on `main`
+# (see the branch protection rule). Renaming it means updating the rule with it.
+
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  gate:
+    name: Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: vn-core-ci
+          cache-on-failure: true
+
+      # Formatting, clippy with warnings denied, the tests, and the audits (no unsafe, no
+      # side effects in the pure crates, no socket in the application graph).
+      - name: Gate
+        run: cargo xtask ci
+
+      # A `#[cfg]` bug lives on the platform that is not compiled. `cargo check` links
+      # nothing, so a Windows or macOS target needs no native libraries and no C
+      # cross-compiler here. `vn-net` is deliberately out of this list: its TLS provider
+      # is built by a C toolchain (ring) and would need one per target. Its own code is
+      # tested on this runner.
+      - name: Type-check the other two platforms
+        run: |
+          rustup target add x86_64-pc-windows-msvc x86_64-apple-darwin
+          CARGO_PROFILE_DEV_DEBUG=0 cargo check --target x86_64-pc-windows-msvc \
+            -p vn-core -p vn-platform -p vn-ui -p vn-ui-test -p vn-shell -p vn-core-demo
+          CARGO_PROFILE_DEV_DEBUG=0 cargo check --target x86_64-apple-darwin \
+            -p vn-core -p vn-platform -p vn-ui -p vn-ui-test -p vn-shell -p vn-core-demo

@@ -1,0 +1,8 @@
+# Functions that are long because they are a sequence of UI statements are not improved
+# by being split; only the genuinely tangled ones are flagged.
+too-many-arguments-threshold = 10
+type-complexity-threshold = 300
+
+# The suite's minimum supported Rust version. A lint that needs a newer compiler must be
+# allowed rather than raising this without testing the build on it.
+msrv = "1.95"

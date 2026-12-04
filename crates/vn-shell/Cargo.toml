@@ -1,0 +1,27 @@
+[package]
+name = "vn-shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "The vn-* suite's eframe shell: launch, chrome, screens, preferences and the job board"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+vn-core = { workspace = true }
+vn-platform = { workspace = true }
+vn-ui = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+egui = { workspace = true }
+eframe = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
