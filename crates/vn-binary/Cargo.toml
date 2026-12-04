@@ -1,0 +1,19 @@
+[package]
+name = "vn-binary"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "The shape of an executable, read from its own header: sections, imports, entropy"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The only dependency: a reader for the container formats. `object` is the maintained Rust
+# implementation of PE, ELF and Mach-O; writing one here would be a parser nobody reviews.
+object = { workspace = true }

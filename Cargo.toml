@@ -1,11 +1,13 @@
 [workspace]
 resolver = "3"
 members = [
+  "crates/vn-binary",
   "crates/vn-core",
   "crates/vn-docker",
   "crates/vn-platform",
   "crates/vn-net",
   "crates/vn-pdf",
+  "crates/vn-signature",
   "crates/vn-ui",
   "crates/vn-ui-test",
   "crates/vn-shell",
@@ -18,7 +20,7 @@ members = [
 default-members = ["apps/vn-core-demo"]
 
 [workspace.package]
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.95"
@@ -48,11 +50,13 @@ redundant_else = "warn"
 semicolon_if_nothing_returned = "warn"
 
 [workspace.dependencies]
+vn-binary = { path = "crates/vn-binary" }
 vn-core = { path = "crates/vn-core" }
 vn-docker = { path = "crates/vn-docker" }
 vn-platform = { path = "crates/vn-platform" }
 vn-net = { path = "crates/vn-net" }
 vn-pdf = { path = "crates/vn-pdf" }
+vn-signature = { path = "crates/vn-signature" }
 vn-ui = { path = "crates/vn-ui" }
 vn-ui-test = { path = "crates/vn-ui-test" }
 vn-shell = { path = "crates/vn-shell" }
@@ -67,6 +71,9 @@ tempfile = "3.27.0"
 # The only dependency of the PDF reader: inflating a FlateDecode stream with a hard
 # output limit. Pure Rust, so a document cannot pull a C decompressor into the binary.
 miniz_oxide = "0.8.9"
+# The only dependency of the binary reader: PE, ELF and Mach-O headers. Default features off,
+# so the crate does not pull in the compressed-debug-section decoders the suite never reads.
+object = { version = "0.40.0", default-features = false, features = ["read", "std"] }
 # Reading a zip is the one compression format the suite's own releases use, and the
 # unpack refuses a path escape rather than trusting the archive. Default features off:
 # the suite needs the deflate method and nothing else (no aes, bzip2, lzma or zstd).

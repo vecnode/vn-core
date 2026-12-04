@@ -23,6 +23,7 @@ standard library, so an application that only needs the vocabulary inherits noth
 | `log` | MIT OR Apache-2.0 | the logging facade |
 | `fs4` | MIT OR Apache-2.0 | the advisory file lock |
 | `sha2` | MIT OR Apache-2.0 | SHA-256 |
+| `object` | Apache-2.0 OR MIT | reading PE, ELF and Mach-O headers (`vn-binary`) |
 | `command-group` | MIT OR Apache-2.0 | process groups / job objects |
 | `sysinfo` | MIT | the machine snapshot in `vn-sys` |
 | `ureq` | MIT OR Apache-2.0 | the optional HTTP client |

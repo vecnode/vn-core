@@ -1,14 +1,17 @@
-# Upstream candidates, wave two: the real-time-safe core
+# Upstream candidates: three waves of the core
 
 The first wave of this document answered one question: which downstream functionality is
 worth moving into the core? That question is closed — the walker, the archive, download and
 install, `vn-pdf`, `vn-docker`, git, PATH detection, autostart, folder watching, elevation
 and battery all shipped between 0.1.1 and 0.1.4. The one item still open (a tray icon) is a
-desktop-session problem, not a module, and it is not part of this wave.
+desktop-session problem, not a module, and it is not part of any wave.
 
-This document answers the second question, which is the harder one: **what should the core
-be?** Its answer is a collection of *real-time-safe* modules — the code a frame may run, not
-only the code it may call out to.
+The second answered the harder one: **what should the core be?** A collection of
+*real-time-safe* modules — the code a frame may run, not only the code it may call out to. It
+shipped in 0.1.5.
+
+The third, in §10, is the code that reads bytes nobody trusts: bounded parsers that are
+partial on purpose and loud about it.
 
 ## 1. What changed
 
@@ -68,6 +71,19 @@ is in the tag's archive.
 Wave two adds no dependency, no clock, no thread and no lock — the seventh audit check refuses
 the clock, the thread, the lock and the hash map by name — and every module states the class it
 belongs to in §3.
+
+### 2.3 Wave three — the honest parser
+
+Released in **0.1.6**: five modules, and §10 carries the account of the wave and of the parser
+door it established.
+
+| Module | Crate | Since |
+| --- | --- | --- |
+| A bounded report of what a parser could not use | `vn-core::report` | 0.1.6 |
+| ISO-8601 parsing, with the offset kept as written | `vn-core::time` | 0.1.6 |
+| Shell-style matching that cannot backtrack | `vn-core::glob` | 0.1.6 |
+| Body signatures: the hex vocabulary and the `.ndb` line | `vn-signature` | 0.1.6 |
+| The shape of an executable, from its header | `vn-binary` | 0.1.6 |
 
 Two of the wave-one modules were argued at length in the first version of this page, and both
 arguments held. **`vn-pdf`** (P1–P4) closed a real defect: the finance parser inflated a stream
@@ -523,6 +539,9 @@ Class A. Effort: 2.5 days.
 | A pure `path` module | There is no naive `starts_with` on paths anywhere in the four trees — the discipline already exists. The display half is `text::shorten_path` and `text::elide_middle`. |
 | `tray` | Unchanged from wave one: a session problem in `vn-platform`, verified by running a desktop, not by a unit test. |
 | An `ids` module — validated container names, slugs, asset names | `vn-docker` already owns the one place where an identifier becomes an argument, and it is the only place that needs it. |
+| A bounded YAML subset | `vn-ranger` reads sigma rules in YAML. That is one product's dialect, and a hand-written YAML in the foundation is a parser with no owner. If a second product needs YAML, take a maintained crate and argue it. |
+| `SHA256SUMS` parsing | Sixty lines and one consumer: it belongs inside `vn-net::install` as a private function, not in the vocabulary. |
+| An extension → kind table | Tested and refused. The three "extension" lists in the suite do different jobs — which signature database format to read, which script belongs to this host, which archives can be unpacked. There is no shared vocabulary, so there is no module. |
 
 ## 7. What stays downstream
 
@@ -581,3 +600,105 @@ Still open:
 3. **The first downstream port.** Which of the seven an application reaches for first is the
    real test of the wave. `PORT-PLAN.md` starts with the launcher, which already truncates
    release notes and measures a download rate — two of the seven, on its first screen.
+
+## 10. Wave three — the honest parser
+
+Wave two moved the code a frame runs. Wave three is the other half of the same idea: **the code
+that reads bytes nobody trusts**. A document, a signature database and a checksum file are all
+chosen by whoever sent them, and a parser reading one has to be partial on purpose and loud
+about it — never quietly partial, which is what three of the four applications are today.
+
+### 10.1 The door
+
+Wave two's test was two consumers, no domain type, a stated class. That test admits almost
+nothing that is left: the scan found **two** modules with two real consumers and **three** with
+one. So this wave adds a second door, and only for parsers of hostile bytes:
+
+> A parser crate is admitted when the format is public, the input is attacker-controlled, and
+> the product must not be the only thing standing between the two.
+
+The precedent is `vn-pdf` — one consumer, argued on merit, and worth it because an application
+that reads a document should not own its own inflate bomb. The obligations are the ones that
+made `vn-pdf` work, and they are not optional:
+
+1. **Pure.** Bytes in, facts out. No file, no clock, no thread, no environment.
+2. **Bounded in the type.** A `Limits` with every budget, spent while reading; caps are
+   arguments, never constants.
+3. **Total.** No panic, no `unwrap`, no slicing untrusted bytes before the bounds are known,
+   saturating arithmetic.
+4. **A report.** What it could not use goes in a [`Problems`](crates/vn-core/src/report.rs), not
+   in prose the application appends afterwards.
+5. **A proof.** A synthesised corpus, a mutation harness in the gate, a `cargo-fuzz` target.
+6. **One dependency at most**, argued in `THIRD-PARTY-NOTICES.md`, as `miniz_oxide` is for
+   `vn-pdf`.
+7. **No policy.** Severity, verdicts, quarantine and every string stay in the product.
+
+### 10.2 The shortlist
+
+| # | Module | What it is | Evidence | Consumers | Class | State |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `vn_core::report` | `Problems`: bounded, deduplicated, `truncated`, a sentence per problem | `vn-pdf` typed enum + `Vec<Problem>`; ranger `notes: Vec<String>`; the launcher **silently skips** a malformed checksum line | 3 | A | **shipped in 0.1.6** |
+| 2 | `vn_core::time::parse_iso` | `DateParts` as written, `to_unix` with the offset applied, `is_valid_civil` for the strict question | finance parses a date and stops; the launcher parses an instant and refuses anything shorter; both accept 31 February | 2 | F/A | **shipped in 0.1.6** |
+| 3 | `vn_core::glob` | `*` and `?`, case-insensitive, two-pointer — a pattern cannot backtrack | ranger's own, with the "no regex in a pack" argument already written beside it | 1 + rule | F | **shipped in 0.1.6** |
+| 4 | `vn-signature` (crate) | `.ndb` lines, the byte-pattern engine (`??`, `{n}` gaps, alternatives), offsets, under a `Limits` | ranger `content/pattern.rs` and `content/ndb.rs`, ~30 KB, already well tested | 1 | P | **shipped in 0.1.6** |
+| 5 | `vn-binary` (crate) | PE/ELF/Mach-O header into `Structure`: sections, writable-and-executable sections, imports, entropy, appended bytes, signature blob | ranger `native/structs.rs`, with `object` already a dependency there | 1 | A | **shipped in 0.1.6** |
+
+Items 1–5 shipped. Items 1–3 are pure vocabulary and belong here under the existing rules; 4–5
+were admitted through the parser door, and whether that was the right door is the port's
+question (§10.4).
+
+### 10.3 The five that shipped
+
+**`vn_core::report`.** The three existing answers disagree in the way that matters: `vn-pdf`
+carries a typed enum with payloads and a `sentence()`, ranger appends prose to a `Vec<String>`,
+and the launcher's `Checksums::parse` skips a malformed line and then reports "not in the
+checksums" — a different sentence from the true one. The shared piece is the *collection*, not
+the enum: a kind (`&'static str`, so each crate keeps its own vocabulary), a sentence, a
+capacity, and a count of what was dropped. Deduplication is the feature a long document needs:
+one unmapped font on five hundred pages is one problem, not five hundred.
+
+**`vn_core::time::parse_iso`.** `vn-core` could format an ISO timestamp and not read one, which
+is why two applications wrote a parser each: the finance one read a date and stopped, the
+launcher one read an instant and refused anything shorter than a full timestamp. The shared
+function reads both shapes, keeps the offset as written (`DateParts::offset_seconds`) instead of
+folding it into the fields, and applies it only in `to_unix`. Two leniencies are stated rather
+than hidden: a day is accepted from 1 to 31, because real exports contain 31 February, and
+`is_valid_civil` is the strict check for a caller that needs the calendar. It never allocates and
+never panics; a table of hostile strings and every truncation of a valid one are in its tests.
+
+**`vn_core::glob`.** The two-pointer matcher ranger wrote for its rule vocabulary, moved into
+the vocabulary whole. It matches the entire text, folds ASCII case, and walks byte offsets one
+character at a time, so it allocates nothing and a pattern full of stars cannot backtrack
+exponentially. One contract is stated rather than implied: a star crosses a path separator,
+because this is a matcher over text and "under this folder" is what a rule means.
+
+**`vn-signature`.** The parser door's first tenant. `Pattern::compile` reads the hex vocabulary
+under a `Limits` and refuses with the byte offset that caused the refusal; `find` matches under a
+`Budget`, so a gap followed by a gap ends instead of hanging; `parse_line` reads one `.ndb` line,
+and `parse_library` keeps the good lines while reporting each bad one through `Problems` — a typo
+in one line does not disable nine hundred signatures. The crate is pure, has no `unsafe`, is
+covered by the layers audit and its only dependency is `vn-core`.
+
+**`vn-binary`.** The second tenant, and the one that changed the dependency list: `object` is the
+maintained Rust reader for PE, ELF and Mach-O, and writing one here would be a parser nobody
+reviews. The crate is the bounded summary — format, machine, bits, entry, sections with their
+flags, imports, entropy, appended bytes — capped by `Limits`. One claim is deliberately narrower
+than it looks: a Mach-O section's flags describe its kind, not its protection, so it is reported
+executable when it holds code and never reported writable.
+
+### 10.4 What the port will tell us
+
+Every item on this wave's shortlist shipped, including the two that were argued against: they
+make the foundation broader than "a desktop vocabulary", and only a real consumer can say whether
+that was right.
+
+The test is the port. If ranger takes a 0.1.6 tag and deletes its own `pattern.rs`, `ndb.rs`,
+`structs.rs` and `glob`, the case was real. If it keeps them, the crates are a second
+implementation rather than the only one, and the next wave moves them back into the product. The
+same question applies to `report` and `parse_iso`, which have three and two consumers
+respectively: a module that nothing consumes is a module that will drift.
+
+There is one thing this wave has already bought regardless of the port, and it is the reason the
+parser door exists: the four parsers now sit behind one gate, with the same `Limits`, the same
+`Problems`, the same refusal discipline and — from here — the same fuzz target. A defect found
+once is fixed once.

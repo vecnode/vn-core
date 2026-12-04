@@ -2,6 +2,41 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.1.6 — wave three, the honest parser
+
+Wave two moved the code a frame runs. Wave three is the code that reads bytes nobody trusts:
+the first two modules are the vocabulary a partial parser needs — a bounded report of what it
+could not use, and the timestamp parser the suite has written twice.
+
+### Added
+
+- **`vn-core::report`** — `Problems`, a bounded and deduplicated list of what a parser could not
+  use. Past its capacity it counts instead of allocating (`dropped`, `is_truncated`), the same
+  gap reported five hundred times is stored once, and `Display` joins the sentences for a log
+  line. `vn-pdf`'s typed `Problem`, ranger's prose `notes` and the launcher's silent skip were
+  three answers to one question.
+- **`vn-core::time::parse_iso`** — ISO-8601 into `DateParts`, with the offset kept as written
+  instead of folded into the fields; `DateParts::to_unix` applies it, and `is_valid_civil`
+  answers the strict question the parse deliberately does not. Accepts a date with no time, a
+  space instead of `T`, a fractional part, `±HH:MM` and a leap second; refuses anything else
+  rather than guessing. The finance reader (date only) and the launcher reader (instant, with
+  offsets) were two shapes of one function.
+- **`vn-core::glob`** — `*` and `?` over the whole text, case-insensitive over ASCII, matched by
+  the two-pointer algorithm so a pattern full of stars cannot backtrack exponentially. It walks
+  byte offsets one character at a time, so it allocates nothing, and a star crosses a path
+  separator by contract — it is a matcher over text, not a walker over a tree.
+- **`vn-signature`** — a new crate for body signatures: `Pattern::compile` reads the hex
+  vocabulary (`??`, `{n}`, `{n-m}`, `{n-}`, `*`, `(aa|bb)`) under a `Limits` and refuses the rest
+  with the byte offset that caused it; `find` matches under a `Budget`, so a hostile pattern
+  ends instead of hanging; `parse_line` reads one `.ndb` line into a `Signature`, and
+  `parse_library` keeps the good lines while reporting every bad one through `vn_core::Problems`.
+
+- **`vn-binary`** — a new crate for the shape of an executable: `read` returns the container
+  format, the machine, 32 or 64 bits, the entry point, the sections with their writable and
+  executable flags, how many are both, the import count, the highest section entropy and any
+  bytes appended after the last section. Parsing is `object`; this crate is the bounded summary,
+  with `Limits` on sections, imports, name length and the bytes read for entropy.
+
 ## 0.1.5 — the real-time-safe core, wave two
 
 `docs/UPSTREAM-CANDIDATES.md` is now about what the core should *be*, not only what the

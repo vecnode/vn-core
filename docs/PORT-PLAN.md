@@ -1,4 +1,4 @@
-# Port plan — moving the suite onto vn-core 0.1.5
+# Port plan — moving the suite onto vn-core 0.1.6
 
 Companion to [`PLAN.md`](PLAN.md). This is the per-repository work order, file by
 file, with the risk each step carries and the check that proves it done.
@@ -314,7 +314,7 @@ second application needs them.
 ## 5. Order of work across repositories
 
 ```
-vn-core v0.1.5 ──► vn-launcher ──► vn-personal ──► vn-finance ──► vn-ranger
+vn-core v0.1.6 ──► vn-launcher ──► vn-personal ──► vn-finance ──► vn-ranger
         │               │               │               │              │
         │               └─ egui 0.37 ───┴───────────────┴──────────────┘
         │

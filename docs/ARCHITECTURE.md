@@ -39,7 +39,7 @@ fetch from the machine is *passed in*.
 
 | Module | Contract |
 | --- | --- |
-| `time` | Civil date ↔ days arithmetic (Hinnant), ISO-8601 formatting. Never reads a clock. `Age`/`AgeUnit`/`Elapsed` describe a distance for a window to localise or a log to print. |
+| `time` | Civil date ↔ days arithmetic (Hinnant), ISO-8601 formatting **and parsing** into `DateParts` with the offset kept. Never reads a clock. `Age`/`AgeUnit`/`Elapsed` describe a distance for a window to localise or a log to print. |
 | `bytes` | `format_bytes` (binary units) and `percent` (bounded, zero-safe). |
 | `load` | `Load<T>` and `LoadState`: absent, loaded, or present-and-wrong-with-defaults. |
 | `job` | `JobId`, `JobOutcome`, `Progress`, `JobRow`. A cancelled job is not a failure. |
@@ -55,6 +55,7 @@ fetch from the machine is *passed in*.
 | `window` | `Window<T>`: a bounded history allocated once, with the mean, max and min over it; `Ema`; `Rate`. The samples a frame draws live here. |
 | `diff` | `diff_by`: a merge over two lists sorted by the caller's key, reporting an index into each side, capped. No hash map. |
 | `csv` | `write_row` (RFC 4180 quoting plus formula neutralisation) and `parse` (bounded, borrowed cells). |
+| `report` | `Problems`: the bounded, deduplicated list of what a parser could not use, with a count of what it dropped. |
 
 **Non-goals:** configuration schemas, domain types, anything that needs a `Path`.
 
@@ -160,6 +161,37 @@ place.
 
 `vn-platform::docker::run` runs the argv through `runner::capture_with` with a deadline and
 a per-stream cap, and turns a permission error into a sentence rather than an elevation.
+
+### 2.3d `vn-signature` — body signatures as data
+
+A signature database is a file somebody else wrote, so the crate that reads one is a parser of
+hostile input: it is bounded by a `Limits`, it refuses with the byte offset that caused the
+refusal, and a match spends from a `Budget` so a pattern cannot cost more than the file is long.
+
+| Module | Contract |
+| --- | --- |
+| `Pattern` | The hex vocabulary — bytes, `??`, `{n}`, `{n-m}`, `{n-}`, `*`, `(aa\|bb)` — compiled under `Limits`; `find` matches under a `Budget`, anchored on the leading literal run. |
+| `Signature`, `parse_line` | One `.ndb` line: name, target, offset, pattern, optional size range. A name with a colon, an unknown target and a bad pattern are each a typed refusal. |
+| `parse_library` | Reads a whole database, keeping the good lines and reporting every bad one through `vn_core::Problems` — a typo in one line does not disable nine hundred signatures. |
+
+Its only dependency is `vn-core`, for `Problems`. There is no I/O and no `unsafe`: the caller
+reads the bytes.
+
+### 2.3e `vn-binary` — the shape of an executable
+
+The header of an executable is a set of facts a person can check with a hex editor: how many
+sections are declared, whether any is both writable and executable, what it imports, how much of
+it is high-entropy data, and whether something was appended after the last section.
+
+| Module | Contract |
+| --- | --- |
+| `read` | `Structure { format, machine, bits, entry, sections, writable_executable, imports, max_entropy_x100, appended_bytes, truncated }`, capped by `Limits`. |
+| `entropy_x100` | Shannon entropy in hundredths of a bit per byte, from a fixed 256-entry table: 0 for uniform data, 800 when every value appears equally often. |
+
+Parsing is `object` (Apache-2.0 OR MIT), the maintained Rust reader for PE, ELF and Mach-O; the
+crate is the bounded summary of what it found. One claim is deliberately narrower than it looks:
+a Mach-O section's flags describe its *kind*, not its protection, so a Mach-O section is reported
+executable when it holds code and never reported writable.
 **Deliberately absent:** `run`, `exec`, `cp`, `system prune`, `volume rm`, `network rm`, and
 every bulk operation — those are the application's policy, not a primitive.
 

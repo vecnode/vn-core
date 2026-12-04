@@ -80,6 +80,7 @@ single-user desktop window has nobody to authenticate to.
 | Hang a window on Docker, or flood it with output | Every call has a deadline and a per-stream cap, and a child that outlives the deadline is killed | `vn_platform::runner::capture_with` |
 | Draw a file as a different type than it is | Direction and invisibility controls (U+202A–U+202E, U+2066–U+2069, the zero-width set, the BOM, C0 and C1) are removed before a path or a finding reaches the screen; the stored string is never rewritten | `vn_core::text::safe` |
 | Freeze a window with a machine-supplied string | A display function is total, bounded by an argument, and borrowed on the common path, so a hostile string costs one scan rather than an allocation per row | `vn_core::text` |
+| Feed a hostile signature database or a malformed executable | A pattern is bounded by `Limits` and matched under a `Budget`, so it cannot hang; an executable is summarised under `Limits`; a bad line is a `Problem`, never a panic | `vn_signature`, `vn_binary` |
 
 ## 4. Properties the code enforces
 
@@ -146,6 +147,10 @@ document it; a reader should not assume otherwise:
   process is already elevated; raising a UAC prompt or a `sudo` is the application's
   decision, and this module does not do it. On Linux, access to Docker remains
   root-equivalent — that is the Docker boundary above, not a separate one.
+- **It does not decide whether a file is malicious.** `vn-signature` says whether a pattern is
+  in a byte slice and `vn-binary` says what an executable's header declares; neither has an
+  opinion, a severity or a quarantine. Those are the application's, and so is the consequence of
+  acting on them.
 - **It does not protect against an attacker who is already the user** — or root, or able to
   read process memory. No local-first desktop application can.
 
