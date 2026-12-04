@@ -1,0 +1,18 @@
+[package]
+name = "vn-sys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "The vn-* suite's system facts: one snapshot of the machine, not a query per field"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+vn-core = { workspace = true }
+sysinfo = { workspace = true }

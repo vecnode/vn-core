@@ -1,15 +1,20 @@
 name: Release
 
-# A tag publishes a release, and the build is what attaches the archives to it. The
-# release is created as a draft and only published once every zip and `SHA256SUMS.txt`
-# are attached, so a half-finished release cannot be downloaded.
+# One archive, every operating system.
 #
-# Three platforms, one archive each — not because the code differs, but because a native
-# executable is linked by each platform's own linker. The *source* is the same; the
-# command is the same (`cargo build --release --locked`); only the target triple changes.
+# The core is platform-independent Rust, so the release is one portable source folder with
+# a one-command launcher for each shell, not three binaries. That is a deliberate answer to
+# a hard fact: a native executable is linked by one operating system's linker and cannot
+# run on another, so "one zip that runs everywhere" can only be the source — the same tree
+# `cargo` builds on Windows, Linux and macOS.
 #
-# The gate is called, not copied: the tree that is published is the tree the pull request
-# gate already tested.
+# The consequence is stated in the README rather than hidden: the archive needs a Rust
+# toolchain and the platform's window libraries. `cargo xtask dist` still produces a native
+# archive for the machine it runs on, and a downstream application publishes native builds
+# of its own product.
+#
+# The release is created as a draft and only published once the archive and
+# `SHA256SUMS.txt` are attached, so a half-finished release cannot be downloaded.
 
 on:
   push:
@@ -17,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to build and attach archives to'
+        description: 'Existing tag to build and attach the archive to'
         required: true
 
 permissions:
@@ -25,9 +30,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: '0'
-  STEM: vn-core-demo
   GH_REPO: ${{ github.repository }}
+  STEM: vn-core
 
 jobs:
   gate:
@@ -48,96 +52,32 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --draft --title "${STEM} ${TAG#v}" --generate-notes
-
-  build:
-    name: ${{ matrix.system }}-${{ matrix.arch }}
-    needs: prepare
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            system: linux
-            arch: x86_64
-            binary: vn-core-demo
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            system: windows
-            arch: x86_64
-            binary: vn-core-demo.exe
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            system: macos
-            arch: aarch64
-            binary: vn-core-demo
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release-${{ matrix.target }}
-          cache-on-failure: true
-
-      # The window stack, at link time only. It is the one platform-specific step in the
-      # whole release: the same cargo command builds all three archives.
-      - name: Install the Linux window stack
-        if: matrix.os == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxi-dev \
-            libgl1-mesa-dev
-
-      - name: Build
-        env:
-          RUSTFLAGS: ${{ matrix.os == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
-        run: cargo build --release --locked -p vn-core-demo --target ${{ matrix.target }}
-
-      - name: Package
-        shell: bash
-        run: |
-          set -euo pipefail
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          VERSION="${TAG#v}"
-          NAME="${STEM}-${VERSION}-${{ matrix.system }}-${{ matrix.arch }}"
-          ROOT="${STEM}-${VERSION}"
-          mkdir -p "dist/${ROOT}/fonts"
-          cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" "dist/${ROOT}/"
-          cp README.md LICENSE NOTICE THIRD-PARTY-NOTICES.md "dist/${ROOT}/"
-          cp assets/fonts/LICENSE-*.txt assets/fonts/README.md "dist/${ROOT}/fonts/"
-          if [ "${{ matrix.os }}" = "windows-latest" ]; then
-            # bsdtar writes forward-slash entries; the GNU tar in Git Bash cannot make a
-            # zip at all, so the Windows bsdtar is called explicitly.
-            "/c/Windows/System32/tar.exe" -a -c -f "dist/${NAME}.zip" -C dist "${ROOT}"
-          else
-            (cd dist && zip -qr "${NAME}.zip" "${ROOT}")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            exit 0
           fi
-          echo "ASSET=${NAME}.zip" >> "$GITHUB_ENV"
+          VERSION="${TAG#v}"
+          cat > notes.md <<EOF
+          The shared core of the vn-* desktop suite: six pure-Rust crates and a reference
+          application, as one portable archive.
 
-      - name: Upload
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          gh release upload "$TAG" "$ASSET" --clobber
+          \`vn-core-${VERSION}-universal.zip\` is the tagged source tree, \`run.sh\` and
+          \`run.bat\`. It is the same tree on every platform; unpack it and run the launcher,
+          which builds and starts the reference application with cargo.
 
-  source:
-    name: Source archive
+          A native executable cannot be built once and run on three operating systems, so
+          this release does not pretend to: it ships the portable core, and a downstream
+          application ships its own native builds.
+
+          Verify the archive against \`SHA256SUMS.txt\`. The source of the archive is the tag
+          \`${TAG}\`, under the GNU AGPL v3.
+          EOF
+          gh release create "$TAG" --draft --title "${STEM} ${VERSION}" --notes-file notes.md
+
+  universal:
+    name: Universal archive
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
@@ -149,16 +89,33 @@ jobs:
           set -euo pipefail
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           VERSION="${TAG#v}"
-          NAME="${STEM}-${VERSION}-source"
           ROOT="${STEM}-${VERSION}"
-          mkdir -p dist
-          # `git archive` follows the tracked tree: no target, no local data folder, and
-          # the executable bit on a script travels with it.
-          git archive --format=zip --prefix="${ROOT}/" -o "dist/${NAME}.zip" HEAD
+          NAME="${STEM}-${VERSION}-universal"
+          mkdir -p "dist/${ROOT}"
+
+          # The tracked tree, exactly as tagged: no target, no local data folder.
+          git archive HEAD | tar -x -C "dist/${ROOT}"
+
+          cat > "dist/${ROOT}/run.sh" <<'EOF'
+          #!/bin/sh
+          # Run the reference application on any platform with a stable Rust toolchain.
+          set -eu
+          cd "$(dirname "$0")"
+          exec cargo run --release --locked -p vn-core-demo "$@"
+          EOF
+          chmod +x "dist/${ROOT}/run.sh"
+
+          cat > "dist/${ROOT}/run.bat" <<'EOF'
+          @echo off
+          rem Run the reference application on Windows with a stable Rust toolchain.
+          cd /d "%~dp0"
+          cargo run --release --locked -p vn-core-demo %*
+          EOF
+
+          (cd dist && zip -qr "${NAME}.zip" "${ROOT}")
           echo "ASSET=${NAME}.zip" >> "$GITHUB_ENV"
 
       - name: Upload
-        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -167,12 +124,12 @@ jobs:
 
   checksums:
     name: SHA256SUMS.txt
-    needs: [build, source]
+    needs: universal
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       # A checksum file computed before the last upload is a lie, so this job waits for
-      # every archive and re-downloads what was actually published.
+      # the archive and re-downloads what was actually published.
       - name: Collect and publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

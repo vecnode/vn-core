@@ -22,6 +22,7 @@ transitive set is pinned in `Cargo.lock`, and `deny.toml` is the licence allow-l
 | `fs4` | MIT OR Apache-2.0 | the advisory file lock |
 | `sha2` | MIT OR Apache-2.0 | SHA-256 |
 | `command-group` | MIT OR Apache-2.0 | process groups / job objects |
+| `sysinfo` | MIT | the machine snapshot in `vn-sys` |
 | `ureq` | MIT OR Apache-2.0 | the optional HTTP client |
 | `rustls` (transitive) | Apache-2.0 OR ISC OR MIT | TLS for `ureq` |
 | `ring` (transitive) | ISC-style | the cryptography behind rustls |

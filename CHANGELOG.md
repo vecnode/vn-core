@@ -15,9 +15,12 @@ at 93 %, and all four reimplemented the same platform plumbing.
 - **`vn-platform`** — the folder policy, atomic `JsonFile`, the single-instance guard with
   wake/stop, the process-group runner, the URL/path opener, streaming SHA-256 with a cache,
   and the one logger.
-- **`vn-net`** — a bounded HTTP `GET` with the platform certificate verifier, and a TTL
-  response cache. Deliberately a separate crate so a no-network application keeps its
-  lockfile audit meaningful.
+- **`vn-net`** — a bounded HTTP `GET`/`POST` with the platform certificate verifier, a TTL
+  response cache, GitHub releases as data (with the one asset that names a target), a
+  typed local **Ollama** client, and connectivity facts. Deliberately a separate crate so
+  a no-network application keeps its lockfile audit meaningful.
+- **`vn-sys`** — one snapshot of the machine (OS, architecture, hostname, cores, memory,
+  uptime), separate from `vn-platform` so `sysinfo` is compiled only when it is used.
 - **`vn-ui`** — `Brand`/`Accent`/`Mark`/`Geometry`, the 30-token palette in two modes with
   WCAG tests, the widget vocabulary, painter-drawn icons, embedded Inter and JetBrains
   Mono, the modal surface, and the suite crystal with its rasterised window icon.
@@ -29,8 +32,12 @@ at 93 %, and all four reimplemented the same platform plumbing.
 - **`xtask`** — `ci`, `fmt`, `fmt-fix`, `lint`, `test`, `doc`, `audit`, `dist`, `version`,
   with four audits: no unsafe, no side effects in the pure crates, no socket in the
   application graph, no mojibake.
-- **CI and release** — one fast Linux gate with cross-platform type-checking, and a
-  three-platform release of one zip each plus a source archive and `SHA256SUMS.txt`.
+- **CI and release** — one fast Linux gate with cross-platform type-checking (cold 5m17s,
+  warm 59s), and **one universal archive** per tag: the tagged source tree with `run.sh`
+  and `run.bat`, because a native executable cannot be built once and run on three
+  operating systems.
+- **`docs/MODULES.md`** — the downstream module survey: what lives here, what is next, and
+  what stays a product decision.
 
 ### Fixed while extracting
 
