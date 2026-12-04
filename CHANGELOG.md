@@ -29,6 +29,21 @@ work. The first module of that wave is `vn-core::text`.
 - **`vn-core::color`** — `Rgb`, a `Copy` value of three bytes: `parse` (with the ASCII guard
   that stops a slice inside `#€€`), relative luminance, the WCAG contrast ratio, the ink that
   wins, and a mix for a hover state. `Display` writes `#rrggbb` without allocating.
+- **`vn-core::time::Age`** — a distance in words as a *type*: `AgeUnit` is the bucket a window
+  localises, `Display` is the English one a log prints. `between(now, then)` takes `(now,
+  then)`, saturates at the extremes of `i64`, reads forwards for a future timestamp, and treats
+  a `then` of 0 as "never recorded" rather than 1970. Thirty-day months and 365-day years mean
+  a 360-day age reads "12 months ago" — the two copies it replaces disagreed, and one printed
+  "0 years ago".
+- **`vn-core::time::Elapsed`** — milliseconds to `340 ms`, `1.4 s`, `4m 05s`, `1h 30m`,
+  `2d 06h`, because the applications measure `elapsed_ms` and a whole-second duration reports a
+  340 ms scan as "0s".
+- **`vn-core::window`** — `Window<T>` holds the last *N* samples in one allocation made in
+  `new` and never grown (`push` returns what it evicted); `mean`, `max` and `min` come from the
+  crate's own `Sample` trait, so a `u64` byte counter is a sample and a `usize` is not. `Ema`
+  is one number that follows a series and ignores a non-finite reading instead of being
+  poisoned by it. `Rate` turns a counter and the caller's elapsed milliseconds into a per-second
+  figure, re-basing rather than reporting a negative speed when a transfer restarts.
 
 ### Docs
 

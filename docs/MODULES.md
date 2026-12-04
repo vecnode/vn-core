@@ -21,6 +21,8 @@ interface is clear and at least two applications need it; not yet built), **down
 | Display text | launcher `release.rs::truncate`, finance `receipt.rs::truncate_chars`, ranger's `truncated` flag | `text`: end and middle cuts on a character boundary, one line, display-safe, a home-relative path; borrowed when the value already fits | `vn-core` |
 | Search with accents | four hand-written `trim().to_lowercase().contains()` filters | `search`: a folded query, a one-pass scan, and the byte range of the match in the original for a highlight | `vn-core` |
 | Colour and contrast | launcher `core/color.rs`, four `theme.rs` copies of luminance/contrast | `color`: `Rgb` with parse, luminance, the WCAG contrast ratio, ink and mix | `vn-core` |
+| Age and duration | ranger and launcher `describe_age` (opposite argument order), hand-built "N day(s) ago" | `time`: `Age` with a localisable `AgeUnit`, and `Elapsed` from milliseconds | `vn-core` |
+| Bounded history | ranger `Timeline` (cap 500), personal `OutputState` (cap 5 000) and its per-frame `Vec` | `window`: `Window<T>` allocated once, `Ema`, `Rate` | `vn-core` |
 | Settings that may be corrupt | `vnp-core/state.rs`, `vnf-store/settings.rs` | `load`: `Load<T>` with missing / loaded / invalid-and-defaults | `vn-core` |
 | Background job identity | `vnp-core/state.rs`, `vnr` scan messages | `job`: `JobId`, `JobOutcome`, `Progress`, `JobRow` | `vn-core` |
 | Notices | `vnp-core/state.rs`, `vnf` status string | `notice`: one sentence and one tone | `vn-core` |

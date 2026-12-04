@@ -39,7 +39,7 @@ fetch from the machine is *passed in*.
 
 | Module | Contract |
 | --- | --- |
-| `time` | Civil date ↔ days arithmetic (Hinnant), ISO-8601 formatting. Never reads a clock. |
+| `time` | Civil date ↔ days arithmetic (Hinnant), ISO-8601 formatting. Never reads a clock. `Age`/`AgeUnit`/`Elapsed` describe a distance for a window to localise or a log to print. |
 | `bytes` | `format_bytes` (binary units) and `percent` (bounded, zero-safe). |
 | `load` | `Load<T>` and `LoadState`: absent, loaded, or present-and-wrong-with-defaults. |
 | `job` | `JobId`, `JobOutcome`, `Progress`, `JobRow`. A cancelled job is not a failure. |
@@ -52,6 +52,7 @@ fetch from the machine is *passed in*.
 | `text` | `elide`, `elide_middle`, `one_line`, `safe`, `shorten_path`: a cut on a character boundary, and the removal of what deceives a screen. Borrows when it can. |
 | `search` | `Query`, `find`, `fold`, `Hit`: case and diacritic folding, a Knuth–Morris–Pratt scan, and the byte range of the match in the original. |
 | `color` | `Rgb`: parse, relative luminance, the WCAG contrast ratio, the ink that wins, a mix. `Copy`, and no allocation. |
+| `window` | `Window<T>`: a bounded history allocated once, with the mean, max and min over it; `Ema`; `Rate`. The samples a frame draws live here. |
 
 **Non-goals:** configuration schemas, domain types, anything that needs a `Path`.
 

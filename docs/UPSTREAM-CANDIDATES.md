@@ -112,7 +112,7 @@ the clock fails the gate rather than the review.
 | 1 | `vn_core::text` | elide, one line, display-safe, shorten path | **three** truncation rules — launcher adds `…`, finance cuts silently, ranger carries a flag; no bidi treatment anywhere | 4 | F | 2 d |
 | 2 | `vn_core::search` | case and diacritic folding, match ranges | 4 hand-written `trim().to_lowercase().contains()` chains; **none folds accents** | 4 | F | 3 d |
 | 3 | `vn_core::color` | sRGB value, luminance, WCAG contrast, ink, mix | `vn-launcher/core/color.rs` (190 lines, with a regression test for a panic reachable by typing); 4 `theme.rs` copies of the same arithmetic | 4 | F | 1.5 d |
-| 4 | `vn_core::time` (age, duration) | `Age` and `Elapsed` as `Display` | `describe_age` duplicated in ranger and personal; ad-hoc `age / 86_400` day counts elsewhere | 3 | F | 1 d |
+| 4 | `vn_core::time` (age, duration) | `Age`, `AgeUnit` and `Elapsed` as `Display` | `describe_age` duplicated in ranger and launcher — **with opposite argument order**; ad-hoc `age / 86_400` day counts elsewhere | 3 | F | 1 d |
 | 5 | `vn_core::window` | fixed-capacity history, EMA, rate | ranger `Timeline` (VecDeque, cap 500); personal `OutputState` (cap 5 000) | 3 | P | 2 d |
 | 6 | `vn_core::diff` | keyed, ordered, capped set diff | ranger `diff.rs` (identity is pid **and** start time); finance `rollover` | 3 | P | 2.5 d |
 | 7 | `vn_core::csv` | RFC 4180 writer, formula neutralisation, bounded parser | ranger `timeline::quote` quotes `, " \n \r` only — a cell starting `=` is exported verbatim | 2–3 | A | 2.5 d |
@@ -281,40 +281,66 @@ Effort: 1.5 days.
 
 ### 5.4 `vn_core::time` — age and elapsed, as `Display`
 
+**Shipped on `dev`.** `Age`, `AgeUnit` and `Elapsed`, added to the module that already held
+the civil arithmetic.
+
 #### What exists today
 
-`describe_age` exists twice, in `vn-ranger/crates/core/src/time.rs` and
-`vn-personal/crates/core/src/time.rs`, and the two produce the same English strings by
-coincidence rather than by construction. Elsewhere the arithmetic is inlined: a rule in
-`vn-ranger/crates/core/src/rules.rs` builds "Started: 3 day(s) ago" by hand, and the
-finance agenda counts days with its own helper.
+`describe_age` exists twice, and the two copies cannot be swapped for one another:
 
-`vn_core::time` already has the civil arithmetic and the ISO formatting; it has no human
-description, which is why every application wrote one.
+- `vn-ranger/crates/core/src/time.rs` takes `(now, then)` and writes "5 seconds ago",
+  "3 days ago", "2 months ago";
+- `vn-launcher/crates/core/src/time.rs` takes `(then, now)` — **the opposite order** — and
+  writes "5 min ago", "3 d ago", "2 w ago".
+
+So the same call shape means opposite things depending on which crate it came from. The
+launcher's copy has a granularity the other does not (weeks), and ranger's has a defect the
+other does not: at 360 days it divides by 365 and prints **"0 years ago"**. Neither is wrong on
+purpose; both are a function that was easier to write again than to find.
+
+Elsewhere the arithmetic is inlined: a rule in `vn-ranger/crates/core/src/rules.rs` builds
+"Started: 3 day(s) ago" by hand, and the finance agenda counts days with its own helper.
 
 #### The shape
 
 ```rust
-pub struct Age { /* seconds, plus the future case */ }
-pub struct Elapsed { /* seconds */ }
+pub enum AgeUnit {
+    JustNow, Seconds(u64), Minutes(u64), Hours(u64),
+    Days(u64), Weeks(u64), Months(u64), Years(u64),
+}
 
 impl Age {
-    pub fn between(now_unix: i64, then_unix: i64) -> Self;
+    pub fn between(now_unix: i64, then_unix: i64) -> Self;   // (now, then), as spoken
+    pub fn unit(self) -> Option<AgeUnit>;                    // None = never recorded
+    pub fn is_future(self) -> bool;
 }
-impl fmt::Display for Age;       // "just now", "3 days ago", "in 2 hours"
-impl fmt::Display for Elapsed;   // "1h 30m", "00:04", "2d 6h"
+impl fmt::Display for Age;       // "just now", "3 days ago", "in 2 hours", "unknown"
+impl fmt::Display for Elapsed;   // "340 ms", "1.4 s", "4m 05s", "1h 30m", "2d 06h"
 ```
 
-Two types and not two functions returning `String`, for the class-F reason: a `Display` value
-writes into the caller's buffer, and a table that draws forty ages a frame allocates nothing.
-The age is signed, so a due date in the future reads "in 2 hours" rather than "just now" —
-which is the one case the two existing copies get wrong.
+`AgeUnit` is why `Age` is a type and not a `String`: a sentence is language, and a window whose
+copy is Portuguese matches the bucket and writes its own. The English `Display` is for a log or
+a report, and it is one option rather than the only one.
 
-Class F. No clock: `between` takes both timestamps.
+`Elapsed` counts milliseconds, because that is what the applications actually measure — an
+`elapsed_ms: u64` in a scan report, a job record, a connectivity probe. A whole-second duration
+would report a 340 ms scan as "0s".
+
+Two rules the old copies disagreed on, settled once:
+
+1. **A `then` of 0 is "never recorded", not 1970.** Ranger encodes it; the launcher does not,
+   and would print "56 y ago" for a file whose file system reports no modification time.
+2. **A future timestamp reads forwards** — "in 2 hours" — instead of collapsing to "just now".
+
+Class F: both are `Display` values that write into the caller's buffer, and `between` takes
+both timestamps because nothing here reads a clock. `i64::saturating_sub` means the extremes of
+the type produce a very old age rather than a wrapped one that reads as the future.
 
 Effort: 1 day.
 
 ### 5.5 `vn_core::window` — the bounded history
+
+**Shipped on `dev`.** `Window`, `Ema` and `Rate`.
 
 #### What exists today
 
@@ -329,31 +355,42 @@ Four bounded queues, four eviction rules, and one of them allocates per frame.
 #### The shape
 
 ```rust
-pub struct Window<T, const N: usize> { /* a fixed array and a cursor; no heap at all */ }
+pub struct Window<T> { /* one VecDeque, sized in `new` */ }
 
-impl<T: Copy> Window<T, N> {
+impl<T> Window<T> {
+    pub fn new(capacity: usize) -> Self;   // the only allocation
     pub fn push(&mut self, sample: T) -> Option<T>;   // returns what it evicted
-    pub fn len(&self) -> usize;
-    pub fn is_empty(&self) -> bool;
+    pub fn len(&self) -> usize;  pub fn is_full(&self) -> bool;
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T>;
-    pub fn mean(&self) -> Option<f64>;
-    pub fn max(&self) -> Option<T>;
+    pub fn last(&self) -> Option<&T>;
 }
 
-pub struct Ema { /* alpha, one value */ }
-impl Ema {
-    pub fn new(alpha: f32) -> Self;
-    pub fn update(&mut self, sample: f32) -> f32;
+impl<T: Sample> Window<T> {
+    pub fn mean(&self) -> Option<f64>;
+    pub fn max(&self) -> Option<f64>;   // f64, because f32 has no Ord
 }
+
+pub struct Ema { /* alpha, one value */ }     // one number that follows a series
+pub struct Rate { /* counter + elapsed millis */ }   // per second, from the caller's clock
 ```
 
-Class P, and the strongest case in the wave for what that class means: a sampler pushes once
-per tick and the answer is O(1) with no allocation ever, not merely on the fast path. The
-proof is structural — `const N` means there is no capacity to grow — and the test asserts it
-by construction.
+A capacity the caller passes, not a `const N`: a window of parsed records is as reasonable as a
+window of percentages, and a const parameter would force `Copy` on every sample. The price is
+one allocation, paid in `new` and never again — the test pushes 10 000 samples into a window of
+60 and asserts the allocation is unchanged, which is the class-P proof rather than a claim.
 
-`iter` returns a borrowed iterator rather than a `Vec` on purpose: the personal log pane's
-`visible()` is exactly the allocation this module removes.
+`Sample` is the crate's own trait rather than `Into<f64>`: the standard library does not
+convert a `u64` to `f64` because the conversion is lossy above 2^53, and a `u64` byte counter
+is exactly what a download window holds. `usize` is deliberately not a `Sample` — its range
+depends on the target's pointer width, so the same program would average a different range on a
+32-bit and a 64-bit build.
+
+`Ema` ignores a non-finite sample instead of folding it in: one NaN reading from a counter that
+divided by zero must not poison the rest of the series.
+
+`Rate` takes the counter and the elapsed milliseconds from the caller, so the type reads no
+clock; a counter that goes backwards is a restarted transfer and re-bases rather than reporting
+a negative speed.
 
 Effort: 2 days.
 
@@ -461,7 +498,7 @@ product's decision, made one layer up.
 | --- | --- | --- | --- |
 | **N1 — the string** | `text` | four consumers, two days, and the module the other three build on | **shipped on `dev`** |
 | **N2 — finding it** | `search`, `color` | a Portuguese filter and a readable tile are the two things a person sees on every page | **shipped on `dev`** |
-| **N3 — watching it** | `time`, `window` | the two bounded histories and the two human descriptions; both are small and both are class F/P | next |
+| **N3 — watching it** | `time`, `window` | the two bounded histories and the two human descriptions; both are small, and one of them is where the counters a frame draws live | **shipped on `dev`** |
 | **N4 — handing it over** | `diff`, `csv` | the two modules that produce a file somebody else opens, and the one that needs its policy argued | last |
 
 Each milestone keeps the gate green, adds its own tests, a `MODULES.md` row and a

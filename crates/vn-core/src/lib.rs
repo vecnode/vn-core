@@ -7,7 +7,8 @@
 //!
 //! The modules are the vocabulary the rest of the suite shares:
 //!
-//! - [`time`] — civil dates and ISO-8601 strings, without a time-zone database;
+//! - [`time`] — civil dates and ISO-8601 strings, without a time-zone database, and a
+//!   distance in words as a type a window can localise;
 //! - [`bytes`] — human sizes and percentages;
 //! - [`load`] — the tri-state of a file that may be missing, valid or corrupt;
 //! - [`job`] — the identity and outcome of background work;
@@ -19,7 +20,8 @@
 //! - [`text`] — the strings a frame draws: cut, flattened and display-safe, without allocating
 //!   on the common path;
 //! - [`search`] — case and diacritic folding, and the byte range a match occupies;
-//! - [`color`] — an sRGB value, its contrast, and the ink that is readable on it.
+//! - [`color`] — an sRGB value, its contrast, and the ink that is readable on it;
+//! - [`window`] — a bounded history of samples, an exponential average and a per-second rate.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -38,6 +40,7 @@ pub mod target;
 pub mod text;
 pub mod time;
 pub mod version;
+pub mod window;
 
 pub use bytes::{format_bytes, percent};
 pub use color::Rgb;
@@ -49,4 +52,5 @@ pub use output::{LogEntry, Stream, classify, strip_ansi};
 pub use search::{Hit, Query, fold};
 pub use target::{Arch, Os, Target};
 pub use text::{elide, elide_middle, one_line, safe, shorten_path};
+pub use time::{Age, AgeUnit, Elapsed};
 pub use version::Tag;
