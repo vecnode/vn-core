@@ -66,7 +66,8 @@ chosen at release time — it is a `0.x` minor, because the seven modules are ne
 | Keyed diff, and a CSV with the formula hazard handled | `vn-core::diff`, `::csv` | unreleased on `dev` |
 
 Wave two adds no dependency, no clock, no thread and no lock — the seventh audit check refuses
-the last three by name — and every module states the class it belongs to in §3.
+the clock, the thread, the lock and the hash map by name — and every module states the class it
+belongs to in §3.
 
 Two of the wave-one modules were argued at length in the first version of this page, and both
 arguments held. **`vn-pdf`** (P1–P4) closed a real defect: the finance parser inflated a stream
@@ -557,6 +558,15 @@ Taken for this wave:
    an application that would rather drop a row can say so, but the default is the safe one.
 3. **`money` stays in `vn-finance`.** The two-consumer rule is not suspended for a module
    that happens to be about numbers.
+4. **`Age` is a type, and English is only its `Display`.** A sentence is language; a window
+   whose copy is Portuguese matches `AgeUnit` and writes its own. The other two copies this
+   replaced both hard-coded the sentence, which is why neither could be used from the other.
+5. **`diff` takes sorted input and refuses it otherwise.** Sorting inside would allocate a
+   scratch list per poll; sorting silently is a wrong list that looks like "nothing changed".
+   The caller sorts, and an order it did not honour is a typed error naming the side.
+6. **A leading `-` is a formula only when it is not a number.** `-3.50` is a figure a finance
+   export must keep, `-2+3` is an expression. The rule errs towards neutralising, never
+   towards letting an expression through.
 
 Still open:
 
@@ -565,3 +575,6 @@ Still open:
 2. **`text::safe` and logging.** It removes what deceives a *screen*. Whether the log should
    store the raw string or the safe one is an application's decision; this module only
    guarantees the drawn half.
+3. **The release tag.** All seven modules are on `dev`; none is in a release yet. The next tag
+   is a `0.x` minor and carries the whole wave, which is also the moment to port the first
+   downstream application and find out which module it actually reaches for first.
