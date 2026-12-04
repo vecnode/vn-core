@@ -2,7 +2,9 @@
 
 Answer to the review request: which downstream functionality is worth moving into the
 core as pure, safe Rust, with the two asked-about cases — **Docker** and **PDF** — worked
-out in detail. Nothing here is implemented yet; this is the design and the argument.
+out in detail. The two **do first** items in §4 are now implemented — `vn-platform::walk`,
+`vn-platform::archive` and `vn-net::download`/`install_zip` — and the rest is still the
+design and the argument.
 
 The rule is unchanged: a module moves here when **two applications need it** and its
 interface can be stated without a domain type. Where only one application needs it today
@@ -12,11 +14,11 @@ interface can be stated without a domain type. Where only one application needs 
 
 | Candidate | Consumers today | Purity | Risk | Effort | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| **Safe file walk** | finance (corpus), personal (library, downloads), ranger (clean preview) | pure `std` | low | 3 d | **do first** |
-| **Download + verify + unpack** | launcher (install), personal (downloads) | `vn-net` + `zip` | medium | 4–5 d | **do first** |
+| **Safe file walk** | finance (corpus), personal (library, downloads), ranger (clean preview) | pure `std` | low | 3 d | **shipped** — `vn-platform::walk` |
+| **Download + verify + unpack** | launcher (install), personal (downloads) | `vn-net` + `zip` | medium | 4–5 d | **shipped** — `vn-net::download`, `vn-net::install_zip`, `vn-platform::archive` |
 | **PDF text** | finance (receipts), personal (document preview/search) | `miniz_oxide` only | **high** | 10–15 d | **yes, phased** |
 | **Docker client** | personal (today), any suite tool later | runs the CLI | medium | 4–6 d | **yes, narrow** |
-| **Archive unpack** | launcher, personal | `zip`/`tar` | medium | 3 d | with download |
+| **Archive unpack** | launcher, personal | `zip`/`tar` | medium | 3 d | **shipped** — `vn-platform::archive` |
 | **Git wrapper** | personal | runs `git` | low | 2–3 d | later |
 | **Program detection (`PATH`)** | launcher, ranger (dependencies page) | pure `std` | low | 1–2 d | later |
 | **Autostart entries** | ranger, launcher | pure `std` | low | 3 d | later |
@@ -224,52 +226,80 @@ script that echoes its argv), and a refusal test for `"../../etc"`, `"-v"`, `"a 
 code is the most security-sensitive plumbing in that application, and one reviewed client
 is better than a growing one-off — but it is honestly a one-consumer module.
 
-## 4. Files and downloads — the highest-value pair
+## 4. Files and downloads — the highest-value pair, shipped
 
 ### 4.1 Safe walk (`vn-platform::walk`)
 
-Every application walks a folder and every one does it differently. A shared walker with
-the policies written once:
+Every application walks a folder and every one does it differently. The shared walker, as
+built:
 
 ```rust
 pub struct WalkOptions {
-    pub max_depth: u8,            // 8
-    pub max_entries: usize,       // 100_000
-    pub follow_symlinks: bool,    // false
-    pub include_hidden: bool,
-    pub skip: &'static [&'static str], // .git, node_modules, target
+    pub max_depth: u8,              // 8
+    pub max_entries: usize,         // 100_000
+    pub follow_symlinks: bool,      // false
+    pub include_hidden: bool,       // true
+    pub exclude: Vec<String>,       // .git, node_modules, target
 }
 pub enum Visit { Continue, Stop }
-pub fn walk(root, &options, cancel: &AtomicBool, visit: &mut dyn FnMut(Entry) -> Visit) -> WalkReport;
+pub fn walk(root: &Path, &WalkOptions, cancel: &AtomicBool,
+            visit: &mut dyn FnMut(Entry) -> Visit) -> WalkReport;
 ```
 
-It refuses to follow a symlink out of the root, never yields a device/fifo/socket, treats a
-permission error as a recorded skip rather than a failure, and reports what it skipped.
+`WalkReport` carries the counts, the bytes, every `Skip` with its reason, and the three
+ways a walk can end early (`truncated`, `cancelled`, `stopped`). Entries are visited
+depth-first in name order, so two runs over one tree produce the same report.
+
+It records a symlink and does not follow it; with `follow_symlinks` it follows only a
+target that stays inside the root, and a visited set turns a loop into a skip. It never
+yields a device, fifo or socket, and a permission error is a recorded skip with the
+operating system's own sentence rather than a failed walk. Hidden means a dot name, and on
+Windows also the hidden attribute.
+
 Consumers: finance (corpus, rule packs), personal (library, downloads), ranger (clean
-preview already does this by hand with `MAX_DEPTH = 8` and a symlink refusal).
+preview already does this by hand with `MAX_DEPTH = 8` and a symlink refusal). The
+reference application walks its own data folder on the Tasks page, on a job thread, with
+the job's cancel flag.
 
 ### 4.2 Download, verify, unpack
 
 vn-launcher's own `PLAN.md` lists downloading, verifying, unpacking and installing as
-deliberately deferred — the primitives do not exist there yet, which is the best moment to
-put them in the core rather than write them twice.
+deliberately deferred — the primitives did not exist there yet, which was the right moment
+to put them in the core rather than write them twice. As built:
 
 ```rust
 // vn-net
-pub fn download_to(client, url, destination, expected_sha256: Option<&str>,
-                   cancel, progress) -> Result<Downloaded, DownloadError>;
-// writes <dest>.part, fsyncs, verifies, renames; never overwrites without being told
+let request = Request::new(url, &destination)
+    .expecting_sha256(&digest)
+    .capped_at(512 * 1024 * 1024);
+let downloaded: Downloaded = download(&client, &request, &cancel, |written, total| { /* … */ })?;
+// writes a unique .part beside the destination, hashes while writing, verifies, renames,
+// and syncs the folder; a failure removes the part and leaves the destination alone
+
+// vn-net::install — the same pipeline ending in an unpack
+let unpacked: Unpacked = install_zip(&client, &request, &ArchiveLimits::default(), &cancel, progress)?;
 
 // vn-platform::archive
-pub fn unpack_zip(archive, destination, &ArchiveLimits, cancel) -> Result<Unpacked, ArchiveError>;
+let unpacked = unpack_zip(&archive, &destination, &ArchiveLimits::default(), &cancel)?;
 ```
 
-`unpack_zip` refuses: absolute paths, `..` components, symlinks and hard links, duplicate
-entries, case-insensitive collisions (a Windows problem a Linux test must still model),
-more than N entries, more than N total bytes, and a compression ratio above a limit. It
-unpacks into a temporary directory beside the destination and renames when complete.
+`unpack_zip` refuses: absolute paths, drive letters, `..` components, a backslash escape,
+control characters, the characters a Windows file name cannot carry, device names (`CON`,
+`NUL`, `COM1`…), names ending in a dot or a space, symlinks, devices, duplicate entries,
+case-insensitive collisions (a Windows problem a Linux test must still model), an
+unsupported compression method, more than N entries, more than N bytes in one entry or in
+total, and a compression ratio above a limit. The budgets are enforced against the bytes
+that actually arrive, not the header's claim. It unpacks into a staging folder beside the
+destination and renames it into place, so a failure leaves neither a half-installed tree
+nor a staging folder.
 
-**Effort:** walk 3 d, download 2–3 d, archive 3 d, tests included.
+The one thing a zip cannot express is a hard link: two names for one inode look like two
+ordinary files, and are extracted as two ordinary files.
+
+**Delivered:** walk, download, verify and unpack, with 41 unit tests — including a loopback
+HTTP server for the download and install paths, and hostile archive fixtures built with the
+same crate the reader uses.
+
 
 ## 5. Smaller candidates, and why they are later
 
@@ -296,14 +326,27 @@ decide what is worth doing with them.
 
 | Milestone | Contents | Why this order |
 | --- | --- | --- |
-| **M4 — files** | `walk`, `download`, `verify`, `unpack_zip` | unblocks the launcher's install path and removes three hand-written walkers; low risk |
+| **M4 — files** | `walk`, `download`, `verify`, `unpack_zip` — **done** | unblocks the launcher's install path and removes three hand-written walkers; low risk |
 | **M5 — documents** | `vn-pdf` P1 (hardened, bounded), then P2–P3 | the largest reuse, and the current code has a real decompression-bomb defect to close |
 | **M6 — tools** | `vn-docker` (pure) + `vn-platform::docker` executor | explicitly wanted; one consumer, but the security posture is best centralised |
 | **M7 — desktop** | `autostart`, `detect`, `tray`, `watch`, `elevation`, `power` | the last pieces the downstream ports need; each is small and platform-shaped |
 
 Each milestone keeps the gate green, adds its own tests and a `docs/MODULES.md` row.
 
-## 8. Decisions to take before implementation
+## 8. Decisions taken, and still open
+
+Taken while building M4:
+
+- **Archive formats** — `zip` only, for now. It is the format the suite's own releases are,
+  and the unpack is the security-sensitive half; a second format is a second refusal list.
+  `tar.gz` waits until an application actually ships one.
+- **Symlinks** — refused by the unpack, never created. The walk records one and follows it
+  only with `follow_symlinks`, only inside the root, and only once.
+- **A download without a digest** — allowed by the type, because a caller may be fetching
+  something whose digest it will check itself; `install_zip` is where a digest belongs, and
+  the launcher's manifest has one.
+
+Still open:
 
 1. **PDF scope** — P1 only (safe, equal to today) or P1–P3 (modern layouts and fonts)?
    The estimate is one week versus three.
@@ -311,5 +354,3 @@ Each milestone keeps the gate green, adds its own tests and a `docs/MODULES.md` 
 3. **Docker surface** — the safe subset above (recommended), or also `run` so the module can
    create containers? `run` means the module owns the capability policy, which is why I
    would keep it in the application.
-4. **Archive formats** — `zip` only at first (the suite's releases are zips), or `tar.gz`
-   as well for Linux/macOS tooling?

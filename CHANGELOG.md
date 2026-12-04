@@ -2,6 +2,36 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased
+
+### Added
+
+- **`vn-platform::walk`** — a folder walk with a depth cap, an entry cap and cancellation;
+  deterministic name order; symlinks recorded and followed only inside the root; devices
+  never yielded; a permission error is a recorded skip, not a failed walk.
+- **`vn-platform::archive`** — `unpack_zip` with `ArchiveLimits`: absolute paths, `..`, drive
+  letters, Windows device names, symlinks, duplicates and case collisions refused; entry,
+  total and ratio budgets enforced against the bytes that arrive; extraction staged beside
+  the destination and renamed when complete.
+- **`vn-net::download`** — a part file, a streaming SHA-256, an optional digest check and
+  the rename that makes the file appear; `install_zip` is the same pipeline ending in an
+  unpack.
+- **`vn-platform::hash::Hasher`** — the streaming digest a download needs, public.
+- **`vn-core-demo`** — the Tasks page walks the data folder on the job board, so the walk's
+  cancellation and reporting are exercised by the reference application.
+- **`zip` 8.6** with default features off: a deflate reader and its pure-Rust backend
+  (three packages in `Cargo.lock`).
+
+### Fixed
+
+- `vn-platform` now declares `log`'s `std` feature, which it needs for
+  `log::set_boxed_logger`. A workspace build had been enabling it through `eframe`'s graph,
+  so a narrow `cargo test -p vn-platform` did not compile.
+
+### Upgrading
+
+Nothing is required: the new modules are additive, and no existing contract changed.
+
 ## 0.1.0 — the first shared core
 
 The foundation, extracted from the four applications after a file-level survey (see

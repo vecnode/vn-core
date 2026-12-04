@@ -130,9 +130,9 @@ vn-core/
   crates/
     vn-core/                 pure: time, bytes, jobs, notices, load, target
     vn-platform/             OS side effects: paths, store, instance, runner,
-                             opener, hash, log
-    vn-net/                  HTTP, cache, GitHub releases, Ollama, connectivity
-                             (opt-in per app)
+                             opener, hash, walk, archive, log
+    vn-net/                  HTTP, download/install, cache, GitHub releases, Ollama,
+                             connectivity (opt-in per app)
     vn-sys/                  one snapshot of the machine (sysinfo)
     vn-ui/                   egui kit: theme, widgets, icons, fonts, modal, table
     vn-ui-test/              headless egui render harness
@@ -166,7 +166,8 @@ Written as rules, enforced by `xtask audit`:
 * `vn-core` has **no dependencies at all**. No clock, no file, no thread, no
   `std::process`, no `std::net`, nothing inherited by the applications that use it.
 * `vn-platform` is the only crate that reads a file, spawns a process or opens a
-  socket-less OS service. It never depends on egui.
+  socket-less OS service. It never depends on egui. (`vn-net` writes the two kinds of file
+  it owns — a download's part file and its response cache — and nothing else.)
 * `vn-net` is the only crate that opens a socket. `vn-finance` and `vn-ranger`
   never depend on it, so their lockfile audit keeps passing.
 * `vn-sys` is the only crate that reads facts about the machine as a whole, and
@@ -355,10 +356,13 @@ which is the one every repository already follows and documents:
 `runner` (process group, streamed lines, cooperative cancel, no console window
 on Windows), `open` (URL with scheme and shell-metacharacter refusal, path,
 reveal-in-file-manager), `hash` (streaming SHA-256 with a size cap and per-scan
-cache), `log` (level-filtered stderr + rotating file under the data directory),
-`autostart` (per-OS text built without I/O, then written idempotently).
-`vn-net` holds `http` (10 s connect / 25 s global, byte cap, platform verifier)
-and `cache` (TTL'd JSON response cache).
+cache), `walk` (bounded, deterministic, symlink-safe traversal), `archive`
+(a zip unpack with a path-escape refusal and entry/byte/ratio budgets), `log`
+(level-filtered stderr + rotating file under the data directory), `autostart`
+(per-OS text built without I/O, then written idempotently). `vn-net` holds
+`http` (10 s connect / 25 s global, byte cap, platform verifier), `download`
+(part file, streamed digest, verified rename), `install` (download + unpack as
+one pipeline) and `cache` (TTL'd JSON response cache).
 
 ---
 

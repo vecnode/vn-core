@@ -9,14 +9,19 @@ policy is therefore conservative and written down.
 | Measure | Value |
 | --- | --- |
 | Dependencies of `vn-core` | **0** |
-| Direct third-party dependencies in the workspace | **10** (`serde`, `serde_json`, `log`, `fs4`, `sha2`, `command-group`, `ureq`, `egui`, `eframe`, `sysinfo`) |
-| Direct dependency declarations across the eight crates and the application | 29 |
-| Packages in `Cargo.lock`, all platforms and dev-dependencies included | 442 |
+| Direct third-party dependencies in the workspace | **11** (`serde`, `serde_json`, `log`, `fs4`, `sha2`, `command-group`, `zip`, `ureq`, `egui`, `eframe`, `sysinfo`) |
+| Direct dependency declarations across the eight crates and the application | 30 |
+| Packages in `Cargo.lock`, all platforms and dev-dependencies included | 445 |
 | Declared dependencies whose source never names them | **0** — `cargo xtask audit` fails otherwise |
-| Release binary (`vn-core-demo`, Windows x86_64) | 13.7 MB |
+| Release binary (`vn-core-demo`, Windows x86_64, 0.1.0) | 13.7 MB |
 
 `vn-core` is the vocabulary every application imports, so it has no dependencies at all: a
 `serde` or a JSON crate there would be inherited by every product for one helper.
+
+The archive reader moved the lockfile from 442 to 445 packages. Three packages — `zip`,
+`zlib-rs` and `typed-path` — while `flate2` and `crc32fast` were already in the graph:
+`zip` with its default features off pulls only the deflate reader and its pure-Rust
+backend, so the graph gains a reader, not a compression suite.
 
 ## What was removed, and why
 
@@ -48,6 +53,7 @@ system in a way the standard library does not expose, or is cryptography:
 | `sha2` | SHA-256. | A hand-written hash. Never. `sha2` is RustCrypto, pure Rust, and audited by people who do this for a living. |
 | `ureq`, `rustls`, `ring`, `rustls-platform-verifier` | HTTPS with the operating system's certificate store. | A hand-written TLS stack, or a bundled root store with a licence this suite does not accept. Both are worse than the dependency. |
 | `sysinfo` | One snapshot of OS, memory, cores and uptime. | Per-platform `/proc`, `sysctl`, `GlobalMemoryStatusEx` calls: FFI, `unsafe`, and four implementations to get wrong. `sysinfo` is pure Rust and lives in its own crate so only an application that asks for it compiles it. |
+| `zip`, `flate2`, `zlib-rs` | Reading the archive the suite's own releases are, with every path and budget checked. | A hand-written zip reader: a security surface where zip64, data descriptors and a lying header each get their own bug, and a second refusal list to review. The `zip` crate is MIT, and its default features are off: `deflate` is the only method the suite reads and `aes`, `bzip2`, `lzma` and `zstd` stay uncompiled. |
 | `tempfile` | Test-only temporary directories. | Not in any release binary. |
 
 ## Rules for adding one

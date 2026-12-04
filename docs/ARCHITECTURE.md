@@ -16,7 +16,7 @@ vn-core  ←  vn-platform  ←  vn-shell  ←  application
 | Rule | Why it exists | How it is enforced |
 | --- | --- | --- |
 | `vn-core` has **no dependencies at all** | A pure crate can be tested with no machine, no clock and no filesystem, and an application that uses it inherits nothing | `Cargo.toml` plus `xtask audit`: `std::fs`, `std::process`, `std::net` and `thread::sleep` are refused |
-| `vn-platform` is the only crate that touches the machine | One place to review for a path escape, a partial write or an orphan process | Code review plus the dependency graph |
+| `vn-platform` is the only crate that touches the machine | One place to review for a path escape, a partial write or an orphan process | Code review plus the dependency graph; `vn-net` is the one exception, and only for the bytes it downloads and caches |
 | `vn-net` is the only crate that opens a socket | Two applications promise in print that they have no socket, and prove it from their lockfile | It is a separate crate, never a feature; `xtask audit` walks the application graph with `cargo tree` |
 | `vn-sys` is separate from `vn-platform` | `sysinfo` is not small, and an application that needs a folder and a lock should not compile it | Manifest |
 | The application is never a dependency | The core is independent; the example implements it | `xtask audit`: every core crate's `cargo tree` must be free of `vn-core-demo` |
@@ -61,7 +61,9 @@ a logger. It never depends on egui.
 | `instance` | `InstanceGuard`: advisory exclusive lock released by the OS; `request_wake`/`take_wake`; `request_stop`/`take_stop`. `try_lock_exclusive` returning `Ok(false)` is *held*, not success. |
 | `runner` | Process groups (a job object on Windows), streamed lines, cooperative cancel via `AtomicBool`, `CREATE_NO_WINDOW`, `capture`, `available`. |
 | `open` | URL scheme allow-list and shell-metacharacter refusal; open a path; reveal it. |
-| `hash` | Streaming SHA-256 with a size cap, plus a size+mtime cache that cannot report a stale digest as current. |
+| `hash` | Streaming SHA-256 with a size cap, plus a size+mtime cache that cannot report a stale digest as current, and a `Hasher` for bytes a caller produces. |
+| `walk` | `WalkOptions`, `Entry`, `WalkReport`: depth and entry caps, deterministic name order, symlinks recorded and not followed, devices never yielded, every problem a recorded skip. |
+| `archive` | `unpack_zip` with `ArchiveLimits`: names validated component by component, entry/total/ratio budgets enforced while reading, extraction staged beside the destination and renamed into place. |
 | `log` | One logger: level-filtered (RUST_LOG honoured), timestamped, appending to `<data>/logs/<app>.log`, rotated at 8 MiB, echoed to stderr in development. |
 
 **Non-goals:** networking (that is `vn-net`), any UI, any domain decision.
@@ -73,14 +75,21 @@ a logger. It never depends on egui.
 byte cap enforced while reading, and `get_to_writer` for a streamed body with progress and
 cancellation.
 
-Above it, four modules the applications already needed:
+Above it, six modules the applications already needed:
 
+- `download` — a part file, a streamed SHA-256, a digest check and the rename that makes the
+  file appear; `install` is the same pipeline ending in `vn_platform::archive::unpack_zip`;
 - `github` — releases as data, with `asset_for(target)` returning the one asset that names
   the target (and `None` when two do, because a guess installs the wrong program);
 - `ollama` — a typed client for the local model server: tags, version, chat, generate;
 - `connectivity` — DNS and TCP reported separately, because they fail separately and "no
   internet" hides which one it is;
 - `cache::ResponseCache` — a TTL cache written through `JsonFile`.
+
+It writes exactly three kinds of file, all its own: the part file of a download, the archive
+an install downloads and removes again, and the response cache — and it reads a local file
+only while unpacking that archive through `vn-platform`. It starts no process and reads no
+environment.
 
 An application that must not open a socket does not depend on this crate. That is the
 whole design: a disabled optional dependency still appears in `Cargo.lock`, and the

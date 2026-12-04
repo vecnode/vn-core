@@ -23,6 +23,8 @@ sha2 = { workspace = true }
 # A child that owns its own process group (a job object on Windows), so cancelling a
 # job kills everything it spawned instead of orphaning a build.
 command-group = { workspace = true }
+# The archive half of an install: a zip is read with every path, entry and byte budgeted.
+zip = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

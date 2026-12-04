@@ -21,8 +21,8 @@ It is two things:
 | Crate | What it is | Depends on |
 | --- | --- | --- |
 | **`vn-core`** | Pure, clock-free primitives: civil time, human sizes, `Load`, jobs, notices, log-line classification, debounce, schedule, target data, release tags. | none |
-| **`vn-platform`** | The only crate that touches the machine: folders, atomic JSON files, the single-instance lock, the process runner, the URL/path opener, hashing, logging. | `vn-core` |
-| **`vn-net`** | The opt-in network half: a bounded HTTP `GET`/`POST`, a TTL response cache, GitHub releases as data, a typed local Ollama client, and connectivity facts. Applications that promise "no socket" never depend on it. | `vn-platform` |
+| **`vn-platform`** | The only crate that touches the machine: folders, atomic JSON files, the single-instance lock, the process runner, the URL/path opener, hashing, a bounded folder walk, a zip unpack, logging. | `vn-core` |
+| **`vn-net`** | The opt-in network half: a bounded HTTP `GET`/`POST`, a verified download and the install pipeline built on it, a TTL response cache, GitHub releases as data, a typed local Ollama client, and connectivity facts. Applications that promise "no socket" never depend on it. | `vn-platform` |
 | **`vn-ui`** | The egui kit: a 30-token palette with two modes, the widget vocabulary, painter-drawn icons, embedded Inter and JetBrains Mono, the modal surface, the suite crystal. | `egui` |
 | **`vn-ui-test`** | A headless egui harness: draw a page without a window and assert what text was painted where. | `egui` |
 | **`vn-shell`** | The eframe shell: launch sequence, top bar, rail, page header, notice, keyboard map, preferences, job board. Generic over the application's screens and actions. | `vn-ui`, `eframe` |
@@ -106,6 +106,9 @@ than tens of minutes.
   audit proves the reference application's dependency graph does not contain it.
 - **Safe files.** Every write is a temporary file, `sync_all`, rename and directory sync;
   a corrupt settings file is reported and replaced by defaults, never a crash.
+- **A download is a file or nothing.** The bytes go to a part file and are hashed as they
+  arrive; only a matching digest renames it into place. An archive is unpacked with every
+  path, entry and byte budgeted, into a staging folder that is renamed when complete.
 - **Safe URLs.** A URL handed to the operating system must use `http`, `https` or
   `mailto` and must contain none of the characters that would become dangerous if a future
   change put the opener through a shell.
@@ -130,7 +133,7 @@ cargo. There is no installer and no signing.
 | [`docs/PORT-PLAN.md`](docs/PORT-PLAN.md) | how each downstream application moves onto it |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |
-| [`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) | what to move upstream next: Docker, PDF, download, walk — with the design and the security model |
+| [`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) | what to move upstream next: Docker, PDF — and what has already shipped: walk, download, unpack |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | the dependency law and each crate's contract |
 | [`docs/UI.md`](docs/UI.md) | the design system: brand, palette, type, widgets |
 | [`AGENTS.md`](AGENTS.md) | how to work in this repository |

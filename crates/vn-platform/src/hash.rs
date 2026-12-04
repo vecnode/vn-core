@@ -68,6 +68,42 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
     to_hex(&digest)
 }
 
+/// A SHA-256 computed from bytes the caller produces, one chunk at a time.
+///
+/// [`sha256_bytes`] and [`sha256_file`] answer "what is the digest of this?"; this type
+/// answers "what is the digest of what I am writing?", which is the question a download
+/// asks. Hashing the finished file again would read every byte twice, and a download that
+/// verified its own output by re-reading it would double the disk traffic for nothing.
+#[derive(Debug)]
+pub struct Hasher {
+    inner: Sha256,
+}
+
+impl Hasher {
+    /// A hasher with nothing fed to it yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self { inner: Sha256::new() }
+    }
+
+    /// Feed the next chunk.
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.inner.update(bytes);
+    }
+
+    /// Finish and return the lower-case hexadecimal digest.
+    #[must_use]
+    pub fn finish(self) -> String {
+        to_hex(&self.inner.finalize())
+    }
+}
+
+impl Default for Hasher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The lower-case hexadecimal SHA-256 of a file, refusing one above `cap`.
 ///
 /// # Errors
@@ -223,6 +259,14 @@ mod tests {
         let path = directory.path().join("large.bin");
         std::fs::write(&path, b"0123456789").expect("write");
         assert!(matches!(sha256_file(&path, 4), Err(HashError::TooLarge { .. })));
+    }
+
+    #[test]
+    fn a_streamed_digest_matches_the_one_shot_digest() {
+        let mut hasher = Hasher::new();
+        hasher.update(b"hel");
+        hasher.update(b"lo");
+        assert_eq!(hasher.finish(), sha256_bytes(b"hello"));
     }
 
     #[test]

@@ -56,10 +56,15 @@ vn-sys = { path = "crates/vn-sys" }
 
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.152", features = ["preserve_order"] }
-log = "0.4.34"
+log = { version = "0.4.34", features = ["std"] }
 fs4 = "0.13.1"
 sha2 = "0.11.1"
 tempfile = "3.27.0"
+# Reading a zip is the one compression format the suite's own releases use, and the
+# unpack refuses a path escape rather than trusting the archive. Default features off:
+# the suite needs the deflate method and nothing else (no aes, bzip2, lzma or zstd).
+# The flate2 backend is `zlib-rs`, a pure-Rust zlib, so the whole graph stays Rust.
+zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 command-group = "5.0.1"
 sysinfo = "0.39.6"
 ureq = { version = "3.4.2", default-features = false, features = [

@@ -22,11 +22,18 @@
 
 pub mod cache;
 pub mod connectivity;
+pub mod download;
 pub mod github;
 pub mod http;
+pub mod install;
 pub mod ollama;
+
+#[cfg(test)]
+pub(crate) mod local_server;
 
 pub use cache::ResponseCache;
 pub use connectivity::Reachability;
+pub use download::{DownloadError, Downloaded, Request, download};
 pub use github::{Asset, Release, Repo};
 pub use http::{Client, HttpError, Reply};
+pub use install::{InstallError, install_zip};

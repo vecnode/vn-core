@@ -21,6 +21,8 @@ pub enum Action {
     Run,
     /// Start a job that panics, to show a failure is caught and reported.
     Fail,
+    /// Walk the data folder, to show a bounded walk running as a job.
+    Scan,
     /// Ask one job to stop.
     Cancel(JobId),
     /// Forget the finished rows.
@@ -136,6 +138,9 @@ fn tasks(ui: &mut Ui, state: &mut State<'_>) -> Vec<Action> {
         }
         if widgets::button(ui, "Start one that fails").clicked() {
             actions.push(Action::Fail);
+        }
+        if widgets::button(ui, "Scan the data folder").clicked() {
+            actions.push(Action::Scan);
         }
         if widgets::button(ui, "Clear finished").clicked() {
             actions.push(Action::ClearFinished);
