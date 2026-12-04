@@ -26,7 +26,8 @@
 //! - [`csv`] — a table written for a spreadsheet, with the formula hazard handled and a
 //!   bounded reader;
 //! - [`report`] — the bounded, deduplicated list of what a parser could not use;
-//! - [`glob`] — `*` and `?` matching that cannot backtrack exponentially and does not allocate.
+//! - [`glob`](mod@glob) — `*` and `?` matching that cannot backtrack exponentially and does not
+//!   allocate.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

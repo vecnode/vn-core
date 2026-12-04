@@ -22,7 +22,14 @@ use std::time::Instant;
 /// `vn-pdf` and `vn-docker` are pure in the same sense as `vn-core`: one takes bytes and
 /// returns pages, the other takes strings and returns an argv, and an application's file
 /// and process policy stays in the application.
-const PURE_CRATES: [&str; 5] = ["vn-core", "vn-ui", "vn-pdf", "vn-docker", "vn-signature"];
+const PURE_CRATES: [&str; 6] = [
+    "vn-core",
+    "vn-ui",
+    "vn-pdf",
+    "vn-docker",
+    "vn-signature",
+    "vn-binary",
+];
 
 /// Crates that may not touch the filesystem, a process or a socket, but may own threads.
 const PURE_SHELL_CRATES: [&str; 1] = ["vn-shell"];

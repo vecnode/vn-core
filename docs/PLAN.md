@@ -128,13 +128,16 @@ names. The *structure* is the same file.
 vn-core/
   Cargo.toml                 workspace: members, lints, profiles, versions
   crates/
-    vn-core/                 pure: time, bytes, jobs, notices, load, target
+    vn-core/                 pure: time, text, search, colour, window, diff, csv,
+                             glob, the problem report
+    vn-binary/               the shape of an executable, from its header
     vn-docker/               Docker as data: identifiers, argv, JSON parsers
     vn-platform/             OS side effects: paths, store, instance, runner,
                              opener, hash, walk, archive, log
     vn-net/                  HTTP, download/install, cache, GitHub releases, Ollama,
                              connectivity (opt-in per app)
     vn-pdf/                  bounded PDF text: objects, pages, inflate, CMaps
+    vn-signature/            body signatures: hex patterns and the .ndb line
     vn-sys/                  one snapshot of the machine (sysinfo)
     vn-ui/                   egui kit: theme, widgets, icons, fonts, modal, table
     vn-ui-test/              headless egui render harness

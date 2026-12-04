@@ -4,14 +4,14 @@ The suite is four desktop applications that people run on their own machines; ev
 that enters the graph is compiled by them, shipped to them, and audited by somebody. The
 policy is therefore conservative and written down.
 
-## The numbers at 0.1.4
+## The numbers at 0.1.6
 
 | Measure | Value |
 | --- | --- |
 | Dependencies of `vn-core` | **0** |
-| Direct third-party dependencies in the workspace | **12** (`serde`, `serde_json`, `log`, `fs4`, `sha2`, `command-group`, `zip`, `miniz_oxide`, `ureq`, `egui`, `eframe`, `sysinfo`) |
-| Direct dependency declarations across the nine crates and the application | 33 |
-| Packages in `Cargo.lock`, all platforms and dev-dependencies included | 447 |
+| Direct third-party dependencies in the workspace | **13** (`serde`, `serde_json`, `log`, `fs4`, `sha2`, `command-group`, `zip`, `miniz_oxide`, `object`, `ureq`, `egui`, `eframe`, `sysinfo`) |
+| Direct dependency declarations across the eleven crates and the application | 35 |
+| Packages in `Cargo.lock`, all platforms and dev-dependencies included | 450 |
 | Declared dependencies whose source never names them | **0** — `cargo xtask audit` fails otherwise |
 | Release binary (`vn-core-demo`, Windows x86_64) | 13.7 MB, measured at 0.1.0 |
 
@@ -27,6 +27,12 @@ backend, so the graph gains a reader, not a compression suite.
 support, so the PDF crate adds **no package at all** — only its own entry (445 → 446).
 `vn-docker` needs `serde_json`, already the workspace's parser, so it adds no package
 either (446 → 447 is the crate's own entry).
+
+`vn-signature` needs only `vn-core`, which is in the workspace, so it adds its own entry and
+nothing else. `vn-binary` needs `object`, the maintained reader for PE, ELF and Mach-O, and that
+is the one dependency wave three bought: it arrives with default features off, so it reads
+headers and does not pull in the compressed-debug-section decoders the suite never opens
+(447 → 450 is `vn-signature`, `object` and `vn-binary`).
 
 ## What was removed, and why
 

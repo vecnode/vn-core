@@ -80,6 +80,9 @@ Unreleased: the two modules below are on `dev`, and §10 carries the rest of the
 | --- | --- | --- |
 | A bounded report of what a parser could not use | `vn-core::report` | unreleased on `dev` |
 | ISO-8601 parsing, with the offset kept as written | `vn-core::time` | unreleased on `dev` |
+| Shell-style matching that cannot backtrack | `vn-core::glob` | unreleased on `dev` |
+| Body signatures: the hex vocabulary and the `.ndb` line | `vn-signature` | unreleased on `dev` |
+| The shape of an executable, from its header | `vn-binary` | unreleased on `dev` |
 
 Two of the wave-one modules were argued at length in the first version of this page, and both
 arguments held. **`vn-pdf`** (P1–P4) closed a real defect: the finance parser inflated a stream
@@ -635,15 +638,15 @@ made `vn-pdf` work, and they are not optional:
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `vn_core::report` | `Problems`: bounded, deduplicated, `truncated`, a sentence per problem | `vn-pdf` typed enum + `Vec<Problem>`; ranger `notes: Vec<String>`; the launcher **silently skips** a malformed checksum line | 3 | A | **shipped on `dev`** |
 | 2 | `vn_core::time::parse_iso` | `DateParts` as written, `to_unix` with the offset applied, `is_valid_civil` for the strict question | finance parses a date and stops; the launcher parses an instant and refuses anything shorter; both accept 31 February | 2 | F/A | **shipped on `dev`** |
-| 3 | `vn_core::glob` | `*` and `?`, case-insensitive, two-pointer — a pattern cannot backtrack | ranger's own, with the "no regex in a pack" argument already written beside it | 1 + rule | F | ahead — 1 d |
-| 4 | `vn-signature` (crate) | `.ndb` lines, the byte-pattern engine (`??`, `{n}` gaps, alternatives), offsets, under a `Limits` | ranger `content/pattern.rs` and `content/ndb.rs`, ~30 KB, already well tested | 1 | P | ahead — 4–5 d |
-| 5 | `vn-binary` (crate) | PE/ELF/Mach-O header into `Structure`: sections, writable-and-executable sections, imports, entropy, appended bytes, signature blob | ranger `native/structs.rs`, with `object` already a dependency there | 1 | A | ahead — 3 d |
+| 3 | `vn_core::glob` | `*` and `?`, case-insensitive, two-pointer — a pattern cannot backtrack | ranger's own, with the "no regex in a pack" argument already written beside it | 1 + rule | F | **shipped on `dev`** |
+| 4 | `vn-signature` (crate) | `.ndb` lines, the byte-pattern engine (`??`, `{n}` gaps, alternatives), offsets, under a `Limits` | ranger `content/pattern.rs` and `content/ndb.rs`, ~30 KB, already well tested | 1 | P | **shipped on `dev`** |
+| 5 | `vn-binary` (crate) | PE/ELF/Mach-O header into `Structure`: sections, writable-and-executable sections, imports, entropy, appended bytes, signature blob | ranger `native/structs.rs`, with `object` already a dependency there | 1 | A | **shipped on `dev`** |
 
-Items 1–3 are pure vocabulary and belong here under the existing rules. Items 4–5 are a
-decision about what this repository *is*, and the recommendation is to take them only after the
-first downstream port says whether ranger will consume a tag — see §10.4.
+Items 1–5 shipped. Items 1–3 are pure vocabulary and belong here under the existing rules; 4–5
+were admitted through the parser door, and whether that was the right door is the port's
+question (§10.4).
 
-### 10.3 The two that shipped
+### 10.3 The five that shipped
 
 **`vn_core::report`.** The three existing answers disagree in the way that matters: `vn-pdf`
 carries a typed enum with payloads and a `sentence()`, ranger appends prose to a `Vec<String>`,
@@ -662,16 +665,39 @@ than hidden: a day is accepted from 1 to 31, because real exports contain 31 Feb
 `is_valid_civil` is the strict check for a caller that needs the calendar. It never allocates and
 never panics; a table of hostile strings and every truncation of a valid one are in its tests.
 
-### 10.4 The three that are ahead
+**`vn_core::glob`.** The two-pointer matcher ranger wrote for its rule vocabulary, moved into
+the vocabulary whole. It matches the entire text, folds ASCII case, and walks byte offsets one
+character at a time, so it allocates nothing and a pattern full of stars cannot backtrack
+exponentially. One contract is stated rather than implied: a star crosses a path separator,
+because this is a matcher over text and "under this folder" is what a rule means.
 
-**`glob`** is the cheapest: ranger already has a correct two-pointer matcher, with the argument
-for its shape written in the code — a pack's pattern language is closed, and a regular expression
-would be "a program by another name". It is one consumer today, so it waits for a second, or for
-the pack format to be shared.
+**`vn-signature`.** The parser door's first tenant. `Pattern::compile` reads the hex vocabulary
+under a `Limits` and refuses with the byte offset that caused the refusal; `find` matches under a
+`Budget`, so a gap followed by a gap ends instead of hanging; `parse_line` reads one `.ndb` line,
+and `parse_library` keeps the good lines while reporting each bad one through `Problems` — a typo
+in one line does not disable nine hundred signatures. The crate is pure, has no `unsafe`, is
+covered by the layers audit and its only dependency is `vn-core`.
 
-**`vn-signature`** and **`vn-binary`** are the real question. Both are one product's engine, both
-are security-relevant, both would be better for a fuzz target in this repository's gate than for
-one application's CI. Against them: they make the foundation a scanner toolkit, and the two
-applications that promised "no network" would inherit a signature engine they do not need. The
-honest test is the port: if ranger takes a tag and uses `report` and `parse_iso`, the case for
-its parser crates is real; if it does not, they stay where the product is.
+**`vn-binary`.** The second tenant, and the one that changed the dependency list: `object` is the
+maintained Rust reader for PE, ELF and Mach-O, and writing one here would be a parser nobody
+reviews. The crate is the bounded summary — format, machine, bits, entry, sections with their
+flags, imports, entropy, appended bytes — capped by `Limits`. One claim is deliberately narrower
+than it looks: a Mach-O section's flags describe its kind, not its protection, so it is reported
+executable when it holds code and never reported writable.
+
+### 10.4 What the port will tell us
+
+Every item on this wave's shortlist shipped, including the two that were argued against: they
+make the foundation broader than "a desktop vocabulary", and only a real consumer can say whether
+that was right.
+
+The test is the port. If ranger takes a 0.1.6 tag and deletes its own `pattern.rs`, `ndb.rs`,
+`structs.rs` and `glob`, the case was real. If it keeps them, the crates are a second
+implementation rather than the only one, and the next wave moves them back into the product. The
+same question applies to `report` and `parse_iso`, which have three and two consumers
+respectively: a module that nothing consumes is a module that will drift.
+
+There is one thing this wave has already bought regardless of the port, and it is the reason the
+parser door exists: the four parsers now sit behind one gate, with the same `Limits`, the same
+`Problems`, the same refusal discipline and — from here — the same fuzz target. A defect found
+once is fixed once.

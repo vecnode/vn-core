@@ -31,6 +31,12 @@ could not use, and the timestamp parser the suite has written twice.
   ends instead of hanging; `parse_line` reads one `.ndb` line into a `Signature`, and
   `parse_library` keeps the good lines while reporting every bad one through `vn_core::Problems`.
 
+- **`vn-binary`** — a new crate for the shape of an executable: `read` returns the container
+  format, the machine, 32 or 64 bits, the entry point, the sections with their writable and
+  executable flags, how many are both, the import count, the highest section entropy and any
+  bytes appended after the last section. Parsing is `object`; this crate is the bounded summary,
+  with `Limits` on sections, imports, name length and the bytes read for entropy.
+
 ## 0.1.5 — the real-time-safe core, wave two
 
 `docs/UPSTREAM-CANDIDATES.md` is now about what the core should *be*, not only what the
