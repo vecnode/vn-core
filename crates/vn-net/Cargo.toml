@@ -18,7 +18,6 @@ vn-core = { workspace = true }
 vn-platform = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-log = { workspace = true }
 ureq = { workspace = true }
 
 [dev-dependencies]

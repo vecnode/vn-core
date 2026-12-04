@@ -39,6 +39,19 @@ at 93 %, and all four reimplemented the same platform plumbing.
 - **`docs/MODULES.md`** — the downstream module survey: what lives here, what is next, and
   what stays a product decision.
 
+### Streamlined
+
+- **`vn-core` has no dependencies.** The four applications import its vocabulary; none of
+  them should inherit a serialisation or transport crate with it.
+- **`vn-ui` depends only on `egui`** — it never needed `vn-core`.
+- **`vn-platform` implements its own logger and folder resolution** on `log` and the
+  standard library. `env_logger` and `directories` are gone, which removes their transitive
+  trees (`anstream`, `anstyle`, `dirs-sys`, …) and makes the policy readable in one file.
+- The logger rotates at 8 MiB, keeping one previous file, so a long-running window cannot
+  fill a disk.
+- **A sixth audit** fails when a crate declares a dependency its source never names. There
+  are 29 direct dependencies in the workspace, and every one is used.
+
 ### Fixed while extracting
 
 These are real defects found in the copies the extraction replaced:

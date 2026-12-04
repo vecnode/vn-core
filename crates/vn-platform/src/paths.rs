@@ -11,8 +11,9 @@
 //!    data directory, and finally to a folder under the system temp directory, rather
 //!    than failing to start.
 //!
-//! The last rule is what keeps a window opening when a policy, an elevated previous run
-//! or another account has taken the primary folder away.
+//! The directories are resolved from the environment with the standard library, not from
+//! a crate: the rules are four lines per platform and they are written down here, where a
+//! reader can check them against the platform's own documentation.
 
 use std::path::{Path, PathBuf};
 
@@ -72,30 +73,15 @@ impl Paths {
     ///
     /// The operating system names no home directory, or the override is relative.
     pub fn for_app(app: &'static str, env_prefix: &str) -> Result<Self, PathsError> {
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from)
-            .ok_or(PathsError::NoHome("home"))?;
-        let directories = directories::ProjectDirs::from("", "", app);
-        let data = directories
-            .as_ref()
-            .map(|dirs| dirs.data_dir().to_path_buf())
-            .unwrap_or_else(|| home.join(format!(".{app}")));
-        let config = directories
-            .as_ref()
-            .map(|dirs| dirs.config_dir().to_path_buf())
-            .unwrap_or_else(|| data.join("config"));
-        let cache = directories
-            .as_ref()
-            .map(|dirs| dirs.cache_dir().to_path_buf())
-            .unwrap_or_else(|| data.join("cache"));
+        let home = home_dir()?;
+        let directories = platform_dirs(app, &home)?;
 
-        let (data_dir, fallback_note) = resolve_data_dir(app, env_prefix, data, &home)?;
+        let (data_dir, fallback_note) = resolve_data_dir(app, env_prefix, directories.data, &home)?;
         Ok(Self {
             app,
             log_dir: data_dir.join("logs"),
-            config_dir: config,
-            cache_dir: cache,
+            config_dir: directories.config,
+            cache_dir: directories.cache,
             data_dir,
             home,
             fallback_note,
@@ -148,12 +134,82 @@ impl Paths {
     }
 }
 
+struct PlatformDirs {
+    data: PathBuf,
+    config: PathBuf,
+    cache: PathBuf,
+}
+
+fn home_dir() -> Result<PathBuf, PathsError> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .ok_or(PathsError::NoHome("home"))
+}
+
+fn env_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+#[cfg(target_os = "windows")]
+fn platform_dirs(app: &str, _home: &Path) -> Result<PlatformDirs, PathsError> {
+    let roaming = env_path("APPDATA").ok_or(PathsError::NoHome("APPDATA"))?;
+    let local = env_path("LOCALAPPDATA").unwrap_or_else(|| roaming.clone());
+    Ok(PlatformDirs {
+        data: roaming.join(app),
+        config: roaming.join(app),
+        cache: local.join(app).join("cache"),
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn platform_dirs(app: &str, home: &Path) -> Result<PlatformDirs, PathsError> {
+    let support = home.join("Library").join("Application Support");
+    Ok(PlatformDirs {
+        data: support.join(app),
+        config: support.join(app),
+        cache: home.join("Library").join("Caches").join(app),
+    })
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn platform_dirs(app: &str, home: &Path) -> Result<PlatformDirs, PathsError> {
+    let data = env_path("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local").join("share"));
+    let config = env_path("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+    let cache = env_path("XDG_CACHE_HOME").unwrap_or_else(|| home.join(".cache"));
+    Ok(PlatformDirs {
+        data: data.join(app),
+        config: config.join(app),
+        cache: cache.join(app),
+    })
+}
+
+/// The root a fallback data folder is created under, per platform.
+fn local_data_root(home: &Path) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        env_path("LOCALAPPDATA")
+            .or_else(|| env_path("APPDATA"))
+            .unwrap_or_else(|| home.to_path_buf())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        home.join("Library").join("Application Support")
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        env_path("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local").join("share"))
+    }
+}
+
 /// Pick a data folder this process can actually write, and say why if it moved.
 fn resolve_data_dir(
     app: &'static str,
     env_prefix: &str,
     preferred: PathBuf,
-    _home: &Path,
+    home: &Path,
 ) -> Result<(PathBuf, Option<String>), PathsError> {
     if !env_prefix.is_empty() {
         let variable = format!("{env_prefix}_DATA_DIR");
@@ -162,34 +218,32 @@ fn resolve_data_dir(
             if probe(&path) {
                 return Ok((path, None));
             }
-            let alternative = fallback(app, &preferred);
+            let alternative = fallback(app, &preferred, home);
             let note = format!(
                 "{variable} points at {}, which this session cannot write; using {} instead.",
                 path.display(),
                 alternative.display()
             );
-            return Ok((alternative, note.into()));
+            return Ok((alternative, Some(note)));
         }
     }
     if probe(&preferred) {
         return Ok((preferred, None));
     }
-    let fallback = fallback(app, &preferred);
+    let alternative = fallback(app, &preferred, home);
     let note = format!(
         "{} is not writable by this session; data is kept in {} instead.",
         preferred.display(),
-        fallback.display()
+        alternative.display()
     );
-    Ok((fallback, Some(note)))
+    Ok((alternative, Some(note)))
 }
 
 /// The folder to use when the preferred one refuses a write.
-fn fallback(app: &'static str, preferred: &Path) -> PathBuf {
-    if let Some(local) = directories::BaseDirs::new() {
-        let candidate = local.data_local_dir().join(app);
-        if probe(&candidate) {
-            return candidate;
-        }
+fn fallback(app: &'static str, preferred: &Path, home: &Path) -> PathBuf {
+    let candidate = local_data_root(home).join(app);
+    if probe(&candidate) {
+        return candidate;
     }
     let temp = std::env::temp_dir().join(format!("{app}-data"));
     if probe(&temp) {
@@ -201,13 +255,7 @@ fn fallback(app: &'static str, preferred: &Path) -> PathBuf {
 /// Check an override: it must be absolute, or it would resolve against the process's
 /// working directory.
 fn validate_override(variable: &str, path: &Path) -> Result<PathBuf, PathsError> {
-    if path.as_os_str().is_empty() {
-        return Err(PathsError::RelativeOverride {
-            variable: variable.to_owned(),
-            value: String::new(),
-        });
-    }
-    if !path.is_absolute() {
+    if path.as_os_str().is_empty() || !path.is_absolute() {
         return Err(PathsError::RelativeOverride {
             variable: variable.to_owned(),
             value: path.display().to_string(),
@@ -275,5 +323,15 @@ mod tests {
         let file = directory.path().join("a-file");
         std::fs::write(&file, b"x").expect("write");
         assert!(!probe(&file));
+    }
+
+    #[test]
+    fn the_platform_folders_are_below_the_home_on_unix() {
+        if cfg!(any(target_os = "windows", target_os = "macos")) {
+            return;
+        }
+        let directories = platform_dirs("vn-test", Path::new("/home/someone")).expect("linux");
+        assert!(directories.data.starts_with("/home/someone") || std::env::var_os("XDG_DATA_HOME").is_some());
+        assert!(directories.config.ends_with("vn-test"));
     }
 }

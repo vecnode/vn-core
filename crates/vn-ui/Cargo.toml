@@ -14,5 +14,4 @@ publish = false
 workspace = true
 
 [dependencies]
-vn-core = { workspace = true }
 egui = { workspace = true }

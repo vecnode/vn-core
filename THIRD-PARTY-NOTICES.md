@@ -5,6 +5,10 @@ following third-party work. The list covers the direct dependencies at 0.1.0; th
 transitive set is pinned in `Cargo.lock`, and `deny.toml` is the licence allow-list a
 `cargo deny check` would apply (the tool is not required to build or run the suite).
 
+`vn-core` itself has **no dependencies**: the logger, the folder policy and the format
+helpers that would otherwise be third-party crates are implemented in `vn-platform` on the
+standard library, so an application that only needs the vocabulary inherits nothing.
+
 ## Rust crates
 
 | Crate | Licence | Used for |
@@ -17,8 +21,6 @@ transitive set is pinned in `Cargo.lock`, and `deny.toml` is the licence allow-l
 | `serde` | MIT OR Apache-2.0 | serialisation |
 | `serde_json` | MIT OR Apache-2.0 | the JSON files (preferences, cache) |
 | `log` | MIT OR Apache-2.0 | the logging facade |
-| `env_logger` | MIT OR Apache-2.0 | the logger's filter and format |
-| `directories` | MIT OR Apache-2.0 | the per-user folder locations |
 | `fs4` | MIT OR Apache-2.0 | the advisory file lock |
 | `sha2` | MIT OR Apache-2.0 | SHA-256 |
 | `command-group` | MIT OR Apache-2.0 | process groups / job objects |

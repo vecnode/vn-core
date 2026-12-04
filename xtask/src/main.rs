@@ -208,6 +208,18 @@ fn audit() -> ExitCode {
         }
     }
 
+    // 6. Every dependency a crate declares is named by that crate's source.
+    match unused_dependencies(&root) {
+        Ok(count) => println!("audit dependencies: {count} declared, all used"),
+        Err(hits) => {
+            eprintln!("audit dependencies: declared but never named");
+            for hit in hits {
+                eprintln!("  {hit}");
+            }
+            failed = true;
+        }
+    }
+
     if failed {
         ExitCode::FAILURE
     } else {
@@ -486,6 +498,92 @@ fn core_is_independent(root: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Declared dependencies whose crate never names them.
+///
+/// A dependency is a compile-time and supply-chain cost paid by every application that
+/// uses the crate. The audit is textual on purpose: it catches the common case (a crate
+/// that was removed from the source and left in the manifest), and a false positive is
+/// resolved by naming the dependency in a comment or by removing it.
+fn unused_dependencies(root: &Path) -> Result<usize, Vec<String>> {
+    let mut hits = Vec::new();
+    let mut declared = 0;
+    let mut manifests = Vec::new();
+    for folder in ["crates", "apps"] {
+        let Ok(entries) = std::fs::read_dir(root.join(folder)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let manifest = entry.path().join("Cargo.toml");
+            if manifest.is_file() {
+                manifests.push(manifest);
+            }
+        }
+    }
+    for manifest in manifests {
+        let Ok(text) = std::fs::read_to_string(&manifest) else {
+            continue;
+        };
+        let dependencies = declared_dependencies(&text);
+        declared += dependencies.len();
+        let Some(crate_name) = crate_name(&text) else {
+            continue;
+        };
+        let mut sources = Vec::new();
+        collect_rust(&manifest.parent().unwrap_or(root).join("src"), &mut sources);
+        let source: String = sources
+            .iter()
+            .filter_map(|path| std::fs::read_to_string(path).ok())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for dependency in dependencies {
+            let ident = dependency.replace('-', "_");
+            if !source.contains(&ident) {
+                hits.push(format!("{crate_name}: {dependency}"));
+            }
+        }
+    }
+    if hits.is_empty() { Ok(declared) } else { Err(hits) }
+}
+
+fn crate_name(manifest: &str) -> Option<String> {
+    let mut in_package = false;
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_package = line == "[package]";
+            continue;
+        }
+        if in_package && let Some(value) = line.strip_prefix("name") {
+            let value = value.trim_start().strip_prefix('=')?.trim();
+            return Some(value.trim_matches('"').to_owned());
+        }
+    }
+    None
+}
+
+fn declared_dependencies(manifest: &str) -> Vec<String> {
+    let mut in_dependencies = false;
+    let mut dependencies = Vec::new();
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_dependencies = line == "[dependencies]";
+            continue;
+        }
+        if !in_dependencies || line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((name, _)) = line.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        if !name.is_empty() {
+            dependencies.push(name.to_owned());
+        }
+    }
+    dependencies
 }
 
 fn mojibake(root: &Path) -> Result<(), Vec<String>> {

@@ -18,8 +18,6 @@ vn-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
-env_logger = { workspace = true }
-directories = { workspace = true }
 fs4 = { workspace = true }
 sha2 = { workspace = true }
 # A child that owns its own process group (a job object on Windows), so cancelling a

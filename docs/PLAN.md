@@ -163,8 +163,8 @@ vn-core        ← vn-platform ← vn-shell ← app
 
 Written as rules, enforced by `xtask audit`:
 
-* `vn-core` depends on nothing but `serde`/`serde_json`. No clock, no file, no
-  thread, no `std::process`, no `std::net`.
+* `vn-core` has **no dependencies at all**. No clock, no file, no thread, no
+  `std::process`, no `std::net`, nothing inherited by the applications that use it.
 * `vn-platform` is the only crate that reads a file, spawns a process or opens a
   socket-less OS service. It never depends on egui.
 * `vn-net` is the only crate that opens a socket. `vn-finance` and `vn-ranger`
@@ -355,7 +355,7 @@ which is the one every repository already follows and documents:
 `runner` (process group, streamed lines, cooperative cancel, no console window
 on Windows), `open` (URL with scheme and shell-metacharacter refusal, path,
 reveal-in-file-manager), `hash` (streaming SHA-256 with a size cap and per-scan
-cache), `log` (env-filtered stderr + rotating file under the data directory),
+cache), `log` (level-filtered stderr + rotating file under the data directory),
 `autostart` (per-OS text built without I/O, then written idempotently).
 `vn-net` holds `http` (10 s connect / 25 s global, byte cap, platform verifier)
 and `cache` (TTL'd JSON response cache).

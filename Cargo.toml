@@ -57,8 +57,6 @@ vn-sys = { path = "crates/vn-sys" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.152", features = ["preserve_order"] }
 log = "0.4.34"
-env_logger = "0.11.11"
-directories = "6.0.0"
 fs4 = "0.13.1"
 sha2 = "0.11.1"
 tempfile = "3.27.0"
