@@ -129,6 +129,7 @@ cargo. There is no installer and no signing.
 | [`docs/PLAN.md`](docs/PLAN.md) | what this repository is, the survey behind it, and the architecture |
 | [`docs/PORT-PLAN.md`](docs/PORT-PLAN.md) | how each downstream application moves onto it |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
+| [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | the dependency law and each crate's contract |
 | [`docs/UI.md`](docs/UI.md) | the design system: brand, palette, type, widgets |
 | [`AGENTS.md`](AGENTS.md) | how to work in this repository |
