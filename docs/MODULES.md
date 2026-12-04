@@ -18,6 +18,13 @@ interface is clear and at least two applications need it; not yet built), **down
 | --- | --- | --- | --- |
 | Civil dates, ISO strings | `vnp-core/time.rs`, `vnf-core/dates.rs`, `vnl-core/time.rs` | `time`: Hinnant date arithmetic, ISO formatting, no clock | `vn-core` |
 | Human sizes | `vnp-core/system.rs`, `vnr` report formatting | `bytes`: binary units and bounded percentages | `vn-core` |
+| Display text | launcher `release.rs::truncate`, finance `receipt.rs::truncate_chars`, ranger's `truncated` flag | `text`: end and middle cuts on a character boundary, one line, display-safe, a home-relative path; borrowed when the value already fits | `vn-core` |
+| Search with accents | four hand-written `trim().to_lowercase().contains()` filters | `search`: a folded query, a one-pass scan, and the byte range of the match in the original for a highlight | `vn-core` |
+| Colour and contrast | launcher `core/color.rs`, four `theme.rs` copies of luminance/contrast | `color`: `Rgb` with parse, luminance, the WCAG contrast ratio, ink and mix | `vn-core` |
+| Age and duration | ranger and launcher `describe_age` (opposite argument order), hand-built "N day(s) ago" | `time`: `Age` with a localisable `AgeUnit`, and `Elapsed` from milliseconds | `vn-core` |
+| Bounded history | ranger `Timeline` (cap 500), personal `OutputState` (cap 5 000) and its per-frame `Vec` | `window`: `Window<T>` allocated once, `Ema`, `Rate` | `vn-core` |
+| Keyed diff | ranger `diff.rs` (two `HashMap`s per poll), finance `rollover` | `diff`: a merge over key-sorted lists, an index into each side, a cap | `vn-core` |
+| CSV export | ranger `timeline::quote` (quoting only), finance export | `csv`: RFC 4180 writer with formula neutralisation or refusal, and a bounded borrowed parser | `vn-core` |
 | Settings that may be corrupt | `vnp-core/state.rs`, `vnf-store/settings.rs` | `load`: `Load<T>` with missing / loaded / invalid-and-defaults | `vn-core` |
 | Background job identity | `vnp-core/state.rs`, `vnr` scan messages | `job`: `JobId`, `JobOutcome`, `Progress`, `JobRow` | `vn-core` |
 | Notices | `vnp-core/state.rs`, `vnf` status string | `notice`: one sentence and one tone | `vn-core` |
@@ -57,10 +64,10 @@ interface is clear and at least two applications need it; not yet built), **down
 
 ## Next (interface clear, two consumers)
 
-The full design, security model and priority order for the candidates below is in
-[`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md). In particular, **PDF** is shipped as
-`vn-pdf` P1–P3 with P4 remaining, and **Docker** shipped as a validated client, not a
-manager (`vn-docker`, unreleased on `dev`).
+The full design, the real-time-safety classes and the priority order for the candidates
+below is in [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md). Wave one is closed — `vn-pdf`
+shipped P1–P4, `vn-docker` shipped as a validated client rather than a manager — and wave
+two has started with `vn_core::text`.
 
 | Area | Why it is not here yet | Shape it should take |
 | --- | --- | --- |

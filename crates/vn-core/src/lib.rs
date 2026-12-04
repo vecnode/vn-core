@@ -7,7 +7,8 @@
 //!
 //! The modules are the vocabulary the rest of the suite shares:
 //!
-//! - [`time`] — civil dates and ISO-8601 strings, without a time-zone database;
+//! - [`time`] — civil dates and ISO-8601 strings, without a time-zone database, and a
+//!   distance in words as a type a window can localise;
 //! - [`bytes`] — human sizes and percentages;
 //! - [`load`] — the tri-state of a file that may be missing, valid or corrupt;
 //! - [`job`] — the identity and outcome of background work;
@@ -15,28 +16,48 @@
 //! - [`output`] — one line of a child process, classified;
 //! - [`debounce`] and [`schedule`] — quiet periods and jittered intervals;
 //! - [`target`] — the platform an asset is chosen for, as data;
-//! - [`version`] — a release tag and whether it is newer.
+//! - [`version`] — a release tag and whether it is newer;
+//! - [`text`] — the strings a frame draws: cut, flattened and display-safe, without allocating
+//!   on the common path;
+//! - [`search`] — case and diacritic folding, and the byte range a match occupies;
+//! - [`color`] — an sRGB value, its contrast, and the ink that is readable on it;
+//! - [`window`] — a bounded history of samples, an exponential average and a per-second rate;
+//! - [`diff`] — what appeared, what went away and what changed, in one ordered pass;
+//! - [`csv`] — a table written for a spreadsheet, with the formula hazard handled and a
+//!   bounded reader.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod bytes;
+pub mod color;
+pub mod csv;
 pub mod debounce;
+pub mod diff;
 pub mod job;
 pub mod load;
 pub mod notice;
 pub mod output;
 pub mod schedule;
+pub mod search;
 pub mod target;
+pub mod text;
 pub mod time;
 pub mod version;
+pub mod window;
 
 pub use bytes::{format_bytes, percent};
+pub use color::Rgb;
+pub use csv::{CsvError, Formula, Policy, Row};
 pub use debounce::Debounce;
+pub use diff::{Change, DiffError, DiffReport, Side};
 pub use job::{JobId, JobOutcome, JobRow, Progress};
 pub use load::{Load, LoadState};
 pub use notice::{Notice, Tone};
 pub use output::{LogEntry, Stream, classify, strip_ansi};
+pub use search::{Hit, Query, fold};
 pub use target::{Arch, Os, Target};
+pub use text::{elide, elide_middle, one_line, safe, shorten_path};
+pub use time::{Age, AgeUnit, Elapsed};
 pub use version::Tag;

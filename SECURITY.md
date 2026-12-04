@@ -46,6 +46,11 @@ single-user desktop window has nobody to authenticate to.
 6. **The application ↔ a document.** A PDF is attacker-controlled input. `vn-pdf` parses it
    with every budget stated (`Limits`) and inflates a stream only through
    `decompress_to_vec_*_with_limit`; a bomb is an error, not an allocation.
+7. **The frame ↔ the core.** Everything the interface calls while drawing comes from
+   `vn-core`, and it is total, bounded and allocation-free in its class
+   ([`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) §3). A panic or an
+   unbounded loop there is not an error a person can read — it is a window that stops
+   responding, at sixty frames a second.
 
 ## 3. What an attacker would have to do
 
@@ -73,6 +78,8 @@ single-user desktop window has nobody to authenticate to.
 | Learn the process's privilege or battery state through `unsafe` FFI | No FFI: `/proc` and sysfs are read, `id`/`whoami`/`pmset` are argv probes, and the Windows CIM query is one literal script with no interpolation; the answers are cached | `vn_platform::elevation`, `vn_platform::power` |
 | Pass a credential through git | A URL whose userinfo contains a password is refused; the key is never read, and the remote is one argv element after `--` | `vn_platform::git` |
 | Hang a window on Docker, or flood it with output | Every call has a deadline and a per-stream cap, and a child that outlives the deadline is killed | `vn_platform::runner::capture_with` |
+| Draw a file as a different type than it is | Direction and invisibility controls (U+202A–U+202E, U+2066–U+2069, the zero-width set, the BOM, C0 and C1) are removed before a path or a finding reaches the screen; the stored string is never rewritten | `vn_core::text::safe` |
+| Freeze a window with a machine-supplied string | A display function is total, bounded by an argument, and borrowed on the common path, so a hostile string costs one scan rather than an allocation per row | `vn_core::text` |
 
 ## 4. Properties the code enforces
 
@@ -91,6 +98,13 @@ single-user desktop window has nobody to authenticate to.
   cancellation point between chunks and a `Limits` on every PDF budget: nothing in the
   foundation reads an unbounded input into memory, and the one format that needed a
   decompressor uses its bounded API.
+- **Real-time safe where the frame runs.** A `vn-core` display function is total, bounded by
+  an argument, and returns a borrowed `Cow` when there is nothing to change — and a borrowed
+  value cannot have allocated, so the claim is proved rather than promised. Every module
+  added from wave two is placed in a class before it lands
+  ([`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) §3). Nothing in the
+  vocabulary reads the clock, starts a thread or takes a lock, and nothing that produces
+  output iterates a hash map; `xtask audit` refuses those names.
 - **Errors, not panics.** `unwrap`, `expect` and `panic` are denied in library code. A
   failure is a typed error or a stated default.
 - **A logger that is local.** Lines go to `<data>/logs/<app>.log` and, in a development
@@ -121,10 +135,17 @@ document it; a reader should not assume otherwise:
   a member of the `docker` group can mount the host filesystem into a container. `vn-docker`
   is a validated client, not a sandbox, and an application that offers Docker must say this
   in its own words.
+- **It does not rewrite what it stores.** `vn_core::text::safe` is a *display* function: it
+  removes the characters that deceive a screen, and the file, the receipt and the log keep
+  the bytes they arrived with. Deciding whether to store the raw string or the safe one is
+  the application's, and both answers are defensible.
+- **It does not make a spreadsheet safe.** Neutralising a leading formula removes the
+  demonstration, not the class of problem: a CSV is still a file another program parses, and
+  the application that exports one owns where it came from and who is expected to open it.
 - **It does not elevate an application.** `vn-platform::elevation` reports whether the
   process is already elevated; raising a UAC prompt or a `sudo` is the application's
-  decision, and this module does not do it. On Linux, Docker access remains root-equivalent
-  — see §5.
+  decision, and this module does not do it. On Linux, access to Docker remains
+  root-equivalent — that is the Docker boundary above, not a separate one.
 - **It does not protect against an attacker who is already the user** — or root, or able to
   read process memory. No local-first desktop application can.
 
@@ -135,8 +156,10 @@ document it; a reader should not assume otherwise:
 - **Licences and sources are declared.** `deny.toml` is the allow-list a `cargo deny check`
   applies; `THIRD-PARTY-NOTICES.md` names the direct dependencies and the typefaces.
 - **The dependency surface is audited.** `cargo xtask audit` fails if a crate declares a
-  dependency its source never names — an unused dependency is pure supply-chain risk.
-  There are 33 direct dependency declarations in the whole workspace and none in `vn-core`.
+  dependency its source never names — an unused dependency is pure supply-chain risk — and it
+  prints the number of declarations on every run. The number is not repeated here: a count in
+  prose goes stale silently, while the audit's count is a fact about the tree that was built.
+  `vn-core` declares none.
 - **Cryptography is not hand-rolled.** SHA-256 is `sha2` (RustCrypto); TLS is `rustls` with
   `ring` and the operating system's certificate verifier. A "small pure-Rust replacement"
   for either would be a vulnerability, not a simplification.
@@ -184,3 +207,6 @@ older one.
 5. Verify a download against a hash the release publishes, not one the download supplied.
 6. Keep the data folder inside the per-user directory; a shared or synced folder widens who
    can read it.
+7. Draw from the core rather than around it. A `format!` inside a loop over visible rows is
+   where the allocation and the deceptive character both get in; `vn_core::text` returns a
+   borrowed string for the common case, and a type that is `Copy` cannot be surprising.

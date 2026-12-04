@@ -39,7 +39,7 @@ fetch from the machine is *passed in*.
 
 | Module | Contract |
 | --- | --- |
-| `time` | Civil date ↔ days arithmetic (Hinnant), ISO-8601 formatting. Never reads a clock. |
+| `time` | Civil date ↔ days arithmetic (Hinnant), ISO-8601 formatting. Never reads a clock. `Age`/`AgeUnit`/`Elapsed` describe a distance for a window to localise or a log to print. |
 | `bytes` | `format_bytes` (binary units) and `percent` (bounded, zero-safe). |
 | `load` | `Load<T>` and `LoadState`: absent, loaded, or present-and-wrong-with-defaults. |
 | `job` | `JobId`, `JobOutcome`, `Progress`, `JobRow`. A cancelled job is not a failure. |
@@ -49,6 +49,12 @@ fetch from the machine is *passed in*.
 | `schedule` | A seeded, bounded-jitter interval, and "the machine slept" detection. |
 | `target` | `Os`, `Arch`, `Target` as data, with asset-name matching. |
 | `version` | `Tag::parse` and `is_newer`, total and honest about pre-releases. |
+| `text` | `elide`, `elide_middle`, `one_line`, `safe`, `shorten_path`: a cut on a character boundary, and the removal of what deceives a screen. Borrows when it can. |
+| `search` | `Query`, `find`, `fold`, `Hit`: case and diacritic folding, a Knuth–Morris–Pratt scan, and the byte range of the match in the original. |
+| `color` | `Rgb`: parse, relative luminance, the WCAG contrast ratio, the ink that wins, a mix. `Copy`, and no allocation. |
+| `window` | `Window<T>`: a bounded history allocated once, with the mean, max and min over it; `Ema`; `Rate`. The samples a frame draws live here. |
+| `diff` | `diff_by`: a merge over two lists sorted by the caller's key, reporting an index into each side, capped. No hash map. |
+| `csv` | `write_row` (RFC 4180 quoting plus formula neutralisation) and `parse` (bounded, borrowed cells). |
 
 **Non-goals:** configuration schemas, domain types, anything that needs a `Path`.
 
@@ -259,7 +265,7 @@ The promise is checkable rather than aspirational: `xtask audit` refuses `thread
 
 ## 6. Audits
 
-`cargo xtask audit` runs six checks, and `cargo xtask ci` runs them after the tests:
+`cargo xtask audit` runs seven checks, and `cargo xtask ci` runs them after the tests:
 
 1. **unsafe** — no `unsafe ` in any crate or application source;
 2. **layers** — `vn-core`, `vn-ui` and `vn-pdf` name no filesystem, process, socket or
@@ -268,7 +274,10 @@ The promise is checkable rather than aspirational: `xtask audit` refuses `thread
 3. **network** — `cargo tree -p vn-core-demo` contains no HTTP/TLS crate;
 4. **independence** — no core crate's `cargo tree` contains the reference application;
 5. **text** — no mojibake in a source or document;
-6. **dependencies** — every dependency a crate declares is named by that crate's source.
+6. **dependencies** — every dependency a crate declares is named by that crate's source;
+7. **vocabulary** — `vn-core` names no clock, thread, lock or hash map. A timestamp is a
+   parameter, nothing in the vocabulary is shared between threads, and output order comes
+   from `Ord` rather than from a hash map's iteration.
 
 The workspace also sets `unsafe_code = "forbid"`, `missing_docs = "warn"`, and denies
 `unwrap_used`, `expect_used`, `panic`, `todo`, `dbg_macro` and `unimplemented` in library

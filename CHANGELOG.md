@@ -2,6 +2,69 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.1.5 — the real-time-safe core, wave two
+
+`docs/UPSTREAM-CANDIDATES.md` is now about what the core should *be*, not only what the
+applications need: a module is admitted when two applications need it, its interface names no
+domain type, and it is placed in a class that states what it may allocate and what bounds its
+work. The whole wave is in this release — seven modules of vocabulary, no dependency, no clock,
+no thread and no lock.
+
+### Added
+
+- **`vn-core::text`** — `elide` and `elide_middle` cut on a character boundary and never leave
+  a zero-width joiner dangling or an ellipsis wearing a combining mark; `one_line` flattens
+  structure; `safe` removes the bidi and zero-width characters that make a path display as a
+  different file type; `shorten_path` writes a path under the person's home with `~` and
+  refuses a sibling that shares the prefix. Every one returns `Cow::Borrowed` when there is
+  nothing to change, so a table that draws forty rows a frame allocates nothing.
+- **`xtask audit`** — a seventh check, `vocabulary`: `vn-core` may not name the clock, a
+  thread, a lock or a hash map. A timestamp is a parameter, nothing in the vocabulary is
+  shared between threads, and output order comes from `Ord`.
+- **`vn-core::search`** — `Query`, `find`, `fold` and `Hit`. A query is folded once
+  (case plus the Portuguese diacritics) and the scan is Knuth–Morris–Pratt over folded
+  characters, so `acao` finds `Ação` and a four-thousand-character haystack costs one pass.
+  The hit is a byte range into the original string, ready to highlight. `unicode-normalization`
+  is deliberately not a dependency: the table is written out.
+- **`vn-core::color`** — `Rgb`, a `Copy` value of three bytes: `parse` (with the ASCII guard
+  that stops a slice inside `#€€`), relative luminance, the WCAG contrast ratio, the ink that
+  wins, and a mix for a hover state. `Display` writes `#rrggbb` without allocating.
+- **`vn-core::time::Age`** — a distance in words as a *type*: `AgeUnit` is the bucket a window
+  localises, `Display` is the English one a log prints. `between(now, then)` takes `(now,
+  then)`, saturates at the extremes of `i64`, reads forwards for a future timestamp, and treats
+  a `then` of 0 as "never recorded" rather than 1970. Thirty-day months and 365-day years mean
+  a 360-day age reads "12 months ago" — the two copies it replaces disagreed, and one printed
+  "0 years ago".
+- **`vn-core::time::Elapsed`** — milliseconds to `340 ms`, `1.4 s`, `4m 05s`, `1h 30m`,
+  `2d 06h`, because the applications measure `elapsed_ms` and a whole-second duration reports a
+  340 ms scan as "0s".
+- **`vn-core::window`** — `Window<T>` holds the last *N* samples in one allocation made in
+  `new` and never grown (`push` returns what it evicted); `mean`, `max` and `min` come from the
+  crate's own `Sample` trait, so a `u64` byte counter is a sample and a `usize` is not. `Ema`
+  is one number that follows a series and ignores a non-finite reading instead of being
+  poisoned by it. `Rate` turns a counter and the caller's elapsed milliseconds into a per-second
+  figure, re-basing rather than reporting a negative speed when a transfer restarts.
+- **`vn-core::diff`** — `diff_by` merges two lists sorted by the caller's key, so it needs no
+  hash map, no second pass and no allocation of its own. `Change<K>` carries an index into
+  `before` and `after`, so a caller reads the item it already owns instead of cloning it into
+  the result. Unsorted or repeated keys are a typed error naming the side, returned before
+  anything is written; `cap` stops a busy machine building ten thousand rows and
+  `DiffReport::truncated` says that it did.
+- **`vn-core::csv`** — `write_row` writes RFC 4180 and neutralises a cell a spreadsheet would
+  evaluate: `=`, `+`, `@`, tab and return always, and a leading `-` unless what follows is a
+  plain number, so `-3.50` stays a number while `-2+3` does not become a formula. The policy is
+  a parameter — `Neutralise` by default, `Refuse` for a caller that would rather fail with the
+  column named. `parse` is bounded by bytes and rows and returns `Cow` cells borrowed from the
+  input wherever the field had no `""` escape.
+
+### Docs
+
+- **`SECURITY.md`** gains the frame ↔ core trust boundary, the display-sanitisation and CSV
+  injection attacks, the real-time-safety property, and two honest limits: it does not rewrite
+  what it stores and it does not make a spreadsheet safe.
+- **`docs/UPSTREAM-CANDIDATES.md`** is rewritten as wave two, with the three classes, the
+  seven-candidate shortlist, and the four candidates considered and refused.
+
 ## 0.1.4 — the desktop modules and the proof
 
 `vn-pdf` gets its proof — a deterministic fuzz harness that runs in the gate and a
