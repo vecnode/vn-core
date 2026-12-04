@@ -2,12 +2,13 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — the real-time-safe core, wave two
+## 0.1.5 — the real-time-safe core, wave two
 
 `docs/UPSTREAM-CANDIDATES.md` is now about what the core should *be*, not only what the
 applications need: a module is admitted when two applications need it, its interface names no
 domain type, and it is placed in a class that states what it may allocate and what bounds its
-work. The first module of that wave is `vn-core::text`.
+work. The whole wave is in this release — seven modules of vocabulary, no dependency, no clock,
+no thread and no lock.
 
 ### Added
 
@@ -17,7 +18,6 @@ work. The first module of that wave is `vn-core::text`.
   different file type; `shorten_path` writes a path under the person's home with `~` and
   refuses a sibling that shares the prefix. Every one returns `Cow::Borrowed` when there is
   nothing to change, so a table that draws forty rows a frame allocates nothing.
-
 - **`xtask audit`** — a seventh check, `vocabulary`: `vn-core` may not name the clock, a
   thread, a lock or a hash map. A timestamp is a parameter, nothing in the vocabulary is
   shared between threads, and output order comes from `Ord`.

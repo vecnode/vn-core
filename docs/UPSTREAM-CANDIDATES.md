@@ -56,14 +56,14 @@ page stays about what is next.
 
 ### 2.2 Wave two — the real-time-safe core
 
-Unreleased: everything below is on `dev`, and the next tag carries all of it. The version is
-chosen at release time — it is a `0.x` minor, because the seven modules are new API.
+Released in **0.1.5**: a `0.x` minor, because the seven modules are new API, and the whole wave
+is in the tag's archive.
 
 | Module | Crate | Since |
 | --- | --- | --- |
-| Text the frame draws, folded search, colour and contrast | `vn-core::text`, `::search`, `::color` | unreleased on `dev` |
-| Human ages, measured durations, a bounded history of samples | `vn-core::time`, `::window` | unreleased on `dev` |
-| Keyed diff, and a CSV with the formula hazard handled | `vn-core::diff`, `::csv` | unreleased on `dev` |
+| Text the frame draws, folded search, colour and contrast | `vn-core::text`, `::search`, `::color` | 0.1.5 |
+| Human ages, measured durations, a bounded history of samples | `vn-core::time`, `::window` | 0.1.5 |
+| Keyed diff, and a CSV with the formula hazard handled | `vn-core::diff`, `::csv` | 0.1.5 |
 
 Wave two adds no dependency, no clock, no thread and no lock — the seventh audit check refuses
 the clock, the thread, the lock and the hash map by name — and every module states the class it
@@ -136,13 +136,13 @@ the clock fails the gate rather than the review.
 
 Roughly **two weeks** of focused work, split into four releases. The order in §8 is by
 value density, not by size: the three cheapest modules are the three with four consumers.
-All seven are shipped on `dev`; what is left is a release tag and the downstream ports.
+All seven shipped in **0.1.5**; what is left is the downstream ports.
 
 ## 5. The modules
 
 ### 5.1 `vn_core::text` — the string the frame draws
 
-**Shipped on `dev`.** `elide`, `elide_middle`, `one_line`, `safe`, `shorten_path`, five
+**Shipped in 0.1.5.** `elide`, `elide_middle`, `one_line`, `safe`, `shorten_path`, five
 functions and no type.
 
 #### What exists today
@@ -195,7 +195,7 @@ is the toolkit's question, and `vn-ui` already asks egui.
 
 ### 5.2 `vn_core::search` — finding a Portuguese word
 
-**Shipped on `dev`.** `Query`, `find`, `fold` and `Hit`: a builder, a scan and a range.
+**Shipped in 0.1.5.** `Query`, `find`, `fold` and `Hit`: a builder, a scan and a range.
 
 #### What exists today
 
@@ -250,7 +250,7 @@ Effort: 3 days, most of it the table and its tests.
 
 ### 5.3 `vn_core::color` — the colour that decides its own ink
 
-**Shipped on `dev`.** One type, five functions and a `Display`.
+**Shipped in 0.1.5.** One type, five functions and a `Display`.
 
 #### What exists today
 
@@ -298,7 +298,7 @@ Effort: 1.5 days.
 
 ### 5.4 `vn_core::time` — age and elapsed, as `Display`
 
-**Shipped on `dev`.** `Age`, `AgeUnit` and `Elapsed`, added to the module that already held
+**Shipped in 0.1.5.** `Age`, `AgeUnit` and `Elapsed`, added to the module that already held
 the civil arithmetic.
 
 #### What exists today
@@ -357,7 +357,7 @@ Effort: 1 day.
 
 ### 5.5 `vn_core::window` — the bounded history
 
-**Shipped on `dev`.** `Window`, `Ema` and `Rate`.
+**Shipped in 0.1.5.** `Window`, `Ema` and `Rate`.
 
 #### What exists today
 
@@ -413,7 +413,7 @@ Effort: 2 days.
 
 ### 5.6 `vn_core::diff` — what changed between two observations
 
-**Shipped on `dev`.** `Change<K>`, `DiffReport`, `DiffError` and `diff_by`.
+**Shipped in 0.1.5.** `Change<K>`, `DiffReport`, `DiffError` and `diff_by`.
 
 #### What exists today
 
@@ -471,7 +471,7 @@ Effort: 2.5 days, most of it the ordering and cap tests.
 
 ### 5.7 `vn_core::csv` — the file a person opens somewhere else
 
-**Shipped on `dev`.** `write_row`, `parse`, `Row`, `Policy`, `Formula` and `CsvError`.
+**Shipped in 0.1.5.** `write_row`, `parse`, `Row`, `Policy`, `Formula` and `CsvError`.
 
 #### What exists today
 
@@ -539,10 +539,10 @@ product's decision, made one layer up.
 
 | Milestone | Contents | Why this order | State |
 | --- | --- | --- | --- |
-| **N1 — the string** | `text` | four consumers, two days, and the module the other three build on | **shipped on `dev`** |
-| **N2 — finding it** | `search`, `color` | a Portuguese filter and a readable tile are the two things a person sees on every page | **shipped on `dev`** |
-| **N3 — watching it** | `time`, `window` | the two bounded histories and the two human descriptions; both are small, and one of them is where the counters a frame draws live | **shipped on `dev`** |
-| **N4 — handing it over** | `diff`, `csv` | the two modules that produce a file somebody else opens, and the one that needs its policy argued | **shipped on `dev`** |
+| **N1 — the string** | `text` | four consumers, two days, and the module the other three build on | **shipped in 0.1.5** |
+| **N2 — finding it** | `search`, `color` | a Portuguese filter and a readable tile are the two things a person sees on every page | **shipped in 0.1.5** |
+| **N3 — watching it** | `time`, `window` | the two bounded histories and the two human descriptions; both are small, and one of them is where the counters a frame draws live | **shipped in 0.1.5** |
+| **N4 — handing it over** | `diff`, `csv` | the two modules that produce a file somebody else opens, and the one that needs its policy argued | **shipped in 0.1.5** |
 
 Each milestone keeps the gate green, adds its own tests, a `MODULES.md` row and a
 `CHANGELOG.md` entry. None of them adds a dependency.
@@ -567,6 +567,9 @@ Taken for this wave:
 6. **A leading `-` is a formula only when it is not a number.** `-3.50` is a figure a finance
    export must keep, `-2+3` is an expression. The rule errs towards neutralising, never
    towards letting an expression through.
+7. **The wave ships as one tag, not seven patches.** The modules were designed, reviewed and
+   tested together; a downstream that wants one of them takes the whole vocabulary, and seven
+   tags would ask it to resolve seven versions of one graph.
 
 Still open:
 
@@ -575,6 +578,6 @@ Still open:
 2. **`text::safe` and logging.** It removes what deceives a *screen*. Whether the log should
    store the raw string or the safe one is an application's decision; this module only
    guarantees the drawn half.
-3. **The release tag.** All seven modules are on `dev`; none is in a release yet. The next tag
-   is a `0.x` minor and carries the whole wave, which is also the moment to port the first
-   downstream application and find out which module it actually reaches for first.
+3. **The first downstream port.** Which of the seven an application reaches for first is the
+   real test of the wave. `PORT-PLAN.md` starts with the launcher, which already truncates
+   release notes and measures a download rate — two of the seven, on its first screen.

@@ -1,7 +1,6 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.1.3 released; `dev` carries the 0.1.4 work (unreleased). **Target:** vn-core
-0.1.4.
+**Status:** 0.1.5 released. `dev` is even with `main`; the next work starts from it.
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,
@@ -146,7 +145,7 @@ vn-core/
     fonts/                   Inter (x2), JetBrains Mono + OFL licences
   docs/
     PLAN.md                  this document
-    PORT-PLAN.md             how each downstream moves onto 0.1.4
+    PORT-PLAN.md             how each downstream moves onto 0.1.5
     MODULES.md               which downstream module lives here, and which is next
     ARCHITECTURE.md          the dependency law, module by module
     UI.md                    the design system in one page
@@ -416,10 +415,10 @@ The point of the exercise is that this is small. A new `vn-*` application is:
 ```toml
 # Cargo.toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.4", package = "vn-core" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.4", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.4", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.4", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.5", package = "vn-core" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.5", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.5", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.5", package = "vn-shell" }
 ```
 
 ```rust
@@ -471,7 +470,7 @@ theme switch, the title-bar palette repair — comes from the crates.
 
 ## 6. Versioning and how downstream updates
 
-* One workspace version, one git tag per release (`v0.1.4`). Every crate is
+* One workspace version, one git tag per release (`v0.1.5`). Every crate is
   versioned together even when only one changed: a mixed graph of `vn-ui 0.1`
   and `vn-shell 0.2` is a support question nobody should have to answer.
 * Downstream depends on an exact tag, not a branch. `main` is the released
@@ -517,7 +516,7 @@ release adds or removes tests, so the badge never claims a count the tree does n
 One job, one archive:
 
 ```
-vn-core-0.1.4-universal.zip
+vn-core-0.1.5-universal.zip
 ```
 
 It is the tagged source tree plus `run.sh` and `run.bat`. That is the only
@@ -586,12 +585,14 @@ boundary, with the application green at every commit. No big-bang rewrite.
 | M5 | Documents | **P1 in 0.1.2, P2–P3 in 0.1.3, P4 in 0.1.4**: `vn-pdf`, the bounded text reader and its fuzz proof |
 | M6 | Tools | **shipped in 0.1.3**: `vn-docker` — validated identifiers, one argv per operation, total parsers; the executor in `vn-platform::docker` |
 | M7 | Desktop | **autostart, detect, watch, elevation and battery in 0.1.4**; `tray` is ahead, and it needs a real desktop session to verify (`tray-icon` on Windows/macOS, `ksni` on Linux) |
-| M8 | The release line | **running**: `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`; one universal archive and `SHA256SUMS.txt` per tag |
-| M9 | Downstream ports | ahead: launcher → personal → finance → ranger, each on its own branch |
+| M8 | The release line | **running**: `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`, `v0.1.5`; one universal archive and `SHA256SUMS.txt` per tag |
+| M9 | The real-time-safe core | **delivered in 0.1.5**: `text`, `search`, `color`, `time`, `window`, `diff`, `csv` — the seven modules of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) wave two |
+| M10 | Downstream ports | ahead: launcher → personal → finance → ranger, each on its own branch |
 
 The first three milestones were the first pull request. M4 shipped in 0.1.1, M5 in
-0.1.2–0.1.4, M6 in 0.1.3 and M7's five modules in 0.1.4; `tray` and the downstream ports
-are the work ahead. A port is one repository at a time and is not blocked by the next tag.
+0.1.2–0.1.4, M6 in 0.1.3, M7's five modules in 0.1.4 and the seven wave-two vocabulary modules
+in 0.1.5; `tray` and the downstream ports are the work ahead. A port is one repository at a
+time and is not blocked by the next tag.
 
 ---
 
