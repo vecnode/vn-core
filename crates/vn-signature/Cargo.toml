@@ -1,0 +1,17 @@
+[package]
+name = "vn-signature"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Body signatures: a bounded hex pattern, the .ndb line that carries one, and the matcher"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+vn-core = { workspace = true }

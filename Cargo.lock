@@ -3470,6 +3470,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vn-signature"
+version = "0.1.5"
+dependencies = [
+ "vn-core",
+]
+
+[[package]]
 name = "vn-sys"
 version = "0.1.5"
 dependencies = [

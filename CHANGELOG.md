@@ -21,6 +21,15 @@ could not use, and the timestamp parser the suite has written twice.
   space instead of `T`, a fractional part, `±HH:MM` and a leap second; refuses anything else
   rather than guessing. The finance reader (date only) and the launcher reader (instant, with
   offsets) were two shapes of one function.
+- **`vn-core::glob`** — `*` and `?` over the whole text, case-insensitive over ASCII, matched by
+  the two-pointer algorithm so a pattern full of stars cannot backtrack exponentially. It walks
+  byte offsets one character at a time, so it allocates nothing, and a star crosses a path
+  separator by contract — it is a matcher over text, not a walker over a tree.
+- **`vn-signature`** — a new crate for body signatures: `Pattern::compile` reads the hex
+  vocabulary (`??`, `{n}`, `{n-m}`, `{n-}`, `*`, `(aa|bb)`) under a `Limits` and refuses the rest
+  with the byte offset that caused it; `find` matches under a `Budget`, so a hostile pattern
+  ends instead of hanging; `parse_line` reads one `.ndb` line into a `Signature`, and
+  `parse_library` keeps the good lines while reporting every bad one through `vn_core::Problems`.
 
 ## 0.1.5 — the real-time-safe core, wave two
 

@@ -6,6 +6,7 @@ members = [
   "crates/vn-platform",
   "crates/vn-net",
   "crates/vn-pdf",
+  "crates/vn-signature",
   "crates/vn-ui",
   "crates/vn-ui-test",
   "crates/vn-shell",
@@ -53,6 +54,7 @@ vn-docker = { path = "crates/vn-docker" }
 vn-platform = { path = "crates/vn-platform" }
 vn-net = { path = "crates/vn-net" }
 vn-pdf = { path = "crates/vn-pdf" }
+vn-signature = { path = "crates/vn-signature" }
 vn-ui = { path = "crates/vn-ui" }
 vn-ui-test = { path = "crates/vn-ui-test" }
 vn-shell = { path = "crates/vn-shell" }
