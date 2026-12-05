@@ -119,6 +119,36 @@ impl Node {
     pub fn pin_count(&self) -> usize {
         self.inputs.len() + self.outputs.len()
     }
+
+    /// Assemble a node from parts that were already validated.
+    ///
+    /// The only two callers are a load and an undo: both hold a node whose ids, pin list and
+    /// limits were checked before the node was taken apart. Every pin must carry the address
+    /// `PinId::new(id, side, port)` for its position, which both callers preserve.
+    // A load is the only caller, and the load is the `file` feature: without it there is no
+    // document to assemble a node from, so the function is genuinely unused rather than dead.
+    #[cfg_attr(not(feature = "file"), allow(dead_code))]
+    pub(crate) fn from_parts(
+        id: NodeId,
+        kind: String,
+        label: String,
+        layout: Layout2d,
+        collapsed: bool,
+        inputs: Vec<Pin>,
+        outputs: Vec<Pin>,
+        params: Params,
+    ) -> Self {
+        Self {
+            id,
+            kind,
+            label,
+            layout,
+            collapsed,
+            inputs,
+            outputs,
+            params,
+        }
+    }
 }
 
 /// One wire, from an output pin to an input pin.
@@ -263,6 +293,15 @@ impl Graph {
     pub fn input_source(&self, input: PinId) -> Option<PinId> {
         let link = *self.link_at_input.get(&input)?;
         self.link(link).map(|link| link.from)
+    }
+
+    /// The link that feeds `input`, if it is linked.
+    ///
+    /// The canvas needs the link itself, not only its source, to lift a wire off an input and
+    /// let it be re-aimed: the old link has to be disconnected before the new one is made.
+    #[must_use]
+    pub fn link_to_input(&self, input: PinId) -> Option<LinkId> {
+        self.link_at_input.get(&input).copied()
     }
 
     /// Add a node and return its id.
@@ -420,6 +459,119 @@ impl Graph {
     /// Any [`GraphError`] that names an unknown pin, the wrong side, a type mismatch, an
     /// occupied input, a duplicate, a cycle, a budget or an exhausted id.
     pub fn connect(&mut self, from: PinId, to: PinId) -> Result<LinkId, GraphError> {
+        self.push_link(None, from, to)
+    }
+
+    /// Insert a link that already has an id, as a load or an undo does.
+    ///
+    /// The rules [`Graph::connect`] applies are checked, and the id must be free. The link
+    /// allocator is advanced past `link.id`, so a later [`Graph::connect`] never takes it.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::LinkIdTaken`] when the id is already in the graph, plus every refusal
+    /// [`Graph::connect`] can return.
+    pub fn insert_link(&mut self, link: Link) -> Result<(), GraphError> {
+        self.push_link(Some(link.id), link.from, link.to)?;
+        Ok(())
+    }
+
+    /// Insert a node with its id preserved, and the links that came out with it.
+    ///
+    /// This is the door an undo needs: [`Graph::remove_node`] hands back the node and its
+    /// links, and this puts them back with the same ids, so a redo is exact rather than
+    /// "an equivalent graph". The insert is atomic — a refused link takes the node and the
+    /// links already made with it out again — and it does not copy the graph to get there,
+    /// so a document of four thousand nodes is loaded in one pass rather than four thousand.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::IdTaken`] when the node's id is already in the graph,
+    /// [`GraphError::Limit`] or [`GraphError::InvalidLayout`], or any [`GraphError`] a link
+    /// insertion returns.
+    pub fn insert_existing(&mut self, node: Node, links: &[Link]) -> Result<(), GraphError> {
+        if self.by_id.contains_key(&node.id) {
+            return Err(GraphError::IdTaken(node.id));
+        }
+        if self.nodes.len() >= self.limits.nodes {
+            return Err(GraphError::Limit {
+                what: LimitKind::Nodes,
+                max: self.limits.nodes,
+            });
+        }
+        if !node.layout.is_finite() {
+            return Err(GraphError::InvalidLayout);
+        }
+        // A port index is a `u16`, so a caller that raised `pins_per_node` past 65 535 would
+        // otherwise have its 65 536th pin truncate onto port 0.
+        if node.inputs.len() > self.limits.pins_per_node
+            || node.outputs.len() > self.limits.pins_per_node
+            || node.inputs.len() > usize::from(u16::MAX)
+            || node.outputs.len() > usize::from(u16::MAX)
+        {
+            return Err(GraphError::Limit {
+                what: LimitKind::Pins,
+                max: self.limits.pins_per_node.min(usize::from(u16::MAX)),
+            });
+        }
+        let id = node.id;
+        self.push_node(node);
+        for link in links {
+            if let Err(error) = self.push_link(Some(link.id), link.from, link.to) {
+                self.rollback_node(id);
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    /// Undo a node insert that has already happened, and every link that came with it.
+    fn rollback_node(&mut self, id: NodeId) {
+        self.links
+            .retain(|link| link.from.node() != id && link.to.node() != id);
+        self.rebuild_indexes();
+        self.nodes.pop();
+        self.by_id.remove(&id);
+        self.bump_topology();
+    }
+
+    fn push_node(&mut self, node: Node) {
+        self.next_node = self.next_node.max(node.id.get().saturating_add(1));
+        let index = self.nodes.len();
+        self.by_id.insert(node.id, index);
+        self.nodes.push(node);
+        self.bump_topology();
+    }
+
+    fn push_link(&mut self, id: Option<LinkId>, from: PinId, to: PinId) -> Result<LinkId, GraphError> {
+        self.push_link_with(id, from, to, true)
+    }
+
+    /// Insert a link without the per-wire cycle search.
+    ///
+    /// A document is checked as a whole, once, after every wire is in: searching for a path
+    /// from the target back to the source on every one of sixteen thousand wires is a load
+    /// that takes seconds. The caller owes the graph a cycle check; [`crate::Plan::build`]
+    /// is the one `file` uses.
+    // The only caller is the loader, and the loader is the `file` feature: without it there is
+    // no document to load, so the function is genuinely unused rather than dead.
+    #[cfg_attr(not(feature = "file"), allow(dead_code))]
+    pub(crate) fn push_link_unchecked(
+        &mut self,
+        id: LinkId,
+        from: PinId,
+        to: PinId,
+    ) -> Result<(), GraphError> {
+        self.push_link_with(Some(id), from, to, false).map(|_| ())
+    }
+
+    fn push_link_with(
+        &mut self,
+        id: Option<LinkId>,
+        from: PinId,
+        to: PinId,
+        check_cycle: bool,
+    ) -> Result<LinkId, GraphError> {
         if from == to {
             return Err(GraphError::SelfLoop);
         }
@@ -449,16 +601,27 @@ impl Graph {
             }
             return Err(GraphError::InputOccupied(to));
         }
-        if from.node() == to.node() {
-            return Err(GraphError::Cycle {
-                nodes: vec![from.node(), to.node()],
-            });
+        if check_cycle {
+            if from.node() == to.node() {
+                return Err(GraphError::Cycle {
+                    nodes: vec![from.node(), to.node()],
+                });
+            }
+            if let Some(mut path) = self.path_between(to.node(), from.node()) {
+                path.insert(0, from.node());
+                return Err(GraphError::Cycle { nodes: path });
+            }
         }
-        if let Some(mut path) = self.path_between(to.node(), from.node()) {
-            path.insert(0, from.node());
-            return Err(GraphError::Cycle { nodes: path });
-        }
-        let id = self.alloc_link()?;
+        let id = match id {
+            Some(id) => {
+                if self.by_link.contains_key(&id) {
+                    return Err(GraphError::LinkIdTaken(id));
+                }
+                id
+            }
+            None => self.alloc_link()?,
+        };
+        self.next_link = self.next_link.max(id.get().saturating_add(1));
         self.links.push(Link { id, from, to });
         self.by_link.insert(id, self.links.len() - 1);
         self.link_at_input.insert(to, id);
@@ -591,6 +754,23 @@ impl Graph {
         node.params.set(key, value);
         self.bump_payload();
         Ok(())
+    }
+
+    /// Remove one parameter, returning the value it held.
+    ///
+    /// A parameter that is not there is `Ok(None)`, so undoing a removal and undoing a set
+    /// are the same call. Removing something bumps the payload revision, like any edit.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::UnknownNode`] when the id is not in the graph.
+    pub fn remove_param(&mut self, id: NodeId, key: &str) -> Result<Option<Value>, GraphError> {
+        let node = self.node_mut(id).ok_or(GraphError::UnknownNode(id))?;
+        let removed = node.params.remove(key);
+        if removed.is_some() {
+            self.bump_payload();
+        }
+        Ok(removed)
     }
 
     fn node_mut(&mut self, id: NodeId) -> Option<&mut Node> {

@@ -146,6 +146,16 @@ impl Params {
         }
     }
 
+    /// Remove `key`, returning the value it held.
+    ///
+    /// The inverse of [`Params::set`], which the undo of a parameter edit needs.
+    pub fn remove(&mut self, key: &str) -> Option<Value> {
+        match self.0.binary_search_by(|(name, _)| name.as_str().cmp(key)) {
+            Ok(index) => Some(self.0.remove(index).1),
+            Err(_) => None,
+        }
+    }
+
     /// The parameters in key order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &Value)> {
         self.0.iter().map(|(key, value)| (key.as_str(), value))

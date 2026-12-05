@@ -2,6 +2,111 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.5 — the canvas, and the document
+
+`vn-graph` learns to write and read itself; the kit learns to draw and edit a graph; and the
+reference application gains a **Canvas** tab where the pointer does the wiring, so the release
+is visible without writing a line of code.
+
+### Added
+
+- **The graph document** — `GraphFile`, `NodeFile`, `PinFile`, `ParamFile`, `LinkFile`,
+  `PinAddrFile`, `PinSideFile`, `PinTypeFile`, `ValueFile`, `FloatFile` and `FileError`, behind
+  a `file` feature that is on by default. `Graph::to_file` writes the document;
+  `GraphFile::into_graph(&Limits)` checks the schema version, every id, every pin, every type,
+  every count, every length and every cycle *before* it builds anything, so a hostile or
+  hand-edited file is a sentence naming the node or the link. A non-finite float is `"nan"`,
+  `"inf"` or `"-inf"` rather than serde's `null`, so a value a node produced round-trips.
+- **`Graph::insert_existing`, `Graph::insert_link` and `Graph::link_to_input`** — the doors a
+  load and an undo need. An insert is atomic: a refused link leaves the graph as it was.
+- **`vn_ui::nodes`** — the canvas. `Transform` (pan and zoom, clamped to 0.25–2.0, a non-finite
+  value replaced by the identity), `Metrics` and `CanvasStyle::from_theme`, the pure geometry
+  (`node_rect`, `pin_pos`, `wire_points`, `hit_test`, `graph_bounds`), the `show` /
+  `show_with_report` entry point, `CanvasState`, `GraphChange`, `Scratch` (a bounded galley
+  cache), `Command`/`History` (a 100-command undo log that merges a parameter edit), and
+  `palette`, `inspector` and `outline`.
+- **The gestures** — drag one node or the whole selection, pan with the middle button, zoom at
+  the pointer, marquee-select, drag a wire from an output, lift an existing wire off an input
+  and re-aim it, delete nodes or a wire, undo/redo, select all, frame all, escape. Every gesture
+  records one command when it finishes, not one per frame.
+- **The bounds** — an off-screen node is culled before any text is looked up; a still frame
+  lays out no text at all (the cache is keyed by text, size and colour and capped at 1 024
+  entries); the grid stops at 4 096 dots; the outer wire point list is the only per-wire
+  allocation, because egui's `Shape::line` owns its points.
+- **The Canvas screen** in the reference application — a sixth rail tab that draws the same
+  session the Graph worksheet edits: the palette on the left, the canvas in the middle, the
+  inspector and the outline on the right, and a status line with the counts and the last
+  evaluation time. At 1 020 points or narrower it stacks: the canvas takes the width and the
+  three panels become one chip-selected panel under it. The seed is nine nodes — two producers
+  into a sum, a comparison that produces a `Bool`, fan-out from two outputs, two sinks — so
+  every pin type and both wire directions are on screen, and each output prints its value
+  (`= 5`, `= 10`). Live evaluation is on by default, and an edit from the canvas, the palette or
+  the inspector all reach it; the duration is measured by the application because the crate
+  never reads a clock.
+- **The accessible path** — the outline is a focusable list of every node in the accesskit tree,
+  the canvas announces its node and link counts and points at the outline, the palette creates
+  nodes without a pointer, and the inspector edits a node's fields.
+- **`xtask ci` builds `vn-graph` with `--no-default-features`** — the optionality of the
+  document (and of `serde`) is compiled in the gate rather than asserted in prose.
+
+### Changed
+
+- The dependency law gains `vn-graph ← vn-ui::nodes`; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
+  [`docs/UI.md`](docs/UI.md) and [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) name the canvas and
+  the document, and the plan records the two places the shipped canvas differs from the sketch.
+- 65 tests in `vn-graph` (22 of them the document), 113 in `vn-ui` (72 of them the canvas);
+  689 test results pass with `--workspace` in this checkout.
+
+### Fixed
+
+- **The reference application opens when its window lock cannot be taken.** `main` treated
+  every `InstanceGuard` failure as "another copy is already running", so a lock file the session
+  cannot create — a redirected profile, a folder policy, a sandboxed session — ended the process
+  with exit code 0, no window, no message and no log line. A lock that is *held* still wakes the
+  running copy and leaves; a lock that cannot be *taken* now logs the error, opens the window
+  anyway, and carries a warning notice saying a second copy may open. The data folder's fallback
+  note and a failed `Paths::ensure` are logged too, instead of being dropped.
+- **A settings folder that refuses writes is a state, not an event.** `Paths::for_app` keeps the
+  writability probe's answer in `Paths::read_only`, and `StoreError::is_read_only` tells a refused
+  folder apart from one bad file. The application opens, says once that settings will last until
+  the window closes, writes nothing that would fail, and puts the same sentence on the Settings
+  page instead of raising a fresh error on every geometry change and preference edit.
+- **A collapsed node draws one text.** The header used to draw the label and the kind beside it,
+  and on a one-line header they overlap; the kind is now skipped when the node is collapsed, and
+  on an expanded node when there is no room for both.
+- **The canvas's text follows the theme, and is tested for it.** A pin label and a parameter row
+  use the palette's `text_2` rather than the caption grey, so a node reads dark on a light card
+  and light on a dark one; two tests assert the label and the secondary text clear 4.5:1 against
+  the card in both modes, and that a light-mode label is near-black.
+- **The document loads in one pass.** `Graph::insert_existing` copied the whole graph for every
+  node, which is quadratic in the number of nodes; it now inserts, rolls a refused link back,
+  and hands the graph back unchanged. A document's cycles are checked once with `Plan::build`
+  instead of a path search per wire, and a port index past `u16::MAX` is refused rather than
+  truncated onto port 0.
+- **The canvas allocates less per frame.** The dragged gesture is updated in place instead of
+  cloned every frame; the galley cache looks a label up by `&str` rather than building a key
+  `String`; a drag that lands on the position a node already has no longer bumps the payload
+  revision (which made a live page re-evaluate); and `History` keeps a command whose inverse is
+  refused, instead of losing the edit it could not revert.
+- `docs/PLAN-NODES.md` records the three gestures the canvas does not build (a right-click menu,
+  a palette drag, a double-click to focus) rather than leaving the table implying they exist.
+
+### Changed
+
+- **The editor is in the log.** The graph session logs its seed, its structural edits and every
+  evaluation under `vn_core_demo::graph`; the canvas page logs one line per gesture under
+  `vn_core_demo::canvas` (`move · 9 nodes · 9 links · 1 selected`), and a parameter drag logs at
+  debug so it cannot flood the page. The Log tab shows the canvas working while it works.
+
+### Upgrading
+
+`GraphError` gains `IdTaken(NodeId)` and `LinkIdTaken(LinkId)`, and `Params` gains `remove`.
+Nothing else changed: the canvas is a new module, `vn-graph`'s document is a new module, and
+every other item is additive. An application that matches `GraphError` exhaustively must add
+the two variants; an application that shows `error.to_string()` needs no change. The document is
+opt-in twice — the `file` feature (on by default) and a `GraphFile` the application chooses to
+persist with its own `JsonFile`.
+
 ## 0.3.4 — the node engine and the worksheet
 
 `vn-graph` learns what a node *does*: values, parameters, kinds, a plan and a bounded

@@ -164,6 +164,38 @@ frame, call `show(ui)`, and read `ChartResponse` for the range and the number dr
 module owns no cache, reads no clock and opens no file; a non-finite point is skipped and a
 long series is sampled to a fixed cap rather than allowed to grow the frame.
 
+## The canvas
+
+`vn_ui::nodes` draws and edits a `vn_graph::Graph`. The application owns the graph, the plan
+and the report; `show` borrows the graph for one call and returns a `CanvasResponse`:
+
+```rust
+let response = vn_ui::nodes::show(ui, &mut graph, &mut state, &registry, &style);
+if response.change.topology { /* rebuild the plan */ }
+if response.change.payload  { /* evaluate again, if it is live */ }
+```
+
+| Piece | What it is |
+| --- | --- |
+| `Transform` | pan and zoom in graph space, clamped to 0.25–2.0, a non-finite value replaced by the identity |
+| `CanvasStyle` | `Metrics` plus the palette's card, border, text, accent, ok and danger colours; one place, resolved from `Theme` |
+| `node_rect`, `pin_pos`, `hit_test` | the geometry, pure and testable with no egui context |
+| `show` / `show_with_report` | the frame and the gestures; the report form draws the last values beside the output pins |
+| `palette`, `inspector`, `outline` | the panels: create, edit and navigate without a pointer |
+| `CanvasState` | transform, selection, gesture, notice, the 100-command `History` and the galley cache |
+
+What the canvas does not do is draw a picture and call it an interface. The outline is a
+focusable list of every node in the accessibility tree, so a graph can be navigated and edited
+from a keyboard; the canvas itself carries a label and a focus ring. A node outside the visible
+rectangle is skipped before any text is measured, and a still frame lays out no text at all.
+
+The reference application's **Canvas** tab is this module in a page: the palette, the canvas and
+the inspector in three columns when the window is wide, and the canvas with one chip-selected
+panel under it when it is not.
+
+The document is not the canvas's: `vn_graph::GraphFile` is the wire shape and the application
+writes it with `vn_platform::store::JsonFile` under its own path policy.
+
 ## The shell
 
 The chrome is `vn-shell`, not a style guide: the top bar, the rail (grouped, with badges

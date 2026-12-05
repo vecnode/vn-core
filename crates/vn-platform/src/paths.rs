@@ -34,6 +34,14 @@ pub struct Paths {
     pub home: PathBuf,
     /// The sentence to show when a folder had to move, if it did.
     pub fallback_note: Option<String>,
+    /// Whether the data folder refused a test write when it was resolved.
+    ///
+    /// `ensure` only creates folders, and `create_dir_all` on an existing folder succeeds even
+    /// when nothing may be written inside it — so a folder can look healthy and refuse every
+    /// save. This is the one place that asks the folder directly, with a real write, and an
+    /// application that sees `true` can keep its settings in memory for the session instead of
+    /// failing on every change.
+    pub read_only: bool,
 }
 
 /// Why a folder could not be resolved.
@@ -82,6 +90,7 @@ impl Paths {
             log_dir: data_dir.join("logs"),
             config_dir: directories.config,
             cache_dir: directories.cache,
+            read_only: !probe(&data_dir),
             data_dir,
             home,
             fallback_note,
@@ -92,6 +101,7 @@ impl Paths {
     #[must_use]
     pub fn under(app: &'static str, root: impl Into<PathBuf>) -> Self {
         let root = root.into();
+        let read_only = !probe(&root);
         Self {
             app,
             log_dir: root.join("logs"),
@@ -100,6 +110,7 @@ impl Paths {
             data_dir: root.clone(),
             home: root,
             fallback_note: None,
+            read_only,
         }
     }
 
@@ -234,6 +245,15 @@ fn resolve_data_dir(
         return Ok((preferred, None));
     }
     let alternative = fallback(app, &preferred, home);
+    if alternative == preferred {
+        // Nothing writable was found: say so once, rather than "kept in the same folder",
+        // which reads as if the move succeeded.
+        let note = format!(
+            "no writable data folder was found ({} refused a write); settings will last until the window closes.",
+            preferred.display()
+        );
+        return Ok((preferred, Some(note)));
+    }
     let note = format!(
         "{} is not writable by this session; data is kept in {} instead.",
         preferred.display(),
@@ -294,6 +314,20 @@ mod tests {
         assert!(paths.data_dir.ends_with("vn-test-root"));
         assert!(paths.log_dir.ends_with("logs"));
         assert_eq!(paths.config_dir, paths.data_dir.join("config"));
+    }
+
+    #[test]
+    fn a_folder_that_cannot_take_a_write_is_marked_read_only() {
+        let root = std::env::temp_dir().join(format!("vn-paths-{}", std::process::id()));
+        let paths = Paths::under("vn-test", root.clone());
+        assert!(!paths.read_only, "a temp folder takes a write");
+        // A path *under a file* cannot be a folder on any platform, so the probe must fail
+        // and the application must be told before it tries to save anything.
+        let file = root.join("a-file");
+        std::fs::write(&file, b"x").expect("a file");
+        let impossible = Paths::under("vn-test", file.join("sub"));
+        assert!(impossible.read_only);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

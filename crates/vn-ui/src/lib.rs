@@ -7,8 +7,12 @@
 //!
 //! What a downstream application supplies is a [`theme::Brand`]: a name, a tagline, an
 //! accent family, a mark and a geometry. Everything else — the 30-token palette, the type
-//! scale, the widget vocabulary, the icon set, the fonts, the modal surface, the charts —
-//! is here and identical across the suite.
+//! scale, the widget vocabulary, the icon set, the fonts, the modal surface, the charts and
+//! the node canvas — is here and identical across the suite.
+//!
+//! [`nodes`] is the exception to "the kit draws data the application owns": it edits the graph
+//! it is given, which is why it borrows a [`vn_graph::Graph`] for one call rather than storing
+//! one. It still does no I/O: the document is the application's `JsonFile`.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -20,6 +24,7 @@ pub mod fonts;
 pub mod icons;
 pub mod labels;
 pub mod modal;
+pub mod nodes;
 pub mod screen;
 pub mod theme;
 pub mod widgets;

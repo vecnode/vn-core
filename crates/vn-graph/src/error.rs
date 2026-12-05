@@ -77,6 +77,10 @@ pub enum GraphError {
     InvalidLayout,
     /// A node kind is empty.
     EmptyKind,
+    /// A node with this id is already in the graph.
+    IdTaken(NodeId),
+    /// A link with this id is already in the graph.
+    LinkIdTaken(LinkId),
     /// The id space is exhausted.
     IdExhausted,
 }
@@ -128,6 +132,8 @@ impl fmt::Display for GraphError {
             Self::Limit { what, max } => write!(formatter, "the graph is at its limit of {max} {what}"),
             Self::InvalidLayout => formatter.write_str("the node position is not a finite number"),
             Self::EmptyKind => formatter.write_str("a node must name a kind"),
+            Self::IdTaken(id) => write!(formatter, "node {} is already in the graph", id.get()),
+            Self::LinkIdTaken(id) => write!(formatter, "link {} is already in the graph", id.get()),
             Self::IdExhausted => formatter.write_str("the graph has used every id"),
         }
     }

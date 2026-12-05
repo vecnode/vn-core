@@ -1,11 +1,12 @@
 # Plan — the node graph and its editor
 
 **Status:** accepted, 2026-12-05. `vn_ui::chart`, `vn_shell::geometry` and `vn-graph` N1 are
-in 0.3.3; the node engine, its kinds and the Graph worksheet are in 0.3.4. Both tags follow
-the merge. The canvas, the file format and the editor screen are not implemented. The
-maintainer has admitted the module as a core crate ahead of a second downstream consumer; the
-exception and its cost are in §4. This is the working plan for the wave after 0.3.4; the
-contract is still [`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3 points here.
+in 0.3.3; the node engine, its kinds and the Graph worksheet are in 0.3.4; the versioned file
+format, the canvas, the editor's gestures and the Canvas screen are in 0.3.5. The three tags
+follow the merges. What remains of N5 is save/load and `JsonFile::load_bounded`. The maintainer
+has admitted the module as a core crate ahead of a second downstream consumer; the exception and
+its cost are in §4. This is the working plan for the wave after 0.3.5; the contract is still
+[`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3 points here.
 
 **The decision is made.** A crate normally enters this repository only when at least two
 downstream applications need it. The reference application is not a downstream application.
@@ -16,11 +17,11 @@ second proof, not a precondition. §4 records the exception and what it costs.
 
 **In one paragraph.** The graph is a headless dataflow model: nodes with typed pins, links
 from an output to an input, a topological plan, and a bounded evaluation. `vn-graph` is that
-model, its kinds, its engine and (in N3) its file format; `vn-ui::nodes` is the canvas, palette
-and inspector; the reference application gets a Graph screen. It is written from the design of
+model, its kinds, its engine and its file format; `vn-ui::nodes` is the canvas, palette and
+inspector; the reference application gets a Graph screen. It is written from the design of
 `egui-app-nodes`, not ported: no `unsafe`, no panic, no I/O, typed wires, a deterministic plan
-and a bounded evaluation. The milestones are N0–N6: N1 in 0.3.3, N2 in 0.3.4, N3–N6 in
-0.3.5–0.3.7.
+and a bounded evaluation. The milestones are N0–N6: N1 in 0.3.3, N2 in 0.3.4, N3–N5 in
+0.3.5 (N5 except save/load), and N6 in 0.3.6–0.3.7.
 
 ---
 
@@ -32,11 +33,11 @@ Measured in this checkout on 2026-12-05:
 
 | Fact | Evidence |
 | --- | --- |
-| `v0.3.4` is the version on `dev`; the 0.3.3 and 0.3.4 tags follow the merge. | `git describe --tags`, `git log` |
-| The gate is green. | `cargo xtask ci` → `ci: ok in 9.0s` (warm) |
-| 589 test results pass, plus 3 doctests, in this checkout. | the gate's `test result:` lines, summed; the README badge is the Linux gate's own count, which includes a different platform-gated set |
+| `v0.3.5` is the version on `dev`; the 0.3.3, 0.3.4 and 0.3.5 tags follow the merges. | `git describe --tags`, `git log` |
+| The gate is green. | `cargo xtask ci` → `ci: ok in 16.7s` (warm) |
+| 689 test results pass with `--workspace`, doctests included, in this checkout. | the gate's `test result:` lines, summed; the README badge is the Linux gate's own count, which includes a different platform-gated set |
 | 12 crates and one reference application. | `crates/`, `apps/` |
-| The largest crates are the vocabulary and the machine: `vn-platform` (6 073 lines), `vn-core` (5 840), `vn-ui` (4 700+ with the chart), `vn-pdf` (4 048). | `Get-ChildItem -Recurse -Filter *.rs` |
+| The largest crates are the vocabulary and the machine: `vn-platform` (6 073 lines), `vn-core` (5 800), `vn-ui` (8 212 with the chart and the canvas), `vn-graph` (3 529). | `Get-ChildItem -Recurse -Filter *.rs` |
 | The pure crates are held to the layering audit; `vn-shell` is the only `eframe` dependency. | `cargo xtask audit` |
 
 The 0.3.x line closed the seams the four ports found and added the two modules the
@@ -64,16 +65,16 @@ The candidates, with the evidence and the consumer count that decide them:
 | `vn-graph` model | in 0.3.3; ids, graph, pins, links, limits, errors, 30 tests | closed |
 | `vn-graph` engine | in 0.3.4; values, params, kinds, plan, evaluation, report, budget, 43 tests | closed |
 | Graph worksheet in the reference application | in 0.3.4; add, wire, edit, evaluate | closed |
-| The versioned file format | not built | N3 |
-| `vn-ui::nodes` canvas | admitted, not built | N3–N4 |
-| Graph screen in the reference application | admitted, not built | N5 |
+| The versioned file format | in 0.3.5; `GraphFile`, schema 1, `to_file`/`into_graph`, 20 tests | closed |
+| `vn-ui::nodes` canvas | in 0.3.5; transform, layout, hit test, paint, culling, gestures, palette, inspector, outline, undo, 72 tests | closed |
+| Graph screen in the reference application | in 0.3.5; the Canvas tab draws, wires, pans, zooms, undoes and evaluates | save/load is the rest of N5 |
 | `vn_ui::chart` | on `dev` in 0.3.3, used by Overview | closed |
 | `vn_shell::geometry` | on `dev` in 0.3.3, used by launch and Settings | closed |
-| `JsonFile::load_bounded(max)` | not built; the graph file needs it | N3 |
+| `JsonFile::load_bounded(max)` | not built; the demo's save/load needs it | N5 |
 | Tray | deferred; one consumer and a desktop session | not in this wave |
 
 The documentation debt this assessment found is closed: the old phase plans are gone,
-`PLAN.md` is at 0.3.4, and the README lists all twelve crates.
+`PLAN.md` is at 0.3.5, and the README lists all twelve crates.
 
 ### 3. Why the node graph, and why now
 
@@ -243,7 +244,8 @@ vn-core  ←  vn-graph  ←  vn-ui
 
 - **`vn-graph`** — the pure crate: identifiers, the graph, typed pins, links and limits are
   in 0.3.3; values, params, kinds, the deterministic plan, the bounded evaluation and the
-  report are in 0.3.4. The versioned file DTO is N3. No egui, no filesystem, no clock, no
+  report are in 0.3.4, and the versioned file DTO is in 0.3.5 — behind a `file` feature that is
+  on by default, with `serde` as its only extra dependency. No egui, no filesystem, no clock, no
   thread, no `panic!`. It depends on `vn-core` for `text` (a label is sanitised with `one_line`
   and cut with `elide`); `serde` is added for the file DTO only, when the DTO lands.
 - **`vn-ui::nodes`** — a module of the kit: the canvas, the transform, hit testing, painting,
@@ -280,11 +282,12 @@ law and another version to keep in step, for a feature one application uses toda
 
 ### 9. The model
 
-**N1 and N2 are delivered.** `crates/vn-graph` implements the ids, the graph, typed pins,
+**N1, N2 and N3 are delivered.** `crates/vn-graph` implements the ids, the graph, typed pins,
 links, limits, errors and 30 tests in 0.3.3; 0.3.4 adds `Value`, `Params`, `NodeSpec`,
-`NodeRegistry`, `Plan`, `Evaluator`, `Report`, `Budget`, `evaluate` and 13 more tests. The
-sketch below is the whole model. The file DTO is N3; a field marked `default` or `params` is
-now real, and `GraphFile` is the part still to come.
+`NodeRegistry`, `Plan`, `Evaluator`, `Report`, `Budget`, `evaluate` and 13 more tests; 0.3.5
+adds the file DTO behind the `file` feature (`GraphFile`, `NodeFile`, `PinFile`, `ParamFile`,
+`LinkFile`, `ValueFile`, `FloatFile`, `FileError`, `to_file`/`into_graph`) and 22 more. The
+sketch below is the whole model; the document shape is §9.2.
 
 ```rust
 // vn-graph
@@ -404,15 +407,25 @@ pub struct GraphFile {
 }
 ```
 
-`Graph::to_file()` and `GraphFile::into_graph(&Limits)` are the intended doors. A schema the
-build does not know is a typed refusal with the version; a later schema adds a migration
-function rather than guessing. Params are a sorted `Vec`, not a map, so two saves of the same
-graph are the same bytes. A non-finite float, a duplicate id, a link into a missing pin and a
-cycle are each a sentence naming the node or the link.
+`Graph::to_file()` and `GraphFile::into_graph(&Limits)` are the intended doors, and 0.3.5
+ships them. A schema the build does not know is a typed refusal with the version; a later
+schema adds a migration function rather than guessing. Params are a sorted `Vec` of
+`{ key, value }` pairs, not a map, so two saves of the same graph are the same bytes. A
+duplicate id, a link into a missing pin and a cycle are each a sentence naming the node or the
+link.
 
-`serde` is an optional feature. The DTO serialises `Value` as a tagged scalar and rebuilds
-`Arc<str>` on load; serde's `rc` feature is not needed, and the wire shape is the contract
-rather than a derive that happens to be stable.
+The shipped shape is slightly smaller than the sketch: `NodeFile` carries `id`, `kind`, `label`,
+`x`, `y`, `collapsed`, `params`, `inputs` and `outputs`; `PinFile` carries `label`, `ty` and an
+optional `default`; `LinkFile` names each end as `{ node, kind, port }`. A `FloatFile` is the
+one addition the sketch did not name: a finite float is a JSON number and a non-finite one is
+`"nan"`, `"inf"` or `"-inf"`, so a value a node produced round-trips instead of becoming
+serde's `null`.
+
+`serde` is an optional `file` feature, on by default; `cargo xtask ci` builds the crate with
+`--no-default-features` so the claim that an application can drop it is compiled rather than
+asserted. The DTO serialises `Value` as a tagged scalar and rebuilds `Arc<str>` on load; serde's
+`rc` feature is not needed, and the wire shape is the contract rather than a derive that happens
+to be stable.
 
 ### 10. Evaluation
 
@@ -548,7 +561,10 @@ per frame.
 - **Text.** A label goes through `vn_core::text::elide`/`one_line`; a value is written into a
   reused buffer by `Value::write_display`. A galley is laid out once per `(text, font,
   colour)` and kept in a bounded cache in `CanvasState` (1 024 entries, cleared on a theme
-  change). A still frame looks the galley up; it does not format or lay out text.
+  change). A still frame looks the galley up; it does not format or lay out text. A collapsed
+  node draws its label and nothing else: a one-line header holding the label and the kind puts
+  two strings in one strip, and they overlap on every node narrow enough for it to matter. On an
+  expanded node the kind is drawn only when the label leaves room for it.
 - **Wires.** A cubic Bézier sampled at a fixed 16 points into a reused buffer; a wire is one
   `Shape::line`. A selected wire is a wider line, not a second geometry.
 - **Pins.** A filled circle for a connected pin, a ring for an unconnected one; the colour
@@ -621,6 +637,35 @@ it preserves ids, so redo is exact.
 - No `Instant` in `vn-graph`; the application measures evaluation with `Instant` and prints
   it.
 
+#### 11.8 What 0.3.5 shipped, and the two places it differs
+
+`vn-ui::nodes` is in the kit: `transform`, `layout` (node size, pin positions, the wire sampler,
+the hit test), `paint`, `state` (the transform, selection, gesture, galley cache), `interact`
+(the gestures and the one entry point), `undo` (the command log), and `panels` (palette,
+inspector, outline). It owns no graph, does no I/O and has 72 tests.
+
+Two deliberate differences from the sketch above:
+
+1. **A node's width is computed from character counts, not `kind.width`.** `NodeSpec` has no
+   width field, and adding one would have been a contract change for a measurement. The
+   property the sketch wanted is kept: the hit test never shapes text.
+2. **A wire's point list is one small `Vec` per visible wire per frame.** egui's `Shape::line`
+   owns its points, so a reused buffer cannot be handed to the painter. The scratch buffer is
+   still reused for the hit test, and the reused part of the paint pass — text — is the
+   expensive one: a still frame lays out no text at all. A short label is looked up by `&str`
+   and allocates nothing; only a label longer than its box is elided, and that allocates for
+   that one label. Nothing in the paint or drag path copies the graph, the selection or the
+   gesture: the drag is updated in place.
+
+Three gestures from §11.4 are not built, and are named here rather than implied: the right-click
+context menu, dragging a kind from the palette onto the canvas (a click already lands the node
+at the centre of the view), and double-click to focus the inspector. The palette, inspector and
+outline make every one of them reachable another way; a later release can add the shortcuts
+without changing the model. Two details differ from the sketch in the same way: the outline
+navigates with `Tab` and `Enter` through egui's own focus rather than a custom `Up`/`Down` list,
+and the inspector shows each **output's** last value because the report holds outputs, not a
+node's resolved inputs.
+
 ### 12. Persistence
 
 The demo owns a `JsonFile<GraphFile>` at `paths.data_file("graph.json")`:
@@ -644,36 +689,48 @@ The demo owns a `JsonFile<GraphFile>` at `paths.data_file("graph.json")`:
 
 #### 13.1 The screen
 
-`Demo::Graph` is a fifth screen:
+`Demo::Canvas` is the sixth screen, and `Demo::Graph` remains the worksheet that edits the same
+session by name:
 
 | Field | Value |
 | --- | --- |
-| slug | `graph` |
-| label | `Graph` |
-| subtitle | "A node graph that runs: typed wires, one evaluation, no hidden work." |
+| slug | `canvas` |
+| label | `Canvas` |
+| subtitle | "The same graph, drawn: pan, zoom, wire, undo, evaluate." |
 | group | `Runtime` |
-| icon | `Icon::Grid` |
-| badge | the number of evaluation errors, or none |
+| icon | `Icon::Network` |
+| badge | none |
 
-The page is a three-column layout: palette (220 px), canvas (the rest), inspector (260 px),
-with a status bar under the canvas (`12 nodes · 14 links · evaluated in 40 µs · 0 errors`).
-At the minimum window the palette collapses to a button and the inspector moves under the
-canvas; `vn-ui-test` draws it at 1 400 × 900 and at the minimum size.
+The delivered page is a three-column layout — palette (224 points), canvas (the rest),
+inspector (252 points) — with a status line under the canvas (`9 nodes · 9 links · 1 selected ·
+evaluated in 23 µs · 0 errors`) and a toolbar above it (Evaluate, Live, Frame all, Undo, Redo,
+Reset). At **1 020 points or narrower** it stacks: the canvas takes the full width and the three
+panels become one chip-selected panel under it, because a canvas squeezed beside two columns
+shows nothing. Widths are in egui points, so a 150 % Windows desktop and a Retina Mac reach the
+same layout at the same window size.
+
+The page is in the application's log as it is used: `vn_core_demo::graph` carries the seed, the
+structural edits and every evaluation with its duration and error count, and
+`vn_core_demo::canvas` carries one line per gesture (`move · 9 nodes · 9 links · 1 selected`).
+A parameter drag logs at debug, so a slider cannot flood the page. The kit itself stays
+log-free: it reports what changed, and the application writes the sentence.
 
 #### 13.2 The seed
 
 A graph that teaches the model in one look:
 
 ```text
-Number 2 ─┐
-          ├─ Add ── Display
-Number 3 ─┘
+Two 2 ─┬─ Add ────────────── Sum
+       │
+Three 3┴─ Compare(lt) ─┐
+Five 5 ─────────────────┴─ Select ── Choice
+Ten 10 ──────────────────┘
 ```
 
-The delivered seed is deliberately small: two producers feeding one consumer and one sink, a
-result a person can check. The richer seed (a fan-out, a comparison that produces a `Bool`, two
-sinks) belongs to the canvas milestone, when the page has room to draw it. The report shows
-`= 5` for the default selection.
+The delivered seed is nine nodes: two producers into a sum, a comparison that produces a `Bool`,
+fan-out from `Three` and `Five`, and two sinks. Every pin type and both wire directions are on
+screen, the arithmetic is checkable by eye (`2 + 3 = 5`, and `3 < 5` selects ten), and each
+output prints its value beside the pin.
 
 #### 13.3 The evaluator and the registry
 
@@ -681,20 +738,26 @@ The demo owns `graph.rs`: `NodeRegistry` with nine specs and an `Evaluator` that
 them. `vn-graph` never learns what addition is. The registry table is Appendix B.
 
 The delivered worksheet has Add, Delete, Reset, two wire pickers, a per-link remove, an
-Evaluate button and a report. A "Live" checkbox, a "Run as job" button and the save/load
-surface are the later milestones: the live split is demonstrated by the pure evaluator and
-the plan, and the job demonstration arrives with the canvas.
+Evaluate button and a report. The Canvas screen adds the Live checkbox, the pointer editing and
+the status line's timing. Save/load and the "run as a job" demonstration are the rest of N5.
 
 #### 13.4 Tests
 
 - `vn-graph` today: ids, every `connect` refusal, cycle with its path, remove/insert round-trip,
   limits, deterministic report, evaluation order, a missing input, an independent branch after
   a failure, budget, a node writing too many outputs, a spec default, `Value` display and
-  sorted parameters — 43 tests.
-- `vn-graph` next: the file round-trip, a hostile file, the 1 000-node bench.
-- `vn-ui::nodes` (N3–N4): hit test, pin positions, transform round-trip, selection rules, a
-  3-node headless paint that finds the labels and the result, a 200-node paint that finds no
-  panic and a plausible mesh count, the outline in the accesskit tree.
+  sorted parameters — 43 tests; plus the document round-trip, the wire shape, an unknown
+  schema, zero and duplicate ids, a missing pin, a wrong type, a cycle, a budget, a long label,
+  one-line labels, a non-finite position, a repeated parameter key, an input default, the
+  non-finite float spelling and a hostile document — 63 in the crate.
+- `vn-graph` next: the 1 000-node bench (N6).
+- `vn-ui::nodes` (delivered, 0.3.5): 72 tests — the transform round-trip and its clamps, node
+  size, pin positions, the hit test for node, pin, wire and background, the wire sampler,
+  graph bounds, selection rules, the marquee, the move/delete/wire commands, the undo log,
+  the parameter merge, the cap, a 3-node headless paint that finds the labels and the
+  parameter value, a still frame that lays out no text again, a culled node, the 200-node
+  paint, the palette's categories and its search, the inspector's fields, and the outline in
+  the accesskit tree.
 - The demo page is checked by the gate (it is an application, not a library); the seed
   evaluates to 5 and the page's controls are exercised by hand until the canvas lands.
 - `cargo xtask ci` is the gate; the benchmark is not a test.
@@ -706,9 +769,9 @@ the plan, and the job demonstration arrives with the canvas.
 | N0 | **Decide** | the exception in §4: `vn-graph` in `crates/`, `vn-ui::nodes` in the kit, the demo as the first consumer | done | — |
 | N1 | **The model** | `vn-graph`: ids, graph, pins, links, limits, errors, tests | delivered in 0.3.3 | 0.3.3 |
 | N2 | **The engine** | values, params, kinds, `Plan`, `Evaluator`, `Report`, budget, the worksheet | delivered in 0.3.4 | 0.3.4 |
-| N3 | **The canvas, read-only** | the versioned file DTO; `vn-ui::nodes`: transform, layout, hit test, paint, culling, theme, the headless paint test | 4–5 days | 0.3.5 |
-| N4 | **The editor** | selection, drag, wires, palette, inspector, outline, undo/redo | 5–6 days | 0.3.5 |
-| N5 | **The demo** | the Graph screen, the seed, the nine kinds, save/load with the bounded load, the job demonstration | 3–4 days | 0.3.6 |
+| N3 | **The canvas, read-only** | the versioned file DTO; `vn-ui::nodes`: transform, layout, hit test, paint, culling, theme, the headless paint test | delivered in 0.3.5 | 0.3.5 |
+| N4 | **The editor** | selection, drag, wires, palette, inspector, outline, undo/redo | delivered in 0.3.5 | 0.3.5 |
+| N5 | **The demo** | the Canvas screen, the seed, the nine kinds, Live evaluation — delivered in 0.3.5; save/load with the bounded load and the job demonstration remain | 3–4 days | 0.3.5 / 0.3.6 |
 | N6 | **The proof** | the 1 000-node bench, the dirty pass, accessibility, docs, the screenshot, the gate | 3–4 days | 0.3.7 |
 
 The dependencies are N0 → N1 → N2 → N3 → N4 → N5 → N6, except that N5's page shell can start

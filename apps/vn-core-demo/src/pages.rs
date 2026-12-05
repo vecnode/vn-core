@@ -1,4 +1,4 @@
-//! The four pages, drawn with the shared vocabulary.
+//! The pages, drawn with the shared vocabulary.
 //!
 //! A page draws and returns what it wants done. It never writes a file, starts a process
 //! or touches the machine — that is the shell's job, and it is what makes a page testable
@@ -88,6 +88,7 @@ pub fn show(ui: &mut Ui, screen: Demo, state: &mut State<'_>) -> Vec<Action> {
     match screen {
         Demo::Overview => overview(ui, state),
         Demo::Graph => graph(ui, state),
+        Demo::Canvas => crate::canvas_page::show(ui, state.graph),
         Demo::Tasks => tasks(ui, state),
         Demo::Log => log(ui, state),
         Demo::Settings => settings(ui, state),
@@ -207,7 +208,8 @@ fn graph(ui: &mut Ui, state: &mut State<'_>) -> Vec<Action> {
         Some(
             "The graph below is real: typed pins, one wire per input, a topological plan and \
              a bounded evaluation. Add a kind, choose an output and an input, wire them, then \
-             evaluate. The canvas editor is the next layer; this page is the model's controls.",
+             evaluate. The Canvas tab draws this same graph with the pointer; this page is the \
+             model's controls, where every wire can be chosen by name.",
         ),
     );
 
@@ -628,6 +630,20 @@ fn settings(ui: &mut Ui, state: &mut State<'_>) -> Vec<Action> {
         if let Some(note) = &state.paths.fallback_note {
             ui.add_space(4.0);
             widgets::footnote(ui, note);
+        }
+        if state.paths.read_only {
+            // A toast disappears; this is where a person looks when they wonder why the
+            // window does not remember its size.
+            ui.add_space(6.0);
+            widgets::notes(
+                ui,
+                widgets::Tone::Warn,
+                &[
+                    "This folder refused a write, so settings and window geometry are not saved. \
+                   Everything else works, and changes last until the window closes."
+                        .to_owned(),
+                ],
+            );
         }
     });
 

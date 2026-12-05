@@ -4,10 +4,13 @@
 //! owns what `math.add` means. The page below it is a worksheet for the model — add a node,
 //! wire two pins, edit a parameter, evaluate and read the report.
 
+use std::time::{Duration, Instant};
+
 use vn_graph::{
     Budget, DefaultValue, Env, EvalError, Evaluator, Graph, Layout2d, Node, NodeId, NodeRegistry, NodeSpec,
     ParamSpec, PinId, PinSpec, PinType, Plan, Report, Value, ValueSink, evaluate,
 };
+use vn_ui::nodes::CanvasState;
 
 const NO_PINS: &[PinSpec] = &[];
 const NO_PARAMS: &[ParamSpec] = &[];
@@ -96,6 +99,18 @@ const SPECS: &[NodeSpec] = &[
     NUMBER, TEXT, ADD, SUBTRACT, MULTIPLY, DIVIDE, COMPARE, SELECT, DISPLAY,
 ];
 
+/// Which side panel the canvas page shows under the canvas when the window is narrow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CanvasPanel {
+    /// The kinds a node can be created from.
+    Palette,
+    /// The selected node's fields.
+    #[default]
+    Inspector,
+    /// Every node as a focusable row.
+    Outline,
+}
+
 /// The demo's node kinds and the last evaluation.
 pub struct GraphSession {
     /// The model.
@@ -112,6 +127,16 @@ pub struct GraphSession {
     pub report: Option<Report>,
     /// A sentence about the last refused edit.
     pub notice: Option<String>,
+    /// The canvas view: transform, selection, gesture and the undo log.
+    pub canvas: CanvasState,
+    /// Whether an edit evaluates immediately.
+    pub live: bool,
+    /// How long the last evaluation took, measured by the application.
+    pub last_eval: Option<Duration>,
+    /// Whether the canvas has been framed into the viewport once.
+    pub framed: bool,
+    /// Which panel the narrow layout shows.
+    pub panel: CanvasPanel,
 }
 
 impl GraphSession {
@@ -126,6 +151,11 @@ impl GraphSession {
             to: None,
             report: None,
             notice: None,
+            canvas: CanvasState::new(),
+            live: true,
+            last_eval: None,
+            framed: false,
+            panel: CanvasPanel::default(),
         };
         if session.seed().is_none() {
             session.notice = Some("the seed graph could not be built".to_owned());
@@ -133,23 +163,85 @@ impl GraphSession {
         session
     }
 
+    /// The graph a person meets first: two producers into a sum, a comparison that turns
+    /// numbers into a `Bool`, a fan-out from two nodes, and two sinks.
+    ///
+    /// Every pin type is on screen, every wire direction is visible, and the arithmetic is
+    /// small enough to check by eye: 2 + 3 = 5, and 3 < 5 selects ten.
     fn seed(&mut self) -> Option<()> {
         let two = self.graph.add_spec(&NUMBER, Layout2d::new(40.0, 40.0)).ok()?;
-        let three = self.graph.add_spec(&NUMBER, Layout2d::new(40.0, 180.0)).ok()?;
-        let add = self.graph.add_spec(&ADD, Layout2d::new(280.0, 110.0)).ok()?;
-        let display = self.graph.add_spec(&DISPLAY, Layout2d::new(520.0, 110.0)).ok()?;
-        self.graph.set_param(two, "value", Value::Float(2.0)).ok()?;
-        self.graph.set_param(three, "value", Value::Float(3.0)).ok()?;
-        let a = self.graph.node(add)?.inputs().first()?.id;
-        let b = self.graph.node(add)?.inputs().get(1)?.id;
-        let shown = self.graph.node(display)?.inputs().first()?.id;
-        let two_out = self.graph.node(two)?.outputs().first()?.id;
-        let three_out = self.graph.node(three)?.outputs().first()?.id;
-        let add_out = self.graph.node(add)?.outputs().first()?.id;
-        self.graph.connect(two_out, a).ok()?;
-        self.graph.connect(three_out, b).ok()?;
-        self.graph.connect(add_out, shown).ok()?;
+        let three = self.graph.add_spec(&NUMBER, Layout2d::new(40.0, 170.0)).ok()?;
+        let five = self.graph.add_spec(&NUMBER, Layout2d::new(40.0, 300.0)).ok()?;
+        let ten = self.graph.add_spec(&NUMBER, Layout2d::new(40.0, 430.0)).ok()?;
+        let add = self.graph.add_spec(&ADD, Layout2d::new(280.0, 70.0)).ok()?;
+        let compare = self.graph.add_spec(&COMPARE, Layout2d::new(280.0, 300.0)).ok()?;
+        let select = self.graph.add_spec(&SELECT, Layout2d::new(540.0, 280.0)).ok()?;
+        let sum = self.graph.add_spec(&DISPLAY, Layout2d::new(800.0, 70.0)).ok()?;
+        let choice = self.graph.add_spec(&DISPLAY, Layout2d::new(800.0, 300.0)).ok()?;
+        for (id, label, value) in [
+            (two, "Two", 2.0),
+            (three, "Three", 3.0),
+            (five, "Five", 5.0),
+            (ten, "Ten", 10.0),
+        ] {
+            self.graph.set_label(id, label).ok()?;
+            self.graph.set_param(id, "value", Value::Float(value)).ok()?;
+        }
+        for (id, label) in [
+            (add, "Add"),
+            (compare, "Compare"),
+            (select, "Select"),
+            (sum, "Sum"),
+            (choice, "Choice"),
+        ] {
+            self.graph.set_label(id, label).ok()?;
+        }
+        let two_out = output_pin(&self.graph, two)?;
+        let three_out = output_pin(&self.graph, three)?;
+        let five_out = output_pin(&self.graph, five)?;
+        let ten_out = output_pin(&self.graph, ten)?;
+        self.graph
+            .connect(two_out, input_pin(&self.graph, add, 0)?)
+            .ok()?;
+        self.graph
+            .connect(three_out, input_pin(&self.graph, add, 1)?)
+            .ok()?;
+        // `Three` and `Five` fan out: one output feeds two inputs.
+        self.graph
+            .connect(three_out, input_pin(&self.graph, compare, 0)?)
+            .ok()?;
+        self.graph
+            .connect(five_out, input_pin(&self.graph, compare, 1)?)
+            .ok()?;
+        self.graph
+            .connect(five_out, input_pin(&self.graph, select, 2)?)
+            .ok()?;
+        self.graph
+            .connect(output_pin(&self.graph, add)?, input_pin(&self.graph, sum, 0)?)
+            .ok()?;
+        self.graph
+            .connect(
+                output_pin(&self.graph, compare)?,
+                input_pin(&self.graph, select, 0)?,
+            )
+            .ok()?;
+        self.graph
+            .connect(ten_out, input_pin(&self.graph, select, 1)?)
+            .ok()?;
+        self.graph
+            .connect(
+                output_pin(&self.graph, select)?,
+                input_pin(&self.graph, choice, 0)?,
+            )
+            .ok()?;
         self.selected = Some(add);
+        self.canvas.select_only(add);
+        log::info!(
+            target: "vn_core_demo::graph",
+            "seeded {} nodes and {} links",
+            self.graph.node_count(),
+            self.graph.link_count()
+        );
         Some(())
     }
 
@@ -168,8 +260,10 @@ impl GraphSession {
         {
             Ok(id) => {
                 self.selected = Some(id);
+                self.canvas.select_only(id);
                 self.report = None;
                 self.notice = None;
+                log::info!(target: "vn_core_demo::graph", "added {} as node {}", spec.kind, id.get());
             }
             Err(error) => self.notice = Some(error.to_string()),
         }
@@ -181,10 +275,16 @@ impl GraphSession {
             return;
         };
         match self.graph.remove_node(id) {
-            Ok(_) => {
+            Ok(removed) => {
                 self.selected = None;
                 self.report = None;
                 self.notice = None;
+                log::info!(
+                    target: "vn_core_demo::graph",
+                    "removed node {} and {} links",
+                    id.get(),
+                    removed.links.len()
+                );
             }
             Err(error) => self.notice = Some(error.to_string()),
         }
@@ -198,8 +298,13 @@ impl GraphSession {
         self.to = None;
         self.report = None;
         self.notice = None;
+        self.canvas = CanvasState::new();
+        self.last_eval = None;
+        self.framed = false;
         if self.seed().is_none() {
             self.notice = Some("the seed graph could not be built".to_owned());
+        } else {
+            log::info!(target: "vn_core_demo::graph", "reset: seeded again");
         }
     }
 
@@ -210,11 +315,12 @@ impl GraphSession {
             return;
         };
         match self.graph.connect(from, to) {
-            Ok(_) => {
+            Ok(link) => {
                 self.from = None;
                 self.to = None;
                 self.report = None;
                 self.notice = None;
+                log::info!(target: "vn_core_demo::graph", "connected link {}", link.get());
             }
             Err(error) => self.notice = Some(error.to_string()),
         }
@@ -227,11 +333,17 @@ impl GraphSession {
         } else {
             self.report = None;
             self.notice = None;
+            log::info!(target: "vn_core_demo::graph", "disconnected link {}", link.get());
         }
     }
 
     /// Evaluate the graph in plan order and keep the report.
+    ///
+    /// The clock is the application's, not the crate's: `vn-graph` is passed a time and never
+    /// reads one, so the measurement lives here and the duration is what the canvas screen's
+    /// status line prints.
     pub fn evaluate(&mut self) {
+        let start = Instant::now();
         let plan = match Plan::build(&self.graph) {
             Ok(plan) => plan,
             Err(error) => {
@@ -248,8 +360,17 @@ impl GraphSession {
             Budget::default(),
         ) {
             Ok(report) => {
+                let elapsed = start.elapsed();
                 self.notice = None;
+                log::info!(
+                    target: "vn_core_demo::graph",
+                    "evaluated {} nodes in {} µs, {} errors",
+                    report.visited,
+                    elapsed.as_micros(),
+                    report.errors.len()
+                );
                 self.report = Some(report);
+                self.last_eval = Some(elapsed);
             }
             Err(error) => self.notice = Some(error.to_string()),
         }
@@ -259,6 +380,8 @@ impl GraphSession {
     pub fn set_label(&mut self, id: NodeId, label: &str) {
         if let Err(error) = self.graph.set_label(id, label) {
             self.notice = Some(error.to_string());
+        } else {
+            log::debug!(target: "vn_core_demo::graph", "node {} renamed", id.get());
         }
     }
 
@@ -267,9 +390,41 @@ impl GraphSession {
         if let Err(error) = self.graph.set_param(id, key, value) {
             self.notice = Some(error.to_string());
         } else {
+            // Debug, not info: a drag reports a new value on every frame it moves.
+            log::debug!(target: "vn_core_demo::graph", "node {} parameter {key} set", id.get());
             self.report = None;
         }
     }
+
+    /// The revisions a page compares around one of its own frames.
+    ///
+    /// A page edits the graph from three places — the canvas, the inspector and the palette —
+    /// and this is how it notices all three without the canvas having to report each one.
+    #[must_use]
+    pub fn revisions(&self) -> (u64, u64) {
+        (self.graph.topology_revision(), self.graph.payload_revision())
+    }
+
+    /// Evaluate if an edit happened since `before` and the page is live.
+    ///
+    /// Returns whether it evaluated, so a page can print what it did.
+    pub fn evaluate_if_live(&mut self, before: (u64, u64)) -> bool {
+        if self.revisions() == before || !self.live {
+            return false;
+        }
+        self.evaluate();
+        true
+    }
+}
+
+/// The first output pin of a node.
+fn output_pin(graph: &Graph, node: NodeId) -> Option<PinId> {
+    graph.node(node)?.outputs().first().map(|pin| pin.id)
+}
+
+/// The input pin at `port` of a node.
+fn input_pin(graph: &Graph, node: NodeId, port: usize) -> Option<PinId> {
+    graph.node(node)?.inputs().get(port).map(|pin| pin.id)
 }
 
 impl Default for GraphSession {

@@ -27,11 +27,11 @@ It is two things:
 | **`vn-platform`** | The only crate that touches the machine: folders, atomic JSON files, the single-instance lock, the process runner, the URL/path opener, hashing, a bounded folder walk, a zip unpack, autostart, PATH detection, a polling watch, a git client, elevation and battery probes, and logging — one writer thread, per-module directives, rotation, a panic hook and `tail`. | `vn-core` |
 | **`vn-net`** | The opt-in network half: a bounded HTTP `GET`/`POST`, a verified download and the install pipeline built on it, a TTL response cache, GitHub releases as data, a typed local Ollama client, and connectivity facts. Applications that promise "no socket" never depend on it. | `vn-platform` |
 | **`vn-docker`** | Docker as data: validated container and image identifiers, one argv per allowed operation (`ps`, `inspect`, `logs`, `stats`, `start`, `stop`, `restart`, `rm`, `rmi`), and total parsers for the CLI's JSON. No `run`, `exec`, `prune` or shell. | `serde_json` |
-| **`vn-graph`** | The headless dataflow model and its engine: nodes, typed pins, links, kinds, values, parameters, a deterministic plan, a bounded evaluation and a report. One wire per input, fan-out from an output, cycles refused with their path, every budget and id exhaustion a typed error. No UI, no I/O, no clock. | `vn-core` |
+| **`vn-graph`** | The headless dataflow model and its engine: nodes, typed pins, links, kinds, values, parameters, a deterministic plan, a bounded evaluation and a report — plus a versioned document (`GraphFile`, schema 1) behind an optional `file` feature. One wire per input, fan-out from an output, cycles refused with their path, every budget and id exhaustion a typed error. No UI, no I/O, no clock. | `vn-core`, `serde` (optional) |
 | **`vn-pdf`** | A bounded PDF **text** reader: the object graph, object streams and xref streams, the page tree, bounded FlateDecode, `/ToUnicode` and the WinAnsi/MacRoman/Standard encodings with `/Differences`, positioned runs and rows. No renderer. One dependency (`miniz_oxide`), no I/O, no `unsafe`. | `miniz_oxide` |
 | **`vn-signature`** | Body signatures as data: the hex vocabulary under a `Limits`, a match under a `Budget`, and `.ndb` lines that report their bad lines instead of disabling the library. No I/O, no `unsafe`. | `vn-core` |
 | **`vn-binary`** | The shape of an executable from its header: format, sections, writable-and-executable count, imports, entropy and appended bytes, with an import hash for a family. | `object` |
-| **`vn-ui`** | The egui kit: a 30-token palette with two modes, the widget vocabulary, painter-drawn icons, embedded Inter and JetBrains Mono, the modal surface, the suite crystal, and line, bar and sparkline charts. | `egui` |
+| **`vn-ui`** | The egui kit: a 30-token palette with two modes, the widget vocabulary, painter-drawn icons, embedded Inter and JetBrains Mono, the modal surface, the suite crystal, line, bar and sparkline charts, and the node canvas (`nodes`): pan and zoom, typed pins, wires, palette, inspector, outline and undo. | `egui`, `vn-graph` |
 | **`vn-ui-test`** | A headless egui harness: draw a page without a window and assert what text was painted where. | `egui` |
 | **`vn-shell`** | The eframe shell: launch sequence, top bar, rail, page header, notice, keyboard map, preferences, job board, and the window geometry that survives a restart. Generic over the application's screens and actions. | `vn-ui`, `eframe` |
 | **`vn-sys`** | One snapshot of the machine: OS, architecture, hostname, cores, memory, uptime — read once, not once per field. | `vn-core` |
@@ -87,10 +87,10 @@ Depend on an exact tag, never a branch:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.4", package = "vn-core" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.4", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.4", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.4", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.5", package = "vn-core" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.5", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.5", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.5", package = "vn-shell" }
 ```
 
 ## Running it

@@ -512,6 +512,9 @@ fn ci() -> ExitCode {
     if lint() != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
+    if without_file() != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
     if test() != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
@@ -531,6 +534,27 @@ fn lint() -> ExitCode {
         &[
             "clippy",
             "--workspace",
+            "--all-targets",
+            "--profile",
+            "ci",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )
+}
+
+/// The `file` feature is optional, and the claim is that an application can drop it — and
+/// `serde` with it. A claim nothing compiles is a wish, so the gate builds the crate with
+/// its default features turned off.
+fn without_file() -> ExitCode {
+    step(
+        "vn-graph without file",
+        &[
+            "clippy",
+            "-p",
+            "vn-graph",
+            "--no-default-features",
             "--all-targets",
             "--profile",
             "ci",

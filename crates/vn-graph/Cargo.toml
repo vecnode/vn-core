@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-description = "The vn-* suite's headless dataflow graph: typed pins, links, kinds, plan and bounded evaluation"
+description = "The vn-* suite's headless dataflow graph: typed pins, links, kinds, plan, bounded evaluation and a versioned file format"
 keywords.workspace = true
 categories.workspace = true
 publish = false
@@ -13,5 +13,15 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# The document format. On by default so the gate compiles and tests it; an application that
+# only wants the model can turn it off and lose the `serde` dependency with it.
+default = ["file"]
+file = ["dep:serde"]
+
 [dependencies]
 vn-core = { workspace = true }
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
