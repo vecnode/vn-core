@@ -91,41 +91,46 @@ pub(crate) enum Drag {
 /// The galleys already laid out, and the buffers a paint pass reuses.
 ///
 /// The point of the cache is [`Scratch::layouts`]: a second paint of an unchanged graph must
-/// not grow it. A label is laid out once per `(text, size, colour)` and looked up after that;
-/// the lookup allocates the key's string, which is bounded by the label cap, but it does not
-/// shape text, which is the expensive half.
+/// not grow it. A label is laid out once per `(text, size, colour)` and looked up after that.
+/// The lookup borrows the label and allocates nothing — the text is the inner map's key, so a
+/// `&str` finds it directly — which is what keeps a still frame free of per-label allocation.
 #[derive(Default)]
 pub struct Scratch {
     /// One buffer for a value's display form, reused for every value in a frame.
     pub(crate) text: String,
-    cache: BTreeMap<TextKey, Arc<Galley>>,
+    cache: BTreeMap<TextStyle, BTreeMap<String, Arc<Galley>>>,
+    entries: usize,
     layouts: usize,
 }
 
 impl Scratch {
     /// The galley for `text` in `font` and `colour`, laid out only the first time.
     pub fn galley(&mut self, context: &Context, text: &str, font: &FontId, colour: Color32) -> Arc<Galley> {
-        let key = TextKey {
-            text: text.to_owned(),
+        let style = TextStyle {
             size: font.size.to_bits(),
             colour: u32::from_be_bytes(colour.to_array()),
         };
-        if let Some(galley) = self.cache.get(&key) {
+        if let Some(galley) = self.cache.get(&style).and_then(|galleys| galleys.get(text)) {
             return Arc::clone(galley);
         }
-        let galley = context.fonts_mut(|fonts| fonts.layout_no_wrap(key.text.clone(), font.clone(), colour));
+        let galley = context.fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), font.clone(), colour));
         self.layouts += 1;
-        if self.cache.len() >= TEXT_CACHE {
+        if self.entries >= TEXT_CACHE {
             self.cache.clear();
+            self.entries = 0;
         }
-        self.cache.insert(key, Arc::clone(&galley));
+        self.cache
+            .entry(style)
+            .or_default()
+            .insert(text.to_owned(), Arc::clone(&galley));
+        self.entries += 1;
         galley
     }
 
     /// How many galleys the cache holds.
     #[must_use]
     pub fn cached(&self) -> usize {
-        self.cache.len()
+        self.entries
     }
 
     /// How many galleys have been laid out since the canvas was built.
@@ -140,6 +145,7 @@ impl Scratch {
     /// Forget every galley, as a theme change does.
     pub fn clear(&mut self) {
         self.cache.clear();
+        self.entries = 0;
         self.layouts = 0;
     }
 }
@@ -148,16 +154,15 @@ impl std::fmt::Debug for Scratch {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("Scratch")
-            .field("cached", &self.cache.len())
+            .field("cached", &self.entries)
             .field("layouts", &self.layouts)
             .finish()
     }
 }
 
-/// One galley's identity: its text, its size and its colour.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct TextKey {
-    text: String,
+/// The part of a galley's identity that is not its text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct TextStyle {
     size: u32,
     colour: u32,
 }

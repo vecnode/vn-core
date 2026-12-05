@@ -48,9 +48,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use vn_core::text::one_line;
 
 use crate::error::GraphError;
+use crate::eval::Plan;
 use crate::ids::{LinkId, NodeId, PinId, PinKind};
 use crate::limits::Limits;
-use crate::model::{Graph, Layout2d, Link, Node};
+use crate::model::{Graph, Layout2d, Node};
 use crate::pin::{Pin, PinType};
 use crate::value::{Params, Value};
 
@@ -614,13 +615,30 @@ impl GraphFile {
             }
             let from = link.from.to_pin()?;
             let to = link.to.to_pin()?;
+            // The cycle rule is checked once, below: a path search per wire is quadratic in a
+            // document, and a document is exactly where the wire count is large.
             graph
-                .insert_link(Link { id, from, to })
+                .push_link_unchecked(id, from, to)
                 .map_err(|error| FileError::Graph {
                     at: FilePart::Link,
                     id: link.id,
                     error,
                 })?;
+        }
+        if let Err(GraphError::Cycle { nodes }) = Plan::build(&graph) {
+            // Name the wire that closes the cycle: the last one whose two ends are both on it.
+            let on_cycle: BTreeSet<NodeId> = nodes.iter().copied().collect();
+            let id = graph
+                .links()
+                .iter()
+                .rev()
+                .find(|link| on_cycle.contains(&link.from.node()) && on_cycle.contains(&link.to.node()))
+                .map_or(0, |link| link.id.get());
+            return Err(FileError::Graph {
+                at: FilePart::Link,
+                id,
+                error: GraphError::Cycle { nodes },
+            });
         }
         Ok(graph)
     }
@@ -651,6 +669,14 @@ impl NodeFile {
             return Err(FileError::Limit {
                 what: FileLimit::Pins,
                 max: limits.pins_per_node,
+            });
+        }
+        // A port index is a `u16`; a caller that raised `pins_per_node` past 65 535 would
+        // otherwise have the 65 536th pin truncate onto port 0 and quietly replace it.
+        if self.inputs.len() > usize::from(u16::MAX) || self.outputs.len() > usize::from(u16::MAX) {
+            return Err(FileError::Limit {
+                what: FileLimit::Pins,
+                max: usize::from(u16::MAX),
             });
         }
         let inputs = self.pins(id, PinKind::Input, &self.inputs, limits)?;
@@ -723,6 +749,7 @@ mod tests {
     use vn_core::text::one_line;
 
     use super::*;
+    use crate::model::Link;
 
     fn limits() -> Limits {
         Limits::default()
@@ -1081,6 +1108,54 @@ mod tests {
         });
         let error = file.into_graph(&limits()).expect_err("refused");
         assert!(error.to_string().contains("already has a wire"), "{error}");
+    }
+
+    #[test]
+    fn a_port_index_past_u16_is_refused() {
+        // A raised `pins_per_node` must not let the 65 536th pin truncate onto port 0.
+        let mut file = seed().to_file();
+        file.nodes[0].inputs = (0..70_000)
+            .map(|index| PinFile {
+                label: format!("p{index}"),
+                ty: PinTypeFile::Float,
+                default: None,
+            })
+            .collect();
+        let generous = Limits {
+            pins_per_node: 100_000,
+            ..Limits::default()
+        };
+        assert_eq!(
+            file.into_graph(&generous).expect_err("refused"),
+            FileError::Limit {
+                what: FileLimit::Pins,
+                max: usize::from(u16::MAX)
+            }
+        );
+    }
+
+    #[test]
+    fn a_refused_link_in_an_insert_leaves_the_graph_as_it_was() {
+        // `insert_existing` is the door an undo uses; a bad link must not leave a node behind.
+        let mut graph = Graph::new();
+        let other = graph
+            .add_node("k", "K", Layout2d::default(), &[PinType::Float], &[])
+            .expect("other");
+        let node = graph
+            .add_node("k", "K2", Layout2d::default(), &[], &[PinType::Text])
+            .expect("node");
+        let removed = graph.remove_node(node).expect("remove");
+        let source = PinId::new(node, PinKind::Output, 0);
+        let target = PinId::new(other, PinKind::Input, 0);
+        let bad = Link {
+            id: LinkId::new(1).expect("id"),
+            from: source,
+            to: target,
+        };
+        let error = graph.insert_existing(removed.node, &[bad]).expect_err("refused");
+        assert!(matches!(error, GraphError::TypeMismatch { .. }));
+        assert_eq!(graph.node_count(), 1, "the node did not stay behind");
+        assert_eq!(graph.link_count(), 0);
     }
 
     #[test]

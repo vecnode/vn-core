@@ -238,6 +238,9 @@ impl History {
 
     /// Undo the newest command, returning whether there was one.
     ///
+    /// A command whose inverse is refused stays on the stack: the alternative is an undo that
+    /// silently loses the edit it could not revert, so the next attempt would skip it.
+    ///
     /// # Errors
     ///
     /// The [`GraphError`] the inverse edit returns.
@@ -245,12 +248,18 @@ impl History {
         let Some(command) = self.done.pop() else {
             return Ok(false);
         };
-        command.revert(graph)?;
+        if let Err(error) = command.revert(graph) {
+            self.done.push(command);
+            return Err(error);
+        }
         self.undone.push(command);
         Ok(true)
     }
 
     /// Redo the most recently undone command, returning whether there was one.
+    ///
+    /// A command whose edit is refused stays on the redo stack, for the same reason an undo
+    /// does.
     ///
     /// # Errors
     ///
@@ -259,7 +268,10 @@ impl History {
         let Some(command) = self.undone.pop() else {
             return Ok(false);
         };
-        command.apply(graph)?;
+        if let Err(error) = command.apply(graph) {
+            self.undone.push(command);
+            return Err(error);
+        }
         self.done.push(command);
         Ok(true)
     }
@@ -469,6 +481,20 @@ mod tests {
         assert_eq!(graph.link_count(), 1);
         assert_eq!(graph.links()[0].from, from);
         assert_eq!(graph.links()[0].to, to);
+    }
+
+    #[test]
+    fn a_refused_undo_keeps_its_command_on_the_stack() {
+        // The node was removed outside the log, so the inverse of "added" cannot run. Losing
+        // the command would silently drop the edit; it stays, and the caller is told.
+        let (mut graph, id) = graph_with_node();
+        let mut history = History::default();
+        history.record(Command::Added(graph.node(id).expect("node").clone()));
+        graph.remove_node(id).expect("remove");
+        let error = history.undo(&mut graph).expect_err("refused");
+        assert!(matches!(error, GraphError::UnknownNode(_)));
+        assert!(history.can_undo(), "the command is still there to retry");
+        assert!(!history.can_redo());
     }
 
     #[test]

@@ -480,8 +480,9 @@ impl Graph {
     ///
     /// This is the door an undo needs: [`Graph::remove_node`] hands back the node and its
     /// links, and this puts them back with the same ids, so a redo is exact rather than
-    /// "an equivalent graph". The whole insert is atomic — a refused link leaves the graph
-    /// as it was.
+    /// "an equivalent graph". The insert is atomic — a refused link takes the node and the
+    /// links already made with it out again — and it does not copy the graph to get there,
+    /// so a document of four thousand nodes is loaded in one pass rather than four thousand.
     ///
     /// # Errors
     ///
@@ -501,19 +502,37 @@ impl Graph {
         if !node.layout.is_finite() {
             return Err(GraphError::InvalidLayout);
         }
-        if node.inputs.len() > self.limits.pins_per_node || node.outputs.len() > self.limits.pins_per_node {
+        // A port index is a `u16`, so a caller that raised `pins_per_node` past 65 535 would
+        // otherwise have its 65 536th pin truncate onto port 0.
+        if node.inputs.len() > self.limits.pins_per_node
+            || node.outputs.len() > self.limits.pins_per_node
+            || node.inputs.len() > usize::from(u16::MAX)
+            || node.outputs.len() > usize::from(u16::MAX)
+        {
             return Err(GraphError::Limit {
                 what: LimitKind::Pins,
-                max: self.limits.pins_per_node,
+                max: self.limits.pins_per_node.min(usize::from(u16::MAX)),
             });
         }
-        let mut staged = self.clone();
-        staged.push_node(node);
+        let id = node.id;
+        self.push_node(node);
         for link in links {
-            staged.push_link(Some(link.id), link.from, link.to)?;
+            if let Err(error) = self.push_link(Some(link.id), link.from, link.to) {
+                self.rollback_node(id);
+                return Err(error);
+            }
         }
-        *self = staged;
         Ok(())
+    }
+
+    /// Undo a node insert that has already happened, and every link that came with it.
+    fn rollback_node(&mut self, id: NodeId) {
+        self.links
+            .retain(|link| link.from.node() != id && link.to.node() != id);
+        self.rebuild_indexes();
+        self.nodes.pop();
+        self.by_id.remove(&id);
+        self.bump_topology();
     }
 
     fn push_node(&mut self, node: Node) {
@@ -525,6 +544,34 @@ impl Graph {
     }
 
     fn push_link(&mut self, id: Option<LinkId>, from: PinId, to: PinId) -> Result<LinkId, GraphError> {
+        self.push_link_with(id, from, to, true)
+    }
+
+    /// Insert a link without the per-wire cycle search.
+    ///
+    /// A document is checked as a whole, once, after every wire is in: searching for a path
+    /// from the target back to the source on every one of sixteen thousand wires is a load
+    /// that takes seconds. The caller owes the graph a cycle check; [`crate::Plan::build`]
+    /// is the one `file` uses.
+    // The only caller is the loader, and the loader is the `file` feature: without it there is
+    // no document to load, so the function is genuinely unused rather than dead.
+    #[cfg_attr(not(feature = "file"), allow(dead_code))]
+    pub(crate) fn push_link_unchecked(
+        &mut self,
+        id: LinkId,
+        from: PinId,
+        to: PinId,
+    ) -> Result<(), GraphError> {
+        self.push_link_with(Some(id), from, to, false).map(|_| ())
+    }
+
+    fn push_link_with(
+        &mut self,
+        id: Option<LinkId>,
+        from: PinId,
+        to: PinId,
+        check_cycle: bool,
+    ) -> Result<LinkId, GraphError> {
         if from == to {
             return Err(GraphError::SelfLoop);
         }
@@ -554,14 +601,16 @@ impl Graph {
             }
             return Err(GraphError::InputOccupied(to));
         }
-        if from.node() == to.node() {
-            return Err(GraphError::Cycle {
-                nodes: vec![from.node(), to.node()],
-            });
-        }
-        if let Some(mut path) = self.path_between(to.node(), from.node()) {
-            path.insert(0, from.node());
-            return Err(GraphError::Cycle { nodes: path });
+        if check_cycle {
+            if from.node() == to.node() {
+                return Err(GraphError::Cycle {
+                    nodes: vec![from.node(), to.node()],
+                });
+            }
+            if let Some(mut path) = self.path_between(to.node(), from.node()) {
+                path.insert(0, from.node());
+                return Err(GraphError::Cycle { nodes: path });
+            }
         }
         let id = match id {
             Some(id) => {

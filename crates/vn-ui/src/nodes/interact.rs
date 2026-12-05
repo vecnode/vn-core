@@ -88,7 +88,7 @@ pub fn show_with_report(
     }
     zoom(ui, &response, state, hover);
     begin(ui, graph, state, style, &response, &mut change);
-    drag(ui, graph, state, style, &response, hover, rect, &mut change);
+    drag(ui, graph, state, style, hover, rect, &mut change);
     release(ui, graph, state, style, &response, rect, &mut change);
     click(ui, graph, state, style, &response, &mut change);
     keys(ui, graph, state, style, &response, rect, &mut change);
@@ -221,47 +221,64 @@ fn drag(
     graph: &mut Graph,
     state: &mut CanvasState,
     style: &CanvasStyle,
-    response: &Response,
     hover: Option<Pos2>,
     rect: Rect,
     change: &mut GraphChange,
 ) {
-    let Some(current) = state.drag.clone() else {
+    if state.drag.is_none() {
         return;
-    };
+    }
     let cursor = ui
         .input(|input| input.pointer.interact_pos())
         .or(hover)
         .unwrap_or(rect.center());
-    match current {
+    // The transform and the metrics are `Copy`, so taking them first leaves the drag borrow
+    // disjoint: the gesture is updated in place instead of cloned once per frame.
+    let transform = state.transform;
+    let metrics = style.metrics;
+    let Some(gesture) = state.drag.as_mut() else {
+        return;
+    };
+    match gesture {
         Drag::Nodes { nodes, grab, moved } => {
-            let now = state.transform.to_graph(cursor);
-            let (dx, dy) = (now.x - grab.x, now.y - grab.y);
-            for (id, start) in &nodes {
-                let at = Layout2d::new(
-                    style.metrics.snapped(start.x + dx),
-                    style.metrics.snapped(start.y + dy),
-                );
-                if graph.set_layout(*id, at).is_ok() {
-                    change.payload = true;
-                }
+            let now = transform.to_graph(cursor);
+            if move_nodes(graph, nodes, *grab, now, &metrics) {
+                change.payload = true;
+                *moved = true;
             }
-            state.drag = Some(Drag::Nodes {
-                nodes,
-                grab,
-                moved: moved || response.dragged(),
-            });
         }
-        Drag::Marquee { origin, .. } => {
-            state.drag = Some(Drag::Marquee {
-                origin,
-                current: cursor,
-            });
+        Drag::Marquee { current, .. } => *current = cursor,
+        Drag::Wire { cursor: at, .. } => *at = cursor,
+    }
+}
+
+/// Move every dragged node by the pointer's displacement, snapped, and report whether any
+/// position changed.
+///
+/// `nodes` holds each node's position when the drag began; the new position is that start plus
+/// the pointer's travel, not the previous frame's position, so a drag cannot accumulate
+/// rounding. A node that disappeared mid-drag is simply skipped.
+fn move_nodes(
+    graph: &mut Graph,
+    nodes: &[(NodeId, Layout2d)],
+    grab: Pos2,
+    now: Pos2,
+    metrics: &Metrics,
+) -> bool {
+    let (dx, dy) = (now.x - grab.x, now.y - grab.y);
+    let mut changed = false;
+    for (id, start) in nodes {
+        let at = Layout2d::new(metrics.snapped(start.x + dx), metrics.snapped(start.y + dy));
+        // A sub-step movement lands on the position the node already has; writing it anyway
+        // would bump the payload revision every frame and make a live page re-evaluate.
+        if graph.node(*id).is_some_and(|node| node.layout() == at) {
+            continue;
         }
-        Drag::Wire { from, .. } => {
-            state.drag = Some(Drag::Wire { from, cursor });
+        if graph.set_layout(*id, at).is_ok() {
+            changed = true;
         }
     }
+    changed
 }
 
 fn release(
@@ -718,6 +735,44 @@ mod tests {
         graph.remove_node(id).expect("remove");
         prune_selection(&graph, &mut state);
         assert!(state.selection.is_empty());
+    }
+
+    #[test]
+    fn a_drag_snaps_every_node_to_the_same_grid() {
+        let mut graph = graph();
+        let a = graph.nodes()[0].id();
+        let b = graph.nodes()[1].id();
+        let starts = vec![
+            (a, graph.node(a).expect("a").layout()),
+            (b, graph.node(b).expect("b").layout()),
+        ];
+        let moved = move_nodes(
+            &mut graph,
+            &starts,
+            Pos2::ZERO,
+            Pos2::new(19.0, 9.0),
+            &Metrics::SUITE,
+        );
+        assert!(moved);
+        for (id, start) in &starts {
+            let now = graph.node(*id).expect("node").layout();
+            assert_eq!(now.x % 8.0, 0.0, "on the grid: {now:?}");
+            assert_eq!(now.y % 8.0, 0.0, "on the grid: {now:?}");
+            assert!(
+                (now.x - (start.x + 19.0)).abs() <= 4.0 && (now.y - (start.y + 9.0)).abs() <= 4.0,
+                "within half a step of the pointer: {now:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_drag_that_moves_nowhere_reports_no_change() {
+        let mut graph = graph();
+        let a = graph.nodes()[0].id();
+        let start = graph.node(a).expect("a").layout();
+        let moved = move_nodes(&mut graph, &[(a, start)], Pos2::ZERO, Pos2::ZERO, &Metrics::SUITE);
+        assert!(!moved);
+        assert_eq!(graph.node(a).expect("a").layout(), start);
     }
 
     #[test]

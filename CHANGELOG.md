@@ -45,8 +45,30 @@ page.
 - The dependency law gains `vn-graph ← vn-ui::nodes`; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
   [`docs/UI.md`](docs/UI.md) and [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) name the canvas and
   the document, and the plan records the two places the shipped canvas differs from the sketch.
-- 63 tests in `vn-graph` (20 of them the document), 106 in `vn-ui` (65 of them the canvas);
-  675 test results pass with `--workspace` in this checkout.
+- 65 tests in `vn-graph` (22 of them the document), 109 in `vn-ui` (68 of them the canvas);
+  683 test results pass with `--workspace` in this checkout.
+
+### Fixed
+
+- **The reference application opens when its window lock cannot be taken.** `main` treated
+  every `InstanceGuard` failure as "another copy is already running", so a lock file the session
+  cannot create — a redirected profile, a folder policy, a sandboxed session — ended the process
+  with exit code 0, no window, no message and no log line. A lock that is *held* still wakes the
+  running copy and leaves; a lock that cannot be *taken* now logs the error, opens the window
+  anyway, and carries a warning notice saying a second copy may open. The data folder's fallback
+  note and a failed `Paths::ensure` are logged too, instead of being dropped.
+- **The document loads in one pass.** `Graph::insert_existing` copied the whole graph for every
+  node, which is quadratic in the number of nodes; it now inserts, rolls a refused link back,
+  and hands the graph back unchanged. A document's cycles are checked once with `Plan::build`
+  instead of a path search per wire, and a port index past `u16::MAX` is refused rather than
+  truncated onto port 0.
+- **The canvas allocates less per frame.** The dragged gesture is updated in place instead of
+  cloned every frame; the galley cache looks a label up by `&str` rather than building a key
+  `String`; a drag that lands on the position a node already has no longer bumps the payload
+  revision (which made a live page re-evaluate); and `History` keeps a command whose inverse is
+  refused, instead of losing the edit it could not revert.
+- `docs/PLAN-NODES.md` records the three gestures the canvas does not build (a right-click menu,
+  a palette drag, a double-click to focus) rather than leaving the table implying they exist.
 
 ### Upgrading
 
