@@ -92,6 +92,19 @@ impl DemoApp {
         log::info!(target: target, "{line}");
     }
 
+    /// Replace the startup notice, for a launch problem `new` could not know about.
+    ///
+    /// The launch sequence builds the application after the window lock, so a lock failure
+    /// has to reach the window this way: the alternative is a process that exits with
+    /// nothing on screen and nothing in the log a person would find.
+    #[must_use]
+    pub fn notice(mut self, notice: Option<Notice>) -> Self {
+        if let Some(notice) = notice {
+            self.notice = Some(notice);
+        }
+        self
+    }
+
     fn record(&mut self, event: JobEvent) {
         match event {
             JobEvent::Started(row) => {

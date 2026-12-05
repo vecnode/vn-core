@@ -18,7 +18,8 @@ mod graph;
 mod pages;
 mod screens;
 
-use vn_platform::instance::{self, InstanceGuard};
+use vn_core::notice::Notice;
+use vn_platform::instance::{self, InstanceGuard, LockError};
 use vn_platform::paths::Paths;
 use vn_shell::geometry::{GeometryPrefs, WindowGeometry};
 use vn_shell::launch;
@@ -48,19 +49,38 @@ fn main() -> eframe::Result<()> {
     //    been replaced by one that can, and the note says so.
     let paths = Paths::for_app("vn-core-demo", "VN_CORE")
         .unwrap_or_else(|_| Paths::under("vn-core-demo", std::env::temp_dir().join("vn-core-demo")));
-    let _ = paths.ensure();
+    let ensured = paths.ensure();
 
     // 2. The log, before anything that could fail. A release window keeps warnings and
     //    errors; a development build also keeps the framework's own info lines.
     let level = if cfg!(debug_assertions) { "info" } else { "warn" };
     let log = vn_platform::log::init("vn-core-demo", &paths.log_dir, level).ok();
+    if let Err(error) = ensured {
+        log::error!("the data folder could not be created: {error}");
+    }
+    if let Some(note) = &paths.fallback_note {
+        log::warn!("{note}");
+    }
 
-    // 3. One window per data folder. A second launch wakes the first and leaves.
-    let Some(guard) = InstanceGuard::acquire(&paths.data_dir).ok() else {
-        let _ = instance::request_wake(&paths.data_dir);
-        return Ok(());
+    // 3. One window per data folder. A lock that cannot be *taken* is not the same fact as
+    //    a lock that is *held*: the first must still open a window. Treating both as "another
+    //    copy is running" is how a folder permission problem, a redirected profile or a
+    //    sandbox became an application that exits with no window, no message and no log line.
+    let mut lock_note = None;
+    let guard = match InstanceGuard::acquire(&paths.data_dir) {
+        Ok(guard) => Some(guard),
+        Err(LockError::Held) => {
+            let _ = instance::request_wake(&paths.data_dir);
+            return Ok(());
+        }
+        Err(LockError::Io(error)) => {
+            log::error!("the window lock could not be taken: {error}");
+            lock_note = Some(Notice::warn(format!(
+                "The window lock could not be taken ({error}); a second copy may open."
+            )));
+            None
+        }
     };
-    let guard = Some(guard);
 
     // 4. The preferences, and the brand installed before the first frame.
     let prefs = Prefs::load(paths.data_file("window.json"));
@@ -76,15 +96,10 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |context| {
             launch::install(&context.egui_ctx, &meta, prefs.value().dark);
-            Ok(Box::new(app::DemoApp::new(
-                meta,
-                prefs,
-                geometry,
-                paths,
-                log,
-                guard,
-                context.egui_ctx.clone(),
-            )))
+            Ok(Box::new(
+                app::DemoApp::new(meta, prefs, geometry, paths, log, guard, context.egui_ctx.clone())
+                    .notice(lock_note),
+            ))
         }),
     )
 }
