@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="510 tests" src="https://img.shields.io/badge/tests-510-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="522 tests" src="https://img.shields.io/badge/tests-522-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -30,7 +30,7 @@ It is two things:
 | **`vn-pdf`** | A bounded PDF **text** reader: the object graph, object streams and xref streams, the page tree, bounded FlateDecode, `/ToUnicode` and the WinAnsi/MacRoman/Standard encodings with `/Differences`, positioned runs and rows. No renderer. One dependency (`miniz_oxide`), no I/O, no `unsafe`. | `miniz_oxide` |
 | **`vn-signature`** | Body signatures as data: the hex vocabulary under a `Limits`, a match under a `Budget`, and `.ndb` lines that report their bad lines instead of disabling the library. No I/O, no `unsafe`. | `vn-core` |
 | **`vn-binary`** | The shape of an executable from its header: format, sections, writable-and-executable count, imports, entropy and appended bytes, with an import hash for a family. | `object` |
-| **`vn-ui`** | The egui kit: a 30-token palette with two modes, the widget vocabulary, painter-drawn icons, embedded Inter and JetBrains Mono, the modal surface, the suite crystal. | `egui` |
+| **`vn-ui`** | The egui kit: a 30-token palette with two modes, the widget vocabulary, painter-drawn icons, embedded Inter and JetBrains Mono, the modal surface, the suite crystal, and line, bar and sparkline charts. | `egui` |
 | **`vn-ui-test`** | A headless egui harness: draw a page without a window and assert what text was painted where. | `egui` |
 | **`vn-shell`** | The eframe shell: launch sequence, top bar, rail, page header, notice, keyboard map, preferences, job board. Generic over the application's screens and actions. | `vn-ui`, `eframe` |
 | **`vn-sys`** | One snapshot of the machine: OS, architecture, hostname, cores, memory, uptime — read once, not once per field. | `vn-core` |
@@ -85,10 +85,10 @@ Depend on an exact tag, never a branch:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.2", package = "vn-core" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.2", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.2", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.2", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.3", package = "vn-core" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.3", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.3", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.3", package = "vn-shell" }
 ```
 
 ## Running it

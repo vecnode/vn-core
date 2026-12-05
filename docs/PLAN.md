@@ -641,14 +641,13 @@ and a bounded evaluation), a `vn-ui::nodes` canvas, and a Graph screen in the re
 application. It begins with a one-day consumer check, because the reference application is
 not a downstream application and the two-consumer rule still decides whether a crate ships.
 
-**Candidates after that**, in the order I would argue them, none committed until a phase owns
-it:
+**Charts shipped in 0.3.3.** `vn_ui::chart` is the line, bar and sparkline the three
+applications were drawing by hand. The remaining candidates, in the order I would argue
+them, none committed until a phase owns it:
 
-1. **`vn_ui::chart`** — finance, ranger and personal draw charts by hand; the palette and type
-   scale already exist. It has three consumers and a fraction of the node graph's work.
-2. **Window geometry** — `WindowPrefs` holds the screen and the palette, not the window's
+1. **Window geometry** — `WindowPrefs` holds the screen and the palette, not the window's
    position or size. It is a two-day change in `vn-shell`, and every application benefits.
-3. **The tray** — still the one open item from wave one. Still a session problem rather than
+2. **The tray** — still the one open item from wave one. Still a session problem rather than
    a module, and still needs a real desktop to verify.
 
 ---

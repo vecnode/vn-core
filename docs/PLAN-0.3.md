@@ -1,6 +1,7 @@
 # Plan 0.3 — close the seams, then prove the claims
 
-Status: **executed through C2; 0.3.1 and 0.3.2 are released. C3 is pending its spike.**
+Status: **executed through C2; 0.3.1 and 0.3.2 are released. 0.3.3 adds `vn_ui::chart`;
+C3 is pending its spike.**
 
 The four ports answered the question "is the core enough to build on?" — yes. They also left
 a precise list of what the core does not do well. This plan is that list, ordered, with a
@@ -105,3 +106,12 @@ The node graph and its editor are the next wave: [`PLAN-NODES.md`](PLAN-NODES.md
 new pure crate (`vn-graph`), a module of the kit (`vn-ui::nodes`) and a Graph screen in the
 reference application, and it begins with a one-day check that a second downstream
 application needs it. C3 remains the update spike and a decision, independent of it.
+
+## 9. The 0.3.x additions
+
+One additive module landed on the same line, not in C3:
+
+- **0.3.3 — `vn_ui::chart`**: `LineChart`, `BarChart`, `Sparkline` and `ChartStyle`, bounded
+  and drawn from the theme's palette. The reference application's Overview uses all three.
+
+It is an addition an application opts into; the next pin bump names it in the changelog.

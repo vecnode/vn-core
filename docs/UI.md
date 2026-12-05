@@ -138,6 +138,24 @@ line and the telemetry line — so a window that speaks another language supplie
 strings instead of forking the shell. `Chrome::with_labels` installs them; `Chrome::new`
 uses `Labels::ENGLISH`.
 
+## Charts
+
+`vn_ui::chart` draws the three charts a page usually needs, from borrowed data and the
+palette:
+
+| Builder | What it draws |
+| --- | --- |
+| `LineChart::new(&series)` | one or more `Series` of `Point`s, a grid, an axis, an optional fill, a fixed or computed range |
+| `BarChart::new(&values)` | one bar per category, an optional label per bar, a baseline that crosses zero |
+| `Sparkline::new(&values)` | a line with no axes, for a KPI or a table cell |
+| `sparkline(ui, &values)` | the one-line form of the sparkline |
+
+A `Series` is `label`, `points` and an optional colour; `ChartStyle::from_theme` supplies the
+palette's line, fill, grid and text colours. The builders are values: build one for the
+frame, call `show(ui)`, and read `ChartResponse` for the range and the number drawn. The
+module owns no cache, reads no clock and opens no file; a non-finite point is skipped and a
+long series is sampled to a fixed cap rather than allowed to grow the frame.
+
 ## The shell
 
 The chrome is `vn-shell`, not a style guide: the top bar, the rail (grouped, with badges

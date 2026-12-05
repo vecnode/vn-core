@@ -2,6 +2,33 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.3 — the chart release
+
+The kit grows the one visual primitive three applications were drawing by hand: a chart.
+The data is borrowed, the arithmetic is one projection, and the colours are the palette's
+own, so a chart cannot drift from the card it sits on.
+
+### Added
+
+- **`vn_ui::chart`** — `LineChart` over one or more `Series` of `Point`s, `BarChart` with
+  optional category labels, and `Sparkline`, plus `ChartStyle` resolved from the theme.
+  A line chart may fill its area, fix its range or draw without axes. The response reports
+  the range and the number of points or bars actually drawn.
+- **Bounded by construction.** A line draws at most 4 096 points and a bar chart at most 512
+  bars, sampling a longer series evenly; a non-finite point is skipped; a flat series is
+  padded rather than divided by zero. The module owns no state, reads no clock and opens no
+  file.
+- **The reference application's Overview** draws a line chart, a bar chart and a sparkline
+  from one deterministic series, so the module has a live consumer.
+
+### Changed
+
+- The `vn-ui` crate docs and [`docs/UI.md`](docs/UI.md) name the chart vocabulary.
+
+### Upgrading
+
+None. `vn_ui::chart` is a new module and no existing item changed.
+
 ## 0.3.2 — the proof release
 
 The core's claims are now checks. Nothing in the public API changed; this release is about

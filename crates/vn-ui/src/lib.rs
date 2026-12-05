@@ -7,14 +7,15 @@
 //!
 //! What a downstream application supplies is a [`theme::Brand`]: a name, a tagline, an
 //! accent family, a mark and a geometry. Everything else — the 30-token palette, the type
-//! scale, the widget vocabulary, the icon set, the fonts, the modal surface — is here and
-//! identical across the suite.
+//! scale, the widget vocabulary, the icon set, the fonts, the modal surface, the charts —
+//! is here and identical across the suite.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod brand;
+pub mod chart;
 pub mod fonts;
 pub mod icons;
 pub mod labels;

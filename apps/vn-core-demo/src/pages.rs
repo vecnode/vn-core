@@ -11,9 +11,37 @@ use vn_platform::paths::Paths;
 use vn_shell::jobs::Jobs;
 use vn_shell::logs::Logs;
 use vn_shell::meta::AppMeta;
+use vn_ui::chart;
 use vn_ui::{theme, widgets};
 
 use crate::screens::Demo;
+
+/// One deterministic series, so the chart looks the same on every launch.
+const CHART_POINTS: [chart::Point; 12] = [
+    chart::Point::new(0.0, 3.0),
+    chart::Point::new(1.0, 5.0),
+    chart::Point::new(2.0, 4.0),
+    chart::Point::new(3.0, 7.0),
+    chart::Point::new(4.0, 6.0),
+    chart::Point::new(5.0, 9.0),
+    chart::Point::new(6.0, 8.0),
+    chart::Point::new(7.0, 11.0),
+    chart::Point::new(8.0, 10.0),
+    chart::Point::new(9.0, 12.0),
+    chart::Point::new(10.0, 9.0),
+    chart::Point::new(11.0, 14.0),
+];
+
+/// The bars of the second card, one per weekday.
+const CHART_BARS: [f64; 7] = [4.0, 7.0, 3.0, 8.0, 6.0, 9.0, 5.0];
+
+/// The labels of [`CHART_BARS`].
+const CHART_DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/// The sparkline under the two cards.
+const CHART_SPARK: [f64; 16] = [
+    2.0, 3.0, 3.0, 5.0, 4.0, 6.0, 5.0, 7.0, 6.0, 8.0, 7.0, 9.0, 8.0, 10.0, 9.0, 11.0,
+];
 
 /// What a page wants the application to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,7 +106,38 @@ fn overview(ui: &mut Ui, state: &mut State<'_>) -> Vec<Action> {
         kpi(ui, state.meta.version, "version");
     });
     ui.add_space(8.0);
+    widgets::section(
+        ui,
+        "Shared charts",
+        Some("one projection, the palette's own colours"),
+        Some(
+            "A line, a bar series and a sparkline are the same borrowed data and the same \
+             arithmetic. The kit owns the axes; the page owns the numbers.",
+        ),
+    );
+    ui.columns(2, |columns| {
+        widgets::card(&mut columns[0], |ui| {
+            let series = [chart::Series::new("Finished", &CHART_POINTS)];
+            chart::LineChart::new(&series)
+                .title("Jobs finished")
+                .height(170.0)
+                .fill(true)
+                .show(ui);
+        });
+        widgets::card(&mut columns[1], |ui| {
+            chart::BarChart::new(&CHART_BARS)
+                .labels(&CHART_DAYS)
+                .title("Per weekday")
+                .height(170.0)
+                .show(ui);
+        });
+    });
+    widgets::card(ui, |ui| {
+        chart::Sparkline::new(&CHART_SPARK).height(30.0).show(ui);
+        widgets::caption(ui, "The same series at a third of the height, with no axes.");
+    });
 
+    ui.add_space(8.0);
     widgets::card(ui, |ui| {
         ui.label(
             egui::RichText::new("The suite's promise")

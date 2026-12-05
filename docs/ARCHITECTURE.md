@@ -206,6 +206,7 @@ every bulk operation — those are the application's policy, not a primitive.
 | --- | --- |
 | `theme` | `Brand` (name, tagline, accent, mark, geometry), `Accent` presets, a 30-token `Palette` built from the brand, and `Theme` — palette, `TypeScale` (16 named roles), `Spacing`, `Radii` and `Geometry` in one `Copy` value. `install`/`apply`/`apply_theme` install it; `theme`/`palette`/`is_dark` read it; `refresh_window_theme` tells the native title bar. |
 | `widgets` | The vocabulary: cards, sections, KPIs, pills, badges, chips, buttons (four kinds, optional icons, icon buttons and toggles), fields, a search field, separators, empty states, the table and its cells. `Tone` is `vn_core::notice::Tone`. Takes `&str`, never a domain type. |
+| `chart` | `LineChart` over borrowed `Series` of `Point`s, `BarChart` with optional labels, and `Sparkline`; `ChartStyle` from the theme. Bounded points/bars, non-finite values skipped, no state and no I/O. |
 | `labels` | The chrome's words as a `Copy` value (`Labels::ENGLISH`), so a window in another language supplies its own. |
 | `icons` | 39 painter-drawn line icons on a 16-unit grid. No SVG, no glyph font. |
 | `fonts` | Inter (regular and semibold) and JetBrains Mono, embedded; egui's own families remain as fallback. |

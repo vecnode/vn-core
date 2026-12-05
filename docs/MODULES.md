@@ -70,6 +70,7 @@ interface is clear and at least two applications need it; not yet built), **down
 | App chrome | four copies of `app.rs` | `Chrome`, `Screen`, `View`, `launch`, `Prefs` | `vn-shell` |
 | Background jobs UI | `vnp` worker/job board, `vnr` scan channels | `jobs::Jobs` | `vn-shell` |
 | Headless UI tests | four hand-rolled harnesses | `draw`, `step`, `Drawn` | `vn-ui-test` |
+| Charts | finance, ranger and personal draw by hand | `chart`: `LineChart`, `BarChart`, `Sparkline`, `ChartStyle`; borrowed data, bounded, theme colours | `vn-ui` |
 
 ## Proposed (a plan, the second consumer to be named)
 
@@ -92,7 +93,6 @@ The candidates below have their consumers today; none is committed until a phase
 
 | Area | Why it is not here yet | Shape it should take |
 | --- | --- | --- |
-| **Charts** | `PLAN-0.3.md` §4: finance, ranger and personal draw charts by hand. The palette, type scale and table are already here. | `vn_ui::chart`: line, bar and sparkline over borrowed samples, with the palette's colours and a bounded paint path. |
 | **Tray** | `tray-icon` + `ksni` is a platform matrix, and vn-ranger is the only application with a working one today. It needs a real desktop session to verify. | `vn-platform::tray` behind a `tray` feature: one menu model, one event queue, `poll()`; vn-personal's stub becomes the second consumer. |
 
 ## Downstream, and staying there

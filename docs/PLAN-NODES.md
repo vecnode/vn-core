@@ -45,7 +45,7 @@ The candidates, with the evidence and the consumer count that decide them:
 | Candidate | Evidence | Consumers | Effort | Verdict |
 | --- | --- | --- | --- | --- |
 | **Node graph and editor** | the request; the kit has no canvas; `egui-app-nodes` is a working design reference | none confirmed; the demo is the canary, and `vn-personal`/`vn-ranger` are the N0 check | 4–6 weeks | **This wave**, gated on N0 |
-| **`vn_ui::chart`** | `PLAN-0.3.md` §4: finance, ranger and personal draw charts by hand; the palette and type scale already exist; no dependency needed | three | 1–2 weeks | **The next small module**; the strongest unrequested candidate |
+| **`vn_ui::chart`** | `PLAN-0.3.md` §4: finance, ranger and personal draw charts by hand; the palette and type scale already exist; no dependency needed | three | 1–2 weeks | **Shipped in 0.3.3** |
 | **Window geometry** | `WindowPrefs` holds only `screen` and `dark`; `launch::native_options` always uses the brand's start size; `PLAN-0.3.md` finding #10 | all four | 1–2 days | **A 0.4.0 drive-by**, not a crate |
 | **`vn_platform::tray`** | ranger is the only application with one; `tray-icon` + `ksni` is a platform matrix that needs a real desktop session | one | 1–2 weeks | **Defer**; the consumer rule still says no |
 | **`vn_net::update`** | launcher; personal's `LauncherUpdate` is unverified | one | 3–5 days | **Spike, no module** |
