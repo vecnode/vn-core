@@ -6,7 +6,7 @@
 //!
 //! The crate deliberately contains **no network client**: an application that promises
 //! "no socket" must be able to depend on the foundation without a transport crate
-//! appearing in its lockfile. [`vn_net`] is the separate, opt-in half.
+//! appearing in its lockfile. `vn_net` is the separate, opt-in half.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

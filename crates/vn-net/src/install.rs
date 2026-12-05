@@ -1,6 +1,6 @@
 //! The install path: download an archive, verify it, unpack it, and leave nothing behind.
 //!
-//! The three primitives exist separately — [`crate::download`] fetches and checks a file,
+//! The three primitives exist separately — [`crate::download::download`] fetches and checks a file,
 //! [`vn_platform::archive`] refuses a hostile archive — and every application that installs
 //! something would otherwise glue them together with the same three mistakes: unpacking the
 //! archive into the destination before checking it, forgetting to remove the downloaded

@@ -17,34 +17,22 @@ use crate::icons::{self, Icon};
 use crate::theme::{self, Palette, TextRole, palette};
 
 /// What a status colour means.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tone {
-    /// Good news.
-    Ok,
-    /// Something to look at.
-    Warn,
-    /// Something is wrong.
-    Danger,
-    /// Unremarkable, in the neutral grey.
-    Slate,
-    /// Not applicable, in the faintest grey.
-    Na,
-    /// A link, a selection, a primary action.
-    Accent,
-}
+///
+/// The vocabulary is [`vn_core::notice`]'s: a notice and a pill describe the same six
+/// meanings, so the kit re-exports the one enum instead of defining a second. This module
+/// decides only how each one is drawn.
+pub use vn_core::notice::Tone;
 
-impl Tone {
-    /// The foreground, background and border this tone uses.
-    #[must_use]
-    pub fn colours(self, palette: &Palette) -> (Color32, Color32, Color32) {
-        match self {
-            Self::Ok => (palette.ok, palette.ok_bg, palette.ok_border),
-            Self::Warn => (palette.warn, palette.warn_bg, palette.warn_border),
-            Self::Danger => (palette.danger, palette.danger_bg, palette.danger_border),
-            Self::Slate => (palette.slate, palette.slate_bg, palette.slate_border),
-            Self::Na => (palette.text_4, Color32::TRANSPARENT, palette.border_2),
-            Self::Accent => (palette.accent, palette.accent_bg, palette.accent_border),
-        }
+/// The foreground, background and border a tone uses.
+#[must_use]
+pub fn colours(tone: Tone, palette: &Palette) -> (Color32, Color32, Color32) {
+    match tone {
+        Tone::Ok => (palette.ok, palette.ok_bg, palette.ok_border),
+        Tone::Warn => (palette.warn, palette.warn_bg, palette.warn_border),
+        Tone::Danger => (palette.danger, palette.danger_bg, palette.danger_border),
+        Tone::Slate => (palette.slate, palette.slate_bg, palette.slate_border),
+        Tone::Na => (palette.text_4, Color32::TRANSPARENT, palette.border_2),
+        Tone::Accent => (palette.accent, palette.accent_bg, palette.accent_border),
     }
 }
 
@@ -66,7 +54,7 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 /// A card with a coloured edge on the left, for something that needs attention.
 pub fn accented_card<R>(ui: &mut Ui, tone: Tone, add: impl FnOnce(&mut Ui) -> R) -> R {
     let palette = palette(ui.ctx());
-    let (foreground, background, _) = tone.colours(&palette);
+    let (foreground, background, _) = colours(tone, &palette);
     let response = egui::Frame::new()
         .fill(background)
         .stroke(Stroke::new(1.0, foreground.gamma_multiply(0.35)))
@@ -193,7 +181,7 @@ pub fn footnote(ui: &mut Ui, text: &str) {
 /// A status pill: a bordered label with a leading mark.
 pub fn pill(ui: &mut Ui, text: &str, tone: Tone) {
     let palette = palette(ui.ctx());
-    let (foreground, background, border) = tone.colours(&palette);
+    let (foreground, background, border) = colours(tone, &palette);
     let fill = if background == Color32::TRANSPARENT {
         palette.surface
     } else {
@@ -227,7 +215,7 @@ pub fn pill(ui: &mut Ui, text: &str, tone: Tone) {
 /// A metadata badge: smaller than a pill, uppercase, and quieter.
 pub fn badge(ui: &mut Ui, text: &str, tone: Tone) {
     let palette = palette(ui.ctx());
-    let (foreground, background, border) = tone.colours(&palette);
+    let (foreground, background, border) = colours(tone, &palette);
     let fill = if background == Color32::TRANSPARENT {
         palette.surface_2
     } else {
@@ -258,7 +246,7 @@ pub fn badge(ui: &mut Ui, text: &str, tone: Tone) {
 /// A severity tag: the leading element of an alert row.
 pub fn severity(ui: &mut Ui, text: &str, tone: Tone) {
     let palette = palette(ui.ctx());
-    let (foreground, background, border) = tone.colours(&palette);
+    let (foreground, background, border) = colours(tone, &palette);
     egui::Frame::new()
         .fill(background)
         .stroke(Stroke::new(1.0, border))
@@ -327,7 +315,7 @@ fn marker(ui: &mut Ui, tone: Tone, colour: Color32) {
 /// A counter in the rail: a small rounded number, coloured by how urgent it is.
 pub fn count(ui: &mut Ui, text: &str, tone: Tone) {
     let palette = palette(ui.ctx());
-    let (foreground, _, _) = tone.colours(&palette);
+    let (foreground, _, _) = colours(tone, &palette);
     egui::Frame::new()
         .fill(palette.surface_3)
         .corner_radius(egui::CornerRadius::same(10))
@@ -717,7 +705,7 @@ pub fn defs(ui: &mut Ui, rows: &[Def<'_>]) {
 /// width, which is the layout that wraps.
 pub fn notes(ui: &mut Ui, tone: Tone, lines: &[String]) {
     let palette = palette(ui.ctx());
-    let (foreground, _, _) = tone.colours(&palette);
+    let (foreground, _, _) = colours(tone, &palette);
     for line in lines {
         ui.horizontal_top(|ui| {
             // The mark's square, then the air after it: the paragraph gets what is left.
@@ -879,6 +867,162 @@ pub fn primary_button_enabled(ui: &mut Ui, text: &str, enabled: bool) -> egui::R
     .inner
 }
 
+/// How prominent a button is.
+///
+/// The suite drew four kinds in three places before this existed: a primary action, the
+/// ordinary one, a low-emphasis one, and the one that destroys something. They are the same
+/// four in every application, so they are one enum and one drawing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonKind {
+    /// The one thing to do on a surface.
+    Primary,
+    /// Everything else.
+    Secondary,
+    /// A low-emphasis action.
+    Ghost,
+    /// Something destructive.
+    Danger,
+}
+
+/// A button with a kind and an optional icon.
+///
+/// The launcher, finance and ranger each grew this function separately; the kit now draws
+/// it once, with the palette's own hover step and the suite's label face.
+pub fn button_with(
+    ui: &mut Ui,
+    kind: ButtonKind,
+    icon: Option<Icon>,
+    text: &str,
+    enabled: bool,
+) -> egui::Response {
+    button_with_width(ui, kind, icon, text, enabled, None)
+}
+
+/// The same button, stretched across the width available.
+pub fn button_with_full(
+    ui: &mut Ui,
+    kind: ButtonKind,
+    icon: Option<Icon>,
+    text: &str,
+    enabled: bool,
+) -> egui::Response {
+    let width = ui.available_width();
+    button_with_width(ui, kind, icon, text, enabled, Some(width))
+}
+
+/// The one implementation behind [`button_with`] and [`button_with_full`].
+fn button_with_width(
+    ui: &mut Ui,
+    kind: ButtonKind,
+    icon: Option<Icon>,
+    text: &str,
+    enabled: bool,
+    width_override: Option<f32>,
+) -> egui::Response {
+    let theme = theme::theme(ui.ctx());
+    let palette = theme.palette;
+    let (base, hover, pressed, foreground, stroke) = match kind {
+        ButtonKind::Primary => (
+            palette.accent,
+            palette.accent_2,
+            palette.accent_2,
+            palette.accent_fg,
+            Stroke::NONE,
+        ),
+        ButtonKind::Secondary => (
+            palette.surface_2,
+            palette.surface_3,
+            palette.surface_3,
+            palette.text,
+            Stroke::new(1.0, palette.border),
+        ),
+        ButtonKind::Ghost => (
+            Color32::TRANSPARENT,
+            palette.surface_3,
+            palette.surface_3,
+            palette.text_2,
+            Stroke::NONE,
+        ),
+        ButtonKind::Danger => (
+            palette.surface_2,
+            Palette::tint(palette.danger, 46),
+            Palette::tint(palette.danger, 74),
+            palette.danger,
+            Stroke::new(1.0, Palette::tint(palette.danger, 90)),
+        ),
+    };
+
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), theme.strong(TextRole::Label), foreground);
+
+    let icon_size = 15.0;
+    let gap = if icon.is_some() { theme.spacing.sm } else { 0.0 };
+    let width = galley.size().x + if icon.is_some() { icon_size + gap } else { 0.0 } + theme.spacing.md * 2.0;
+    let size = egui::vec2(width_override.unwrap_or(width.max(64.0)), 32.0);
+
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+
+    if ui.is_rect_visible(rect) {
+        let hovered = enabled && response.hovered();
+        let fill = if !enabled {
+            base.gamma_multiply(0.5)
+        } else if response.is_pointer_button_down_on() {
+            pressed
+        } else if hovered {
+            hover
+        } else {
+            base
+        };
+        // The pointer has to change something a person can see without hunting for it: a
+        // secondary button's hairline becomes a boundary, a ghost button's label brightens.
+        let stroke = match (kind, hovered) {
+            (ButtonKind::Secondary, true) => Stroke::new(1.0, palette.border_2),
+            (ButtonKind::Primary, true) => Stroke::new(1.0, palette.accent_2),
+            (ButtonKind::Danger, true) => Stroke::new(1.0, Palette::tint(palette.danger, 140)),
+            _ => stroke,
+        };
+        let foreground = if !enabled {
+            palette.text_3
+        } else if hovered && kind == ButtonKind::Ghost {
+            palette.text
+        } else {
+            foreground
+        };
+
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            theme.radii.corner_medium(),
+            fill,
+            stroke,
+            egui::StrokeKind::Inside,
+        );
+
+        let mut left = rect.left() + theme.spacing.md;
+        if let Some(icon) = icon {
+            let icon_rect = egui::Rect::from_min_size(
+                egui::pos2(left, rect.center().y - icon_size / 2.0),
+                egui::vec2(icon_size, icon_size),
+            );
+            icons::draw(painter, icon_rect, foreground, icon);
+            left += icon_size + gap;
+        }
+        painter.galley(
+            egui::pos2(left, rect.center().y - galley.size().y / 2.0),
+            galley,
+            foreground,
+        );
+    }
+
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
+}
+
 /// Put the button colours in this `Ui`'s widget visuals for the next add.
 ///
 /// A `Button::fill` wins over every state, so a button with an explicit fill is the same
@@ -1020,7 +1164,7 @@ pub fn separator(ui: &mut Ui) {
 /// A label with an icon before it, on one line.
 pub fn icon_label(ui: &mut Ui, icon: Icon, text: &str, tone: Tone) {
     let theme = theme::theme(ui.ctx());
-    let (foreground, _, _) = tone.colours(&theme.palette);
+    let (foreground, _, _) = colours(tone, &theme.palette);
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
         icons::draw(ui.painter(), rect, foreground, icon);
@@ -1439,7 +1583,7 @@ mod tests {
             Tone::Na,
             Tone::Accent,
         ] {
-            let (foreground, background, border) = tone.colours(&light);
+            let (foreground, background, border) = colours(tone, &light);
             assert_ne!(foreground, Color32::TRANSPARENT, "{tone:?} must have a colour");
             assert_ne!(border, Color32::TRANSPARENT, "{tone:?} must have a border");
             // `Na` is the one tone whose fill is the surface behind it.
@@ -1481,5 +1625,42 @@ mod tests {
             "the widgets painted {} shapes",
             output.shapes.len()
         );
+    }
+
+    #[test]
+    fn the_four_button_kinds_draw_in_both_palettes() {
+        // The kinds are the launcher's four, drawn once. A kind that paints nothing is a
+        // control a person cannot see, which is why every one is drawn here, enabled and
+        // disabled, in both modes.
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(980.0, 740.0));
+        for dark in [true, false] {
+            theme::apply(&ctx, dark);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    for kind in [
+                        ButtonKind::Primary,
+                        ButtonKind::Secondary,
+                        ButtonKind::Ghost,
+                        ButtonKind::Danger,
+                    ] {
+                        let _ = button_with(ui, kind, Some(Icon::Check), "Action", true);
+                        let _ = button_with(ui, kind, None, "Disabled", false);
+                    }
+                    let _ = button_with_full(ui, ButtonKind::Primary, Some(Icon::Plus), "Full", true);
+                },
+            );
+            output.textures_delta.clear();
+            assert!(
+                output.shapes.len() >= 8,
+                "the buttons painted {} shapes",
+                output.shapes.len()
+            );
+        }
     }
 }

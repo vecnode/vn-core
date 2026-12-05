@@ -2,6 +2,38 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.1 — the seams the ports left
+
+The four ports proved the core was enough. They also left five seams that every
+application had to work around, and this release closes them. Nothing here requires a
+downstream change at `v0.3.0`: the alias keeps the old path, and the new doors are
+additive.
+
+### Added
+
+- **`vn_ui::labels::Labels`** — the chrome's words (theme chip, dismiss, close, privacy,
+  telemetry) as a `Copy` value. `Chrome::with_labels` draws a window in another language;
+  `Chrome::new` keeps the suite's English.
+- **`Chrome::set_screen`** — move to a screen without rebuilding the chrome.
+- **`vn_ui::widgets::{ButtonKind, button_with, button_with_full}`** — primary, secondary,
+  ghost and danger, with an optional icon; the four kinds three applications had drawn for
+  themselves.
+- **`modal::show_with`** — the same modal surface with the application's close chip.
+
+### Changed
+
+- **One `Tone`.** `vn_ui::widgets::Tone` is now `vn_core::notice::Tone`; `Tone::colours`
+  became the free `vn_ui::widgets::colours(tone, &palette)`. A notice can drive a badge
+  with no conversion, and the chrome's six-arm translation is gone.
+- **The gate builds the documentation.** `cargo xtask ci` runs `cargo doc --workspace
+  --no-deps` with `RUSTDOCFLAGS=-D warnings`, and the two broken intra-doc links it found
+  are fixed. The `Theme` example is now a real doctest.
+
+### Deprecated
+
+- **`modal::show`** keeps its behaviour (the Portuguese close chip) and is deprecated;
+  `show_with` is the door. The next pin bump turns the warning into a one-line change.
+
 ## 0.3.0 — the look is a value
 
 The launcher pilot proved the kit could draw a second product, and it also showed the one

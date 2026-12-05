@@ -7,6 +7,7 @@
 
 use egui::{Align, Context, Layout, RichText, Ui};
 
+use crate::labels::Labels;
 use crate::theme;
 use crate::widgets;
 
@@ -74,8 +75,18 @@ pub struct Shown<R> {
     pub inner: R,
 }
 
-/// Draw one modal and report what the person did.
-pub fn show<R>(ctx: &Context, id: &str, title: &str, size: Size, add: impl FnOnce(&mut Ui) -> R) -> Shown<R> {
+/// Draw one modal with the application's own words.
+///
+/// `labels` supplies the close chip, so an English and a Portuguese window can share the
+/// surface without either drawing the other's language.
+pub fn show_with<R>(
+    ctx: &Context,
+    id: &str,
+    title: &str,
+    size: Size,
+    labels: &Labels,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Shown<R> {
     let palette = theme::palette(ctx);
     let fitted = size.fitted(ctx.content_rect().width() - EDGE);
     let frame = egui::Frame::new()
@@ -98,7 +109,7 @@ pub fn show<R>(ctx: &Context, id: &str, title: &str, size: Size, add: impl FnOnc
                         .color(palette.text),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::chip(ui, false, "fechar").clicked() {
+                    if widgets::chip(ui, false, labels.close).clicked() {
                         ui.close();
                     }
                 });
@@ -110,6 +121,21 @@ pub fn show<R>(ctx: &Context, id: &str, title: &str, size: Size, add: impl FnOnc
         closed: response.should_close(),
         inner: response.inner,
     }
+}
+
+/// The old Portuguese close chip, kept so the deprecation changes no behaviour.
+const LEGACY: Labels = Labels {
+    close: "fechar",
+    ..Labels::ENGLISH
+};
+
+/// Draw one modal with the shell's English words.
+///
+/// Kept for the pins at `v0.3.0`, whose only caller is a Portuguese application: it still
+/// draws exactly what it drew before. New code calls [`show_with`] with its own labels.
+#[deprecated(note = "call show_with with the application's labels")]
+pub fn show<R>(ctx: &Context, id: &str, title: &str, size: Size, add: impl FnOnce(&mut Ui) -> R) -> Shown<R> {
+    show_with(ctx, id, title, size, &LEGACY, add)
 }
 
 #[cfg(test)]
@@ -145,9 +171,16 @@ mod tests {
         };
         let mut drawn = None;
         let mut output = ctx.run_pass(input, |ctx| {
-            let shown = show(ctx, "teste", "Título", Size::width(480.0), |ui| {
-                ui.label("corpo");
-            });
+            let shown = show_with(
+                ctx,
+                "teste",
+                "Título",
+                Size::width(480.0),
+                &Labels::ENGLISH,
+                |ui| {
+                    ui.label("corpo");
+                },
+            );
             drawn = Some((shown.closed, shown.inner));
         });
         // There is no renderer in a test: the texture deltas must be dropped on purpose.
