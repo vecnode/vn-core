@@ -147,6 +147,9 @@ fn home_dir() -> Result<PathBuf, PathsError> {
         .ok_or(PathsError::NoHome("home"))
 }
 
+// macOS derives every folder from the home directory; the other platforms read the
+// environment the desktop sets.
+#[cfg(not(target_os = "macos"))]
 fn env_path(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
         .filter(|value| !value.is_empty())
