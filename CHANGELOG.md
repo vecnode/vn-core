@@ -25,7 +25,7 @@ the things a reader had to take on trust.
   README pin and the changelog must agree with the tag, and the release body is now the
   changelog's own section instead of a paragraph typed beside it.
 - **`cargo xtask notices` / `notices-check`** and a generated
-  [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md): 337 crates in a release
+  [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md): 327 crates a release binary reaches at run time
   build, regenerated from `cargo tree` across the three targets and checked by the gate.
 - **`benches/vocabulary.rs`** — `cargo bench -p vn-core` prints one line per class-F
   function (`elide`, `find`, `Window::push`), with no dependency and no harness.

@@ -8,18 +8,18 @@ License 1.1; their licence texts sit beside the files in `assets/fonts/`.
 
 ## Totals
 
-337 crates are reached by a release build of any platform (Windows, Linux and macOS).
+327 crates are reached at run time by a release build of any platform (Windows, Linux and macOS).
 This page is generated: `cargo xtask notices` rewrites it and `cargo xtask
 notices-check` fails the gate when it is stale.
 
 | Licence expression | Crates in a release build |
 |---|---:|
-| `MIT OR Apache-2.0` | 160 |
-| `MIT` | 69 |
-| `Apache-2.0 OR MIT` | 40 |
-| `MIT/Apache-2.0` | 14 |
-| `Apache-2.0` | 9 |
+| `MIT OR Apache-2.0` | 156 |
+| `MIT` | 67 |
+| `Apache-2.0 OR MIT` | 39 |
+| `MIT/Apache-2.0` | 13 |
 | `Zlib OR Apache-2.0 OR MIT` | 9 |
+| `Apache-2.0` | 7 |
 | `MIT OR Apache-2.0 OR Zlib` | 6 |
 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | 4 |
 | `ISC` | 3 |
@@ -71,7 +71,6 @@ notices-check` fails the gate when it is stale.
 | `atspi` | 0.29.0 | Apache-2.0 OR MIT |
 | `atspi-common` | 0.13.0 | Apache-2.0 OR MIT |
 | `atspi-proxies` | 0.13.0 | Apache-2.0 OR MIT |
-| `autocfg` | 1.5.1 | Apache-2.0 OR MIT |
 | `base64` | 0.23.1 | MIT OR Apache-2.0 |
 | `bit-set` | 0.10.0 | Apache-2.0 OR MIT |
 | `bit-vec` | 0.9.1 | Apache-2.0 OR MIT |
@@ -89,9 +88,7 @@ notices-check` fails the gate when it is stale.
 | `calloop` | 0.14.4 | MIT |
 | `calloop-wayland-source` | 0.3.0 | MIT |
 | `calloop-wayland-source` | 0.4.1 | MIT |
-| `cc` | 1.4.4 | MIT OR Apache-2.0 |
 | `cfg-if` | 1.0.4 | MIT OR Apache-2.0 |
-| `cfg_aliases` | 0.2.2 | MIT |
 | `clipboard-win` | 5.4.1 | BSL-1.0 |
 | `codespan-reporting` | 0.13.1 | Apache-2.0 |
 | `color` | 0.3.3 | Apache-2.0 OR MIT |
@@ -136,7 +133,6 @@ notices-check` fails the gate when it is stale.
 | `fax` | 0.2.7 | MIT |
 | `fdeflate` | 0.3.7 | MIT OR Apache-2.0 |
 | `fearless_simd` | 0.4.1 | Apache-2.0 OR MIT |
-| `find-msvc-tools` | 0.1.11 | MIT OR Apache-2.0 |
 | `fixedbitset` | 0.5.7 | MIT OR Apache-2.0 |
 | `flate2` | 1.1.9 | MIT OR Apache-2.0 |
 | `foldhash` | 0.1.5 | Zlib |
@@ -155,7 +151,6 @@ notices-check` fails the gate when it is stale.
 | `gethostname` | 1.1.0 | Apache-2.0 |
 | `getrandom` | 0.2.17 | MIT OR Apache-2.0 |
 | `getrandom` | 0.3.4 | MIT OR Apache-2.0 |
-| `gl_generator` | 0.14.0 | Apache-2.0 |
 | `glow` | 0.17.0 | MIT OR Apache-2.0 OR Zlib |
 | `glutin_wgl_sys` | 0.6.1 | Apache-2.0 |
 | `gpu-allocator` | 0.28.0 | MIT OR Apache-2.0 |
@@ -174,7 +169,6 @@ notices-check` fails the gate when it is stale.
 | `itertools` | 0.15.0 | MIT OR Apache-2.0 |
 | `itoa` | 1.0.18 | MIT OR Apache-2.0 |
 | `khronos-egl` | 6.0.0 | MIT/Apache-2.0 |
-| `khronos_api` | 3.1.0 | Apache-2.0 |
 | `kurbo` | 0.13.1 | Apache-2.0 OR MIT |
 | `libc` | 0.2.189 | MIT OR Apache-2.0 |
 | `libloading` | 0.8.9 | ISC |
@@ -228,7 +222,6 @@ notices-check` fails the gate when it is stale.
 | `phf_shared` | 0.14.0 | MIT |
 | `pin-project-lite` | 0.2.17 | Apache-2.0 OR MIT |
 | `piper` | 0.2.5 | MIT OR Apache-2.0 |
-| `pkg-config` | 0.3.34 | MIT OR Apache-2.0 |
 | `png` | 0.18.1 | MIT OR Apache-2.0 |
 | `polling` | 3.11.0 | Apache-2.0 OR MIT |
 | `pollster` | 1.0.1 | Apache-2.0/MIT |
@@ -267,7 +260,6 @@ notices-check` fails the gate when it is stale.
 | `serde_json` | 1.0.154 | MIT OR Apache-2.0 |
 | `serde_repr` | 0.1.21 | MIT OR Apache-2.0 |
 | `sha2` | 0.11.3 | MIT OR Apache-2.0 |
-| `shlex` | 2.0.1 | MIT OR Apache-2.0 |
 | `signal-hook-registry` | 1.4.8 | MIT OR Apache-2.0 |
 | `simd-adler32` | 0.3.10 | MIT |
 | `siphasher` | 1.0.3 | MIT/Apache-2.0 |
@@ -311,7 +303,6 @@ notices-check` fails the gate when it is stale.
 | `uuid` | 1.29.0 | Apache-2.0 OR MIT |
 | `vello_common` | 0.2.0 | Apache-2.0 OR MIT |
 | `vello_cpu` | 0.2.0 | Apache-2.0 OR MIT |
-| `version_check` | 0.9.5 | MIT/Apache-2.0 |
 | `wayland-backend` | 0.3.17 | MIT |
 | `wayland-client` | 0.31.15 | MIT |
 | `wayland-csd-frame` | 0.3.0 | MIT |
@@ -361,7 +352,6 @@ notices-check` fails the gate when it is stale.
 | `xcursor` | 0.3.11 | MIT |
 | `xkbcommon-dl` | 0.4.2 | MIT |
 | `xkeysym` | 0.2.1 | MIT OR Apache-2.0 OR Zlib |
-| `xml-rs` | 0.8.29 | MIT |
 | `zbus` | 5.19.0 | MIT |
 | `zbus-lockstep` | 0.5.2 | MIT |
 | `zbus-lockstep-macros` | 0.5.2 | MIT |

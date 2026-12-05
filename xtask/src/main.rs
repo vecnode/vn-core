@@ -277,7 +277,9 @@ fn notices_page() -> String {
             "tree",
             "--workspace",
             "--edges",
-            "normal,build",
+            // Runtime only: a build dependency does not ship in the binary, and its
+            // resolution depends on the host that runs the generator.
+            "normal",
             "--target",
             target,
             "--prefix",
@@ -306,7 +308,7 @@ fn notices_page() -> String {
     );
     page.push_str("## Totals\n\n");
     page.push_str(&format!(
-        "{} crates are reached by a release build of any platform (Windows, Linux and macOS).\n\
+        "{} crates are reached at run time by a release build of any platform (Windows, Linux and macOS).\n\
          This page is generated: `cargo xtask notices` rewrites it and `cargo xtask\n\
          notices-check` fails the gate when it is stale.\n\n",
         build.len(),
