@@ -4,10 +4,9 @@ The suite follows a single workspace version: every crate is released together.
 
 ## 0.3.5 — the canvas, and the document
 
-`vn-graph` learns to write and read itself; the kit learns to draw and edit a graph. The
-reference application keeps its button worksheet for one more release — the Graph screen that
-draws the canvas is the next layer, so this release adds the two pieces without changing a
-page.
+`vn-graph` learns to write and read itself; the kit learns to draw and edit a graph; and the
+reference application gains a **Canvas** tab where the pointer does the wiring, so the release
+is visible without writing a line of code.
 
 ### Added
 
@@ -34,6 +33,16 @@ page.
   lays out no text at all (the cache is keyed by text, size and colour and capped at 1 024
   entries); the grid stops at 4 096 dots; the outer wire point list is the only per-wire
   allocation, because egui's `Shape::line` owns its points.
+- **The Canvas screen** in the reference application — a sixth rail tab that draws the same
+  session the Graph worksheet edits: the palette on the left, the canvas in the middle, the
+  inspector and the outline on the right, and a status line with the counts and the last
+  evaluation time. At 1 020 points or narrower it stacks: the canvas takes the width and the
+  three panels become one chip-selected panel under it. The seed is nine nodes — two producers
+  into a sum, a comparison that produces a `Bool`, fan-out from two outputs, two sinks — so
+  every pin type and both wire directions are on screen, and each output prints its value
+  (`= 5`, `= 10`). Live evaluation is on by default, and an edit from the canvas, the palette or
+  the inspector all reach it; the duration is measured by the application because the crate
+  never reads a clock.
 - **The accessible path** — the outline is a focusable list of every node in the accesskit tree,
   the canvas announces its node and link counts and points at the outline, the palette creates
   nodes without a pointer, and the inspector edits a node's fields.

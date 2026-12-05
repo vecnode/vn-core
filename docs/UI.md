@@ -189,6 +189,10 @@ focusable list of every node in the accessibility tree, so a graph can be naviga
 from a keyboard; the canvas itself carries a label and a focus ring. A node outside the visible
 rectangle is skipped before any text is measured, and a still frame lays out no text at all.
 
+The reference application's **Canvas** tab is this module in a page: the palette, the canvas and
+the inspector in three columns when the window is wide, and the canvas with one chip-selected
+panel under it when it is not.
+
 The document is not the canvas's: `vn_graph::GraphFile` is the wire shape and the application
 writes it with `vn_platform::store::JsonFile` under its own path policy.
 

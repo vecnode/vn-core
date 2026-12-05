@@ -1,4 +1,4 @@
-//! The demo's four screens, as data.
+//! The demo's six screens, as data.
 
 use vn_shell::screen::Screen;
 use vn_ui::icons::Icon;
@@ -10,6 +10,8 @@ pub enum Demo {
     Overview,
     /// The node graph worksheet: add, wire, evaluate.
     Graph,
+    /// The canvas: the same graph, drawn and edited with the pointer.
+    Canvas,
     /// The job board: start work, watch it, cancel it.
     Tasks,
     /// Everything that happened, as one list.
@@ -22,6 +24,7 @@ impl Screen for Demo {
     const ALL: &'static [Self] = &[
         Self::Overview,
         Self::Graph,
+        Self::Canvas,
         Self::Tasks,
         Self::Log,
         Self::Settings,
@@ -31,6 +34,7 @@ impl Screen for Demo {
         match self {
             Self::Overview => "overview",
             Self::Graph => "graph",
+            Self::Canvas => "canvas",
             Self::Tasks => "tasks",
             Self::Log => "log",
             Self::Settings => "settings",
@@ -41,6 +45,7 @@ impl Screen for Demo {
         match self {
             Self::Overview => "Overview",
             Self::Graph => "Graph",
+            Self::Canvas => "Canvas",
             Self::Tasks => "Tasks",
             Self::Log => "Log",
             Self::Settings => "Settings",
@@ -51,6 +56,7 @@ impl Screen for Demo {
         match self {
             Self::Overview => "What the shared core gives an application.",
             Self::Graph => "A real-time dataflow graph: typed wires, a plan, an evaluation.",
+            Self::Canvas => "The same graph, drawn: pan, zoom, wire, undo, evaluate.",
             Self::Tasks => "Background work with an identity, a progress line and an outcome.",
             Self::Log => "The modules, live, filtered by level, module and search.",
             Self::Settings => "The folders, the preferences and the palette in force.",
@@ -60,7 +66,7 @@ impl Screen for Demo {
     fn group(self) -> &'static str {
         match self {
             Self::Overview => "Application",
-            Self::Graph | Self::Tasks | Self::Log => "Runtime",
+            Self::Graph | Self::Canvas | Self::Tasks | Self::Log => "Runtime",
             Self::Settings => "Configuration",
         }
     }
@@ -69,6 +75,7 @@ impl Screen for Demo {
         match self {
             Self::Overview => Icon::Dashboard,
             Self::Graph => Icon::Grid,
+            Self::Canvas => Icon::Network,
             Self::Tasks => Icon::Checklist,
             Self::Log => Icon::Activity,
             Self::Settings => Icon::Sliders,
@@ -83,7 +90,7 @@ impl Demo {
         match self {
             Self::Tasks => Some(running),
             Self::Log => Some(log_lines),
-            Self::Overview | Self::Graph | Self::Settings => None,
+            Self::Overview | Self::Graph | Self::Canvas | Self::Settings => None,
         }
     }
 }

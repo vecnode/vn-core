@@ -2,12 +2,11 @@
 
 **Status:** accepted, 2026-12-05. `vn_ui::chart`, `vn_shell::geometry` and `vn-graph` N1 are
 in 0.3.3; the node engine, its kinds and the Graph worksheet are in 0.3.4; the versioned file
-format, the canvas and the editor's gestures are in 0.3.5. The three tags follow the merges.
-The Graph screen is the remaining milestone; the canvas is built but the reference application
-does not draw it yet. The maintainer has admitted the module as a core crate ahead of a second
-downstream consumer; the exception and its cost are in §4. This is the working plan for the
-wave after 0.3.5; the contract is still [`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3
-points here.
+format, the canvas, the editor's gestures and the Canvas screen are in 0.3.5. The three tags
+follow the merges. What remains of N5 is save/load and `JsonFile::load_bounded`. The maintainer
+has admitted the module as a core crate ahead of a second downstream consumer; the exception and
+its cost are in §4. This is the working plan for the wave after 0.3.5; the contract is still
+[`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3 points here.
 
 **The decision is made.** A crate normally enters this repository only when at least two
 downstream applications need it. The reference application is not a downstream application.
@@ -21,8 +20,8 @@ from an output to an input, a topological plan, and a bounded evaluation. `vn-gr
 model, its kinds, its engine and its file format; `vn-ui::nodes` is the canvas, palette and
 inspector; the reference application gets a Graph screen. It is written from the design of
 `egui-app-nodes`, not ported: no `unsafe`, no panic, no I/O, typed wires, a deterministic plan
-and a bounded evaluation. The milestones are N0–N6: N1 in 0.3.3, N2 in 0.3.4, N3 and N4 in
-0.3.5, N5–N6 in 0.3.6–0.3.7.
+and a bounded evaluation. The milestones are N0–N6: N1 in 0.3.3, N2 in 0.3.4, N3–N5 in
+0.3.5 (N5 except save/load), and N6 in 0.3.6–0.3.7.
 
 ---
 
@@ -68,7 +67,7 @@ The candidates, with the evidence and the consumer count that decide them:
 | Graph worksheet in the reference application | in 0.3.4; add, wire, edit, evaluate | closed |
 | The versioned file format | in 0.3.5; `GraphFile`, schema 1, `to_file`/`into_graph`, 20 tests | closed |
 | `vn-ui::nodes` canvas | in 0.3.5; transform, layout, hit test, paint, culling, gestures, palette, inspector, outline, undo, 69 tests | closed |
-| Graph screen in the reference application | admitted, not built | N5 |
+| Graph screen in the reference application | in 0.3.5; the Canvas tab draws, wires, pans, zooms, undoes and evaluates | save/load is the rest of N5 |
 | `vn_ui::chart` | on `dev` in 0.3.3, used by Overview | closed |
 | `vn_shell::geometry` | on `dev` in 0.3.3, used by launch and Settings | closed |
 | `JsonFile::load_bounded(max)` | not built; the demo's save/load needs it | N5 |
@@ -687,36 +686,42 @@ The demo owns a `JsonFile<GraphFile>` at `paths.data_file("graph.json")`:
 
 #### 13.1 The screen
 
-`Demo::Graph` is a fifth screen:
+`Demo::Canvas` is the sixth screen, and `Demo::Graph` remains the worksheet that edits the same
+session by name:
 
 | Field | Value |
 | --- | --- |
-| slug | `graph` |
-| label | `Graph` |
-| subtitle | "A node graph that runs: typed wires, one evaluation, no hidden work." |
+| slug | `canvas` |
+| label | `Canvas` |
+| subtitle | "The same graph, drawn: pan, zoom, wire, undo, evaluate." |
 | group | `Runtime` |
-| icon | `Icon::Grid` |
-| badge | the number of evaluation errors, or none |
+| icon | `Icon::Network` |
+| badge | none |
 
-The page is a three-column layout: palette (220 px), canvas (the rest), inspector (260 px),
-with a status bar under the canvas (`12 nodes · 14 links · evaluated in 40 µs · 0 errors`).
-At the minimum window the palette collapses to a button and the inspector moves under the
-canvas; `vn-ui-test` draws it at 1 400 × 900 and at the minimum size.
+The delivered page is a three-column layout — palette (224 points), canvas (the rest),
+inspector (252 points) — with a status line under the canvas (`9 nodes · 9 links · 1 selected ·
+evaluated in 23 µs · 0 errors`) and a toolbar above it (Evaluate, Live, Frame all, Undo, Redo,
+Reset). At **1 020 points or narrower** it stacks: the canvas takes the full width and the three
+panels become one chip-selected panel under it, because a canvas squeezed beside two columns
+shows nothing. Widths are in egui points, so a 150 % Windows desktop and a Retina Mac reach the
+same layout at the same window size.
 
 #### 13.2 The seed
 
 A graph that teaches the model in one look:
 
 ```text
-Number 2 ─┐
-          ├─ Add ── Display
-Number 3 ─┘
+Two 2 ─┬─ Add ────────────── Sum
+       │
+Three 3┴─ Compare(lt) ─┐
+Five 5 ─────────────────┴─ Select ── Choice
+Ten 10 ──────────────────┘
 ```
 
-The delivered seed is deliberately small: two producers feeding one consumer and one sink, a
-result a person can check. The richer seed (a fan-out, a comparison that produces a `Bool`, two
-sinks) belongs to the canvas milestone, when the page has room to draw it. The report shows
-`= 5` for the default selection.
+The delivered seed is nine nodes: two producers into a sum, a comparison that produces a `Bool`,
+fan-out from `Three` and `Five`, and two sinks. Every pin type and both wire directions are on
+screen, the arithmetic is checkable by eye (`2 + 3 = 5`, and `3 < 5` selects ten), and each
+output prints its value beside the pin.
 
 #### 13.3 The evaluator and the registry
 
@@ -724,9 +729,8 @@ The demo owns `graph.rs`: `NodeRegistry` with nine specs and an `Evaluator` that
 them. `vn-graph` never learns what addition is. The registry table is Appendix B.
 
 The delivered worksheet has Add, Delete, Reset, two wire pickers, a per-link remove, an
-Evaluate button and a report. A "Live" checkbox, a "Run as job" button and the save/load
-surface are the later milestones: the live split is demonstrated by the pure evaluator and
-the plan, and the job demonstration arrives with the canvas.
+Evaluate button and a report. The Canvas screen adds the Live checkbox, the pointer editing and
+the status line's timing. Save/load and the "run as a job" demonstration are the rest of N5.
 
 #### 13.4 Tests
 
@@ -758,7 +762,7 @@ the plan, and the job demonstration arrives with the canvas.
 | N2 | **The engine** | values, params, kinds, `Plan`, `Evaluator`, `Report`, budget, the worksheet | delivered in 0.3.4 | 0.3.4 |
 | N3 | **The canvas, read-only** | the versioned file DTO; `vn-ui::nodes`: transform, layout, hit test, paint, culling, theme, the headless paint test | delivered in 0.3.5 | 0.3.5 |
 | N4 | **The editor** | selection, drag, wires, palette, inspector, outline, undo/redo | delivered in 0.3.5 | 0.3.5 |
-| N5 | **The demo** | the Graph screen, the seed, the nine kinds, save/load with the bounded load, the job demonstration | 3–4 days | 0.3.6 |
+| N5 | **The demo** | the Canvas screen, the seed, the nine kinds, Live evaluation — delivered in 0.3.5; save/load with the bounded load and the job demonstration remain | 3–4 days | 0.3.5 / 0.3.6 |
 | N6 | **The proof** | the 1 000-node bench, the dirty pass, accessibility, docs, the screenshot, the gate | 3–4 days | 0.3.7 |
 
 The dependencies are N0 → N1 → N2 → N3 → N4 → N5 → N6, except that N5's page shell can start

@@ -2,7 +2,7 @@
 //!
 //! It is deliberately small and deliberately complete: it launches the way every
 //! application in the suite launches (data folder, single instance, log, preferences,
-//! brand), draws the shared chrome with four screens, runs background work through the
+//! brand), draws the shared chrome with six screens, runs background work through the
 //! job board, and writes a preferences file. What it does not have is a domain — the
 //! screens demonstrate the shared vocabulary rather than a product.
 //!
@@ -14,6 +14,7 @@
 #![allow(unreachable_pub)]
 
 mod app;
+mod canvas_page;
 mod graph;
 mod pages;
 mod screens;
