@@ -71,15 +71,28 @@ interface is clear and at least two applications need it; not yet built), **down
 | Background jobs UI | `vnp` worker/job board, `vnr` scan channels | `jobs::Jobs` | `vn-shell` |
 | Headless UI tests | four hand-rolled harnesses | `draw`, `step`, `Drawn` | `vn-ui-test` |
 
-## Next (interface clear, two consumers)
+## Proposed (a plan, the second consumer to be named)
 
-The full design, the real-time-safety classes and the priority order for the candidates
-below is in [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md). Wave one is closed — `vn-pdf`
-shipped P1–P4, `vn-docker` shipped as a validated client rather than a manager — and wave
-two has started with `vn_core::text`.
+The full design, the real-time-safety classes and the priority order for the earlier waves is
+in [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md). Wave one and wave two are closed, and
+the 0.3.x line closed the seams the four ports exposed.
+
+The node graph is the next wave and has its own plan in [`PLAN-NODES.md`](PLAN-NODES.md). It
+is not in "Next" yet because the reference application is not a downstream consumer; N0 either
+names a second one or the module stays in the demo with the same boundary.
 
 | Area | Why it is not here yet | Shape it should take |
 | --- | --- | --- |
+| **Node graph model** | The editor needs a headless graph, and the reference application is not a downstream consumer. N0 checks `vn-personal` and `vn-ranger` for a second one. | `vn-graph`: nodes, typed pins, links, a deterministic topological plan, a bounded evaluation and a versioned file DTO; no egui, no I/O, no clock, no panic. |
+| **Node editor** | The kit has no canvas. The demo is the first surface, and a canvas is where a paint regression hides. | `vn-ui::nodes`: pan/zoom, culling, hit testing, selection, wire dragging, a palette, an inspector and an accessible outline; theme tokens only, no I/O. |
+
+## Next (interface clear, two consumers)
+
+The candidates below have their consumers today; none is committed until a phase owns it.
+
+| Area | Why it is not here yet | Shape it should take |
+| --- | --- | --- |
+| **Charts** | `PLAN-0.3.md` §4: finance, ranger and personal draw charts by hand. The palette, type scale and table are already here. | `vn_ui::chart`: line, bar and sparkline over borrowed samples, with the palette's colours and a bounded paint path. |
 | **Tray** | `tray-icon` + `ksni` is a platform matrix, and vn-ranger is the only application with a working one today. It needs a real desktop session to verify. | `vn-platform::tray` behind a `tray` feature: one menu model, one event queue, `poll()`; vn-personal's stub becomes the second consumer. |
 
 ## Downstream, and staying there

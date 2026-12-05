@@ -18,7 +18,7 @@ application opts into when it next bumps.
 | 4 | No `Chrome::set_screen` | personal, finance and ranger all rebuild the chrome to navigate |
 | 5 | The rail is painter-drawn: no labels, no focus, nothing for a screen reader | `chrome.rs::nav` uses `allocate_exact_size` + `painter.text`; `accesskit` is enabled but the rail is invisible to it |
 | 6 | The gate does not build docs, a release binary or the MSRV; `cargo doc -D warnings` fails today | `xtask ci` is fmt/lint/test/audit; two rustdoc warnings |
-| 7 | No fuzz target, although §10.1 of `UPSTREAM-CANDIDATES.md` makes one an obligation of the parser door | declined (see �5): the deterministic harness in the gate stays |
+| 7 | No fuzz target, although §10.1 of `UPSTREAM-CANDIDATES.md` makes one an obligation of the parser door | declined (see §5): the deterministic harness in the gate stays |
 | 8 | No advisory, licence or semver check | the audits are this repository's own rules |
 | 9 | The release note is hand-written and stale ("seven pure-Rust crates") | `release.yml` |
 | 10 | No window geometry persistence | `WindowPrefs` is screen + dark |
@@ -61,6 +61,10 @@ Additive at the source level. The current downstream pins keep compiling.
 | Event-stream watcher, per-path debounce, `.ndb` levels, Authenticode, import-hash prefix | ranger | defer: a grammar or semantic change each |
 | `vn_platform::tray` | ranger | defer |
 
+The node graph is not a C3 candidate. It is the next wave (0.4), planned in
+[`PLAN-NODES.md`](PLAN-NODES.md), and it enters only after its N0 consumer check. C3 stays
+the update spike and a decision; the two do not block each other.
+
 ## 5. Rules
 
 1. **No downstream edit in this wave.** A repository bumps when it wants one of these
@@ -81,7 +85,7 @@ Additive at the source level. The current downstream pins keep compiling.
 | # | Checkpoint | Estimate |
 | --- | --- | --- |
 | C1 | 0.3.1 merged, tagged and archived | done |
-| C2 | 0.3.2 merged, tagged and archived | ~8–10 days |
+| C2 | 0.3.2 merged, tagged and archived | done (0.3.2) |
 | C3 | the update spike, then a decision | ~2 days |
 
 ## 7. Risks
@@ -94,3 +98,10 @@ Additive at the source level. The current downstream pins keep compiling.
   PR jobs, never in the offline `xtask ci`.
 - **Deprecated `modal::show`** must not be called inside this repository, or the gate fails
   on its own warning.
+
+## 8. After this plan
+
+The node graph and its editor are the next wave: [`PLAN-NODES.md`](PLAN-NODES.md). It is a
+new pure crate (`vn-graph`), a module of the kit (`vn-ui::nodes`) and a Graph screen in the
+reference application, and it begins with a one-day check that a second downstream
+application needs it. C3 remains the update spike and a decision, independent of it.

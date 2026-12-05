@@ -14,7 +14,7 @@ OSS cross-platform pure Rust application template.
 
 It is two things:
 
-1. **nine crates** — the foundation an application in the suite builds on;
+1. **eleven crates** — the foundation an application in the suite builds on;
 2. **one reference application** — `vn-core-demo`, a small but complete desktop app that
    exercises every shared capability and is the template a new `vn-*` application starts
    from.
@@ -28,6 +28,8 @@ It is two things:
 | **`vn-net`** | The opt-in network half: a bounded HTTP `GET`/`POST`, a verified download and the install pipeline built on it, a TTL response cache, GitHub releases as data, a typed local Ollama client, and connectivity facts. Applications that promise "no socket" never depend on it. | `vn-platform` |
 | **`vn-docker`** | Docker as data: validated container and image identifiers, one argv per allowed operation (`ps`, `inspect`, `logs`, `stats`, `start`, `stop`, `restart`, `rm`, `rmi`), and total parsers for the CLI's JSON. No `run`, `exec`, `prune` or shell. | `serde_json` |
 | **`vn-pdf`** | A bounded PDF **text** reader: the object graph, object streams and xref streams, the page tree, bounded FlateDecode, `/ToUnicode` and the WinAnsi/MacRoman/Standard encodings with `/Differences`, positioned runs and rows. No renderer. One dependency (`miniz_oxide`), no I/O, no `unsafe`. | `miniz_oxide` |
+| **`vn-signature`** | Body signatures as data: the hex vocabulary under a `Limits`, a match under a `Budget`, and `.ndb` lines that report their bad lines instead of disabling the library. No I/O, no `unsafe`. | `vn-core` |
+| **`vn-binary`** | The shape of an executable from its header: format, sections, writable-and-executable count, imports, entropy and appended bytes, with an import hash for a family. | `object` |
 | **`vn-ui`** | The egui kit: a 30-token palette with two modes, the widget vocabulary, painter-drawn icons, embedded Inter and JetBrains Mono, the modal surface, the suite crystal. | `egui` |
 | **`vn-ui-test`** | A headless egui harness: draw a page without a window and assert what text was painted where. | `egui` |
 | **`vn-shell`** | The eframe shell: launch sequence, top bar, rail, page header, notice, keyboard map, preferences, job board. Generic over the application's screens and actions. | `vn-ui`, `eframe` |
@@ -43,6 +45,8 @@ vn-core  ←  vn-platform  ←  vn-shell  ←  application
 
 vn-pdf  (bytes → pages; only miniz_oxide — no vn-* dependency)
 vn-docker  (strings → an argv; only serde_json — no vn-* dependency)
+vn-signature  (a database → signatures; only vn-core, for Problems)
+vn-binary  (a header → structure; only object)
 ```
 
 ## What an application supplies
@@ -148,6 +152,8 @@ cargo. There is no installer and no signing.
 | [`docs/RELEASING.md`](docs/RELEASING.md) | tag → verify → align the four downstream pins |
 | [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md) | every third-party crate a release resolves, and its licence |
 | [`docs/PLAN-0.2.md`](docs/PLAN-0.2.md) | the release that made the suite one core, and the four ports |
+| [`docs/PLAN-0.3.md`](docs/PLAN-0.3.md) | the seams the ports left, and the proof release that closed them |
+| [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) | the next wave: the node graph, its editor and the Graph screen (planned) |
 | [`AGENTS.md`](AGENTS.md) | how to work in this repository |
 | [`SECURITY.md`](SECURITY.md) | the threat model and how to report a problem |
 

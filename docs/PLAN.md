@@ -1,6 +1,8 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.1.7 released. `dev` is even with `main`; the next phase starts from it.
+**Status:** 0.3.2 released. The 0.2 plan and the 0.3.x line are executed, except C3's update
+spike; the next wave is the node graph and its editor, planned in
+[`PLAN-NODES.md`](PLAN-NODES.md).
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,
@@ -27,9 +29,9 @@ four times, and where a security review has to be repeated four times.
 
 The repository therefore has two products:
 
-1. **The crates** — `vn-core`, `vn-platform`, `vn-net`, `vn-pdf`, `vn-ui`,
-   `vn-ui-test`, `vn-shell` — the shared foundation, versioned together and consumed by git
-   tag.
+1. **The crates** — `vn-core`, `vn-binary`, `vn-docker`, `vn-platform`, `vn-net`, `vn-pdf`,
+   `vn-signature`, `vn-ui`, `vn-ui-test`, `vn-shell`, `vn-sys` — the shared foundation,
+   versioned together and consumed by git tag.
 2. **The reference application** — `apps/vn-core-demo`, a small but complete
    desktop app that exercises every shared capability. It is what the CI release
    zip contains, and it is the template a new `vn-*` application starts from.
@@ -582,7 +584,7 @@ A **phase** is a body of work with one theme; a **milestone** is a marker inside
 **release** is a tag. Every change reaches `main` through one squashed pull request, so a PR is
 the unit of review, a tag is the unit of consumption, and a phase is the unit of planning.
 
-### 9.1 The phases so far
+### 9.1 The phases
 
 | Phase | Theme | Milestones | Pull requests | Releases |
 | --- | --- | --- | --- | --- |
@@ -595,7 +597,8 @@ the unit of review, a tag is the unit of consumption, and a phase is the unit of
 | Real-time-safe core | the code a frame runs: text, search, colour, time, window, diff, csv | M9 | #18 | 0.1.5 |
 | Honest parser | the code that reads hostile bytes: report, ISO, glob, signature, binary | M10 | #19 | 0.1.6 |
 | Rule language | one meaning per word: compare, lines, hex, import hash | M11 | #20 | 0.1.7 |
-| Ports | the four applications move onto the core | M12 | — | after |
+| Ports | the four applications move onto the core | M12 | — | 0.3.0–0.3.2 |
+| Node graph | the pure dataflow model, the canvas and the demo screen | M13 (N0–N6) | — | 0.4.0–0.4.2 |
 
 Two facts the table makes visible. **A phase does not map to a release one-to-one**: 0.1.3
 carried the end of Documents and all of Tools, and 0.1.4 carried the end of Documents, all of
@@ -614,37 +617,39 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M5 | Documents | **P1 in 0.1.2, P2–P3 in 0.1.3, P4 in 0.1.4**: `vn-pdf`, the bounded text reader and its fuzz proof |
 | M6 | Tools | **shipped in 0.1.3**: `vn-docker` — validated identifiers, one argv per operation, total parsers; the executor in `vn-platform::docker` |
 | M7 | Desktop | **autostart, detect, watch, elevation and battery in 0.1.4**; `tray` is ahead, and it needs a real desktop session to verify (`tray-icon` on Windows/macOS, `ksni` on Linux) |
-| M8 | The release line | **running**: `v0.1.0` … `v0.1.6`; one universal archive and `SHA256SUMS.txt` per tag |
+| M8 | The release line | **running**: `v0.1.0` … `v0.3.2`; one universal archive and `SHA256SUMS.txt` per tag |
 | M9 | The real-time-safe core | **delivered in 0.1.5**: `text`, `search`, `color`, `time`, `window`, `diff`, `csv` — the seven modules of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) wave two |
 | M10 | The honest parser | **delivered in 0.1.6**: `report`, `time::parse_iso`, `glob`, `vn-signature`, `vn-binary` — wave three, and the parser door it established |
 | M11 | The rule language | **delivered in 0.1.7**: `compare`, `lines`, `hex` and `vn-binary::import_hash` — one comparison for the two rule languages, one log reader, one name a digest makes |
-| M12 | Downstream ports | ahead: launcher → personal → finance → ranger, each on its own branch |
+| M12 | Downstream ports | **delivered**: launcher 0.1.3, personal 0.1.4, finance 0.1.8, ranger 0.1.9, each on an exact tag; the 0.3.x line closed the seams they found |
+| M13 | The node graph | ahead: the pure model, the editor and the Graph screen — [`PLAN-NODES.md`](PLAN-NODES.md) |
 
 The first three milestones were the first pull request. M4 shipped in 0.1.1, M5 across
 0.1.2–0.1.4, M6 in 0.1.3, M7's five modules in 0.1.4, the seven wave-two vocabulary modules in
-0.1.5 and wave three in 0.1.6; `tray` and the downstream ports are the work ahead. A port is one
-repository at a time and is not blocked by the next tag.
+0.1.5, wave three in 0.1.6 and the ports in 0.3.0–0.3.2. `tray` remains the one deferred
+session problem; M13 is the next phase, not a port.
 
-### 9.3 The next phase
+### 9.3 The next phase: the node graph
 
-**Ports (M12).** [`PORT-PLAN.md`](PORT-PLAN.md) is the plan: launcher first (smallest, and on
-the old egui), then personal, finance, ranger. Each port is a branch in its own repository, one
-pull request per crate boundary, the application green at every commit. Two things will come
-back from it and both belong in this document: which modules an application actually consumed,
-and any API that had to be reshaped to be usable. A module that only works in the demonstration
-is not finished.
+**Ports (M12) are delivered.** The four applications take one exact tag, and the 0.3.x line
+closed the seams the ports exposed: one `Tone`, chrome labels, `Chrome::set_screen`, the four
+button kinds, a generated third-party notice, a release check and an accessible rail.
 
-**Candidates for the phase after that**, in the order I would argue them, none committed until a
-phase owns it:
+**The next phase (M13) is the node graph and its editor.** [`PLAN-NODES.md`](PLAN-NODES.md) is
+the plan: a pure `vn-graph` crate (nodes, typed pins, links, a deterministic topological plan
+and a bounded evaluation), a `vn-ui::nodes` canvas, and a Graph screen in the reference
+application. It begins with a one-day consumer check, because the reference application is
+not a downstream application and the two-consumer rule still decides whether a crate ships.
 
-1. **The tray** — the one open item from wave one. Still a session problem rather than a module,
-   and still needs a real desktop to verify.
-2. **A fuzz target for the parsers** — `vn-signature` and `vn-binary` have hostile-input tests;
-   the gate has a mutation harness for `vn-pdf` only. The parser door promises a fuzz target, and
-   that promise is the next thing to keep.
-3. **The `vn-ui` bridge** — wave two left `vn-ui` without a dependency on `vn-core`, so its
-   contrast helpers are still its own. The change is small; the reason to make it is that a
-   palette test should be testing the arithmetic the applications use.
+**Candidates after that**, in the order I would argue them, none committed until a phase owns
+it:
+
+1. **`vn_ui::chart`** — finance, ranger and personal draw charts by hand; the palette and type
+   scale already exist. It has three consumers and a fraction of the node graph's work.
+2. **Window geometry** — `WindowPrefs` holds the screen and the palette, not the window's
+   position or size. It is a two-day change in `vn-shell`, and every application benefits.
+3. **The tray** — still the one open item from wave one. Still a session problem rather than
+   a module, and still needs a real desktop to verify.
 
 ---
 
