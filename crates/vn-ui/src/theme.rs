@@ -490,16 +490,23 @@ fn store_id() -> egui::Id {
 }
 
 /// Install an application's brand into a context, before the first frame.
+///
+/// The brand is **temp** data, not persisted data. It is installed by `main` on every
+/// launch, before anything is drawn, so there is nothing to keep across a restart — and
+/// `insert_persisted` requires `Brand: Serialize`, which a consumer that enables eframe's
+/// `persistence` feature (for its own settings) would otherwise have to provide for a
+/// type it does not own. The palette beside it was already temp; this makes the brand the
+/// same kind of value.
 pub fn install(ctx: &Context, brand: Brand) {
     ctx.data_mut(|data| {
-        data.insert_persisted(store_id(), brand);
+        data.insert_temp(store_id(), brand);
     });
 }
 
 /// The brand in force, or the suite's own.
 #[must_use]
 pub fn brand(ctx: &Context) -> Brand {
-    ctx.data_mut(|data| data.get_persisted::<Brand>(store_id()))
+    ctx.data_mut(|data| data.get_temp::<Brand>(store_id()))
         .unwrap_or(Brand::CORE)
 }
 
