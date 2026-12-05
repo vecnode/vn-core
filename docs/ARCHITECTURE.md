@@ -14,6 +14,7 @@ vn-core  ←  vn-platform  ←  vn-shell  ←  application
 vn-pdf  (bytes → pages; miniz_oxide is its only dependency — no vn-* crate)
 vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* crate)
 vn-graph  (a graph → values; vn-core is its only dependency — no egui)
+vn-ui::nodes  (the canvas; vn-graph and egui, and nothing else)
 ```
 
 | Rule | Why it exists | How it is enforced |
@@ -25,6 +26,7 @@ vn-graph  (a graph → values; vn-core is its only dependency — no egui)
 | The application is never a dependency | The core is independent; the example implements it | `xtask audit`: every core crate's `cargo tree` must be free of `vn-core-demo` |
 | `vn-ui` depends on `egui` but not `eframe` | A drawing crate can be exercised headlessly; a window cannot | Manifest |
 | `vn-graph` is pure and headless | The dataflow model must be testable without a window, a file or a clock, and the canvas may depend on it | `xtask audit` (`PURE_CRATES`) and the manifest |
+| `vn-ui::nodes` depends on `vn-graph` | The canvas edits the model; it must not own a second copy that can disagree | Manifest and code review |
 | `vn-shell` is the only crate that depends on `eframe` | One window, one event loop, one place where the frame is owned | Manifest |
 | No crate ships `unsafe` | The suite's safety claim | `unsafe_code = "forbid"` in every crate plus a textual audit |
 
@@ -217,10 +219,12 @@ and the executor; an application owns what a node *means*.
 | `value` | `Value` (`Bang`, `Bool`, `Int`, `Float`, `Text`, `List`) and `Params`: the data on a wire, its runtime type, checked conversions and a sorted parameter map. |
 | `spec` | `NodeSpec`, `PinSpec`, `ParamSpec`, `DefaultValue` and `NodeRegistry`: node kinds as borrowed data, so a palette and a loader share one description. |
 | `eval` | `Plan`, `Evaluator`, `Env`, `ValueSink`, `Budget`, `Report` and `evaluate`: a deterministic topological order and a bounded pass that records a failed node and continues the independent branches. |
+| `file` | Behind the `file` feature (on by default): `GraphFile`, `NodeFile`, `PinFile`, `ParamFile`, `LinkFile`, `ValueFile`, `FloatFile` and `FileError`; `Graph::to_file` writes a document and `GraphFile::into_graph` checks every id, link, type, length and limit before it builds a graph. Schema 1; an unknown version is a typed refusal. |
 
 The crate is pure: no egui, no file, no clock and no thread. It is in the purity audit beside
-`vn-pdf` and `vn-docker`; the versioned file format is the next layer, and the application owns
-the evaluator that gives its kinds meaning.
+`vn-pdf` and `vn-docker`, and `xtask` also builds it with `--no-default-features` so the claim
+that `serde` is optional is compiled rather than asserted. The application owns the evaluator
+that gives its kinds meaning, and the canvas draws what the model holds.
 
 ### 2.4 `vn-ui` — the kit
 
@@ -229,6 +233,7 @@ the evaluator that gives its kinds meaning.
 | `theme` | `Brand` (name, tagline, accent, mark, geometry), `Accent` presets, a 30-token `Palette` built from the brand, and `Theme` — palette, `TypeScale` (16 named roles), `Spacing`, `Radii` and `Geometry` in one `Copy` value. `install`/`apply`/`apply_theme` install it; `theme`/`palette`/`is_dark` read it; `refresh_window_theme` tells the native title bar. |
 | `widgets` | The vocabulary: cards, sections, KPIs, pills, badges, chips, buttons (four kinds, optional icons, icon buttons and toggles), fields, a search field, separators, empty states, the table and its cells. `Tone` is `vn_core::notice::Tone`. Takes `&str`, never a domain type. |
 | `chart` | `LineChart` over borrowed `Series` of `Point`s, `BarChart` with optional labels, and `Sparkline`; `ChartStyle` from the theme. Bounded points/bars, non-finite values skipped, no state and no I/O. |
+| `nodes` | The graph canvas: `Transform` (pan/zoom, clamped), `Metrics`/`CanvasStyle` from the theme, `node_rect`/`pin_pos`/`hit_test` as pure geometry, a bounded paint pass with a galley cache, the gestures (`show`), the `Command`/`History` undo log, and the palette, inspector and outline panels. It owns no graph — it borrows one — and does no I/O. |
 | `labels` | The chrome's words as a `Copy` value (`Labels::ENGLISH`), so a window in another language supplies its own. |
 | `icons` | 39 painter-drawn line icons on a 16-unit grid. No SVG, no glyph font. |
 | `fonts` | Inter (regular and semibold) and JetBrains Mono, embedded; egui's own families remain as fallback. |

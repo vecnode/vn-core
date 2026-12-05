@@ -15,14 +15,18 @@
 //! - **Bounded.** [`Limits`] caps nodes, links and pins; an id that runs out is an error, not
 //!   a panic. A wire that would create a cycle is refused with the nodes in the cycle.
 //!
-//! The file format is the next layer; this crate owns the model the canvas edits and the
-//! engine that runs it.
+//! With the `file` feature (on by default) the crate also owns the document format:
+//! [`GraphFile`] is the versioned wire shape, [`Graph::to_file`] writes it and
+//! [`GraphFile::into_graph`] checks every id, link and limit before it builds a graph. Turn
+//! the feature off to keep `serde` out of a build that only needs the model.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod error;
 pub mod eval;
+#[cfg(feature = "file")]
+pub mod file;
 pub mod ids;
 pub mod limits;
 pub mod model;
@@ -32,6 +36,11 @@ pub mod value;
 
 pub use error::{GraphError, LimitKind};
 pub use eval::{Budget, Env, EvalError, Evaluator, NodeError, Plan, Report, ValueSink, evaluate};
+#[cfg(feature = "file")]
+pub use file::{
+    FileError, FileLimit, FilePart, FloatFile, GraphFile, LinkFile, NodeFile, ParamFile, PinAddrFile,
+    PinFile, PinSideFile, PinTypeFile, SCHEMA, ValueFile,
+};
 pub use ids::{LinkId, NodeId, PinId, PinKind};
 pub use limits::Limits;
 pub use model::{Graph, Layout2d, Link, Node, RemovedNode};
