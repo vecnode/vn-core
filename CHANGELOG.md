@@ -2,6 +2,44 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.0 — the look is a value
+
+The launcher pilot proved the kit could draw a second product, and it also showed the one
+thing still missing: an application could not *hold* the theme. `Brand` named the accent,
+the mark and the geometry, but the palette lived in the context behind free functions, the
+spacing scale was not in the kit at all, and a page that wanted a type size reached for a
+constant.
+
+`vn_ui::theme::Theme` is the whole look as one `Copy` value — palette, type, spacing,
+radii and geometry. `theme(ctx)` returns the one in force; `apply_theme(ctx, &theme)`
+installs a customised one, and every widget reading `palette(ctx)` agrees with it.
+`TypeScale` names sixteen roles (`Display` … `DialogTitle`) instead of exposing sizes,
+`Spacing` is the 4-pixel scale, `Radii` is 4/6/10, and `Geometry` gained the rail's foot.
+`apply(ctx, dark)` is unchanged and now builds the theme it applies.
+
+Nothing in the theme allocates on the paint path: `Theme` is `Copy`, `theme(ctx)` is a
+lookup in the context's temp store, and `TypeScale::font`/`strong` build a `FontId` whose
+semibold family is cached in a `OnceLock` — a style is an `Arc` bump, not an allocation.
+
+### Added
+
+- **Fourteen icons** the launcher needed and the kit lacked: `Search`, `Refresh`, `Check`,
+  `Alert`, `Package`, `ChevronRight`, `ChevronLeft`, `Close`, `Folder`, `Trash`, `Plus`,
+  `Grid`, `Rows`, `Dot`. `Icon::ALL` lists every glyph, and a test draws each one.
+- **Five generic widgets**: `icon_button`, `icon_toggle`, `search_field`, `separator`,
+  `icon_label`. Each is drawn by a headless test at the minimum window size.
+- **`Palette::tint`**, the one alpha helper, so a tinted fill is not re-derived per call
+  site.
+
+### Upgrading
+
+- A `match` on `vn_ui::icons::Icon` in a downstream crate must handle the fourteen new
+  variants.
+- A struct literal of `Geometry` must name `rail_foot`; a `Brand` built from
+  `Geometry::SPACIOUS` or `Geometry::COMPACT` needs no change.
+- `theme::apply(ctx, dark)` still installs the brand's theme. A consumer that wants
+  different numbers builds a `Theme` and calls `theme::apply_theme`.
+
 ## 0.2.3 — navigation is vocabulary
 
 The launcher pilot could not implement `Screen` for its own `Tab`: the trait lived in

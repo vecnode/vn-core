@@ -262,8 +262,9 @@ impl Chrome {
     }
 
     fn rail_foot(&self, ui: &mut Ui, palette: &theme::Palette) {
+        let height = theme::theme(ui.ctx()).geometry.rail_foot;
         egui::Panel::bottom("vn-rail-foot")
-            .exact_size(64.0)
+            .exact_size(height)
             .frame(
                 egui::Frame::new()
                     .fill(palette.surface)

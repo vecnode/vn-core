@@ -5,12 +5,19 @@
 //! `assets/fonts/`. egui's own fallback fonts remain behind them for glyphs the two
 //! families do not carry.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use egui::{FontData, FontDefinitions, FontFamily};
 
 /// The name of the semibold family used for headings, numbers and buttons.
 pub const SEMIBOLD: &str = "inter-semibold";
+
+/// The one semibold family value, built on first use.
+///
+/// `FontFamily::Name` owns an `Arc<str>`, so constructing it per call would allocate once
+/// per heading per frame. Caching it here makes [`semibold`] an `Arc` bump, which is what
+/// lets `vn_ui::theme` build a `FontId` on the paint path without touching the heap.
+static SEMIBOLD_FAMILY: OnceLock<FontFamily> = OnceLock::new();
 
 /// Install Inter and JetBrains Mono.
 ///
@@ -50,7 +57,29 @@ pub fn install(ctx: &egui::Context) {
 }
 
 /// The semibold family, for `RichText::family`.
+///
+/// Built once and cloned afterwards: cloning a `FontFamily::Name` clones its `Arc`, which
+/// does not allocate, so this is safe to call on every row of every frame.
 #[must_use]
 pub fn semibold() -> FontFamily {
-    FontFamily::Name(Arc::from(SEMIBOLD))
+    SEMIBOLD_FAMILY
+        .get_or_init(|| FontFamily::Name(Arc::from(SEMIBOLD)))
+        .clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_semibold_family_is_built_once() {
+        if let (FontFamily::Name(first), FontFamily::Name(second)) = (semibold(), semibold()) {
+            assert!(
+                Arc::ptr_eq(&first, &second),
+                "two calls must share one allocation"
+            );
+        } else {
+            unreachable!("the semibold family is a named family");
+        }
+    }
 }

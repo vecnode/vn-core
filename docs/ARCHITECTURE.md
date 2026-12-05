@@ -204,15 +204,17 @@ every bulk operation — those are the application's policy, not a primitive.
 
 | Module | Contract |
 | --- | --- |
-| `theme` | `Brand` (name, tagline, accent, mark, geometry), `Accent` presets, a 30-token `Palette` built from the brand, the type scale, `install`/`apply`/`palette`/`is_dark`, and `refresh_window_theme`. |
-| `widgets` | The vocabulary: cards, sections, KPIs, pills, badges, chips, buttons, fields, empty states, the table and its cells. Takes `&str`, never a domain type. |
-| `icons` | Painter-drawn line icons on a 16-unit grid. No SVG, no glyph font. |
+| `theme` | `Brand` (name, tagline, accent, mark, geometry), `Accent` presets, a 30-token `Palette` built from the brand, and `Theme` — palette, `TypeScale` (16 named roles), `Spacing`, `Radii` and `Geometry` in one `Copy` value. `install`/`apply`/`apply_theme` install it; `theme`/`palette`/`is_dark` read it; `refresh_window_theme` tells the native title bar. |
+| `widgets` | The vocabulary: cards, sections, KPIs, pills, badges, chips, buttons (including icon buttons and toggles), fields, a search field, separators, empty states, the table and its cells. Takes `&str`, never a domain type. |
+| `icons` | 39 painter-drawn line icons on a 16-unit grid. No SVG, no glyph font. |
 | `fonts` | Inter (regular and semibold) and JetBrains Mono, embedded; egui's own families remain as fallback. |
 | `modal` | One modal surface: dimmed backdrop, title row, size limits. |
 | `brand` | The suite crystal: geometry shared, inlay from the brand's `Mark`; the window icon is rasterised from the same numbers. |
 
-The visual customisation of a whole application is the `Brand` value. The neutral tokens,
-the spacing, the type scale and the contrast tests are shared.
+The visual customisation of a whole application is the `Brand` value; the theme it
+resolves to is a `Copy` value too, so an application that needs different numbers builds
+a `Theme` and installs it with `apply_theme`. The neutral tokens, the spacing, the type
+scale and the contrast tests are shared.
 
 Colour is a contract, not a taste: every text pair clears WCAG AA (4.5:1) in both modes,
 and a control boundary and the scroll handle clear 3:1. Four accent families are tested in
