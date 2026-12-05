@@ -67,7 +67,7 @@ The candidates, with the evidence and the consumer count that decide them:
 | `vn-graph` engine | in 0.3.4; values, params, kinds, plan, evaluation, report, budget, 43 tests | closed |
 | Graph worksheet in the reference application | in 0.3.4; add, wire, edit, evaluate | closed |
 | The versioned file format | in 0.3.5; `GraphFile`, schema 1, `to_file`/`into_graph`, 20 tests | closed |
-| `vn-ui::nodes` canvas | in 0.3.5; transform, layout, hit test, paint, culling, gestures, palette, inspector, outline, undo, 62 tests | closed |
+| `vn-ui::nodes` canvas | in 0.3.5; transform, layout, hit test, paint, culling, gestures, palette, inspector, outline, undo, 63 tests | closed |
 | Graph screen in the reference application | admitted, not built | N5 |
 | `vn_ui::chart` | on `dev` in 0.3.3, used by Overview | closed |
 | `vn_shell::geometry` | on `dev` in 0.3.3, used by launch and Settings | closed |
@@ -640,7 +640,7 @@ it preserves ids, so redo is exact.
 `vn-ui::nodes` is in the kit: `transform`, `layout` (node size, pin positions, the wire sampler,
 the hit test), `paint`, `state` (the transform, selection, gesture, galley cache), `interact`
 (the gestures and the one entry point), `undo` (the command log), and `panels` (palette,
-inspector, outline). It owns no graph, does no I/O and has 62 tests.
+inspector, outline). It owns no graph, does no I/O and has 63 tests.
 
 Two deliberate differences from the sketch above:
 
@@ -726,7 +726,7 @@ the plan, and the job demonstration arrives with the canvas.
   one-line labels, a non-finite position, a repeated parameter key, an input default, the
   non-finite float spelling and a hostile document — 63 in the crate.
 - `vn-graph` next: the 1 000-node bench (N6).
-- `vn-ui::nodes` (delivered, 0.3.5): 62 tests — the transform round-trip and its clamps, node
+- `vn-ui::nodes` (delivered, 0.3.5): 63 tests — the transform round-trip and its clamps, node
   size, pin positions, the hit test for node, pin, wire and background, the wire sampler,
   graph bounds, selection rules, the marquee, the move/delete/wire commands, the undo log,
   the parameter merge, the cap, a 3-node headless paint that finds the labels and the

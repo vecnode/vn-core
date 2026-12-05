@@ -61,9 +61,31 @@ pub fn show_with_report(
     state.canvas = rect;
     let mut change = GraphChange::NONE;
 
+    // The canvas is one picture, so it says what it is: a screen reader announces the node and
+    // link counts and points at the outline, which is the operable path.
+    response.widget_info(|| {
+        let nodes = graph.node_count();
+        let links = graph.link_count();
+        egui::WidgetInfo::labeled(
+            egui::accesskit::Role::Canvas,
+            true,
+            format!(
+                "Node graph, {nodes} {}, {links} {}; use the outline to navigate",
+                if nodes == 1 { "node" } else { "nodes" },
+                if links == 1 { "link" } else { "links" },
+            ),
+        )
+    });
+
     let hover = ui
         .input(|input| input.pointer.hover_pos())
         .filter(|at| rect.contains(*at));
+    if let Some(at) = hover
+        && ui.input(|input| input.pointer.delta() != Vec2::ZERO)
+    {
+        // Hover is only recomputed when the pointer moved: a still frame does no hit testing.
+        state.hover = Some(layout::hit_test(graph, state.transform, &style.metrics, at));
+    }
     zoom(ui, &response, state, hover);
     begin(ui, graph, state, style, &response, &mut change);
     drag(ui, graph, state, style, &response, hover, rect, &mut change);
@@ -341,7 +363,11 @@ fn keys(
     rect: Rect,
     change: &mut GraphChange,
 ) {
-    let active = response.has_focus() || ui.rect_contains_pointer(rect);
+    // A key belongs to the canvas when the canvas has the keyboard, or when the pointer is
+    // over it and nothing else does. Without the second half, Delete would remove nodes while a
+    // person typed in the inspector with the mouse left resting on the canvas.
+    let active = response.has_focus()
+        || (ui.rect_contains_pointer(rect) && ui.memory(|memory| memory.focused()).is_none());
     if !active {
         return;
     }
@@ -635,6 +661,39 @@ mod tests {
         assert_eq!(graph.node_count(), 2);
         assert!(state.history.undo(&mut graph).expect("undo"));
         assert_eq!(graph.link_count(), 1);
+    }
+
+    #[test]
+    fn the_canvas_says_what_it_is_in_the_accessibility_tree() {
+        let mut graph = graph();
+        let mut state = CanvasState::new();
+        let style = style();
+        let registry = registry();
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            let _ = show(ui, &mut graph, &mut state, &registry, &style);
+        });
+        output.textures_delta.clear();
+        let update = output
+            .platform_output
+            .accesskit_update
+            .expect("egui builds an accesskit tree when it is enabled");
+        let labels: Vec<String> = update
+            .nodes
+            .iter()
+            .filter_map(|(_, node)| node.label().map(str::to_owned))
+            .collect();
+        assert!(
+            labels
+                .iter()
+                .any(|label| label.starts_with("Node graph, 2 nodes, 1 link;")),
+            "the canvas announces itself and points at the outline: {labels:?}"
+        );
     }
 
     #[test]

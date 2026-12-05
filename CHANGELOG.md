@@ -35,7 +35,8 @@ page.
   entries); the grid stops at 4 096 dots; the outer wire point list is the only per-wire
   allocation, because egui's `Shape::line` owns its points.
 - **The accessible path** — the outline is a focusable list of every node in the accesskit tree,
-  the palette creates nodes without a pointer, and the inspector edits a node's fields.
+  the canvas announces its node and link counts and points at the outline, the palette creates
+  nodes without a pointer, and the inspector edits a node's fields.
 - **`xtask ci` builds `vn-graph` with `--no-default-features`** — the optionality of the
   document (and of `serde`) is compiled in the gate rather than asserted in prose.
 
@@ -44,7 +45,7 @@ page.
 - The dependency law gains `vn-graph ← vn-ui::nodes`; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
   [`docs/UI.md`](docs/UI.md) and [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) name the canvas and
   the document, and the plan records the two places the shipped canvas differs from the sketch.
-- 63 tests in `vn-graph` (20 of them the document), 103 in `vn-ui` (62 of them the canvas);
+- 63 tests in `vn-graph` (20 of them the document), 104 in `vn-ui` (63 of them the canvas);
   675 test results pass with `--workspace` in this checkout.
 
 ### Upgrading
