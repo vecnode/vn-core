@@ -102,6 +102,11 @@ pub fn inspector(
         .iter()
         .map(|(key, value)| (key.to_owned(), value.clone()))
         .collect();
+    let outputs: Vec<(vn_graph::PinId, String)> = node
+        .outputs()
+        .iter()
+        .map(|pin| (pin.id, pin.label.clone()))
+        .collect();
     widgets::micro_label(ui, &kind, style.muted);
     ui.add_space(4.0);
     let mut edited = label.clone();
@@ -123,6 +128,24 @@ pub fn inspector(
     }
     for (key, value) in params {
         parameter_row(ui, graph, state, id, &key, value);
+    }
+    if let Some(report) = report {
+        // The report holds what each output produced, so that is what the inspector can show:
+        // the value a person would read off the wire, without evaluating anything here.
+        for (pin, name) in &outputs {
+            if let Some(value) = report.value(*pin) {
+                let mut shown = String::new();
+                value.write_display(&mut shown);
+                widgets::defs(
+                    ui,
+                    &[widgets::Def {
+                        label: name,
+                        value: &shown,
+                        small: None,
+                    }],
+                );
+            }
+        }
     }
     if let Some(error) = report.and_then(|report| report.error(id)) {
         ui.add_space(6.0);
@@ -439,6 +462,26 @@ mod tests {
         let types = pin_types(&registry());
         assert!(types.contains(&PinType::Float));
         assert_eq!(types.iter().filter(|ty| **ty == PinType::Float).count(), 1);
+    }
+
+    #[test]
+    fn the_inspector_shows_the_last_value_an_output_produced() {
+        let mut graph = seeded();
+        let mut state = CanvasState::new();
+        let first = graph.nodes()[0].id();
+        state.select_only(first);
+        let pin = graph.node(first).expect("node").outputs()[0].id;
+        let mut report = vn_graph::Report::default();
+        report.values.insert(pin, Value::Float(5.0));
+        let style = style();
+        let drawn = vn_ui_test::draw(320.0, 600.0, |ui| {
+            inspector(ui, &mut graph, &mut state, Some(&report), &style);
+        });
+        assert!(
+            drawn.text.iter().any(|text| text.trim() == "5"),
+            "{}",
+            drawn.transcript()
+        );
     }
 
     #[test]
