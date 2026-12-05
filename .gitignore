@@ -15,3 +15,10 @@
 # OS junk
 .DS_Store
 Thumbs.db
+
+# Fuzzing: the corpus is an artifact, the targets are source
+fuzz/target
+fuzz/corpus
+fuzz/artifacts
+fuzz/Cargo.lock
+

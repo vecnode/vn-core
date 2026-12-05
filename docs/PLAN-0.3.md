@@ -1,6 +1,6 @@
 # Plan 0.3 — close the seams, then prove the claims
 
-Status: **approved; C1 (0.3.1) in progress.**
+Status: **executed through C2; 0.3.1 and 0.3.2 are released. C3 is pending its spike.**
 
 The four ports answered the question "is the core enough to build on?" — yes. They also left
 a precise list of what the core does not do well. This plan is that list, ordered, with a
@@ -43,8 +43,8 @@ Additive at the source level. The current downstream pins keep compiling.
 | --- | --- | --- |
 | Fuzz `vn-pdf`, `vn-signature`, `vn-binary` | §10.1's own obligation | targets + seed corpus; a scheduled workflow, not the gate |
 | `cargo-deny` | the audits check our rules, not CVEs or licence compatibility | `deny.toml`; a weekly advisory job; AGPL-compatible allow-list |
-| MSRV + release build in the gate | `rust-version = 1.95` is unchecked | a 1.95 job; `cargo build --release --locked` on the gate |
-| `cargo semver-checks` | 0.3.0 broke exhaustive `Icon` matches; an Upgrading note caught it | a PR job baselined at `v0.3.0` |
+| MSRV + release build | `rust-version = 1.95` and the release profile were unchecked | a weekly MSRV job, and the release build in the release workflow |
+| `cargo semver-checks` | 0.3.0 broke exhaustive `Icon` matches; an Upgrading note caught it | a weekly job, and a gate on the release tag, baselined at the newest tag |
 | `xtask release-check` | the stale release body, the README pin, the tag | version == tag, CHANGELOG section present, pins match; the release body comes from the changelog |
 | Core third-party notices | the four applications inherit this tree | a generated `THIRD-PARTY-NOTICES.md` |
 | Benchmarks + allocation proof | class F is asserted with `Cow` tests only | a counting allocator test for `theme(ctx)`, `elide`, `search`; benches for those and `Window` |
@@ -78,7 +78,7 @@ Additive at the source level. The current downstream pins keep compiling.
 
 | # | Checkpoint | Estimate |
 | --- | --- | --- |
-| C1 | 0.3.1 merged, tagged and archived | ~4 days |
+| C1 | 0.3.1 merged, tagged and archived | done |
 | C2 | 0.3.2 merged, tagged and archived | ~8–10 days |
 | C3 | the update spike, then a decision | ~2 days |
 

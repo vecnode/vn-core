@@ -144,6 +144,11 @@ The chrome is `vn-shell`, not a style guide: the top bar, the rail (grouped, wit
 and `Ctrl/Cmd+1..9`), the page header, the notice toast and the scroll reset are drawn
 once. A page draws only its content, inside the page header, and returns actions.
 
+The rail is painted, but it is not a picture: each row is a `WidgetInfo::selected` button
+in the accessibility tree, focusable with `Tab`, activated by `Enter` or `Space`, with a
+focus ring. A test reads the tree and asserts the labels, so a regression there fails the
+gate rather than reaching a screen-reader user.
+
 ## Rules of thumb
 
 - A page is a heading, a subtitle and content. It does not draw its own title or divider.

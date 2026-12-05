@@ -2,6 +2,45 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.2 — the proof release
+
+The core's claims are now checks. Nothing in the public API changed; this release is about
+the things a reader had to take on trust.
+
+### Added
+
+- **Fuzz targets** for `vn-pdf`, `vn-signature` and `vn-binary`, in a `fuzz/` workspace of
+  its own (nightly, libFuzzer) with a weekly workflow. The parser door's obligation, kept.
+- **`deny.toml`** and a `cargo deny` workflow (advisories, licences, bans, sources), on the
+  pull requests that touch a manifest and weekly. It found a real one on its first run:
+  `webpki-root-certs` 1.0.9 trusted a distrusted emSign root (RUSTSEC-2026-0383), and the
+  lock is now on 1.0.12. The seven `zip` advisories are open against a version this MSRV
+  cannot replace; none is reachable — `vn_platform::archive` never calls `extract` or the
+  stream reader, refuses symlinks and special modes, and accepts only Stored and Deflated,
+  so the AES and legacy-decoder advisories cannot be reached either. The reasoning lives in
+  `deny.toml` beside each ignore.
+- **A `Quality` workflow** — the 1.95 MSRV and `cargo semver-checks` against the newest tag
+  — weekly, and as a gate on a release tag rather than on every pull request.
+- **`cargo xtask release-check <tag>`** and **`changelog-section <tag>`**: the version, the
+  README pin and the changelog must agree with the tag, and the release body is now the
+  changelog's own section instead of a paragraph typed beside it.
+- **`cargo xtask notices` / `notices-check`** and a generated
+  [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md): 327 crates a release binary reaches at run time
+  build, regenerated from `cargo tree` across the three targets and checked by the gate.
+- **`benches/vocabulary.rs`** — `cargo bench -p vn-core` prints one line per class-F
+  function (`elide`, `find`, `Window::push`), with no dependency and no harness.
+- **The chrome is accessible.** Each rail row is a labelled button in the accessibility
+  tree (`WidgetInfo::selected`), focusable with Tab, activated by Enter or Space, and drawn
+  with a focus ring. A test reads the accesskit tree and asserts the labels, so a row that
+  becomes a picture again fails the gate.
+
+### Changed
+
+- **The gate is three short jobs, one per platform.** `ci.yml` runs `cargo xtask ci` on
+  Linux, Windows and macOS in parallel, and that command is now just fmt, clippy, the
+  tests, the audits and the notices check. The release build and the docs moved to the
+  release workflow, where they gate a tag instead of every review.
+
 ## 0.3.1 — the seams the ports left
 
 The four ports proved the core was enough. They also left five seams that every

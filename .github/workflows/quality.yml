@@ -1,0 +1,51 @@
+name: Quality
+
+# The checks that are worth making but not worth blocking every pull request on: the MSRV
+# claim and the public API contract. They run weekly, on demand, and from the release
+# workflow, where they gate the tag rather than a review.
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  msrv:
+    name: MSRV (1.95)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@1.95.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: vn-core-msrv
+          cache-on-failure: true
+
+      - name: Check at the minimum supported Rust version
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: cargo check --workspace --all-targets --locked
+
+  api:
+    name: API
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Baseline tag
+        id: baseline
+        run: echo "rev=$(git tag --sort=-v:refname | head -n 1)" >> "$GITHUB_OUTPUT"
+
+      - uses: obi1kenobi/cargo-semver-checks-action@v2
+        with:
+          baseline-rev: ${{ steps.baseline.outputs.rev }}

@@ -40,38 +40,54 @@ jobs:
     permissions:
       contents: read
 
+  # The MSRV and the API contract gate the tag, not every pull request: they are the
+  # claims a release makes about itself.
+  quality:
+    name: Quality
+    uses: ./.github/workflows/quality.yml
+    permissions:
+      contents: read
+      checks: write
+
   prepare:
     name: Prepare release
-    needs: gate
+    needs: [gate, quality]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-      - name: Create the draft release if it does not exist
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Check the documentation
+        env:
+          RUSTDOCFLAGS: '-D warnings'
+        run: cargo doc --workspace --no-deps
+
+      - name: Create or update the draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            exit 0
-          fi
           VERSION="${TAG#v}"
-          cat > notes.md <<EOF
-          The shared core of the vn-* desktop suite: seven pure-Rust crates and a reference
-          application, as one portable archive.
-
-          \`vn-core-${VERSION}-universal.zip\` is the tagged source tree, \`run.sh\` and
-          \`run.bat\`. It is the same tree on every platform; unpack it and run the launcher,
-          which builds and starts the reference application with cargo.
-
-          A native executable cannot be built once and run on three operating systems, so
-          this release does not pretend to: it ships the portable core, and a downstream
-          application ships its own native builds.
-
-          Verify the archive against \`SHA256SUMS.txt\`. The source of the archive is the tag
-          \`${TAG}\`, under the GNU AGPL v3.
-          EOF
-          gh release create "$TAG" --draft --title "${STEM} ${VERSION}" --notes-file notes.md
+          # The tag must agree with the tree before a draft exists to be published.
+          cargo run -q -p xtask -- release-check "$TAG"
+          # The body is the changelog's own section, not a paragraph typed beside it.
+          cargo run -q -p xtask -- changelog-section "$TAG" > changelog.md
+          {
+            cat changelog.md
+            printf '\n\n---\n\n'
+            printf '`vn-core-%s-universal.zip` is the tagged source tree, `run.sh` and `run.bat`. ' "$VERSION"
+            printf 'It is the same tree on every platform; unpack it and run the launcher, which builds and starts the reference application with cargo.\n\n'
+            printf 'A native executable cannot be built once and run on three operating systems, so this release ships the portable core, and a downstream application ships its own native builds.\n\n'
+            printf 'Verify the archive against `SHA256SUMS.txt`. The source is the tag `%s`, under the GNU AGPL v3.\n' "$TAG"
+          } > notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" --draft --title "${STEM} ${VERSION}" --notes-file notes.md
+          fi
 
   universal:
     name: Universal archive

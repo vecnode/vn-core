@@ -13,6 +13,7 @@
 //! The commands are deliberately dependency-free: a build harness that needs compiling
 //! for a minute has already failed at being a harness.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::Instant;
@@ -63,6 +64,10 @@ fn main() -> ExitCode {
         ),
         "audit" => audit(),
         "dist" => dist(),
+        "release-check" => release_check(std::env::args().nth(2).as_deref()),
+        "changelog-section" => changelog_section(std::env::args().nth(2).as_deref()),
+        "notices" => notices_write(),
+        "notices-check" => notices_check(),
         "downstream" => {
             downstream();
             ExitCode::SUCCESS
@@ -150,6 +155,333 @@ fn first_version(manifest: &str) -> Option<String> {
     None
 }
 
+/// Check that a tag agrees with the tree it names: the version, the changelog and the
+/// README pin. A release whose body and pins disagree with its tag is a release somebody
+/// will install the wrong thing from.
+fn release_check(tag: Option<&str>) -> ExitCode {
+    let Some(tag) = tag else {
+        eprintln!("release-check: give a tag, e.g. v0.3.2");
+        return ExitCode::FAILURE;
+    };
+    let Some(version) = tag.strip_prefix('v') else {
+        eprintln!("release-check: `{tag}` does not start with v");
+        return ExitCode::FAILURE;
+    };
+    let mut ok = true;
+    if version != env!("CARGO_PKG_VERSION") {
+        eprintln!(
+            "release-check: the tree is {} but the tag is {tag}",
+            env!("CARGO_PKG_VERSION")
+        );
+        ok = false;
+    }
+    let root = workspace_root();
+    let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap_or_default();
+    if !changelog
+        .lines()
+        .any(|line| line.starts_with(&format!("## {version}")))
+    {
+        eprintln!("release-check: CHANGELOG.md has no `## {version}` section");
+        ok = false;
+    }
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap_or_default();
+    if !readme.contains(&format!("tag = \"{tag}\"")) {
+        eprintln!("release-check: README.md does not pin {tag}");
+        ok = false;
+    }
+    if ok {
+        println!("release-check: ok for {tag}");
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// Print the changelog section for a tag: the release body, computed rather than typed.
+fn changelog_section(tag: Option<&str>) -> ExitCode {
+    let Some(tag) = tag else {
+        eprintln!("changelog-section: give a tag, e.g. v0.3.2");
+        return ExitCode::FAILURE;
+    };
+    let version = tag.strip_prefix('v').unwrap_or(tag);
+    let changelog = std::fs::read_to_string(workspace_root().join("CHANGELOG.md")).unwrap_or_default();
+    let mut section: Vec<&str> = Vec::new();
+    let mut inside = false;
+    for line in changelog.lines() {
+        if line.starts_with("## ") {
+            if inside {
+                break;
+            }
+            inside = line.starts_with(&format!("## {version}"));
+            continue;
+        }
+        if inside {
+            section.push(line);
+        }
+    }
+    let body = section.join("\n");
+    let body = body.trim();
+    if body.is_empty() {
+        eprintln!("changelog-section: no `## {version}` section in CHANGELOG.md");
+        return ExitCode::FAILURE;
+    }
+    println!("{body}");
+    ExitCode::SUCCESS
+}
+
+/// Regenerate the third-party notices from the graph a release resolves.
+fn notices_write() -> ExitCode {
+    let path = workspace_root().join("docs").join("THIRD-PARTY-NOTICES.md");
+    match std::fs::write(&path, notices_page()) {
+        Ok(()) => {
+            println!("notices: wrote {}", path.display());
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("notices: could not write {}: {error}", path.display());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Fail when the page no longer covers the lockfile.
+///
+/// This check is offline and host-independent on purpose: it compares the package set in
+/// `Cargo.lock` with the rows on the page. The licences themselves are refreshed by
+/// `cargo xtask notices`, which reads them from the registry and therefore needs the
+/// network — but a dependency added without a page update is caught here, on every
+/// platform, in a second.
+fn notices_check() -> ExitCode {
+    let path = workspace_root().join("docs").join("THIRD-PARTY-NOTICES.md");
+    let page = std::fs::read_to_string(&path).unwrap_or_default();
+    let lock = std::fs::read_to_string(workspace_root().join("Cargo.lock")).unwrap_or_default();
+
+    let mut expected: BTreeMap<String, String> = BTreeMap::new();
+    let mut name: Option<String> = None;
+    let mut version: Option<String> = None;
+    let mut has_source = false;
+    let mut flush = |name: &mut Option<String>, version: &mut Option<String>, has_source: &mut bool| {
+        if let (Some(name), Some(version)) = (name.take(), version.take())
+            && *has_source
+        {
+            expected.insert(format!("{name} {version}"), String::new());
+        }
+        *has_source = false;
+    };
+    for line in lock.lines() {
+        if line.starts_with("[[package]]") {
+            flush(&mut name, &mut version, &mut has_source);
+            continue;
+        }
+        if let Some(value) = line.strip_prefix("name = \"") {
+            name = value.strip_suffix('"').map(str::to_owned);
+        } else if let Some(value) = line.strip_prefix("version = \"") {
+            version = value.strip_suffix('"').map(str::to_owned);
+        } else if line.starts_with("source = ") {
+            has_source = true;
+        }
+    }
+    flush(&mut name, &mut version, &mut has_source);
+
+    let mut listed: BTreeMap<String, String> = BTreeMap::new();
+    let mut detail = false;
+    for line in page.lines() {
+        if line.starts_with("## Every crate") {
+            detail = true;
+            continue;
+        }
+        if !detail {
+            continue;
+        }
+        if let Some(row) = line.strip_prefix("| `") {
+            let mut cells = row.split(" | ");
+            let (Some(name), Some(version)) = (cells.next(), cells.next()) else {
+                continue;
+            };
+            let name = name.trim_end_matches('`');
+            if name.starts_with("vn-") || name == "xtask" {
+                continue;
+            }
+            listed.insert(format!("{name} {version}"), String::new());
+        }
+    }
+
+    let missing: Vec<&String> = expected.keys().filter(|key| !listed.contains_key(*key)).collect();
+    let extra: Vec<&String> = listed.keys().filter(|key| !expected.contains_key(*key)).collect();
+    if missing.is_empty() && extra.is_empty() {
+        println!("notices: ok ({} crates, the lockfile's set)", expected.len());
+        return ExitCode::SUCCESS;
+    }
+    eprintln!("notices: docs/THIRD-PARTY-NOTICES.md is stale; run `cargo xtask notices`");
+    for key in missing.iter().take(8) {
+        eprintln!("  missing from the page: {key}");
+    }
+    for key in extra.iter().take(8) {
+        eprintln!("  not in the lockfile: {key}");
+    }
+    ExitCode::FAILURE
+}
+
+/// One row of the resolved graph.
+struct CrateRow {
+    name: String,
+    version: String,
+    license: String,
+}
+
+/// The page, generated rather than typed.
+///
+/// The source is the lockfile's resolution, not a `cargo tree` walk: a tree depends on the
+/// host that runs the generator (build dependencies, feature unification), and a page that
+/// changes with the machine that wrote it fails the freshness check on every other one.
+/// `cargo metadata` lists every package the lockfile resolves, for every platform, and the
+/// two fields this page needs are declared rather than resolved.
+fn notices_page() -> String {
+    let mut rows = metadata_packages();
+    rows.sort_by(|a, b| a.name.cmp(&b.name).then(a.version.cmp(&b.version)));
+
+    let mut groups: BTreeMap<&str, usize> = BTreeMap::new();
+    for row in &rows {
+        *groups.entry(row.license.as_str()).or_default() += 1;
+    }
+    let mut groups: Vec<(&str, usize)> = groups.into_iter().collect();
+    groups.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+
+    let mut page = String::new();
+    page.push_str("# Third-party notices\n\n");
+    page.push_str(
+        "The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE). This page lists\n\
+         the third-party crates the lockfile resolves, with the licence each one declares. The\n\
+         four applications inherit this lockfile, so a dependency added here appears in their\n\
+         notices too. The list is conservative: it includes the crates only the tests use. The\n\
+         two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font License\n\
+         1.1; their licence texts sit beside the files in `assets/fonts/`.\n\n",
+    );
+    page.push_str("## Totals\n\n");
+    page.push_str(&format!(
+        "{} third-party crates are resolved by `Cargo.lock`, for every platform the suite\n\
+         builds for. This page is generated: `cargo xtask notices` rewrites it and\n\
+         `cargo xtask notices-check` fails the gate when it is stale.\n\n",
+        rows.len(),
+    ));
+    page.push_str("| Licence expression | Crates |\n|---|---:|\n");
+    for (license, count) in groups {
+        page.push_str(&format!("| `{license}` | {count} |\n"));
+    }
+    page.push_str("\n## Every crate\n\n| Crate | Version | Licence |\n|---|---|---|\n");
+    for row in &rows {
+        page.push_str(&format!(
+            "| `{}` | {} | {} |\n",
+            row.name, row.version, row.license
+        ));
+    }
+    page
+}
+
+/// Every third-party package the lockfile resolves, whatever the host.
+fn metadata_packages() -> Vec<CrateRow> {
+    let Ok(output) = Command::new(cargo())
+        .args(["metadata", "--format-version", "1", "--locked"])
+        .current_dir(workspace_root())
+        .output()
+    else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let Some(start) = text.find("\"packages\":[") else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    let mut index = start + "\"packages\":[".len();
+    let bytes = text.as_bytes();
+    while index < bytes.len() {
+        match bytes[index] {
+            b'{' => {
+                let Some(end) = object_end(&text, index) else {
+                    break;
+                };
+                let object = &text[index..end];
+                index = end;
+                // A workspace package has no source; it is the application, not a third
+                // party.
+                if object.contains("\"source\":null") {
+                    continue;
+                }
+                let (Some(name), Some(version)) =
+                    (string_field(object, "name"), string_field(object, "version"))
+                else {
+                    continue;
+                };
+                let license = string_field(object, "license").unwrap_or_else(|| "unknown".to_owned());
+                rows.push(CrateRow {
+                    name,
+                    version,
+                    license,
+                });
+            }
+            b']' => break,
+            _ => index += 1,
+        }
+    }
+    rows
+}
+
+/// The end of the JSON object that starts at `start`, string escapes respected.
+fn object_end(text: &str, start: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut index = start;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+        } else {
+            match byte {
+                b'"' => in_string = true,
+                b'{' => depth += 1,
+                b'}' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return Some(index + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+        index += 1;
+    }
+    None
+}
+
+/// One `"key":"value"` field of a JSON object, unescaped enough for a crate name.
+fn string_field(object: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\":\"");
+    let start = object.find(&needle)? + needle.len();
+    let bytes = object.as_bytes();
+    let mut end = start;
+    let mut escaped = false;
+    while end < bytes.len() {
+        let byte = bytes[end];
+        if escaped {
+            escaped = false;
+        } else if byte == b'\\' {
+            escaped = true;
+        } else if byte == b'"' {
+            break;
+        }
+        end += 1;
+    }
+    Some(object[start..end].to_owned())
+}
+
 fn help() {
     println!(
         "cargo xtask <task>
@@ -163,6 +495,10 @@ fn help() {
   audit     the unsafe, layering and no-socket audits
   dist      build the release binary and package it into dist/
   downstream  print each sibling application's pinned tag against this release
+  release-check <tag>   fail unless the version, README pin and changelog agree with the tag
+  changelog-section <tag>  print the changelog section for the tag (the release body)
+  notices   regenerate docs/THIRD-PARTY-NOTICES.md from the resolved graph
+  notices-check  fail when the page is stale
   version   print the workspace version"
     );
 }
@@ -178,15 +514,10 @@ fn ci() -> ExitCode {
     if test() != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
-    if step_with_env(
-        "doc",
-        &["doc", "--workspace", "--no-deps"],
-        &[("RUSTDOCFLAGS", "-D warnings")],
-    ) != ExitCode::SUCCESS
-    {
+    if audit() != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
-    if audit() != ExitCode::SUCCESS {
+    if notices_check() != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
     println!("\nci: ok in {:.1}s", start.elapsed().as_secs_f32());

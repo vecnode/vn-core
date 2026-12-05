@@ -1,0 +1,31 @@
+name: Advisories
+
+# `cargo deny` answers the questions the repository's own audits do not: is a dependency
+# known-vulnerable, is its licence one an AGPL binary can carry, and does the graph come
+# from the registry the suite expects. It runs on the pull request and every week, because
+# a CVE is published against a version that was safe when it was merged.
+on:
+  pull_request:
+    paths:
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - 'deny.toml'
+      - '.github/workflows/deny.yml'
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  deny:
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories licenses bans sources

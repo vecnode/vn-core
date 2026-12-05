@@ -27,7 +27,9 @@ native builds.
 4. **Bump the README pin** (`tag = "v<version>"`) and any documentation that names the
    current release.
 5. **Run the gate.** `cargo xtask ci` from `dev`: fmt, clippy `-D warnings`, tests, the
-   audits.
+   audits and the notices freshness check. On CI the same command runs on Linux, Windows
+   and macOS in parallel; the release workflow also runs the `Quality` workflow (MSRV and
+   the API diff) and builds the documentation with warnings denied.
 6. **Open the pull request into `main`**, wait for `Gate`, squash-merge, then align `dev`
    to `main`.
 7. **Tag the merge commit** — `git tag v<version> && git push origin v<version>`. The tag

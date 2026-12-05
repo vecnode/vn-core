@@ -17,3 +17,8 @@ workspace = true
 # must be usable by every application and testable with nothing but the standard library;
 # a dependency here would be inherited by all of them for one function.
 [dependencies]
+
+[[bench]]
+name = "vocabulary"
+harness = false
+

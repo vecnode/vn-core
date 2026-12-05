@@ -239,7 +239,9 @@ rail (groups from `Screen::group`, labels, icons, badge counts from a closure, o
 `Screen::ALL`), the page header (label, subtitle, tools slot), the scroll reset on a screen
 change, the notice toast, and `Ctrl/Cmd+1..9`. Its words come from `vn_ui::labels::Labels`
 (`Chrome::new` is English; `Chrome::with_labels` is any language), and `set_screen` moves
-without rebuilding it. It persists a screen slug and the palette.
+without rebuilding it. Each rail row is a labelled button in the accessibility tree,
+focusable with Tab and activated by Enter or Space — the row is painted, but it is not a
+picture. It persists a screen slug and the palette.
 
 `jobs::Jobs` is the background-work board: `spawn` returns a `JobId` before the thread
 starts, progress and outcome arrive as events, the worker calls `request_repaint`, a panic
