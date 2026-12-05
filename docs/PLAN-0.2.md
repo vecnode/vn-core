@@ -1,6 +1,18 @@
 # Plan 0.2 — one core, a dark first frame, and a log you can follow
 
-Status: **approved; A1 and A2 shipped in 0.2.0; B not started.**
+Status: **executed through the launcher; the remaining ports are in flight.**
+
+| Workstream | State |
+| --- | --- |
+| A — the core | A1 (dark title bar) and A2 (the log) shipped in **0.2.0**. A3 turned into three port-forced releases: **0.2.1** (brand as temp data), **0.2.2** (`Release::notes`), **0.2.3** (`Screen` moved to `vn-ui`). |
+| A — the look as a value | **0.3.0**: `vn_ui::theme::Theme` (palette + `TypeScale` + `Spacing` + `Radii` + `Geometry`), `apply_theme`, fourteen more icons, five generic widgets. The downstream wave stays on the **0.3.x line** (0.3.1 … 0.3.9); there is no 0.4.0. |
+| B — the ports | **vn-launcher**: ported on 0.3.0, released **0.1.3** (Windows zip, source zip, `SHA256SUMS.txt`). **vn-personal**: in progress on `port/vn-core-0.3.0`; it deliberately keeps `vn-net` out (no TLS stack in its lockfile — its GitHub listing goes through the system `curl`). **vn-finance**, **vn-ranger**: not started. |
+| C — the sync contract | `core-pin`, `docs/VN-CORE.md`, `xtask downstream`: not yet. Each port PR carries its pin and its `VN-CORE.md`. |
+| D — the wave-five report | after the four ports. |
+
+The application version rule the ports follow: an application keeps its own `0.1.x` and takes a
+patch bump when it adopts a core tag — launcher `0.1.2 → 0.1.3`, personal `0.1.3 → 0.1.4`,
+finance `0.1.7 → 0.1.8`, ranger `0.1.8 → 0.1.9`.
 
 - **A1 (title bar)** and **A2 (log)** are implemented on `dev` and tagged `v0.2.0`.
   The proof is in `vn-ui::theme` and `vn-shell::chrome` (both modes), the writer and
