@@ -55,8 +55,14 @@ The floors are tests, not intentions:
 
 The preference is **pinned**: choosing light or dark sets the egui theme as well as the
 visuals, so a desktop switching at dusk cannot repaint a window that was told to stay
-white. The native title bar is told once more after the first focused frame, because on
-Windows the message egui sends with frame zero reaches the title and not the caption.
+white. A profile with no preference file opens **dark**, which is the first frame the four
+applications show; light is a choice, and it is persisted.
+
+The native title bar is told once more after the first focused frame, because on Windows
+the message egui sends with frame zero reaches the title and not the caption. Two tests
+hold this: one asserts the exact `SetTheme` command per frame in `vn-ui::theme`, and one
+draws the chrome headlessly and asserts the top bar's fill is the palette's `surface` on
+its first frame in `vn-shell::chrome`.
 
 ## Type
 

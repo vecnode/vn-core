@@ -11,13 +11,29 @@ use serde::{Deserialize, Serialize};
 use vn_platform::store::{JsonFile, StoreError};
 
 /// The preferences a window persists.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowPrefs {
     /// The slug of the screen that was open.
     pub screen: String,
     /// Whether the window was dark.
     pub dark: bool,
+}
+
+impl Default for WindowPrefs {
+    /// The suite opens dark.
+    ///
+    /// The four applications draw a dark window on a new profile, and the reference
+    /// application has to be the same first frame they open with: a template that opened
+    /// light would make every screenshot and every test of the first frame disagree with
+    /// the products. A person who wants light chooses it, and the choice is what is
+    /// persisted; this is only the value before any choice exists.
+    fn default() -> Self {
+        Self {
+            screen: String::new(),
+            dark: true,
+        }
+    }
 }
 
 /// The preferences file and its current value.
@@ -84,6 +100,31 @@ mod tests {
         let prefs = Prefs::load(directory.path().join("prefs.json"));
         assert_eq!(prefs.value(), &WindowPrefs::default());
         assert_eq!(prefs.warning(), None);
+    }
+
+    #[test]
+    fn a_new_profile_opens_dark() {
+        // The first frame is the one a new profile sees, and the suite's four
+        // applications and the reference application open it dark. A default of light
+        // would make the template the odd one out.
+        assert!(WindowPrefs::default().dark);
+    }
+
+    #[test]
+    fn a_light_choice_survives_a_restart() {
+        // The default is dark, so the light case is the one that has to be written and
+        // read back rather than assumed from the default.
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let path = directory.path().join("prefs.json");
+        let mut prefs = Prefs::load(&path);
+        prefs.set(WindowPrefs {
+            screen: "log".to_owned(),
+            dark: false,
+        });
+        prefs.save().expect("save");
+        let reloaded = Prefs::load(&path);
+        assert!(!reloaded.value().dark);
+        assert_eq!(reloaded.value().screen, "log");
     }
 
     #[test]
