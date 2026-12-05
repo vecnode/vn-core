@@ -48,3 +48,13 @@ jobs:
 
       - name: Gate
         run: cargo xtask ci
+
+  # The required status check on `main` is named `Gate`, and a matrix job reports as
+  # `Gate (os)`. This aggregator keeps that name meaningful: it is green only when every
+  # platform is, so branch protection asks one question and the answer covers three.
+  gate-ok:
+    name: Gate
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "every platform passed"
