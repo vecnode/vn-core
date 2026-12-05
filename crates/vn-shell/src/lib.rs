@@ -24,11 +24,13 @@ pub mod launch;
 pub mod logs;
 pub mod meta;
 pub mod prefs;
-pub mod screen;
+
+/// Navigation as data — re-exported from `vn-ui`, where an application can implement it.
+pub use vn_ui::screen;
 
 pub use chrome::{Chrome, FrameOutput, ShellEvent, View};
 pub use jobs::Jobs;
 pub use launch::{AppMeta, native_options};
 pub use logs::Logs;
 pub use prefs::{Prefs, WindowPrefs};
-pub use screen::Screen;
+pub use vn_ui::screen::Screen;

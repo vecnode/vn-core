@@ -2,6 +2,17 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.2.3 — navigation is vocabulary
+
+The launcher pilot could not implement `Screen` for its own `Tab`: the trait lived in
+`vn-shell`, the type lives in `vnl-ui`, and Rust's orphan rule refuses an impl of a
+foreign trait for a foreign type.
+
+`Screen` names no window — an icon, three strings and `Copy + Eq` — so it moved to
+`vn-ui`, and `vn-shell::screen` is now a re-export. The shell's API is unchanged; a
+downstream application can finally implement the trait for its own enum without a
+newtype.
+
 ## 0.2.2 — the release body
 
 The launcher pilot reached `feed.rs` and found a gap: `vn_net::github::Release` carried
