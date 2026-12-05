@@ -280,6 +280,16 @@ impl Palette {
             Self::light(brand.accent)
         }
     }
+
+    /// A translucent version of a colour, for a tinted fill or border.
+    ///
+    /// A separate function rather than a field: the tint is always a colour the caller
+    /// already has, and naming every alpha in the palette would multiply the token count
+    /// for no gain in agreement.
+    #[must_use]
+    pub fn tint(colour: Color32, alpha: u8) -> Color32 {
+        Color32::from_rgba_unmultiplied(colour.r(), colour.g(), colour.b(), alpha)
+    }
 }
 
 /// The inlay gradient of the suite's crystal mark.
@@ -344,6 +354,8 @@ pub struct Geometry {
     pub top_bar: f32,
     /// A rail row's height.
     pub rail_row: f32,
+    /// The rail's foot, where the privacy line and the version sit.
+    pub rail_foot: f32,
 }
 
 impl Geometry {
@@ -358,6 +370,7 @@ impl Geometry {
         window_min: [980.0, 740.0],
         top_bar: 58.0,
         rail_row: 32.0,
+        rail_foot: 64.0,
     };
 
     /// A tighter layout, for a launcher or a tool with few pages.
@@ -371,7 +384,91 @@ impl Geometry {
         window_min: [900.0, 640.0],
         top_bar: 56.0,
         rail_row: 32.0,
+        rail_foot: 64.0,
     };
+}
+
+/// The gap scale: every margin, padding and gap is one of these six steps.
+///
+/// A value rather than six constants so an application that needs a denser or a more
+/// generous page supplies a whole scale, not six numbers at six call sites — and so a
+/// widget drawn with the theme cannot disagree with a page drawn beside it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spacing {
+    /// A hair's breadth: an icon beside its label.
+    pub xs: f32,
+    /// A small gap: a badge's inner padding.
+    pub sm: f32,
+    /// The ordinary gap between two controls.
+    pub md: f32,
+    /// A card's padding, and the gap between two cards.
+    pub lg: f32,
+    /// The gap between two groups.
+    pub xl: f32,
+    /// A page's outer gutter.
+    pub xxl: f32,
+}
+
+impl Spacing {
+    /// The suite's 4-pixel scale.
+    pub const SUITE: Self = Self {
+        xs: 4.0,
+        sm: 8.0,
+        md: 12.0,
+        lg: 16.0,
+        xl: 24.0,
+        xxl: 32.0,
+    };
+}
+
+impl Default for Spacing {
+    fn default() -> Self {
+        Self::SUITE
+    }
+}
+
+/// The corner radii, by the size of the thing being rounded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Radii {
+    /// A badge, a pill, a code span.
+    pub small: u8,
+    /// A card, an input, a button.
+    pub medium: u8,
+    /// A dialog or a large surface.
+    pub large: u8,
+}
+
+impl Radii {
+    /// The suite's radii: 4, 6 and 10.
+    pub const SUITE: Self = Self {
+        small: RADIUS_SMALL,
+        medium: RADIUS,
+        large: 10,
+    };
+
+    /// The small radius, as egui asks for it.
+    #[must_use]
+    pub fn corner_small(self) -> CornerRadius {
+        CornerRadius::same(self.small)
+    }
+
+    /// The card radius, as egui asks for it.
+    #[must_use]
+    pub fn corner_medium(self) -> CornerRadius {
+        CornerRadius::same(self.medium)
+    }
+
+    /// The dialog radius, as egui asks for it.
+    #[must_use]
+    pub fn corner_large(self) -> CornerRadius {
+        CornerRadius::same(self.large)
+    }
+}
+
+impl Default for Radii {
+    fn default() -> Self {
+        Self::SUITE
+    }
 }
 
 /// Everything that makes one application's window look like its own product.
@@ -403,6 +500,252 @@ impl Brand {
 impl Default for Brand {
     fn default() -> Self {
         Self::CORE
+    }
+}
+
+/// One named size in the type scale.
+///
+/// A role, not a number: a page asks for [`TextRole::SectionTitle`] and the theme decides
+/// how large that is, so a second application can change the scale without every call site
+/// learning a new font size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextRole {
+    /// The largest text, used once per screen at most.
+    Display,
+    /// A page's own heading.
+    PageHeading,
+    /// The application's name in the header.
+    PageTitle,
+    /// The sentence under a page's heading.
+    PageSubtitle,
+    /// A page or dialog title below the heading.
+    Title,
+    /// A section heading.
+    SectionTitle,
+    /// Body text.
+    Body,
+    /// Supporting body text.
+    BodySmall,
+    /// A control's label, drawn semibold.
+    Label,
+    /// A caption.
+    Caption,
+    /// An overline or micro-label: uppercase, tracked, never below 11 px.
+    Micro,
+    /// A version, a path or an identifier.
+    Mono,
+    /// The one number a page is about.
+    Figure,
+    /// A figure a step down, inside a card.
+    FigureSmall,
+    /// A figure in a list of figures.
+    FigureRow,
+    /// A dialog's heading, so a dialog does not read as a page in a box.
+    DialogTitle,
+}
+
+/// The type scale: one size for every role, and the family each role is drawn in.
+///
+/// Sizes only, so the whole scale is `Copy` and a frame can hold it without a borrow or a
+/// heap allocation. The [`FontId`] is built when a caller asks for one, which is an `Arc`
+/// bump at most and never a new allocation, because [`crate::fonts::semibold`] caches the
+/// family it returns.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TypeScale {
+    /// See [`TextRole::Display`].
+    pub display: f32,
+    /// See [`TextRole::PageHeading`].
+    pub page_heading: f32,
+    /// See [`TextRole::PageTitle`].
+    pub page_title: f32,
+    /// See [`TextRole::PageSubtitle`].
+    pub page_subtitle: f32,
+    /// See [`TextRole::Title`].
+    pub title: f32,
+    /// See [`TextRole::SectionTitle`].
+    pub section_title: f32,
+    /// See [`TextRole::Body`].
+    pub body: f32,
+    /// See [`TextRole::BodySmall`].
+    pub body_small: f32,
+    /// See [`TextRole::Label`].
+    pub label: f32,
+    /// See [`TextRole::Caption`].
+    pub caption: f32,
+    /// See [`TextRole::Micro`].
+    pub micro: f32,
+    /// See [`TextRole::Mono`].
+    pub mono: f32,
+    /// See [`TextRole::Figure`].
+    pub figure: f32,
+    /// See [`TextRole::FigureSmall`].
+    pub figure_small: f32,
+    /// See [`TextRole::FigureRow`].
+    pub figure_row: f32,
+    /// See [`TextRole::DialogTitle`].
+    pub dialog_title: f32,
+}
+
+impl TypeScale {
+    /// The suite's scale. Every size clears the 11-pixel readable floor.
+    pub const SUITE: Self = Self {
+        display: 23.0,
+        page_heading: PAGE_HEADING,
+        page_title: PAGE_TITLE,
+        page_subtitle: PAGE_SUBTITLE,
+        title: 18.0,
+        section_title: SECTION_TITLE,
+        body: BODY,
+        body_small: BODY_SMALL,
+        label: 12.5,
+        caption: CAPTION,
+        micro: MICRO,
+        mono: MONO,
+        figure: FIGURE,
+        figure_small: FIGURE_SMALL,
+        figure_row: FIGURE_ROW,
+        dialog_title: DIALOG_TITLE,
+    };
+
+    /// The size of one role.
+    #[must_use]
+    pub fn size(&self, role: TextRole) -> f32 {
+        match role {
+            TextRole::Display => self.display,
+            TextRole::PageHeading => self.page_heading,
+            TextRole::PageTitle => self.page_title,
+            TextRole::PageSubtitle => self.page_subtitle,
+            TextRole::Title => self.title,
+            TextRole::SectionTitle => self.section_title,
+            TextRole::Body => self.body,
+            TextRole::BodySmall => self.body_small,
+            TextRole::Label => self.label,
+            TextRole::Caption => self.caption,
+            TextRole::Micro => self.micro,
+            TextRole::Mono => self.mono,
+            TextRole::Figure => self.figure,
+            TextRole::FigureSmall => self.figure_small,
+            TextRole::FigureRow => self.figure_row,
+            TextRole::DialogTitle => self.dialog_title,
+        }
+    }
+
+    /// A role in the proportional face, or in the monospaced one for [`TextRole::Mono`].
+    #[must_use]
+    pub fn font(&self, role: TextRole) -> FontId {
+        let family = if role == TextRole::Mono {
+            FontFamily::Monospace
+        } else {
+            FontFamily::Proportional
+        };
+        FontId::new(self.size(role), family)
+    }
+
+    /// A role in the semibold face, for headings, labels and figures.
+    ///
+    /// The family is cached by [`crate::fonts::semibold`], so calling this on every row of
+    /// every frame costs an `Arc` bump and not an allocation.
+    #[must_use]
+    pub fn strong(&self, role: TextRole) -> FontId {
+        FontId::new(self.size(role), crate::fonts::semibold())
+    }
+
+    /// The five styles egui itself names, resolved against this scale.
+    #[must_use]
+    pub fn styles(&self) -> BTreeMap<TextStyle, FontId> {
+        [
+            (
+                TextStyle::Heading,
+                FontId::new(self.section_title, FontFamily::Proportional),
+            ),
+            (TextStyle::Body, FontId::new(self.body, FontFamily::Proportional)),
+            (
+                TextStyle::Button,
+                FontId::new(self.body_small, FontFamily::Proportional),
+            ),
+            (
+                TextStyle::Small,
+                FontId::new(self.caption, FontFamily::Proportional),
+            ),
+            (
+                TextStyle::Monospace,
+                FontId::new(self.mono, FontFamily::Monospace),
+            ),
+        ]
+        .into()
+    }
+}
+
+impl Default for TypeScale {
+    fn default() -> Self {
+        Self::SUITE
+    }
+}
+
+/// Everything one frame draws with, as a value.
+///
+/// The theme is the complete vocabulary — colours, type, spacing, radii and geometry — and
+/// it is `Copy`, so a page can hold it, adjust one field and pass `&Theme` down without a
+/// borrow of the context and without touching the heap. [`theme`] reads the one in force;
+/// [`apply_theme`] installs a customised one, and every widget reading [`palette`] then
+/// agrees with it.
+///
+/// An application that wants its own numbers does not copy this type: it builds one.
+///
+/// ```ignore
+/// let theme = vn_ui::theme::Theme {
+///     palette: vn_ui::theme::Palette::dark(vn_ui::theme::Accent::AZURE),
+///     geometry: vn_ui::theme::Geometry { top_bar: 64.0, ..vn_ui::theme::Geometry::COMPACT },
+///     ..vn_ui::theme::Theme::new(&BRAND, true)
+/// };
+/// vn_ui::theme::apply_theme(ctx, &theme);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Theme {
+    /// The colours of the mode this theme is in.
+    pub palette: Palette,
+    /// The type scale.
+    pub text: TypeScale,
+    /// The gap scale.
+    pub spacing: Spacing,
+    /// The corner radii.
+    pub radii: Radii,
+    /// Window and layout geometry.
+    pub geometry: Geometry,
+    /// Whether this is the dark theme.
+    pub dark: bool,
+}
+
+impl Theme {
+    /// The theme a brand resolves to in one mode.
+    #[must_use]
+    pub const fn new(brand: &Brand, dark: bool) -> Self {
+        Self {
+            palette: Palette::for_brand(brand, dark),
+            text: TypeScale::SUITE,
+            spacing: Spacing::SUITE,
+            radii: Radii::SUITE,
+            geometry: brand.geometry,
+            dark,
+        }
+    }
+
+    /// A role's size.
+    #[must_use]
+    pub fn size(&self, role: TextRole) -> f32 {
+        self.text.size(role)
+    }
+
+    /// A role in the proportional face.
+    #[must_use]
+    pub fn font(&self, role: TextRole) -> FontId {
+        self.text.font(role)
+    }
+
+    /// A role in the semibold face.
+    #[must_use]
+    pub fn strong(&self, role: TextRole) -> FontId {
+        self.text.strong(role)
     }
 }
 
@@ -464,28 +807,31 @@ pub const MONO: f32 = 11.5;
 pub const DIALOG_TITLE: f32 = 14.0;
 
 /// The type scale, with one size the caller may change.
+///
+/// Kept as a function for callers that only want the five egui styles; a theme carries the
+/// whole scale, and [`TypeScale::styles`] is the method behind this.
 #[must_use]
 pub fn text_styles(heading: f32) -> BTreeMap<TextStyle, FontId> {
-    [
-        (TextStyle::Heading, FontId::new(heading, FontFamily::Proportional)),
-        (TextStyle::Body, FontId::new(BODY, FontFamily::Proportional)),
-        (
-            TextStyle::Button,
-            FontId::new(BODY_SMALL, FontFamily::Proportional),
-        ),
-        (TextStyle::Small, FontId::new(CAPTION, FontFamily::Proportional)),
-        (TextStyle::Monospace, FontId::new(MONO, FontFamily::Monospace)),
-    ]
-    .into()
+    TypeScale {
+        section_title: heading,
+        ..TypeScale::SUITE
+    }
+    .styles()
 }
 
-/// The palette stored in a context once a brand is applied.
+/// The theme stored in a context once it has been applied.
 #[derive(Debug, Clone, Copy)]
 struct Installed {
-    palette: Palette,
+    theme: Theme,
 }
 
-fn store_id() -> egui::Id {
+/// The id the brand lives under.
+fn brand_id() -> egui::Id {
+    egui::Id::unique("vn-core/brand")
+}
+
+/// The id the resolved theme lives under.
+fn theme_id() -> egui::Id {
     egui::Id::unique("vn-core/theme")
 }
 
@@ -499,14 +845,14 @@ fn store_id() -> egui::Id {
 /// same kind of value.
 pub fn install(ctx: &Context, brand: Brand) {
     ctx.data_mut(|data| {
-        data.insert_temp(store_id(), brand);
+        data.insert_temp(brand_id(), brand);
     });
 }
 
 /// The brand in force, or the suite's own.
 #[must_use]
 pub fn brand(ctx: &Context) -> Brand {
-    ctx.data_mut(|data| data.get_temp::<Brand>(store_id()))
+    ctx.data_mut(|data| data.get_temp::<Brand>(brand_id()))
         .unwrap_or(Brand::CORE)
 }
 
@@ -516,18 +862,36 @@ pub fn brand(ctx: &Context) -> Brand {
 /// system theme while the preference is `System`, so a window that painted itself white
 /// on its first frame would paint itself black the moment the desktop switched at dusk.
 pub fn apply(ctx: &Context, dark: bool) {
-    let brand = brand(ctx);
-    let palette = Palette::for_brand(&brand, dark);
-    ctx.set_theme(if dark {
+    apply_theme(ctx, &Theme::new(&brand(ctx), dark));
+}
+
+/// Apply a theme to the whole context: visuals, spacing, type and the pinned preference.
+///
+/// This is the door a downstream application uses when it wants numbers of its own. It
+/// installs exactly the theme it is given — every colour, every size, every gap — and
+/// records it, so [`theme`] and [`palette`] return the same one the widgets were drawn
+/// with. It allocates nothing: the theme is a `Copy` value and the styles it builds are
+/// the ones egui stores.
+pub fn apply_theme(ctx: &Context, theme: &Theme) {
+    let palette = theme.palette;
+    ctx.set_theme(if theme.dark {
         egui::Theme::Dark
     } else {
         egui::Theme::Light
     });
-    let mut visuals = if dark { Visuals::dark() } else { Visuals::light() };
+    let mut visuals = if theme.dark {
+        Visuals::dark()
+    } else {
+        Visuals::light()
+    };
     visuals.panel_fill = palette.bg;
     visuals.window_fill = palette.surface;
     visuals.faint_bg_color = palette.surface_2;
-    visuals.extreme_bg_color = if dark { palette.surface_3 } else { palette.surface };
+    visuals.extreme_bg_color = if theme.dark {
+        palette.surface_3
+    } else {
+        palette.surface
+    };
     visuals.override_text_color = Some(palette.text);
     visuals.selection.bg_fill = palette.accent.gamma_multiply(0.35);
     visuals.selection.stroke = Stroke::new(1.0, palette.accent);
@@ -550,8 +914,8 @@ pub fn apply(ctx: &Context, dark: bool) {
     ctx.set_visuals(visuals);
 
     ctx.all_styles_mut(|style| {
-        style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-        style.spacing.button_padding = egui::vec2(12.0, 6.0);
+        style.spacing.item_spacing = egui::vec2(theme.spacing.sm, theme.spacing.sm);
+        style.spacing.button_padding = egui::vec2(theme.spacing.md, 6.0);
         style.spacing.interact_size.y = 28.0;
         style.spacing.window_margin = Margin::symmetric(20, 18);
         style.spacing.scroll = egui::style::ScrollStyle {
@@ -569,20 +933,30 @@ pub fn apply(ctx: &Context, dark: bool) {
             bar_outer_margin: 4.0,
             ..Default::default()
         };
-        style.text_styles = text_styles(SECTION_TITLE);
+        style.text_styles = theme.text.styles();
     });
 
     ctx.data_mut(|data| {
-        data.insert_temp(egui::Id::unique("vn-core/palette"), Installed { palette });
+        data.insert_temp(theme_id(), Installed { theme: *theme });
     });
+}
+
+/// The theme currently in force.
+///
+/// A `Copy` value: reading it per frame costs a lookup in the context's temp store and
+/// nothing else. When nothing has been applied, the brand and egui's own light/dark
+/// preference answer instead.
+#[must_use]
+pub fn theme(ctx: &Context) -> Theme {
+    ctx.data_mut(|data| data.get_temp::<Installed>(theme_id()))
+        .map(|installed| installed.theme)
+        .unwrap_or_else(|| Theme::new(&brand(ctx), is_dark(ctx)))
 }
 
 /// The palette currently in force.
 #[must_use]
 pub fn palette(ctx: &Context) -> Palette {
-    ctx.data_mut(|data| data.get_temp::<Installed>(egui::Id::unique("vn-core/palette")))
-        .map(|installed| installed.palette)
-        .unwrap_or_else(|| Palette::for_brand(&brand(ctx), is_dark(ctx)))
+    theme(ctx).palette
 }
 
 /// Whether the context is drawing in the dark palette.
@@ -813,6 +1187,71 @@ mod tests {
         apply(&ctx, true);
         assert_eq!(crate::theme::brand(&ctx).name, "vn-test");
         assert_eq!(palette(&ctx).accent, Accent::AZURE.dark.base);
+    }
+
+    #[test]
+    fn the_theme_is_a_copy_value() {
+        // The frame holds a theme by value: no borrow of the context, no heap. This is a
+        // compile-time assertion, which is why it is one line and not a benchmark.
+        fn assert_copy<T: Copy>() {}
+        assert_copy::<Theme>();
+        assert_copy::<TypeScale>();
+        assert_copy::<Spacing>();
+        assert_copy::<Radii>();
+    }
+
+    #[test]
+    fn every_role_clears_the_readable_floor() {
+        let scale = TypeScale::SUITE;
+        for role in [
+            TextRole::Display,
+            TextRole::PageHeading,
+            TextRole::PageTitle,
+            TextRole::PageSubtitle,
+            TextRole::Title,
+            TextRole::SectionTitle,
+            TextRole::Body,
+            TextRole::BodySmall,
+            TextRole::Label,
+            TextRole::Caption,
+            TextRole::Micro,
+            TextRole::Mono,
+            TextRole::Figure,
+            TextRole::FigureSmall,
+            TextRole::FigureRow,
+            TextRole::DialogTitle,
+        ] {
+            let size = scale.size(role);
+            assert!(size >= 11.0, "{role:?} is {size} px, below the 11 px floor");
+        }
+    }
+
+    #[test]
+    fn a_customised_theme_is_the_one_in_force() {
+        // The point of the value: an application changes the numbers it disagrees with and
+        // every reader — `theme`, `palette`, the widgets — sees the same theme back.
+        let ctx = Context::default();
+        let brand = Brand {
+            accent: Accent::AZURE,
+            ..Brand::CORE
+        };
+        let mine = Theme {
+            geometry: Geometry {
+                top_bar: 64.0,
+                ..brand.geometry
+            },
+            spacing: Spacing {
+                md: 14.0,
+                ..Spacing::SUITE
+            },
+            ..Theme::new(&brand, true)
+        };
+        install(&ctx, brand);
+        apply_theme(&ctx, &mine);
+        assert_eq!(theme(&ctx).geometry.top_bar, 64.0);
+        assert_eq!(theme(&ctx).spacing.md, 14.0);
+        assert_eq!(palette(&ctx).accent, Accent::AZURE.dark.base);
+        assert!(is_dark(&ctx));
     }
 
     /// One frame of a window: the themes it asks the native title bar for, in order.

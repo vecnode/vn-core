@@ -13,7 +13,8 @@ use egui::{
     text::TextFormat,
 };
 
-use crate::theme::{self, Palette, palette};
+use crate::icons::{self, Icon};
+use crate::theme::{self, Palette, TextRole, palette};
 
 /// What a status colour means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -903,6 +904,135 @@ fn button_style(ui: &mut Ui, primary: bool) {
     }
 }
 
+/// A square button holding only an icon.
+///
+/// `tooltip` is the only label the button has, so it is not optional in spirit: an icon
+/// with no word is a guess, and the tooltip is where the guess is answered. An empty
+/// string draws no tooltip at all.
+pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool) -> egui::Response {
+    let theme = theme::theme(ui.ctx());
+    let palette = theme.palette;
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(32.0), sense);
+
+    if ui.is_rect_visible(rect) {
+        if enabled && (response.hovered() || response.is_pointer_button_down_on()) {
+            let fill = if response.is_pointer_button_down_on() {
+                palette.surface_3
+            } else {
+                palette.surface_2
+            };
+            ui.painter().rect_filled(rect, theme.radii.corner_medium(), fill);
+        }
+        let colour = if !enabled {
+            palette.text_3
+        } else if response.hovered() {
+            palette.text
+        } else {
+            palette.text_2
+        };
+        icons::draw(ui.painter(), rect.shrink(8.0), colour, icon);
+    }
+
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    if tooltip.is_empty() {
+        response
+    } else {
+        response.on_hover_text(tooltip)
+    }
+}
+
+/// A square icon button that shows whether it is the chosen one.
+///
+/// [`icon_button`] cannot say "this is the current one": a hover and a selection would
+/// look the same. The chosen one gets an accent tint behind it and accent ink on it,
+/// which is how a person already reads the selected row in a rail.
+pub fn icon_toggle(ui: &mut Ui, icon: Icon, selected: bool, tooltip: &str, enabled: bool) -> egui::Response {
+    let theme = theme::theme(ui.ctx());
+    let palette = theme.palette;
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(32.0), sense);
+
+    if ui.is_rect_visible(rect) {
+        let fill = if selected {
+            Palette::tint(palette.accent, if theme.dark { 46 } else { 30 })
+        } else if enabled && response.is_pointer_button_down_on() {
+            palette.surface_3
+        } else if enabled && response.hovered() {
+            palette.surface_2
+        } else {
+            Color32::TRANSPARENT
+        };
+        if fill != Color32::TRANSPARENT {
+            ui.painter().rect_filled(rect, theme.radii.corner_medium(), fill);
+        }
+
+        let colour = if selected {
+            palette.accent
+        } else if !enabled {
+            palette.text_3
+        } else if response.hovered() {
+            palette.text
+        } else {
+            palette.text_2
+        };
+        icons::draw(ui.painter(), rect.shrink(8.0), colour, icon);
+    }
+
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    if tooltip.is_empty() {
+        response
+    } else {
+        response.on_hover_text(tooltip)
+    }
+}
+
+/// A text field for filtering a list, sized for the right-hand end of a page header.
+pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> egui::Response {
+    let theme = theme::theme(ui.ctx());
+    ui.add(
+        egui::TextEdit::singleline(text)
+            .hint_text(hint)
+            .desired_width(width)
+            .font(theme.font(TextRole::Body))
+            .margin(egui::Margin::symmetric(theme.spacing.md as i8, 7)),
+    )
+}
+
+/// A hairline rule, with a gap above and below it.
+pub fn separator(ui: &mut Ui) {
+    let theme = theme::theme(ui.ctx());
+    ui.add_space(theme.spacing.md);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::ZERO, theme.palette.border);
+    ui.add_space(theme.spacing.md);
+}
+
+/// A label with an icon before it, on one line.
+pub fn icon_label(ui: &mut Ui, icon: Icon, text: &str, tone: Tone) {
+    let theme = theme::theme(ui.ctx());
+    let (foreground, _, _) = tone.colours(&theme.palette);
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+        icons::draw(ui.painter(), rect, foreground, icon);
+        ui.add_space(theme.spacing.xs);
+        ui.label(
+            RichText::new(text)
+                .size(theme.size(TextRole::Caption))
+                .color(theme.palette.text_2),
+        );
+    });
+}
+
 /// A labelled text field, for the forms.
 pub fn field(ui: &mut Ui, label: &str, hint: &str, value: &mut String) {
     let palette = palette(ui.ctx());
@@ -1317,5 +1447,39 @@ mod tests {
                 assert_ne!(background, Color32::TRANSPARENT, "{tone:?} must have a fill");
             }
         }
+    }
+
+    #[test]
+    fn the_icon_widgets_draw_at_the_minimum_window() {
+        // The header of a page is where these land: an icon button, a toggle, a search
+        // field, a rule and an icon label. Drawn headless at the minimum size, so a
+        // layout that only fits a maximised window is a failing test rather than a
+        // surprise on a laptop.
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        theme::apply(&ctx, true);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(980.0, 740.0));
+        let mut query = String::from("docker");
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                ui.horizontal(|ui| {
+                    let _ = icon_button(ui, Icon::Refresh, "Check again", true);
+                    let _ = icon_toggle(ui, Icon::Grid, true, "Grid", true);
+                    let _ = search_field(ui, &mut query, "Search", 220.0);
+                });
+                separator(ui);
+                icon_label(ui, Icon::Lock, "Data stays on this computer", Tone::Ok);
+            },
+        );
+        output.textures_delta.clear();
+        assert!(
+            output.shapes.len() >= 5,
+            "the widgets painted {} shapes",
+            output.shapes.len()
+        );
     }
 }

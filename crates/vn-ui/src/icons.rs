@@ -60,6 +60,79 @@ pub enum Icon {
     Play,
     /// Stop.
     Stop,
+    /// Search: a magnifying glass.
+    Search,
+    /// Check again: a circular arrow.
+    Refresh,
+    /// Done, or up to date: a tick.
+    Check,
+    /// Something is wrong: a circled exclamation.
+    Alert,
+    /// An application: a parcel.
+    Package,
+    /// The next of something: a right-pointing angle bracket.
+    ChevronRight,
+    /// The previous of something: a left-pointing angle bracket.
+    ChevronLeft,
+    /// Close or dismiss: a cross.
+    Close,
+    /// Open a location: a folder.
+    Folder,
+    /// Uninstall: a waste bin.
+    Trash,
+    /// Add: a plus.
+    Plus,
+    /// A grid of cards: four squares.
+    Grid,
+    /// A list of rows: three bars.
+    Rows,
+    /// A status: a filled circle.
+    Dot,
+}
+
+impl Icon {
+    /// Every icon, for a test that draws each one.
+    pub const ALL: [Self; 39] = [
+        Self::Dashboard,
+        Self::Calendar,
+        Self::Invoice,
+        Self::Shield,
+        Self::Percent,
+        Self::Form,
+        Self::Lock,
+        Self::Book,
+        Self::Info,
+        Self::Person,
+        Self::Sliders,
+        Self::Eye,
+        Self::Activity,
+        Self::Apps,
+        Self::Container,
+        Self::Document,
+        Self::Download,
+        Self::Spark,
+        Self::Network,
+        Self::Chip,
+        Self::Checklist,
+        Self::Plug,
+        Self::External,
+        Self::Play,
+        Self::Stop,
+        Self::Search,
+        Self::Refresh,
+        Self::Check,
+        Self::Alert,
+        Self::Package,
+        Self::ChevronRight,
+        Self::ChevronLeft,
+        Self::Close,
+        Self::Folder,
+        Self::Trash,
+        Self::Plus,
+        Self::Grid,
+        Self::Rows,
+        Self::Dot,
+    ];
 }
 
 /// Draw an icon centred in `rect`.
@@ -335,6 +408,112 @@ pub fn draw(painter: &Painter, rect: Rect, colour: Color32, icon: Icon) {
                 colour,
             );
         }
+        Icon::Search => {
+            painter.circle_stroke(point(7.0, 7.0), 4.27 * scale, stroke);
+            line(&[(10.2, 10.2), (13.33, 13.33)]);
+        }
+        Icon::Refresh => {
+            // An almost-complete circle with a filled head where it stops: the arrow is
+            // what says "again" rather than "loading".
+            let centre = (8.0, 8.0);
+            let radius = 5.07;
+            let segments = 30;
+            let arc: Vec<Pos2> = (0..=segments)
+                .map(|step| {
+                    let t = step as f32 / segments as f32;
+                    let angle = (-55.0 + 300.0 * t).to_radians();
+                    point(centre.0 + radius * angle.cos(), centre.1 + radius * angle.sin())
+                })
+                .collect();
+            painter.add(egui::Shape::line(arc, stroke));
+
+            let tip_angle = 245.0_f32.to_radians();
+            let tip = (
+                centre.0 + radius * tip_angle.cos(),
+                centre.1 + radius * tip_angle.sin(),
+            );
+            let tangent = (-tip_angle.sin(), tip_angle.cos());
+            let size = 2.4;
+            let base = (tip.0 - tangent.0 * size, tip.1 - tangent.1 * size);
+            let half = size * 0.52;
+            let left = (base.0 - tangent.1 * half, base.1 + tangent.0 * half);
+            let right = (base.0 + tangent.1 * half, base.1 - tangent.0 * half);
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    point(tip.0, tip.1),
+                    point(left.0, left.1),
+                    point(right.0, right.1),
+                ],
+                colour,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Check => {
+            line(&[(2.8, 8.4), (6.4, 12.0), (13.2, 4.27)]);
+        }
+        Icon::Alert => {
+            painter.circle_stroke(point(8.0, 8.0), 5.6 * scale, stroke);
+            line(&[(8.0, 4.8), (8.0, 8.93)]);
+            painter.circle_filled(point(8.0, 11.2), 0.72 * scale, colour);
+        }
+        Icon::Package => {
+            line(&[
+                (8.0, 1.87),
+                (13.87, 4.93),
+                (13.87, 11.07),
+                (8.0, 14.13),
+                (2.13, 11.07),
+                (2.13, 4.93),
+                (8.0, 1.87),
+            ]);
+            line(&[(2.13, 4.93), (8.0, 8.0), (13.87, 4.93)]);
+            line(&[(8.0, 8.0), (8.0, 14.13)]);
+        }
+        Icon::ChevronRight => {
+            line(&[(6.4, 3.33), (11.07, 8.0), (6.4, 12.67)]);
+        }
+        Icon::ChevronLeft => {
+            line(&[(9.6, 3.33), (4.93, 8.0), (9.6, 12.67)]);
+        }
+        Icon::Close => {
+            line(&[(4.4, 4.4), (11.6, 11.6)]);
+            line(&[(11.6, 4.4), (4.4, 11.6)]);
+        }
+        Icon::Folder => {
+            line(&[
+                (2.0, 12.93),
+                (2.0, 4.0),
+                (6.27, 4.0),
+                (7.6, 5.87),
+                (14.0, 5.87),
+                (14.0, 12.93),
+                (2.0, 12.93),
+            ]);
+        }
+        Icon::Trash => {
+            line(&[(2.67, 4.53), (13.33, 4.53)]);
+            line(&[(6.13, 4.53), (6.13, 2.8), (9.87, 2.8), (9.87, 4.53)]);
+            line(&[(4.0, 4.53), (4.73, 13.87), (11.27, 13.87), (12.0, 4.53)]);
+            line(&[(6.8, 6.93), (6.8, 11.47)]);
+            line(&[(9.2, 6.93), (9.2, 11.47)]);
+        }
+        Icon::Plus => {
+            line(&[(8.0, 3.07), (8.0, 12.93)]);
+            line(&[(3.07, 8.0), (12.93, 8.0)]);
+        }
+        Icon::Grid => {
+            for (x, y) in [(2.4, 2.4), (8.8, 2.4), (2.4, 8.8), (8.8, 8.8)] {
+                line(&[(x, y), (x + 4.8, y), (x + 4.8, y + 4.8), (x, y + 4.8), (x, y)]);
+            }
+        }
+        Icon::Rows => {
+            line(&[(2.4, 4.27), (13.6, 4.27)]);
+            line(&[(2.4, 8.0), (13.6, 8.0)]);
+            line(&[(2.4, 11.73), (13.6, 11.73)]);
+        }
+        Icon::Dot => {
+            painter.circle_filled(point(8.0, 8.0), 3.52 * scale, colour);
+        }
     }
 }
 
@@ -342,4 +521,32 @@ pub fn draw(painter: &Painter, rect: Rect, colour: Color32, icon: Icon) {
 pub fn inline(ui: &mut egui::Ui, icon: Icon, size: f32, colour: Color32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
     draw(ui.painter(), rect, colour, icon);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_paints_at_least_one_shape() {
+        // A glyph with no arm is a match that silently does nothing: the row draws, the
+        // space is reserved, and the icon is missing. One test over `ALL` catches the next
+        // icon somebody adds without drawing it.
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::splat(64.0));
+        for icon in Icon::ALL {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
+                    draw(ui.painter(), rect, Color32::WHITE, icon);
+                },
+            );
+            output.textures_delta.clear();
+            assert!(!output.shapes.is_empty(), "{icon:?} painted nothing");
+        }
+    }
 }

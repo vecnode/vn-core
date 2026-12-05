@@ -26,6 +26,23 @@ Everything else is shared:
 - the icon set and the suite crystal;
 - the contrast tests.
 
+The shared half is a value, not a set of globals. `vn_ui::theme::Theme` is the palette,
+the type scale, the spacing, the radii and the geometry in one `Copy` struct;
+`theme(ctx)` returns the one in force, and an application that disagrees with a number
+builds its own and calls `apply_theme(ctx, &theme)`:
+
+```rust
+let mine = Theme {
+    geometry: Geometry { top_bar: 64.0, ..Geometry::COMPACT },
+    ..Theme::new(&BRAND, dark)
+};
+vn_ui::theme::apply_theme(ctx, &mine);
+```
+
+Every widget reads `palette(ctx)`, which is `theme(ctx).palette`, so a customised theme
+and the kit cannot disagree. The value is `Copy` and `theme(ctx)` is a lookup in the
+context's temp store: reading the theme on a paint pass allocates nothing.
+
 Four accent families ship: `TEAL` (the personal assistant), `EMBER` (the cleaner), `AZURE`
 (the launcher) and `CRIMSON` (the accountant). A fifth is a value, not a file: add an
 `Accent` constant with light and dark variants, and the tests in `vn-ui::theme` will hold
@@ -83,16 +100,21 @@ does not carry.
 | `MICRO` | 11 | uppercase micro-labels; the floor |
 | `MONO` | 11.5 | paths, logs, code |
 
-Nothing is below 11 px. `text_styles(heading)` is the one table that produces the scale; a
-dialog asks for a smaller heading rather than defining a second scale.
+Nothing is below 11 px. `TypeScale` names sixteen roles — `Display`, `PageHeading`,
+`PageTitle`, `PageSubtitle`, `Title`, `SectionTitle`, `Body`, `BodySmall`, `Label`,
+`Caption`, `Micro`, `Mono`, `Figure`, `FigureSmall`, `FigureRow`, `DialogTitle` — and
+`theme.font(role)` / `theme.strong(role)` resolve one. `text_styles(heading)` remains the
+five-style table egui itself asks for; a dialog asks for a smaller heading rather than
+defining a second scale.
 
 ## Spacing and geometry
 
-Radii are `6` for a card and `4` for a small control. The default rail is `264` wide, the
-content margin `20`, the page `1440` at most, the window `1400 × 900` starting and
-`980 × 740` at minimum. `Geometry::COMPACT` is the tighter variant for a tool with few
-pages. A brand that needs a different window says so in its geometry rather than in the
-chrome.
+`Spacing::SUITE` is the 4-pixel scale every margin and gap comes from (4, 8, 12, 16, 24,
+32). Radii are `4` for a small control, `6` for a card and `10` for a large surface.
+The default rail is `264` wide with a `64`-point foot, the content margin `20`, the page
+`1440` at most, the window `1400 × 900` starting and `980 × 740` at minimum.
+`Geometry::COMPACT` is the tighter variant for a tool with few pages. A brand that needs a
+different window says so in its geometry rather than in the chrome.
 
 ## The vocabulary
 
@@ -100,12 +122,12 @@ From `vn_ui::widgets`, all taking `&str` and palette values, never a domain type
 
 | Group | Functions |
 | --- | --- |
-| Structure | `card`, `section`, `capped`, `lead`, `empty` |
-| Text | `micro_label`, `caption`, `footnote`, `figure` |
+| Structure | `card`, `section`, `capped`, `lead`, `empty`, `separator` |
+| Text | `micro_label`, `caption`, `footnote`, `figure`, `icon_label` |
 | State | `pill`, `badge`, `severity`, `count`, `meter`, `Tone` |
-| Actions | `button`, `button_enabled`, `primary_button`, `primary_button_enabled`, `chip` |
+| Actions | `button`, `button_enabled`, `primary_button`, `primary_button_enabled`, `icon_button`, `icon_toggle`, `chip` |
 | Data | `Kpi`, `kpi_rows`, `kpi_grid`, `Def`, `defs`, `notes`, `table`, `Cells`, `Column` |
-| Input | `field`, `path` |
+| Input | `field`, `search_field`, `path` |
 
 `Tone` maps a meaning to a foreground, background and border; the palette supplies the
 colours, so a tone is never a hex value at a call site.
