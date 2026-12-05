@@ -261,6 +261,13 @@ one the four applications show; light is a choice and is persisted.
 `launch` assembles the viewport (title, app id, start/min size, icon) and installs the
 fonts, the brand and the palette before the first frame.
 
+`geometry` is the window as a value: `WindowGeometry` (position, size, maximised, fullscreen),
+`GeometryLimits`, the pure `resolved` clamp against a monitor rectangle, and `WindowState` —
+the controller that observes `ViewportInfo` and sends `ViewportCommand`s. `GeometryPrefs`
+persists it in `window-geometry.json`; `native_options_with_geometry` applies it at launch.
+egui reports the current monitor's size, not its origin, so a second monitor is left where
+the operating system put it.
+
 **Non-goals:** domain state, a router, a plugin system, a second viewport.
 
 ### 2.6 `vn-ui-test` — the headless window

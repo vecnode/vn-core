@@ -10,6 +10,8 @@ use vn_ui::brand;
 use vn_ui::fonts;
 use vn_ui::theme;
 
+use crate::geometry::{GeometryLimits, WindowGeometry};
+
 pub use crate::meta::AppMeta;
 
 /// The 64 × 64 icon for an application, rasterised from its brand mark.
@@ -22,17 +24,44 @@ pub fn icon_for(meta: &AppMeta) -> IconData {
     }
 }
 
-/// The viewport options for an application.
+/// The viewport options for an application, with the brand's starting geometry.
 #[must_use]
 pub fn native_options(meta: &AppMeta) -> eframe::NativeOptions {
-    let geometry = meta.brand.geometry;
+    native_options_with_geometry(meta, None)
+}
+
+/// The viewport options for an application, with a geometry the window remembered.
+///
+/// A missing or unusable geometry falls back to the brand's starting size and leaves the
+/// position to the operating system. A maximised or fullscreen window is restored in that
+/// state, with its saved position and size kept for the restore.
+#[must_use]
+pub fn native_options_with_geometry(
+    meta: &AppMeta,
+    geometry: Option<&WindowGeometry>,
+) -> eframe::NativeOptions {
+    let brand = meta.brand.geometry;
+    let mut builder = ViewportBuilder::default()
+        .with_title(meta.title())
+        .with_app_id(meta.app_id)
+        .with_min_inner_size(brand.window_min)
+        .with_icon(icon_for(meta));
+    match geometry {
+        Some(saved) => {
+            let limits = GeometryLimits::from_brand(&brand);
+            let saved = saved.sanitised(&limits, egui::vec2(brand.window_start[0], brand.window_start[1]));
+            builder = builder.with_inner_size(saved.size_vec());
+            if let Some(position) = saved.position_pos() {
+                builder = builder.with_position(position);
+            }
+            builder = builder
+                .with_maximized(saved.maximized)
+                .with_fullscreen(saved.fullscreen);
+        }
+        None => builder = builder.with_inner_size(brand.window_start),
+    }
     eframe::NativeOptions {
-        viewport: ViewportBuilder::default()
-            .with_title(meta.title())
-            .with_app_id(meta.app_id)
-            .with_inner_size(geometry.window_start)
-            .with_min_inner_size(geometry.window_min)
-            .with_icon(icon_for(meta)),
+        viewport: builder,
         ..Default::default()
     }
 }
@@ -73,11 +102,41 @@ mod tests {
     fn the_viewport_carries_the_title_and_the_geometry() {
         let options = native_options(&meta());
         let builder = options.viewport;
-        // The builder is opaque; the title is checked through the same string it is
-        // built from, and the geometry through the brand it reads.
-        assert_eq!(meta().title(), "vn-core 0.1.0");
-        assert_eq!(meta().brand.geometry.window_start, [1_400.0, 900.0]);
-        let _ = builder;
+        assert_eq!(builder.title.as_deref(), Some("vn-core 0.1.0"));
+        assert_eq!(builder.inner_size, Some(egui::vec2(1_400.0, 900.0)));
+        assert_eq!(builder.min_inner_size, Some(egui::vec2(980.0, 740.0)));
+        assert_eq!(builder.position, None);
+        assert_eq!(builder.maximized, None);
+        assert_eq!(builder.fullscreen, None);
+    }
+
+    #[test]
+    fn a_saved_geometry_reaches_the_viewport() {
+        let saved = WindowGeometry {
+            position: Some([12.0, 24.0]),
+            size: [1_000.0, 760.0],
+            maximized: true,
+            fullscreen: false,
+        };
+        let options = native_options_with_geometry(&meta(), Some(&saved));
+        let builder = options.viewport;
+        assert_eq!(builder.position, Some(egui::pos2(12.0, 24.0)));
+        assert_eq!(builder.inner_size, Some(egui::vec2(1_000.0, 760.0)));
+        assert_eq!(builder.maximized, Some(true));
+        assert_eq!(builder.fullscreen, Some(false));
+    }
+
+    #[test]
+    fn a_broken_geometry_falls_back_to_the_brand() {
+        let saved = WindowGeometry {
+            position: Some([f32::NAN, f32::INFINITY]),
+            size: [f32::NAN, 0.0],
+            ..WindowGeometry::default()
+        };
+        let options = native_options_with_geometry(&meta(), Some(&saved));
+        let builder = options.viewport;
+        assert_eq!(builder.position, None);
+        assert_eq!(builder.inner_size, Some(egui::vec2(1_400.0, 900.0)));
     }
 
     #[test]

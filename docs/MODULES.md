@@ -71,6 +71,7 @@ interface is clear and at least two applications need it; not yet built), **down
 | Background jobs UI | `vnp` worker/job board, `vnr` scan channels | `jobs::Jobs` | `vn-shell` |
 | Headless UI tests | four hand-rolled harnesses | `draw`, `step`, `Drawn` | `vn-ui-test` |
 | Charts | finance, ranger and personal draw by hand | `chart`: `LineChart`, `BarChart`, `Sparkline`, `ChartStyle`; borrowed data, bounded, theme colours | `vn-ui` |
+| Window geometry | the four applications remembered the screen but not the window | `geometry`: `WindowGeometry`, `GeometryLimits`, `resolved`, `WindowState`, `GeometryPrefs`, `native_options_with_geometry` | `vn-shell` |
 
 ## Proposed (a plan, the second consumer to be named)
 

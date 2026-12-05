@@ -116,6 +116,14 @@ The default rail is `264` wide with a `64`-point foot, the content margin `20`, 
 `Geometry::COMPACT` is the tighter variant for a tool with few pages. A brand that needs a
 different window says so in its geometry rather than in the chrome.
 
+`vn_shell::geometry` remembers the window between runs: the outer position, the inner size,
+and whether it was maximised or fullscreen. The arithmetic is pure and clamped to the
+monitor, so a window saved on a monitor that no longer exists comes back where it can still
+be grabbed. A new profile opens the brand's start size; the first move is written to
+`window-geometry.json` 400 ms after it stops, not on every frame. `WindowState` is the
+controller: `center`, `maximize`, `fullscreen`, `restore`, `minimize` and `focus` are its
+vocabulary, and Settings in the reference application exercises them.
+
 ## The vocabulary
 
 From `vn_ui::widgets`, all taking `&str` and palette values, never a domain type:

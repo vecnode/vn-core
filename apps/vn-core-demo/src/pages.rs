@@ -8,6 +8,7 @@ use egui::Ui;
 use vn_core::job::JobId;
 use vn_core::notice::Notice;
 use vn_platform::paths::Paths;
+use vn_shell::geometry::WindowState;
 use vn_shell::jobs::Jobs;
 use vn_shell::logs::Logs;
 use vn_shell::meta::AppMeta;
@@ -74,6 +75,8 @@ pub struct State<'a> {
     pub paths: &'a Paths,
     /// The application's identity.
     pub meta: &'a AppMeta,
+    /// The window's geometry and the commands that change it.
+    pub window: &'a mut WindowState,
 }
 
 /// Draw one page.
@@ -337,6 +340,67 @@ fn settings(ui: &mut Ui, state: &mut State<'_>) -> Vec<Action> {
             );
             ui.add_space(10.0);
         }
+    });
+
+    ui.add_space(12.0);
+    widgets::section(
+        ui,
+        "Window",
+        Some("saved between runs"),
+        Some(
+            "The position, size and state are geometry, not a preference: the window manager \
+             is the authority and this is the last thing it told the application.",
+        ),
+    );
+    widgets::card(ui, |ui| {
+        let geometry = state.window.geometry();
+        let position = geometry
+            .position
+            .map(|[x, y]| format!("{x:.0}, {y:.0}"))
+            .unwrap_or_else(|| "the operating system's choice".to_owned());
+        for (label, value) in [
+            ("position", position),
+            (
+                "size",
+                format!("{:.0} × {:.0}", geometry.size[0], geometry.size[1]),
+            ),
+            (
+                "maximized",
+                if geometry.maximized { "yes" } else { "no" }.to_owned(),
+            ),
+            (
+                "fullscreen",
+                if geometry.fullscreen { "yes" } else { "no" }.to_owned(),
+            ),
+        ] {
+            ui.horizontal(|ui| {
+                widgets::micro_label(ui, label, palette.text_4);
+                ui.label(
+                    egui::RichText::new(value)
+                        .size(theme::CAPTION)
+                        .color(palette.text_2),
+                );
+            });
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if widgets::button(ui, "Center").clicked() {
+                let info = ui.ctx().input(|input| input.viewport().clone());
+                if state.window.center(&info) {
+                    state.window.apply(ui.ctx());
+                }
+            }
+            if widgets::button(ui, "Maximize").clicked() {
+                state.window.maximize(ui.ctx(), true);
+            }
+            if widgets::button(ui, "Restore").clicked() {
+                state.window.restore(ui.ctx());
+            }
+            if widgets::button(ui, "Fullscreen").clicked() {
+                state.window.fullscreen(ui.ctx(), !geometry.fullscreen);
+            }
+        });
+        widgets::footnote(ui, "A move or resize is written 400 ms after it stops moving.");
     });
 
     ui.add_space(12.0);

@@ -2,6 +2,41 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.4 — the window remembers
+
+The shell remembered the screen and the palette but not the window. This release adds the
+missing value: a pure geometry, a controller that speaks `ViewportCommand`, and a file the
+reference application writes 400 ms after a move stops.
+
+### Added
+
+- **`vn_shell::geometry`** — `WindowGeometry` (outer position, inner size, maximised and
+  fullscreen flags) with `from_brand`, `from_viewport`, `sanitised` and `resolved`.
+  `GeometryLimits` holds the minimum, the maximum and the grab margin; `resolved` clamps a
+  window to a monitor rectangle, centres a missing position, raises a size below the minimum,
+  and never panics on a non-finite value.
+- **`WindowState`** — the last geometry the viewport reported, `observe` to record it,
+  `apply` to send it back, and `center`, `maximize`, `fullscreen`, `restore`, `minimize` and
+  `focus` as the window-control vocabulary. A maximised or fullscreen window keeps its
+  restore size.
+- **`GeometryPrefs`** — `window-geometry.json` through `JsonFile`, so a corrupt file is a
+  sentence and the brand's default geometry rather than a window that does not open.
+- **`launch::native_options_with_geometry`** — the viewport builder with a saved position,
+  size and state. `native_options` is unchanged and still opens the brand's start size.
+- **The reference application** saves its geometry, restores it on the next launch, and
+  offers Center, Maximize, Restore and Fullscreen in Settings.
+
+### Changed
+
+- The shell's documentation and [`docs/UI.md`](docs/UI.md) name the geometry contract; the
+  Settings screenshot is refreshed.
+
+### Upgrading
+
+None. `WindowPrefs` is unchanged, so an existing struct literal still compiles; the geometry
+lives in its own file. An application opts in by loading `GeometryPrefs` and calling
+`native_options_with_geometry`.
+
 ## 0.3.3 — the chart release
 
 The kit grows the one visual primitive three applications were drawing by hand: a chart.

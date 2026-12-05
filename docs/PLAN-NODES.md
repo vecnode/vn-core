@@ -46,7 +46,7 @@ The candidates, with the evidence and the consumer count that decide them:
 | --- | --- | --- | --- | --- |
 | **Node graph and editor** | the request; the kit has no canvas; `egui-app-nodes` is a working design reference | none confirmed; the demo is the canary, and `vn-personal`/`vn-ranger` are the N0 check | 4–6 weeks | **This wave**, gated on N0 |
 | **`vn_ui::chart`** | `PLAN-0.3.md` §4: finance, ranger and personal draw charts by hand; the palette and type scale already exist; no dependency needed | three | 1–2 weeks | **Shipped in 0.3.3** |
-| **Window geometry** | `WindowPrefs` holds only `screen` and `dark`; `launch::native_options` always uses the brand's start size; `PLAN-0.3.md` finding #10 | all four | 1–2 days | **A 0.4.0 drive-by**, not a crate |
+| **Window geometry** | `WindowPrefs` holds only `screen` and `dark`; `launch::native_options` always uses the brand's start size; `PLAN-0.3.md` finding #10 | all four | 1–2 days | **Shipped in 0.3.4** |
 | **`vn_platform::tray`** | ranger is the only application with one; `tray-icon` + `ksni` is a platform matrix that needs a real desktop session | one | 1–2 weeks | **Defer**; the consumer rule still says no |
 | **`vn_net::update`** | launcher; personal's `LauncherUpdate` is unverified | one | 3–5 days | **Spike, no module** |
 | **`vn_platform::journal` / `backup`** | ranger / finance + personal; not asked for by the ports | one / two | 1–2 weeks | **Measure**, do not start |
@@ -63,13 +63,13 @@ A few small defects in the current tree:
   `vn-signature` from its table. The ports are delivered and the workspace has eleven crates;
   this documentation change corrects both.
 
-Two code-level gaps are worth naming even though neither is a module:
+One code-level gap remains:
 
 - `vn_platform::store::JsonFile::load` reads the whole file with no cap. A preferences file is
   small; a graph document is not, and the node plan adds `JsonFile::load_bounded(max)`.
-- `vn_shell::prefs::WindowPrefs` has no window geometry. Every application would benefit, and
-  the change is small, but adding a public field to a struct is a breaking change for a
-  struct literal: it belongs in 0.4.0, not a 0.3.3 patch.
+
+Window geometry is no longer a gap: `vn_shell::geometry` shipped in 0.3.4, with the geometry
+in its own file so `WindowPrefs` did not change.
 
 ### 3. Why the node graph, and why now
 

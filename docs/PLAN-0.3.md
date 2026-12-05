@@ -1,7 +1,7 @@
 # Plan 0.3 — close the seams, then prove the claims
 
-Status: **executed through C2; 0.3.1 and 0.3.2 are released. 0.3.3 adds `vn_ui::chart`;
-C3 is pending its spike.**
+Status: **executed through C2; 0.3.1 and 0.3.2 are released. 0.3.3 adds `vn_ui::chart` and
+0.3.4 adds `vn_shell::geometry`; C3 is pending its spike.**
 
 The four ports answered the question "is the core enough to build on?" — yes. They also left
 a precise list of what the core does not do well. This plan is that list, ordered, with a
@@ -109,9 +109,12 @@ application needs it. C3 remains the update spike and a decision, independent of
 
 ## 9. The 0.3.x additions
 
-One additive module landed on the same line, not in C3:
+Two additive modules landed on the same line, neither in C3:
 
 - **0.3.3 — `vn_ui::chart`**: `LineChart`, `BarChart`, `Sparkline` and `ChartStyle`, bounded
   and drawn from the theme's palette. The reference application's Overview uses all three.
+- **0.3.4 — `vn_shell::geometry`**: `WindowGeometry`, `GeometryLimits`, the pure `resolved`
+  clamp, `WindowState` and `GeometryPrefs`, with `native_options_with_geometry` at launch.
+  `WindowPrefs` is unchanged, so the four downstream struct literals still compile.
 
-It is an addition an application opts into; the next pin bump names it in the changelog.
+Both are additions an application opts into; the next pin bump names them in the changelog.
