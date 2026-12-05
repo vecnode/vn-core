@@ -83,10 +83,10 @@ Unreleased: everything below is on `dev`, and §11 carries the argument.
 
 | Module | Crate | Since |
 | --- | --- | --- |
-| One comparison vocabulary for the two rule languages | `vn-core::compare` | unreleased on `dev` |
-| A record-per-line reader that survives a torn last line | `vn-core::lines` | unreleased on `dev` |
-| Hexadecimal, and the name a digest makes | `vn-core::hex` | unreleased on `dev` |
-| The import hash beside the header facts | `vn-binary` | unreleased on `dev` |
+| One comparison vocabulary for the two rule languages | `vn-core::compare` | 0.1.7 |
+| A record-per-line reader that survives a torn last line | `vn-core::lines` | 0.1.7 |
+| Hexadecimal, and the name a digest makes | `vn-core::hex` | 0.1.7 |
+| The import hash beside the header facts | `vn-binary` | 0.1.7 |
 
 | Module | Crate | Since |
 | --- | --- | --- |
@@ -738,10 +738,10 @@ up: not a function written twice, but a *language* written twice.
 
 | # | Module | What it is | Consumers | Class | State |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `vn_core::compare` | `Op`, `Value`, `Kind`, `Rule`; `Case` and `Missing` as explicit policies; `under` | finance conditions, ranger packs | F | **on `dev`** |
-| 2 | `vn_core::lines` | a record-per-line reader generic over the caller's parser, reporting through `Problems` | finance `read_jsonl`, ranger journal, personal's log | A | **on `dev`** |
-| 3 | `vn_core::hex` | lowercase encode/decode, `short(digest, n)` — the name a digest makes | ranger `EntryId`, finance document names | F/A | **on `dev`** |
-| 4 | `vn_binary::import_hash` | the import hash as a header fact, beside sections and entropy | ranger `family_hash` | A | **on `dev`** |
+| 1 | `vn_core::compare` | `Op`, `Value`, `Kind`, `Rule`; `Case` and `Missing` as explicit policies; `under` | finance conditions, ranger packs | F | **in 0.1.7** |
+| 2 | `vn_core::lines` | a record-per-line reader generic over the caller's parser, reporting through `Problems` | finance `read_jsonl`, ranger journal, personal's log | A | **in 0.1.7** |
+| 3 | `vn_core::hex` | lowercase encode/decode, `short(digest, n)` — the name a digest makes | ranger `EntryId`, finance document names | F/A | **in 0.1.7** |
+| 4 | `vn_binary::import_hash` | the import hash as a header fact, beside sections and entropy | ranger `family_hash` | A | **in 0.1.7** |
 
 No new dependency: 1–3 are `vn-core`, and 4 reuses `sha2`, already in the graph through
 `vn-platform::hash`.

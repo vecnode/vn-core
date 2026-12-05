@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — wave four, one meaning per word
+## 0.1.7 — wave four, one meaning per word
 
 The two applications that let a person write rules in a file — vn-finance's tax conditions and
 ranger's security packs — have been speaking different languages with the same words. This wave

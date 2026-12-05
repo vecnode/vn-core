@@ -1,6 +1,6 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.1.6 released. `dev` is even with `main`; the next phase starts from it.
+**Status:** 0.1.7 released. `dev` is even with `main`; the next phase starts from it.
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,
@@ -148,7 +148,7 @@ vn-core/
     fonts/                   Inter (x2), JetBrains Mono + OFL licences
   docs/
     PLAN.md                  this document
-    PORT-PLAN.md             how each downstream moves onto 0.1.6
+    PORT-PLAN.md             how each downstream moves onto 0.1.7
     MODULES.md               which downstream module lives here, and which is next
     ARCHITECTURE.md          the dependency law, module by module
     UI.md                    the design system in one page
@@ -418,10 +418,10 @@ The point of the exercise is that this is small. A new `vn-*` application is:
 ```toml
 # Cargo.toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.6", package = "vn-core" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.6", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.6", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.6", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.7", package = "vn-core" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.7", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.7", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.1.7", package = "vn-shell" }
 ```
 
 ```rust
@@ -473,7 +473,7 @@ theme switch, the title-bar palette repair — comes from the crates.
 
 ## 6. Versioning and how downstream updates
 
-* One workspace version, one git tag per release (`v0.1.6`). Every crate is
+* One workspace version, one git tag per release (`v0.1.7`). Every crate is
   versioned together even when only one changed: a mixed graph of `vn-ui 0.1`
   and `vn-shell 0.2` is a support question nobody should have to answer.
 * Downstream depends on an exact tag, not a branch. `main` is the released
@@ -519,7 +519,7 @@ release adds or removes tests, so the badge never claims a count the tree does n
 One job, one archive:
 
 ```
-vn-core-0.1.6-universal.zip
+vn-core-0.1.7-universal.zip
 ```
 
 It is the tagged source tree plus `run.sh` and `run.bat`. That is the only
@@ -594,8 +594,8 @@ the unit of review, a tag is the unit of consumption, and a phase is the unit of
 | Desktop | autostart, detect, watch, elevation, power | M7 | #17 | 0.1.4 |
 | Real-time-safe core | the code a frame runs: text, search, colour, time, window, diff, csv | M9 | #18 | 0.1.5 |
 | Honest parser | the code that reads hostile bytes: report, ISO, glob, signature, binary | M10 | #19 | 0.1.6 |
-| Rule language | one meaning per word: compare, lines, hex, import hash | — | — | unreleased |
-| Ports | the four applications move onto the core | M11 | — | after |
+| Rule language | one meaning per word: compare, lines, hex, import hash | M11 | #20 | 0.1.7 |
+| Ports | the four applications move onto the core | M12 | — | after |
 
 Two facts the table makes visible. **A phase does not map to a release one-to-one**: 0.1.3
 carried the end of Documents and all of Tools, and 0.1.4 carried the end of Documents, all of
@@ -617,7 +617,8 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M8 | The release line | **running**: `v0.1.0` … `v0.1.6`; one universal archive and `SHA256SUMS.txt` per tag |
 | M9 | The real-time-safe core | **delivered in 0.1.5**: `text`, `search`, `color`, `time`, `window`, `diff`, `csv` — the seven modules of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) wave two |
 | M10 | The honest parser | **delivered in 0.1.6**: `report`, `time::parse_iso`, `glob`, `vn-signature`, `vn-binary` — wave three, and the parser door it established |
-| M11 | Downstream ports | ahead: launcher → personal → finance → ranger, each on its own branch |
+| M11 | The rule language | **delivered in 0.1.7**: `compare`, `lines`, `hex` and `vn-binary::import_hash` — one comparison for the two rule languages, one log reader, one name a digest makes |
+| M12 | Downstream ports | ahead: launcher → personal → finance → ranger, each on its own branch |
 
 The first three milestones were the first pull request. M4 shipped in 0.1.1, M5 across
 0.1.2–0.1.4, M6 in 0.1.3, M7's five modules in 0.1.4, the seven wave-two vocabulary modules in
@@ -626,7 +627,7 @@ repository at a time and is not blocked by the next tag.
 
 ### 9.3 The next phase
 
-**Ports (M11).** [`PORT-PLAN.md`](PORT-PLAN.md) is the plan: launcher first (smallest, and on
+**Ports (M12).** [`PORT-PLAN.md`](PORT-PLAN.md) is the plan: launcher first (smallest, and on
 the old egui), then personal, finance, ranger. Each port is a branch in its own repository, one
 pull request per crate boundary, the application green at every commit. Two things will come
 back from it and both belong in this document: which modules an application actually consumed,
