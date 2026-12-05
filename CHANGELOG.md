@@ -2,6 +2,18 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.2.1 — the brand is temp data
+
+The launcher pilot found it on its first build: `vn-ui::theme::install` stored the `Brand`
+with `insert_persisted`, and a consumer that enables eframe's `persistence` feature (for
+its own settings) turns on egui's serde bound — `Brand` would have to derive `Serialize`,
+which an external type cannot do. The brand is installed by `main` on every launch, before
+anything is drawn, so there was nothing to persist in the first place; the palette beside
+it was already temp data. `install`/`brand` now use `insert_temp`/`get_temp`.
+
+No API change, no downstream code change. A 0.2.0 consumer without `persistence` is
+unaffected; a consumer with it can now depend on the kit.
+
 ## 0.2.0 — the window and the log
 
 Two things the suite could not do before: prove that a dark window opens with a dark
