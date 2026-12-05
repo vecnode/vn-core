@@ -807,4 +807,81 @@ mod tests {
         assert_eq!(crate::theme::brand(&ctx).name, "vn-test");
         assert_eq!(palette(&ctx).accent, Accent::AZURE.dark.base);
     }
+
+    /// One frame of a window: the themes it asks the native title bar for, in order.
+    fn frame(ctx: &Context, focused: bool, refreshing: bool) -> Vec<egui::SystemTheme> {
+        let input = egui::RawInput {
+            focused,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            if refreshing {
+                refresh_window_theme(ui.ctx());
+            }
+        });
+        output.textures_delta.clear();
+        output
+            .viewport_output
+            .remove(&egui::ViewportId::ROOT)
+            .map(|viewport| {
+                viewport
+                    .commands
+                    .iter()
+                    .filter_map(|command| match command {
+                        egui::ViewportCommand::SetTheme(theme) => Some(*theme),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn the_title_bar_hears_the_palette_again_once_the_window_is_up() {
+        // The command egui sends with the first frame lands while the window is coming
+        // up, and Windows colours the title with it but not the caption. The window says
+        // it once more on the next frame, when it is up — and never again.
+        let asked = Context::default();
+        apply(&asked, true);
+        assert_eq!(frame(&asked, true, true), [egui::SystemTheme::Dark], "too early");
+        assert_eq!(frame(&asked, true, true), [egui::SystemTheme::Dark], "up: told");
+        assert_eq!(frame(&asked, true, true), [], "and it was the only one owed");
+        assert_eq!(frame(&asked, true, true), [], "not a command per frame");
+    }
+
+    #[test]
+    fn the_title_bar_waits_for_an_active_window() {
+        // The caption that goes wrong is the active one. An unfocused frame is not the
+        // frame that can repair it, and sending then would spend the one message on a
+        // window that cannot show it.
+        let asked = Context::default();
+        apply(&asked, false);
+        assert_eq!(
+            frame(&asked, false, true),
+            [egui::SystemTheme::Light],
+            "egui's own"
+        );
+        assert_eq!(frame(&asked, false, true), [], "inactive: not told");
+        assert_eq!(
+            frame(&asked, true, true),
+            [egui::SystemTheme::Light],
+            "focus arrives"
+        );
+        assert_eq!(frame(&asked, true, true), [], "once per window");
+    }
+
+    #[test]
+    fn switching_the_palette_tells_the_title_bar_again() {
+        // The one-shot record is about the *first* frame, not about the palette. A
+        // person who chooses light after opening dark must see the caption follow.
+        let asked = Context::default();
+        apply(&asked, true);
+        let _ = frame(&asked, true, true);
+        let _ = frame(&asked, true, true);
+        apply(&asked, false);
+        // `apply` pins the egui theme; the next pass derives Light and egui's own sync
+        // sends it. The refresh is a no-op because this window has been told already.
+        assert_eq!(frame(&asked, true, true), [egui::SystemTheme::Light]);
+        assert_eq!(frame(&asked, true, true), []);
+    }
 }

@@ -24,6 +24,23 @@ pub fn format_unix(seconds: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
+/// Format Unix milliseconds as `YYYY-MM-DDTHH:MM:SS.mmmZ`.
+///
+/// A log line needs the third of a second: a window that opens three jobs in one second
+/// otherwise writes three lines with the same timestamp and no way to order them.
+#[must_use]
+pub fn format_unix_millis(millis: i64) -> String {
+    let seconds = millis.div_euclid(1_000);
+    let fraction = millis.rem_euclid(1_000);
+    let stamp = format_unix(seconds);
+    // `format_unix` always ends in `Z`; insert the fraction before it rather than
+    // formatting the civil fields a second time.
+    match stamp.strip_suffix('Z') {
+        Some(base) => format!("{base}.{fraction:03}Z"),
+        None => stamp,
+    }
+}
+
 /// Format Unix seconds as `YYYY-MM-DD`.
 #[must_use]
 pub fn date_unix(seconds: i64) -> String {
@@ -459,6 +476,15 @@ mod tests {
     fn the_epoch_is_the_epoch() {
         assert_eq!(format_unix(0), "1970-01-01T00:00:00Z");
         assert_eq!(date_unix(0), "1970-01-01");
+        assert_eq!(format_unix_millis(0), "1970-01-01T00:00:00.000Z");
+    }
+
+    #[test]
+    fn milliseconds_keep_their_three_digits() {
+        assert_eq!(format_unix_millis(1_766_000_000_007), "2025-12-17T19:33:20.007Z");
+        // A negative instant is still a time, and its fraction is the part *after* the
+        // second, not the part of the second that was cut off towards zero.
+        assert_eq!(format_unix_millis(-1), "1969-12-31T23:59:59.999Z");
     }
 
     #[test]

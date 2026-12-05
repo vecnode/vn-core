@@ -59,6 +59,7 @@ fetch from the machine is *passed in*.
 | `compare` | `Rule`, `Op`, `Value`, `Kind`: one comparison vocabulary for the rule languages, with `Case` and `Missing` as explicit policies, and `under` for a directory relationship. |
 | `lines` | `read`: a record per line, the complete ones kept, a `Problems` report with line numbers, and a torn tail named as a crash rather than corruption. |
 | `hex` | `encode`, `decode`, `is_hex`, `short(digest, n)`: lowercase hexadecimal, and the name a digest makes. |
+| `log` | `Level`, `Record`, `Line`, `Filter` and `Directive`: a log line as data, a borrowed parse of the text format, and per-module filtering with the longest target winning at a `::` boundary. No clock, no file, no thread; the timestamp is a field and the sink is the caller's. |
 
 **Non-goals:** configuration schemas, domain types, anything that needs a `Path`.
 
@@ -83,7 +84,7 @@ a logger. It never depends on egui.
 | `git` | `status`, `pull`, `clone` as argv; `.git` required; credentials in a URL refused; a deadline and cap per call. |
 | `elevation` | `is_elevated` (cached) and `probe`: `/proc/self/status`, `id -u`, or `whoami`'s integrity SID. It reports the fact; it never raises a prompt or elevates. |
 | `power` | `battery`/`refresh`: sysfs, `pmset`, or a literal CIM query, behind a 30 s cache; `None` on a machine without a battery. |
-| `log` | One logger: level-filtered (RUST_LOG honoured), timestamped, appending to `<data>/logs/<app>.log`, rotated at 8 MiB, echoed to stderr in development. |
+| `log` | One logger: per-module `RUST_LOG`-shaped directives, a writer thread behind a bounded `try_send` queue (a dropped record is counted, never waited for), timestamps to the millisecond, `<data>/logs/<app>.log` rotated at 8 MiB with `keep` copies, optional JSONL, a panic hook, and `tail(path, offset)` for a caller following the file. |
 
 **Non-goals:** networking (that is `vn-net`), any UI, any domain decision.
 
@@ -240,7 +241,14 @@ starts, progress and outcome arrive as events, the worker calls `request_repaint
 becomes `Failed`, a cancelled flag becomes `Cancelled`, and a finished job leaves the
 cancel registry.
 
-`prefs::Prefs` is a `JsonFile<WindowPrefs>` holding the screen slug and the palette.
+`logs::Logs` is the live view over `vn_platform::log`: a bounded `Window` of 5 000
+records, drained with `try_recv` (512 a frame), filtered by a level floor, a target prefix
+and a folded search, and drawn as at most 400 monospace rows. Follow, pause, newest-first,
+clear and reveal are here; the view never opens a file on a paint pass.
+
+`prefs::Prefs` is a `JsonFile<WindowPrefs>` holding the screen slug and the palette. A
+missing file is the suite's default — **dark** — so the first frame of a new profile is the
+one the four applications show; light is a choice and is persisted.
 
 `launch` assembles the viewport (title, app id, start/min size, icon) and installs the
 fonts, the brand and the palette before the first frame.

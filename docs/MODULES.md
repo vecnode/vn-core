@@ -58,7 +58,7 @@ interface is clear and at least two applications need it; not yet built), **down
 | Watch a folder | vn-ranger's `notify` wrapper | `watch`: a polling snapshot and diff over `walk`; a truncated scan claims no removals | `vn-platform` |
 | Git | vn-personal shells out to `git` | `git`: `status`/`pull`/`clone` as argv, `.git` required, credentials in a URL refused, deadline and cap | `vn-platform` |
 | Elevation / battery | vn-ranger's OS probes | `elevation`: is-elevated with no `unsafe` (procfs, `id -u`, `whoami` SIDs); `power`: one battery reading (sysfs, `pmset`, CIM) behind a short cache | `vn-platform` |
-| Logging | ad hoc in four applications | `log`: env filter, timestamp, file under the data folder | `vn-platform` |
+| Logging | ad hoc in four applications | `log`: per-module directives, a writer thread behind a bounded queue, millisecond timestamps, rotation with retention, JSONL, a panic hook and `tail(path, offset)`; `vn_core::log` is the pure line, level and filter; `vn_shell::logs` is the live, filtered view | `vn-core`, `vn-platform`, `vn-shell` |
 | HTTP with the OS trust store | `vnl-native/http.rs`, `vnp-host/ollama.rs` | `http`: bounded `GET`/`POST`, platform verifier | `vn-net` |
 | API response cache | `vnl-native/cache.rs` | `cache`: TTL JSON cache | `vn-net` |
 | GitHub releases | `vnl-native/feed.rs`, `vnp-host/github.rs` | `github`: releases, assets, the one asset for a target | `vn-net` |

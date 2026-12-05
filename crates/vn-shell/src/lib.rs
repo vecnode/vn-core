@@ -21,6 +21,7 @@
 pub mod chrome;
 pub mod jobs;
 pub mod launch;
+pub mod logs;
 pub mod meta;
 pub mod prefs;
 pub mod screen;
@@ -28,5 +29,6 @@ pub mod screen;
 pub use chrome::{Chrome, FrameOutput, ShellEvent, View};
 pub use jobs::Jobs;
 pub use launch::{AppMeta, native_options};
+pub use logs::Logs;
 pub use prefs::{Prefs, WindowPrefs};
 pub use screen::Screen;

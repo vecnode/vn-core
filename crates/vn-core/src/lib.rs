@@ -30,7 +30,8 @@
 //!   allocate;
 //! - [`compare`] — one comparison vocabulary, with the case and absent-field policies explicit;
 //! - [`lines`] — a record-per-line reader that survives a torn last line;
-//! - [`hex`] — lowercase hexadecimal, and the name a digest makes.
+//! - [`hex`] — lowercase hexadecimal, and the name a digest makes;
+//! - [`log`] — the level, the record and the filter of a log line, as data.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -47,6 +48,7 @@ pub mod hex;
 pub mod job;
 pub mod lines;
 pub mod load;
+pub mod log;
 pub mod notice;
 pub mod output;
 pub mod report;
@@ -67,6 +69,7 @@ pub use diff::{Change, DiffError, DiffReport, Side};
 pub use glob::glob;
 pub use job::{JobId, JobOutcome, JobRow, Progress};
 pub use load::{Load, LoadState};
+pub use log::{Filter, Level, Record, parse_line};
 pub use notice::{Notice, Tone};
 pub use output::{LogEntry, Stream, classify, strip_ansi};
 pub use report::{Problem, Problems};

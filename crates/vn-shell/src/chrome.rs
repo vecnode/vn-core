@@ -563,6 +563,63 @@ mod tests {
         });
         let prefs = chrome.prefs();
         assert_eq!(prefs.screen, "one");
-        assert!(!prefs.dark);
+        assert!(prefs.dark, "a new profile opens dark");
+    }
+
+    /// Every filled rectangle painted, with its fill. A panel is a `RectShape`; the
+    /// search walks the nested vectors epaint uses for a composed frame.
+    fn fills(shapes: &[egui::epaint::ClippedShape], out: &mut Vec<(egui::Rect, egui::Color32)>) {
+        fn walk(shape: &egui::Shape, out: &mut Vec<(egui::Rect, egui::Color32)>) {
+            match shape {
+                egui::Shape::Rect(rect) => out.push((rect.rect, rect.fill)),
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for clipped in shapes {
+            walk(&clipped.shape, out);
+        }
+    }
+
+    #[test]
+    fn the_top_bar_is_painted_in_the_palette_of_its_first_frame() {
+        // The other reading of "the top bar starts dark": the strip inside the window,
+        // not the native caption. It is painted by this crate, so a headless frame can
+        // assert the fill it used. The first frame is the one that matters.
+        for dark in [true, false] {
+            let context = egui::Context::default();
+            vn_ui::theme::install(&context, vn_ui::theme::Brand::CORE);
+            let prefs = WindowPrefs {
+                screen: String::new(),
+                dark,
+            };
+            let meta = AppMeta {
+                brand: vn_ui::theme::Brand::CORE,
+                app_id: "vn-core-test",
+                version: "0.1.0",
+            };
+            let mut chrome = Chrome::new(meta, TestScreen::One, &prefs);
+            let drawn = vn_ui_test::step(&context, 1_400.0, 900.0, |ui| {
+                let view = View::<TestScreen>::default();
+                let _ = chrome.show(ui, &view, &mut |_ui, _screen| Vec::<()>::new());
+            });
+            let palette = vn_ui::theme::palette(&context);
+            assert_eq!(vn_ui::theme::is_dark(&context), dark, "the palette in force");
+            let expected = palette.surface;
+            let mut painted = Vec::new();
+            fills(
+                &drawn.output.as_ref().expect("a drawn frame").shapes,
+                &mut painted,
+            );
+            let top = painted
+                .iter()
+                .find(|(rect, _)| rect.width() >= 1_390.0 && rect.height() >= 50.0 && rect.min.y <= 1.0);
+            let (_, fill) = top.expect("the top bar is painted");
+            assert_eq!(*fill, expected, "dark = {dark}: the top bar's own fill");
+        }
     }
 }

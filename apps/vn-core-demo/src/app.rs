@@ -9,6 +9,7 @@ use vn_platform::log::LogHandle;
 use vn_platform::paths::Paths;
 use vn_shell::chrome::{Chrome, FrameOutput, ShellEvent, View};
 use vn_shell::jobs::{JobEvent, Jobs};
+use vn_shell::logs::Logs;
 use vn_shell::meta::AppMeta;
 use vn_shell::prefs::Prefs;
 use vn_shell::screen::Screen;
@@ -23,10 +24,9 @@ pub struct DemoApp {
     jobs: Jobs,
     prefs: Prefs,
     paths: Paths,
-    /// Kept alive for the life of the window; dropping it releases the lock.
-    log: Option<LogHandle>,
+    /// The live log, and the handle that keeps the writer alive for the life of the window.
+    logs: Logs,
     notice: Option<Notice>,
-    log_lines: Vec<String>,
     clicks: u64,
     started: Instant,
     _guard: Option<InstanceGuard>,
@@ -49,12 +49,11 @@ impl DemoApp {
             chrome,
             jobs: Jobs::new(context),
             notice: None,
-            log_lines: Vec::new(),
+            logs: Logs::new(log),
             clicks: 0,
             started: Instant::now(),
             prefs,
             paths,
-            log,
             _guard: guard,
         };
         if let Some(warning) = app.prefs.warning() {
@@ -62,30 +61,39 @@ impl DemoApp {
         } else if let Some(note) = &app.paths.fallback_note {
             app.notice = Some(Notice::warn(note.clone()));
         }
-        if let Some(log) = &app.log {
-            app.log_line(format!("log: {}", log.path.display()));
+        if let Some(path) = app.logs.path() {
+            let path = path.display().to_string();
+            app.log_line("vn_core_demo", format!("log: {path}"));
         }
-        app.log_line(format!("data: {}", app.paths.data_dir.display()));
+        app.log_line("vn_core_demo", format!("data: {}", app.paths.data_dir.display()));
         app
     }
 
-    fn log_line(&mut self, line: String) {
-        log::info!("{line}");
-        self.log_lines.push(line);
+    /// Write one record under a module target, so the Log page has more than one module
+    /// to filter. The target is the same shape `log` gives a crate's own module.
+    fn log_line(&mut self, target: &str, line: String) {
+        log::info!(target: target, "{line}");
     }
 
     fn record(&mut self, event: JobEvent) {
         match event {
             JobEvent::Started(row) => {
-                self.log_line(format!("job {} started: {}", row.id, row.label));
+                self.log_line(
+                    "vn_core_demo::jobs",
+                    format!("job {} started: {}", row.id, row.label),
+                );
             }
             JobEvent::Progress(id, progress) => {
-                self.log_line(format!("job {id}: {}", progress.label));
+                self.log_line("vn_core_demo::jobs", format!("job {id}: {}", progress.label));
             }
             JobEvent::Finished(id, outcome) => match &outcome {
-                JobOutcome::Ok => self.log_line(format!("job {id} finished")),
-                JobOutcome::Cancelled => self.log_line(format!("job {id} cancelled")),
-                JobOutcome::Failed(message) => self.log_line(format!("job {id} failed: {message}")),
+                JobOutcome::Ok => self.log_line("vn_core_demo::jobs", format!("job {id} finished")),
+                JobOutcome::Cancelled => {
+                    self.log_line("vn_core_demo::jobs", format!("job {id} cancelled"));
+                }
+                JobOutcome::Failed(message) => {
+                    self.log_line("vn_core_demo::jobs", format!("job {id} failed: {message}"));
+                }
             },
         }
     }
@@ -120,6 +128,7 @@ impl DemoApp {
                         // the window draws while this runs and stops it from the row.
                         let options = vn_platform::walk::WalkOptions::new();
                         let mut files = 0_u64;
+                        log::info!(target: "vn_core_demo::walk", "scanning {}", root.display());
                         report(Progress::phase("walking"));
                         let outcome = vn_platform::walk::walk(&root, &options, cancel, &mut |entry| {
                             if entry.kind == vn_platform::walk::EntryKind::File {
@@ -164,7 +173,7 @@ impl DemoApp {
         }
 
         let running = self.jobs.running();
-        let log_lines = self.log_lines.len();
+        let log_lines = self.logs.len();
         let uptime = self.started.elapsed().as_secs();
         let notice = self.notice.clone();
         let badges = move |screen: Demo| screen.badge(running, log_lines);
@@ -180,7 +189,7 @@ impl DemoApp {
         let output: FrameOutput<Demo, Action> = self.chrome.show(ui, &view, &mut |ui, screen| {
             let mut state = pages::State {
                 jobs: &mut self.jobs,
-                log: &mut self.log_lines,
+                logs: &mut self.logs,
                 clicks: &mut self.clicks,
                 notice: &mut self.notice,
                 paths: &self.paths,
@@ -193,10 +202,13 @@ impl DemoApp {
             match event {
                 ShellEvent::DismissNotice => self.notice = None,
                 ShellEvent::SetDark(dark) => {
-                    self.log_line(format!("theme: {}", if dark { "dark" } else { "light" }));
+                    self.log_line(
+                        "vn_core_demo::shell",
+                        format!("theme: {}", if dark { "dark" } else { "light" }),
+                    );
                 }
                 ShellEvent::SetScreen(screen) => {
-                    self.log_line(format!("screen: {}", screen.slug()));
+                    self.log_line("vn_core_demo::shell", format!("screen: {}", screen.slug()));
                 }
             }
         }
