@@ -63,8 +63,9 @@ Additive at the source level. The current downstream pins keep compiling.
 | `vn_platform::tray` | ranger | defer |
 
 The node graph is not a C3 candidate. It is the next wave (0.4), planned in
-[`PLAN-NODES.md`](PLAN-NODES.md), and it enters only after its N0 consumer check. C3 stays
-the update spike and a decision; the two do not block each other.
+[`PLAN-NODES.md`](PLAN-NODES.md), and it is admitted by a deliberate exception to the
+two-consumer rule: the demo is the first consumer and the next port is the API review. C3
+stays the update spike and a decision; the two do not block each other.
 
 ## 5. Rules
 
@@ -104,8 +105,9 @@ the update spike and a decision; the two do not block each other.
 
 The node graph and its editor are the next wave: [`PLAN-NODES.md`](PLAN-NODES.md). It is a
 new pure crate (`vn-graph`), a module of the kit (`vn-ui::nodes`) and a Graph screen in the
-reference application, and it begins with a one-day check that a second downstream
-application needs it. C3 remains the update spike and a decision, independent of it.
+reference application, and it is admitted ahead of a second downstream consumer: the demo is
+the first consumer, and the next port is the second proof and the API review. C3 remains the
+update spike and a decision, independent of it.
 
 ## 9. The 0.3.x additions
 

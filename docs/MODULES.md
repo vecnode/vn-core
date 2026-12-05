@@ -73,19 +73,21 @@ interface is clear and at least two applications need it; not yet built), **down
 | Charts | finance, ranger and personal draw by hand | `chart`: `LineChart`, `BarChart`, `Sparkline`, `ChartStyle`; borrowed data, bounded, theme colours | `vn-ui` |
 | Window geometry | the four applications remembered the screen but not the window | `geometry`: `WindowGeometry`, `GeometryLimits`, `resolved`, `WindowState`, `GeometryPrefs`, `native_options_with_geometry` | `vn-shell` |
 
-## Proposed (a plan, the second consumer to be named)
+## Admitted (the demo is the first consumer)
 
 The full design, the real-time-safety classes and the priority order for the earlier waves is
 in [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md). Wave one and wave two are closed, and
-the 0.3.x line closed the seams the four ports exposed.
+the 0.3.x line closed the seams the four ports exposed and added the chart and the window
+geometry.
 
 The node graph is the next wave and has its own plan in [`PLAN-NODES.md`](PLAN-NODES.md). It
-is not in "Next" yet because the reference application is not a downstream consumer; N0 either
-names a second one or the module stays in the demo with the same boundary.
+is admitted by a deliberate exception to the two-consumer rule — the reference application is
+not a downstream application — because the model is generic, the demo is a real consumer, and
+the next port is the API review. [`PLAN-NODES.md`](PLAN-NODES.md) §4 records the cost.
 
-| Area | Why it is not here yet | Shape it should take |
+| Area | Why it is admitted now | Shape it should take |
 | --- | --- | --- |
-| **Node graph model** | The editor needs a headless graph, and the reference application is not a downstream consumer. N0 checks `vn-personal` and `vn-ranger` for a second one. | `vn-graph`: nodes, typed pins, links, a deterministic topological plan, a bounded evaluation and a versioned file DTO; no egui, no I/O, no clock, no panic. |
+| **Node graph model** | The editor needs a headless graph; the demo runs it and the next port reviews the API. | `vn-graph`: nodes, typed pins, links, a deterministic topological plan, a bounded evaluation and a versioned file DTO; no egui, no I/O, no clock, no panic. |
 | **Node editor** | The kit has no canvas. The demo is the first surface, and a canvas is where a paint regression hides. | `vn-ui::nodes`: pan/zoom, culling, hit testing, selection, wire dragging, a palette, an inspector and an accessible outline; theme tokens only, no I/O. |
 
 ## Next (interface clear, two consumers)

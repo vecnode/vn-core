@@ -1,15 +1,17 @@
 # Plan — the node graph and its editor
 
-**Status:** proposed, 2026-12-05. Nothing in this document is implemented. This is the
-working plan for the wave after 0.3.2; the contract is still [`PLAN.md`](PLAN.md), and
-[`PLAN.md`](PLAN.md) §9.3 points here.
+**Status:** accepted, 2026-12-05. `vn_ui::chart` (0.3.3) and `vn_shell::geometry` (0.3.4)
+are on `dev`; the tags follow the merge. The node graph itself is not implemented. The
+maintainer has admitted it as a core module ahead of a second downstream consumer; the
+exception and its cost are in §4. This is the working plan for the wave after 0.3.4; the
+contract is still [`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3 points here.
 
-**The one decision N0 must settle.** A crate enters this repository only when at least two
+**The decision is made.** A crate normally enters this repository only when at least two
 downstream applications need it. The reference application is not a downstream application.
-So the first day of this plan is a check in `vn-personal` and `vn-ranger` for a real
-node/flow editor. If neither has one, the code is built inside `apps/vn-core-demo` with the
-same module boundary and promoted to `crates/vn-graph` when a second consumer appears. The
-plan is written either way; only the path of the first commit changes.
+The maintainer has chosen to admit the node graph now anyway: `vn-graph` goes into `crates/`,
+`vn-ui::nodes` into the kit, and the reference application gets the Graph screen before a
+downstream application uses it. The demo is the first consumer; downstream adoption is the
+second proof, not a precondition. §4 records the exception and what it costs.
 
 **In one paragraph.** The graph is a headless dataflow model: nodes with typed pins, links
 from an output to an input, a topological plan, and a bounded evaluation. `vn-graph` is that
@@ -28,15 +30,16 @@ Measured in this checkout on 2026-12-05:
 
 | Fact | Evidence |
 | --- | --- |
-| `v0.3.2` is tagged; `dev` is even with it. | `git describe --tags`, `git log` |
-| The gate is green. | `cargo xtask ci` → `ci: ok in 8.2s` (warm) |
-| 518 test results pass, plus 3 doctests, in this checkout. | the gate's `test result:` lines, summed; the README badge is the Linux gate's own count, which includes a different platform-gated set |
+| `v0.3.4` is the version on `dev`; the tag follows the merge. | `git describe --tags`, `git log` |
+| The gate is green. | `cargo xtask ci` → `ci: ok in 8.1s` (warm) |
+| 546 test results pass, plus 3 doctests, in this checkout. | the gate's `test result:` lines, summed; the README badge is the Linux gate's own count, which includes a different platform-gated set |
 | 11 crates and one reference application. | `crates/`, `apps/` |
-| The largest crates are the vocabulary and the machine: `vn-platform` (6 073 lines), `vn-core` (5 840), `vn-ui` (4 082), `vn-pdf` (4 048). | `Get-ChildItem -Recurse -Filter *.rs` |
+| The largest crates are the vocabulary and the machine: `vn-platform` (6 073 lines), `vn-core` (5 840), `vn-ui` (4 700+ with the chart), `vn-pdf` (4 048). | `Get-ChildItem -Recurse -Filter *.rs` |
 | The pure crates are held to the layering audit; `vn-shell` is the only `eframe` dependency. | `cargo xtask audit` |
 
-The 0.3.2 proof release closed the seams the four ports found. What is left is not a defect
-in the foundation; it is the next layer of capability.
+The 0.3.x line closed the seams the four ports found and added the two modules the
+assessment named as obvious: the chart and the window geometry. What is left is the node
+graph — the last big interface primitive the kit does not have.
 
 ### 2. What is obvious to develop
 
@@ -44,40 +47,37 @@ The candidates, with the evidence and the consumer count that decide them:
 
 | Candidate | Evidence | Consumers | Effort | Verdict |
 | --- | --- | --- | --- | --- |
-| **Node graph and editor** | the request; the kit has no canvas; `egui-app-nodes` is a working design reference | none confirmed; the demo is the canary, and `vn-personal`/`vn-ranger` are the N0 check | 4–6 weeks | **This wave**, gated on N0 |
-| **`vn_ui::chart`** | `PLAN-0.3.md` §4: finance, ranger and personal draw charts by hand; the palette and type scale already exist; no dependency needed | three | 1–2 weeks | **Shipped in 0.3.3** |
-| **Window geometry** | `WindowPrefs` holds only `screen` and `dark`; `launch::native_options` always uses the brand's start size; `PLAN-0.3.md` finding #10 | all four | 1–2 days | **Shipped in 0.3.4** |
+| **Node graph and editor** | the request; the kit has no canvas; `egui-app-nodes` is a working design reference | none downstream; the demo is the first, by the exception in §4 | 4–6 weeks | **This wave**, admitted |
+| **`vn_ui::chart`** | `PLAN-0.3.md` §4: finance, ranger and personal draw charts by hand; the palette and type scale already exist; no dependency needed | three | 1–2 weeks | **On `dev`, 0.3.3** |
+| **Window geometry** | `WindowPrefs` held only `screen` and `dark`; `launch::native_options` always used the brand's start size | all four | 1–2 days | **On `dev`, 0.3.4** |
 | **`vn_platform::tray`** | ranger is the only application with one; `tray-icon` + `ksni` is a platform matrix that needs a real desktop session | one | 1–2 weeks | **Defer**; the consumer rule still says no |
 | **`vn_net::update`** | launcher; personal's `LauncherUpdate` is unverified | one | 3–5 days | **Spike, no module** |
 | **`vn_platform::journal` / `backup`** | ranger / finance + personal; not asked for by the ports | one / two | 1–2 weeks | **Measure**, do not start |
 | **Fuzz targets for the parsers** | declined in 0.3.2; the deterministic mutation harness runs in the gate | — | — | **Closed** |
-| **The `vn-ui` bridge to `vn-core`** | shipped in 0.3.1 | — | — | **Closed** |
 
-A few small defects in the current tree:
+### 2.1 What can be built in this repository now
 
-- [`PLAN-0.3.md`](PLAN-0.3.md) contains one invalid UTF-8 byte (`0xA7` where `§` was meant),
-  so a tool that reads it strictly fails before it reaches the content. It is repaired by
-  this change.
-- [`PLAN.md`](PLAN.md) opened at 0.1.7 and its §9.3 still called the ports the next phase,
-  and [`README.md`](../README.md) said "nine crates" and omitted `vn-binary` and
-  `vn-signature` from its table. The ports are delivered and the workspace has eleven crates;
-  this documentation change corrects both.
+| Work | State | Next |
+| --- | --- | --- |
+| `vn-graph` model, plan and evaluation | admitted, not built | N1–N2 |
+| `vn-ui::nodes` canvas | admitted, not built | N3–N4 |
+| Graph screen in the reference application | admitted, not built | N5 |
+| `vn_ui::chart` | on `dev` in 0.3.3, used by Overview | closed |
+| `vn_shell::geometry` | on `dev` in 0.3.4, used by launch and Settings | closed |
+| `JsonFile::load_bounded(max)` | not built; the graph file needs it | N5 |
+| Tray | deferred; one consumer and a desktop session | not in this wave |
 
-One code-level gap remains:
-
-- `vn_platform::store::JsonFile::load` reads the whole file with no cap. A preferences file is
-  small; a graph document is not, and the node plan adds `JsonFile::load_bounded(max)`.
-
-Window geometry is no longer a gap: `vn_shell::geometry` shipped in 0.3.4, with the geometry
-in its own file so `WindowPrefs` did not change.
+The documentation debt this assessment found is closed: `PLAN-0.3.md` is valid UTF-8,
+`PLAN.md` is at 0.3.4, and the README lists all eleven crates.
 
 ### 3. Why the node graph, and why now
 
 1. **It is the last big interface primitive the kit does not have.** The kit draws pages,
    tables, cards, modals and a rail; it does not draw a canvas of things that connect to
    other things. The four applications will eventually want one for flows, pipelines and
-   plans; `vn-personal` already has plans as a product concept, and whether it wants to edit
-   them as a graph is exactly what N0 asks.
+   plans; `vn-personal` already has plans as a product concept, and the next port will
+   confirm whether it wants to edit them as a graph. The module is admitted now, so that
+   question is the review of the API rather than a gate in front of it.
 2. **The pure half is worth having on its own.** A graph with typed pins, a deterministic
    topological order and a bounded evaluation is a small engine a CLI or a test can use
    with no window. That half is the part `graph-lib` gets mostly right.
@@ -98,24 +98,41 @@ layout vocabulary when they do.
 **Why not the tray?** One consumer, and a desktop session to verify. It has been the right
 answer to defer for several releases; it remains the right answer.
 
-### 4. The two-consumer rule, applied honestly
+### 4. The two-consumer rule, and the exception
 
 The rule in [`AGENTS.md`](../AGENTS.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 is not
-bureaucracy: it is what keeps a foundation from becoming a framework. It has two
-consequences here:
+bureaucracy: it is what keeps a foundation from becoming a framework. It exists to stop a
+module entering the core because one product wanted it, and to make every shared crate carry
+at least two real users.
 
-1. **N0 is a real gate.** A day in `vn-personal` and `vn-ranger`, looking for a graph that a
-   person edits today — a flow, a plan, a pipeline — and a file that would replace its local
-   representation. If neither exists, the module is built in the demo and is not advertised
-   as a core crate. The code is still pure, still tested, still the same API; only its
-   address is different.
-2. **The editor is not a reason to add a second crate.** `vn-ui::nodes` is a module of the
-   kit, not a new foundation crate. An application that does not draw a graph pays for the
-   module's compile time only; if that ever becomes a real cost, the module can move to
-   `vn-ui-nodes` without changing its API.
+**The maintainer has admitted the node graph ahead of that second user.** `vn-graph` goes into
+`crates/`, `vn-ui::nodes` into the kit, and the reference application gets the Graph screen
+before a downstream application uses it. The decision is deliberate, and this section is the
+record of it. Three things make it defensible:
 
-If the maintainer wants the crate in `crates/` regardless, that is a deliberate exception;
-the release note must say so, and the plan should be amended before N1 rather than after.
+1. **The module is generic.** `vn-graph` names no product concept: a node is a key, a pin, a
+   value and a position; the evaluator is a trait the application supplies. The demo's
+   `Add` and `Compare` stay in the demo. This is the same shape as `vn-pdf` or `vn-docker`,
+   admitted for one consumer because the interface names no domain.
+2. **The demo is a real consumer.** It is not a downstream port, but it runs the model, draws
+   the canvas, saves the file and catches the layout regressions. A module that only compiles
+   is not finished; a module the reference application uses every launch is.
+3. **Downstream adoption is the second proof, not the precondition.** The next port that needs
+   a graph is the review of this API. If the interface has to be reshaped, that is a normal
+   `0.x` change; the alternative — waiting for a product that may not need a graph for a year
+   — leaves the capability unbuilt.
+
+**What it costs.** One more crate in the dependency graph of every application; a public API
+that a port may want to reshape; and the standing risk that a foundation becomes a framework.
+The mitigations are the module boundaries, the non-goals in §15, and the rule that node
+semantics never enter `vn-graph`. `vn-ui::nodes` remains a module of the kit, not a second new
+crate; an application that does not draw a graph pays its compile time only, and the module
+can move to `vn-ui-nodes` later without changing its API.
+
+**N0 is no longer a consumer gate.** It was the day that asked whether `vn-personal` or
+`vn-ranger` already had a graph. That question was answered by the maintainer's decision, not
+by a survey: the module is admitted now, and the downstream check becomes the first thing the
+next port does.
 
 ---
 
@@ -672,7 +689,7 @@ and the job's result is a `Report` the page draws when it arrives.
 
 | # | Milestone | What lands | Estimate | Release |
 | --- | --- | --- | --- | --- |
-| N0 | **Decide** | the consumer check in `vn-personal` and `vn-ranger`; the path (crate or demo module) recorded in this plan | 1–2 days | — |
+| N0 | **Decide** | the exception in §4: `vn-graph` in `crates/`, `vn-ui::nodes` in the kit, the demo as the first consumer | done | — |
 | N1 | **The model** | `vn-graph`: ids, graph, pins, links, limits, errors, tests | 3–4 days | 0.4.0 |
 | N2 | **The engine** | `Plan`, values, `Evaluator`, `Report`, budget, the file DTO, the bench | 3–4 days | 0.4.0 |
 | N3 | **The canvas, read-only** | `vn-ui::nodes`: transform, layout, hit test, paint, culling, theme, the headless paint test | 4–5 days | 0.4.0 |
@@ -681,9 +698,8 @@ and the job's result is a `Report` the page draws when it arrives.
 | N6 | **The proof** | the 1 000-node bench, the dirty pass, accessibility, docs, the screenshot, the gate | 3–4 days | 0.4.2 |
 
 The dependencies are N0 → N1 → N2 → N3 → N4 → N5 → N6, except that N5's page shell can start
-beside N3 and N4's undo can follow the rest of the editing. If N0 chooses the demo module,
-the same milestones run under `apps/vn-core-demo/src/nodes/`, and the promotion is a later
-`git mv` plus a manifest, not a rewrite.
+beside N3 and N4's undo can follow the rest of the editing. N0 is done: the crate goes into
+`crates/vn-graph`, the canvas into `vn-ui::nodes`, and the demo is the first consumer.
 
 ### 15. Risks and non-goals
 
@@ -692,8 +708,10 @@ the same milestones run under `apps/vn-core-demo/src/nodes/`, and the promotion 
 - **Scope.** A node editor is a product. The plan's answer is the non-goals below and a
   release boundary after each milestone; the editor is not allowed to grow a second feature
   set because it is fun.
-- **The second consumer never appears.** Then the crate does not ship; the demo keeps the
-  module and the plan is honest about it. That is a successful N0, not a failure.
+- **The exception becomes a precedent.** The crate ships before a downstream user. The
+  mitigation is that `vn-graph` stays generic, the demo's node semantics stay in the demo,
+  and the next port is the API review. If two ports pass without a graph, the crate is
+  reconsidered rather than defended.
 - **egui 0.37 surprises.** The upstream is 0.33; the migration is mechanical but every call
   site compiles. N3 is the checkpoint: if the canvas API fights the kit, the style and the
   module boundary change, not the model.
@@ -728,6 +746,8 @@ dataflow DAG that a window can run and a person can edit.
    because nothing existing changes).
 6. The provenance of the design is recorded in `NOTICE`/`THIRD-PARTY-NOTICES` if any code is
    derived; the clean implementation says so in `docs/PLAN-NODES.md` and the crate docs.
+7. The two-consumer exception is recorded in `PLAN.md`, §4 of this plan and the 0.4.0
+   changelog; the release note says the crate is new and has not been adopted downstream yet.
 
 ---
 

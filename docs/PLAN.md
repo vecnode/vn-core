@@ -638,13 +638,15 @@ button kinds, a generated third-party notice, a release check and an accessible 
 **The next phase (M13) is the node graph and its editor.** [`PLAN-NODES.md`](PLAN-NODES.md) is
 the plan: a pure `vn-graph` crate (nodes, typed pins, links, a deterministic topological plan
 and a bounded evaluation), a `vn-ui::nodes` canvas, and a Graph screen in the reference
-application. It begins with a one-day consumer check, because the reference application is
-not a downstream application and the two-consumer rule still decides whether a crate ships.
+application. The reference application is not a downstream application, so the crate is
+admitted by a deliberate exception: the demo is the first consumer, and the next downstream
+port is the second proof and the API review. §4 of the plan records the exception and its
+cost; this is not a silent weakening of the two-consumer rule.
 
-**Charts shipped in 0.3.3 and window geometry in 0.3.4.** `vn_ui::chart` is the line, bar
-and sparkline the three applications were drawing by hand; `vn_shell::geometry` is the
-position, size and state the window remembers. The remaining candidate, in the order I
-would argue it, none committed until a phase owns it:
+**Charts are 0.3.3 and window geometry 0.3.4 on `dev`; the tags follow the merge.**
+`vn_ui::chart` is the line, bar and sparkline the three applications were drawing by hand;
+`vn_shell::geometry` is the position, size and state the window remembers. The remaining
+candidate, in the order I would argue it, none committed until a phase owns it:
 
 1. **The tray** — still the one open item from wave one. Still a session problem rather than
    a module, and still needs a real desktop to verify.
