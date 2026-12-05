@@ -13,6 +13,7 @@
 //! The commands are deliberately dependency-free: a build harness that needs compiling
 //! for a minute has already failed at being a harness.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::Instant;
@@ -63,6 +64,10 @@ fn main() -> ExitCode {
         ),
         "audit" => audit(),
         "dist" => dist(),
+        "release-check" => release_check(std::env::args().nth(2).as_deref()),
+        "changelog-section" => changelog_section(std::env::args().nth(2).as_deref()),
+        "notices" => notices_write(),
+        "notices-check" => notices_check(),
         "downstream" => {
             downstream();
             ExitCode::SUCCESS
@@ -150,6 +155,243 @@ fn first_version(manifest: &str) -> Option<String> {
     None
 }
 
+/// Check that a tag agrees with the tree it names: the version, the changelog and the
+/// README pin. A release whose body and pins disagree with its tag is a release somebody
+/// will install the wrong thing from.
+fn release_check(tag: Option<&str>) -> ExitCode {
+    let Some(tag) = tag else {
+        eprintln!("release-check: give a tag, e.g. v0.3.2");
+        return ExitCode::FAILURE;
+    };
+    let Some(version) = tag.strip_prefix('v') else {
+        eprintln!("release-check: `{tag}` does not start with v");
+        return ExitCode::FAILURE;
+    };
+    let mut ok = true;
+    if version != env!("CARGO_PKG_VERSION") {
+        eprintln!(
+            "release-check: the tree is {} but the tag is {tag}",
+            env!("CARGO_PKG_VERSION")
+        );
+        ok = false;
+    }
+    let root = workspace_root();
+    let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap_or_default();
+    if !changelog
+        .lines()
+        .any(|line| line.starts_with(&format!("## {version}")))
+    {
+        eprintln!("release-check: CHANGELOG.md has no `## {version}` section");
+        ok = false;
+    }
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap_or_default();
+    if !readme.contains(&format!("tag = \"{tag}\"")) {
+        eprintln!("release-check: README.md does not pin {tag}");
+        ok = false;
+    }
+    if ok {
+        println!("release-check: ok for {tag}");
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// Print the changelog section for a tag: the release body, computed rather than typed.
+fn changelog_section(tag: Option<&str>) -> ExitCode {
+    let Some(tag) = tag else {
+        eprintln!("changelog-section: give a tag, e.g. v0.3.2");
+        return ExitCode::FAILURE;
+    };
+    let version = tag.strip_prefix('v').unwrap_or(tag);
+    let changelog = std::fs::read_to_string(workspace_root().join("CHANGELOG.md")).unwrap_or_default();
+    let mut section: Vec<&str> = Vec::new();
+    let mut inside = false;
+    for line in changelog.lines() {
+        if line.starts_with("## ") {
+            if inside {
+                break;
+            }
+            inside = line.starts_with(&format!("## {version}"));
+            continue;
+        }
+        if inside {
+            section.push(line);
+        }
+    }
+    let body = section.join("\n");
+    let body = body.trim();
+    if body.is_empty() {
+        eprintln!("changelog-section: no `## {version}` section in CHANGELOG.md");
+        return ExitCode::FAILURE;
+    }
+    println!("{body}");
+    ExitCode::SUCCESS
+}
+
+/// Regenerate the third-party notices from the graph a release resolves.
+fn notices_write() -> ExitCode {
+    let path = workspace_root().join("docs").join("THIRD-PARTY-NOTICES.md");
+    match std::fs::write(&path, notices_page()) {
+        Ok(()) => {
+            println!("notices: wrote {}", path.display());
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("notices: could not write {}: {error}", path.display());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Fail when the notices on disk no longer describe the graph.
+fn notices_check() -> ExitCode {
+    let path = workspace_root().join("docs").join("THIRD-PARTY-NOTICES.md");
+    let current = std::fs::read_to_string(&path).unwrap_or_default();
+    if current == notices_page() {
+        println!("notices: ok (the page describes the graph)");
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("notices: docs/THIRD-PARTY-NOTICES.md is stale; run `cargo xtask notices`");
+        ExitCode::FAILURE
+    }
+}
+
+/// One row of the resolved graph.
+struct CrateRow {
+    name: String,
+    version: String,
+    license: String,
+}
+
+/// The page, generated rather than typed.
+fn notices_page() -> String {
+    const TARGETS: [&str; 3] = [
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-apple-darwin",
+    ];
+    let mut build: BTreeMap<String, CrateRow> = BTreeMap::new();
+    for target in TARGETS {
+        for (key, row) in tree_graph(&[
+            "tree",
+            "--workspace",
+            "--edges",
+            "normal,build",
+            "--target",
+            target,
+            "--prefix",
+            "none",
+            "--format",
+            "{p}|{l}",
+        ]) {
+            build.insert(key, row);
+        }
+    }
+    let full = tree_graph(&[
+        "tree",
+        "--workspace",
+        "--edges",
+        "normal,build,dev",
+        "--prefix",
+        "none",
+        "--format",
+        "{p}|{l}",
+    ]);
+    let mut test_only: BTreeMap<String, CrateRow> = BTreeMap::new();
+    for (key, row) in full {
+        if !build.contains_key(&key) {
+            test_only.insert(key, row);
+        }
+    }
+
+    let mut scopes: Vec<(&str, &CrateRow)> = build
+        .values()
+        .map(|row| ("build", row))
+        .chain(test_only.values().map(|row| ("test", row)))
+        .collect();
+    scopes.sort_by(|a, b| a.1.name.cmp(&b.1.name).then(a.1.version.cmp(&b.1.version)));
+
+    let mut groups: BTreeMap<&str, usize> = BTreeMap::new();
+    for row in build.values() {
+        *groups.entry(row.license.as_str()).or_default() += 1;
+    }
+    let mut groups: Vec<(&str, usize)> = groups.into_iter().collect();
+    groups.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+
+    let mut page = String::new();
+    page.push_str("# Third-party notices\n\n");
+    page.push_str(
+        "The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE). This page lists\n\
+         the third-party crates a build resolves, with the licence each one declares. The four\n\
+         applications inherit this tree, so a dependency added here appears in their notices\n\
+         too. The two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font\n\
+         License 1.1; their licence texts sit beside the files in `assets/fonts/`.\n\n",
+    );
+    page.push_str("## Totals\n\n");
+    page.push_str(&format!(
+        "{} crates are reached by a release build of any platform (Windows, Linux and macOS),\n\
+         and {} more by the tests. This page is generated: `cargo xtask notices` rewrites it and\n\
+         `cargo xtask notices-check` fails the gate when it is stale.\n\n",
+        build.len(),
+        test_only.len()
+    ));
+    page.push_str("| Licence expression | Crates in a release build |\n|---|---:|\n");
+    for (license, count) in groups {
+        page.push_str(&format!("| `{license}` | {count} |\n"));
+    }
+    page.push_str("\n## Every crate\n\n| Crate | Version | Licence | Scope |\n|---|---|---|---|\n");
+    for (scope, row) in scopes {
+        page.push_str(&format!(
+            "| `{}` | {} | {} | {scope} |\n",
+            row.name, row.version, row.license
+        ));
+    }
+    page
+}
+
+/// The crates one `cargo tree` invocation resolves, keyed by name and version.
+fn tree_graph(args: &[&str]) -> BTreeMap<String, CrateRow> {
+    let mut out = BTreeMap::new();
+    let Ok(output) = Command::new(cargo())
+        .args(args)
+        .current_dir(workspace_root())
+        .output()
+    else {
+        return out;
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let Some((left, license)) = line.split_once('|') else {
+            continue;
+        };
+        let mut parts = left.split_whitespace();
+        let (Some(name), Some(version)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let Some(version) = version.strip_prefix('v') else {
+            continue;
+        };
+        // The workspace's own crates are the application, not a third party. `xtask` is
+        // the build harness and is never part of a consumer's graph.
+        if name.starts_with("vn-") || name == "xtask" {
+            continue;
+        }
+        let license = license.trim();
+        let license = license.strip_suffix(" (*)").unwrap_or(license);
+        let license = if license.is_empty() { "unknown" } else { license };
+        out.insert(
+            format!("{name} {version}"),
+            CrateRow {
+                name: name.to_owned(),
+                version: version.to_owned(),
+                license: license.to_owned(),
+            },
+        );
+    }
+    out
+}
+
 fn help() {
     println!(
         "cargo xtask <task>
@@ -163,6 +405,10 @@ fn help() {
   audit     the unsafe, layering and no-socket audits
   dist      build the release binary and package it into dist/
   downstream  print each sibling application's pinned tag against this release
+  release-check <tag>   fail unless the version, README pin and changelog agree with the tag
+  changelog-section <tag>  print the changelog section for the tag (the release body)
+  notices   regenerate docs/THIRD-PARTY-NOTICES.md from the resolved graph
+  notices-check  fail when the page is stale
   version   print the workspace version"
     );
 }
@@ -178,6 +424,11 @@ fn ci() -> ExitCode {
     if test() != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
+    // The release profile is what a person runs; a `cfg(test)`-only build can hide a
+    // release-only link failure or a panic strategy difference.
+    if step("build", &["build", "--release", "--locked", "-p", "vn-core-demo"]) != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
     if step_with_env(
         "doc",
         &["doc", "--workspace", "--no-deps"],
@@ -187,6 +438,9 @@ fn ci() -> ExitCode {
         return ExitCode::FAILURE;
     }
     if audit() != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
+    if notices_check() != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
     println!("\nci: ok in {:.1}s", start.elapsed().as_secs_f32());

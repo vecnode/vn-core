@@ -1,6 +1,6 @@
 # Plan 0.3 — close the seams, then prove the claims
 
-Status: **approved; C1 (0.3.1) in progress.**
+Status: **executed through C2; 0.3.1 and 0.3.2 are released. C3 is pending its spike.**
 
 The four ports answered the question "is the core enough to build on?" — yes. They also left
 a precise list of what the core does not do well. This plan is that list, ordered, with a
@@ -78,7 +78,7 @@ Additive at the source level. The current downstream pins keep compiling.
 
 | # | Checkpoint | Estimate |
 | --- | --- | --- |
-| C1 | 0.3.1 merged, tagged and archived | ~4 days |
+| C1 | 0.3.1 merged, tagged and archived | done |
 | C2 | 0.3.2 merged, tagged and archived | ~8–10 days |
 | C3 | the update spike, then a decision | ~2 days |
 

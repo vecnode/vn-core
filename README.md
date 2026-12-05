@@ -81,10 +81,10 @@ Depend on an exact tag, never a branch:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.1", package = "vn-core" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.1", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.1", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.1", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.2", package = "vn-core" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.2", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.2", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.2", package = "vn-shell" }
 ```
 
 ## Running it
@@ -146,6 +146,7 @@ cargo. There is no installer and no signing.
 | [`docs/UI.md`](docs/UI.md) | the design system: brand, palette, type, widgets |
 | [`docs/LOG.md`](docs/LOG.md) | the line, the writer, the directives, and how to follow a log from a window or a terminal |
 | [`docs/RELEASING.md`](docs/RELEASING.md) | tag → verify → align the four downstream pins |
+| [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md) | every third-party crate a release resolves, and its licence |
 | [`docs/PLAN-0.2.md`](docs/PLAN-0.2.md) | the release that made the suite one core, and the four ports |
 | [`AGENTS.md`](AGENTS.md) | how to work in this repository |
 | [`SECURITY.md`](SECURITY.md) | the threat model and how to report a problem |

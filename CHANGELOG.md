@@ -2,6 +2,37 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.2 — the proof release
+
+The core's claims are now checks. Nothing in the public API changed; this release is about
+the things a reader had to take on trust.
+
+### Added
+
+- **Fuzz targets** for `vn-pdf`, `vn-signature` and `vn-binary`, in a `fuzz/` workspace of
+  its own (nightly, libFuzzer) with a weekly workflow. The parser door's obligation, kept.
+- **`deny.toml`** and a weekly plus per-pull-request `cargo deny` job: advisories, licences,
+  bans and sources. The licence list is the expression set the graph actually declares.
+- **A 1.95 MSRV job** — `rust-version` is now tested rather than asserted — and an **API**
+  job that runs `cargo semver-checks` against the newest tag.
+- **`cargo xtask release-check <tag>`** and **`changelog-section <tag>`**: the version, the
+  README pin and the changelog must agree with the tag, and the release body is now the
+  changelog's own section instead of a paragraph typed beside it.
+- **`cargo xtask notices` / `notices-check`** and a generated
+  [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md): 338 crates in a release
+  build, 2 test-only, regenerated from `cargo tree` and checked by the gate.
+- **`benches/vocabulary.rs`** — `cargo bench -p vn-core` prints one line per class-F
+  function (`elide`, `find`, `Window::push`), with no dependency and no harness.
+- **The chrome is accessible.** Each rail row is a labelled button in the accessibility
+  tree (`WidgetInfo::selected`), focusable with Tab, activated by Enter or Space, and drawn
+  with a focus ring. A test reads the accesskit tree and asserts the labels, so a row that
+  becomes a picture again fails the gate.
+
+### Changed
+
+- **`cargo xtask ci`** now also builds the reference application in release and verifies
+  the notices page is current.
+
 ## 0.3.1 — the seams the ports left
 
 The four ports proved the core was enough. They also left five seams that every

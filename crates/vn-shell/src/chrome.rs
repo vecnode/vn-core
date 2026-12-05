@@ -279,7 +279,8 @@ impl Chrome {
                     }
                     let count = view.badges.and_then(|badges| badges(screen));
                     let selected = self.screen.as_str() == screen.slug();
-                    if self.nav(ui, screen, selected, count).clicked() {
+                    let (_response, activated) = self.nav(ui, screen, selected, count);
+                    if activated {
                         self.screen = dyn_screen::ScreenValue::of(screen);
                         events.push(ShellEvent::SetScreen(screen));
                     }
@@ -317,9 +318,26 @@ impl Chrome {
             });
     }
 
-    fn nav(&self, ui: &mut Ui, screen: impl Screen, selected: bool, count: Option<usize>) -> egui::Response {
+    fn nav(
+        &self,
+        ui: &mut Ui,
+        screen: impl Screen,
+        selected: bool,
+        count: Option<usize>,
+    ) -> (egui::Response, bool) {
         let palette = theme::palette(ui.ctx());
         let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
+        // A painted row is still a control: without this the accessibility tree has no
+        // rail at all, and a screen reader reads the window as a title and a blank side.
+        response
+            .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, screen.label()));
+        // Sense::click makes the row focusable, so Tab reaches it. Enter and Space are the
+        // two keys a button answers to; the pointer is the third.
+        let activated = response.clicked()
+            || (response.has_focus()
+                && ui.input(|input| {
+                    input.key_pressed(egui::Key::Enter) || input.key_pressed(egui::Key::Space)
+                }));
         if selected {
             ui.painter()
                 .rect_filled(rect, egui::CornerRadius::ZERO, palette.accent_bg);
@@ -365,7 +383,16 @@ impl Chrome {
             ui.painter()
                 .galley(badge.min + Vec2::new(7.0, 2.0), galley, palette.text_3);
         }
-        response.on_hover_text(screen.subtitle())
+        // A focus ring is the only sign a keyboard user has that Tab landed here.
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                rect,
+                egui::CornerRadius::ZERO,
+                egui::Stroke::new(2.0, palette.accent),
+                egui::StrokeKind::Inside,
+            );
+        }
+        (response.on_hover_text(screen.subtitle()), activated)
     }
 
     fn content<A, S: Screen>(
@@ -590,6 +617,45 @@ mod tests {
             });
         });
         assert_eq!(seen, Some(TestScreen::Two));
+    }
+
+    #[test]
+    fn the_rail_is_in_the_accessibility_tree() {
+        // A rail drawn with a painter is a picture of a rail: without widget info it has no
+        // role, no label and no focus, and a screen reader reads the window as a title and
+        // a blank side. The tree is the proof that the rows are controls.
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut chrome = chrome();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1_200.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            let view = View::<TestScreen>::default();
+            let _ = chrome.show(ui, &view, &mut |_ui, _screen| Vec::<()>::new());
+        });
+        output.textures_delta.clear();
+        let update = output
+            .platform_output
+            .accesskit_update
+            .expect("egui builds an accesskit tree when it is enabled");
+        let labels: Vec<String> = update
+            .nodes
+            .iter()
+            .filter_map(|(_, node)| node.label().map(str::to_owned))
+            .collect();
+        assert!(
+            labels.iter().any(|label| label == "First"),
+            "the rail rows carry their labels: {labels:?}"
+        );
+        assert!(
+            labels.iter().any(|label| label == "Second"),
+            "every row, not just the first: {labels:?}"
+        );
     }
 
     #[test]

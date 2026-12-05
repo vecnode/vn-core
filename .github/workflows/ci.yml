@@ -63,3 +63,45 @@ jobs:
             -p vn-core -p vn-platform -p vn-pdf -p vn-docker -p vn-ui -p vn-ui-test -p vn-shell -p vn-sys -p vn-core-demo
           CARGO_PROFILE_DEV_DEBUG=0 cargo check --target x86_64-apple-darwin \
             -p vn-core -p vn-platform -p vn-pdf -p vn-docker -p vn-ui -p vn-ui-test -p vn-shell -p vn-sys -p vn-core-demo
+
+  # `rust-version = "1.95"` is a claim a stable-toolchain job never tests: a contributor on
+  # a newer compiler can use an API that did not exist when the MSRV was written. This job
+  # is the claim.
+  msrv:
+    name: MSRV (1.95)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@1.95.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: vn-core-msrv
+          cache-on-failure: true
+
+      - name: Check at the minimum supported Rust version
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: cargo check --workspace --all-targets --locked
+
+  # The public API is a contract. A new tag is compared with the last one, so an
+  # accidental break is a red check rather than an Upgrading note somebody remembers to
+  # write. The baseline is the newest tag, which is the release this pull request follows.
+  api:
+    name: API
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Baseline tag
+        id: baseline
+        run: echo "rev=$(git tag --sort=-v:refname | head -n 1)" >> "$GITHUB_OUTPUT"
+
+      - uses: obi1kenobi/cargo-semver-checks-action@v2
+        with:
+          baseline-rev: ${{ steps.baseline.outputs.rev }}
