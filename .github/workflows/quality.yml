@@ -1,11 +1,9 @@
 name: Quality
 
 # The checks that are worth making but not worth blocking every pull request on: the MSRV
-# claim and the public API contract. They run weekly, on demand, and from the release
+# claim and the public API contract. They run on demand and from the release
 # workflow, where they gate the tag rather than a review.
 on:
-  schedule:
-    - cron: '0 6 * * 1'
   workflow_dispatch:
   workflow_call:
 
