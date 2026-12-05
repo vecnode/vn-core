@@ -265,33 +265,18 @@ struct CrateRow {
 }
 
 /// The page, generated rather than typed.
+///
+/// The source is the lockfile's resolution, not a `cargo tree` walk: a tree depends on the
+/// host that runs the generator (build dependencies, feature unification), and a page that
+/// changes with the machine that wrote it fails the freshness check on every other one.
+/// `cargo metadata` lists every package the lockfile resolves, for every platform, and the
+/// two fields this page needs are declared rather than resolved.
 fn notices_page() -> String {
-    const TARGETS: [&str; 3] = [
-        "x86_64-pc-windows-msvc",
-        "x86_64-unknown-linux-gnu",
-        "aarch64-apple-darwin",
-    ];
-    let mut build: BTreeMap<String, CrateRow> = BTreeMap::new();
-    for target in TARGETS {
-        for (key, row) in tree_graph(&[
-            "tree",
-            "--workspace",
-            "--edges",
-            // Runtime only: a build dependency does not ship in the binary, and its
-            // resolution depends on the host that runs the generator.
-            "normal",
-            "--target",
-            target,
-            "--prefix",
-            "none",
-            "--format",
-            "{p}|{l}",
-        ]) {
-            build.insert(key, row);
-        }
-    }
+    let mut rows = metadata_packages();
+    rows.sort_by(|a, b| a.name.cmp(&b.name).then(a.version.cmp(&b.version)));
+
     let mut groups: BTreeMap<&str, usize> = BTreeMap::new();
-    for row in build.values() {
+    for row in &rows {
         *groups.entry(row.license.as_str()).or_default() += 1;
     }
     let mut groups: Vec<(&str, usize)> = groups.into_iter().collect();
@@ -301,24 +286,25 @@ fn notices_page() -> String {
     page.push_str("# Third-party notices\n\n");
     page.push_str(
         "The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE). This page lists\n\
-         the third-party crates a build resolves, with the licence each one declares. The four\n\
-         applications inherit this tree, so a dependency added here appears in their notices\n\
-         too. The two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font\n\
-         License 1.1; their licence texts sit beside the files in `assets/fonts/`.\n\n",
+         the third-party crates the lockfile resolves, with the licence each one declares. The\n\
+         four applications inherit this lockfile, so a dependency added here appears in their\n\
+         notices too. The list is conservative: it includes the crates only the tests use. The\n\
+         two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font License\n\
+         1.1; their licence texts sit beside the files in `assets/fonts/`.\n\n",
     );
     page.push_str("## Totals\n\n");
     page.push_str(&format!(
-        "{} crates are reached at run time by a release build of any platform (Windows, Linux and macOS).\n\
-         This page is generated: `cargo xtask notices` rewrites it and `cargo xtask\n\
-         notices-check` fails the gate when it is stale.\n\n",
-        build.len(),
+        "{} third-party crates are resolved by `Cargo.lock`, for every platform the suite\n\
+         builds for. This page is generated: `cargo xtask notices` rewrites it and\n\
+         `cargo xtask notices-check` fails the gate when it is stale.\n\n",
+        rows.len(),
     ));
-    page.push_str("| Licence expression | Crates in a release build |\n|---|---:|\n");
+    page.push_str("| Licence expression | Crates |\n|---|---:|\n");
     for (license, count) in groups {
         page.push_str(&format!("| `{license}` | {count} |\n"));
     }
     page.push_str("\n## Every crate\n\n| Crate | Version | Licence |\n|---|---|---|\n");
-    for row in build.values() {
+    for row in &rows {
         page.push_str(&format!(
             "| `{}` | {} | {} |\n",
             row.name, row.version, row.license
@@ -327,46 +313,108 @@ fn notices_page() -> String {
     page
 }
 
-/// The crates one `cargo tree` invocation resolves, keyed by name and version.
-fn tree_graph(args: &[&str]) -> BTreeMap<String, CrateRow> {
-    let mut out = BTreeMap::new();
+/// Every third-party package the lockfile resolves, whatever the host.
+fn metadata_packages() -> Vec<CrateRow> {
     let Ok(output) = Command::new(cargo())
-        .args(args)
+        .args(["metadata", "--format-version", "1", "--locked"])
         .current_dir(workspace_root())
         .output()
     else {
-        return out;
+        return Vec::new();
     };
     let text = String::from_utf8_lossy(&output.stdout);
-    for line in text.lines() {
-        let Some((left, license)) = line.split_once('|') else {
-            continue;
-        };
-        let mut parts = left.split_whitespace();
-        let (Some(name), Some(version)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        let Some(version) = version.strip_prefix('v') else {
-            continue;
-        };
-        // The workspace's own crates are the application, not a third party. `xtask` is
-        // the build harness and is never part of a consumer's graph.
-        if name.starts_with("vn-") || name == "xtask" {
-            continue;
+    let Some(start) = text.find("\"packages\":[") else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    let mut index = start + "\"packages\":[".len();
+    let bytes = text.as_bytes();
+    while index < bytes.len() {
+        match bytes[index] {
+            b'{' => {
+                let Some(end) = object_end(&text, index) else {
+                    break;
+                };
+                let object = &text[index..end];
+                index = end;
+                // A workspace package has no source; it is the application, not a third
+                // party.
+                if object.contains("\"source\":null") {
+                    continue;
+                }
+                let (Some(name), Some(version)) =
+                    (string_field(object, "name"), string_field(object, "version"))
+                else {
+                    continue;
+                };
+                let license = string_field(object, "license").unwrap_or_else(|| "unknown".to_owned());
+                rows.push(CrateRow {
+                    name,
+                    version,
+                    license,
+                });
+            }
+            b']' => break,
+            _ => index += 1,
         }
-        let license = license.trim();
-        let license = license.strip_suffix(" (*)").unwrap_or(license);
-        let license = if license.is_empty() { "unknown" } else { license };
-        out.insert(
-            format!("{name} {version}"),
-            CrateRow {
-                name: name.to_owned(),
-                version: version.to_owned(),
-                license: license.to_owned(),
-            },
-        );
     }
-    out
+    rows
+}
+
+/// The end of the JSON object that starts at `start`, string escapes respected.
+fn object_end(text: &str, start: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut index = start;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+        } else {
+            match byte {
+                b'"' => in_string = true,
+                b'{' => depth += 1,
+                b'}' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return Some(index + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+        index += 1;
+    }
+    None
+}
+
+/// One `"key":"value"` field of a JSON object, unescaped enough for a crate name.
+fn string_field(object: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\":\"");
+    let start = object.find(&needle)? + needle.len();
+    let bytes = object.as_bytes();
+    let mut end = start;
+    let mut escaped = false;
+    while end < bytes.len() {
+        let byte = bytes[end];
+        if escaped {
+            escaped = false;
+        } else if byte == b'\\' {
+            escaped = true;
+        } else if byte == b'"' {
+            break;
+        }
+        end += 1;
+    }
+    Some(object[start..end].to_owned())
 }
 
 fn help() {
