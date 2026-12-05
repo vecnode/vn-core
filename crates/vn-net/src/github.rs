@@ -9,6 +9,9 @@ use serde::Deserialize;
 
 use crate::http::{Client, HttpError};
 
+/// The longest release body kept, in characters.
+pub const MAX_NOTES_CHARS: usize = 4_000;
+
 /// One asset attached to a release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asset {
@@ -29,6 +32,13 @@ pub struct Release {
     pub tag: String,
     /// The release title, when it has one.
     pub name: Option<String>,
+    /// The release notes (GitHub's `body`), capped at [`MAX_NOTES_CHARS`].
+    ///
+    /// The body is what a person reads before choosing to install, so it is part of the
+    /// release rather than something every application fetches again. It is capped for
+    /// the same reason every other field is: one field in a 4 MB document must not
+    /// become the whole document on a screen.
+    pub notes: Option<String>,
     /// Whether GitHub marks it as a pre-release.
     pub prerelease: bool,
     /// Whether it is still a draft.
@@ -196,6 +206,8 @@ struct WireRelease {
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
     prerelease: bool,
     #[serde(default)]
     draft: bool,
@@ -224,6 +236,9 @@ impl WireRelease {
         Release {
             tag: self.tag_name,
             name: self.name,
+            notes: self
+                .body
+                .map(|body| vn_core::text::elide(&body, MAX_NOTES_CHARS).into_owned()),
             prerelease: self.prerelease,
             draft: self.draft,
             html_url: self.html_url,
@@ -282,6 +297,16 @@ mod tests {
         assert_eq!(releases[0].tag, "v0.2.0");
         assert_eq!(releases[0].assets.len(), 2);
         assert_eq!(releases[0].assets[1].size, 11);
+    }
+
+    #[test]
+    fn the_release_body_is_kept_and_capped() {
+        let body = "x".repeat(MAX_NOTES_CHARS + 100);
+        let json = format!(r#"[{{"tag_name":"v1","body":"{body}"}}]"#);
+        let releases = parse_releases(&json).expect("valid");
+        let notes = releases[0].notes.as_ref().expect("the body is kept");
+        assert!(notes.chars().count() <= MAX_NOTES_CHARS, "the cap holds");
+        assert!(notes.ends_with('…'), "a cut says it is one");
     }
 
     #[test]

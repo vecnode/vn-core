@@ -2,6 +2,18 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.2.2 — the release body
+
+The launcher pilot reached `feed.rs` and found a gap: `vn_net::github::Release` carried
+the tag, the title, the dates and the assets, but not GitHub's `body` — the notes a person
+reads before installing. Every application that shows "what changed" would have fetched
+and parsed the payload again.
+
+`Release::notes` is now that field, capped at `MAX_NOTES_CHARS` (4 000) through
+`vn_core::text::elide`, so one field cannot become the whole 4 MB document on a screen.
+The wire field is GitHub's `body`; a missing body is `None`, as every other optional field
+is.
+
 ## 0.2.1 — the brand is temp data
 
 The launcher pilot found it on its first build: `vn-ui::theme::install` stored the `Brand`
