@@ -18,7 +18,7 @@ application opts into when it next bumps.
 | 4 | No `Chrome::set_screen` | personal, finance and ranger all rebuild the chrome to navigate |
 | 5 | The rail is painter-drawn: no labels, no focus, nothing for a screen reader | `chrome.rs::nav` uses `allocate_exact_size` + `painter.text`; `accesskit` is enabled but the rail is invisible to it |
 | 6 | The gate does not build docs, a release binary or the MSRV; `cargo doc -D warnings` fails today | `xtask ci` is fmt/lint/test/audit; two rustdoc warnings |
-| 7 | No fuzz target, although §10.1 of `UPSTREAM-CANDIDATES.md` makes one an obligation of the parser door | no `fuzz/` directory; three parser crates |
+| 7 | No fuzz target, although §10.1 of `UPSTREAM-CANDIDATES.md` makes one an obligation of the parser door | declined (see �5): the deterministic harness in the gate stays |
 | 8 | No advisory, licence or semver check | the audits are this repository's own rules |
 | 9 | The release note is hand-written and stale ("seven pure-Rust crates") | `release.yml` |
 | 10 | No window geometry persistence | `WindowPrefs` is screen + dark |
@@ -41,10 +41,9 @@ Additive at the source level. The current downstream pins keep compiling.
 
 | Item | Why | Acceptance |
 | --- | --- | --- |
-| Fuzz `vn-pdf`, `vn-signature`, `vn-binary` | §10.1's own obligation | targets + seed corpus; a scheduled workflow, not the gate |
-| `cargo-deny` | the audits check our rules, not CVEs or licence compatibility | `deny.toml`; a weekly advisory job; AGPL-compatible allow-list |
-| MSRV + release build | `rust-version = 1.95` and the release profile were unchecked | a weekly MSRV job, and the release build in the release workflow |
-| `cargo semver-checks` | 0.3.0 broke exhaustive `Icon` matches; an Upgrading note caught it | a weekly job, and a gate on the release tag, baselined at the newest tag |
+| `cargo-deny` | the audits check our rules, not CVEs or licence compatibility | `deny.toml`; a workflow on manifest changes; AGPL-compatible allow-list |
+| MSRV + release build | `rust-version = 1.95` and the release profile were unchecked | an on-demand MSRV job, and the release build in the release workflow |
+| `cargo semver-checks` | 0.3.0 broke exhaustive `Icon` matches; an Upgrading note caught it | an on-demand job, and a gate on the release tag, baselined at the newest tag |
 | `xtask release-check` | the stale release body, the README pin, the tag | version == tag, CHANGELOG section present, pins match; the release body comes from the changelog |
 | Core third-party notices | the four applications inherit this tree | a generated `THIRD-PARTY-NOTICES.md` |
 | Benchmarks + allocation proof | class F is asserted with `Cow` tests only | a counting allocator test for `theme(ctx)`, `elide`, `search`; benches for those and `Window` |
@@ -71,7 +70,10 @@ Additive at the source level. The current downstream pins keep compiling.
 3. **0.3.x, not 0.4.0.** The line continues to 0.3.9 at most.
 4. **Two consumers or an argument.** C3 is the only place a module is added, and a spike
    precedes it.
-5. **The gate is the gate.** Every item lands through a green pull request into `main`,
+5. **No fuzz targets.** The parser crates keep the deterministic mutation harness that runs in
+   the gate; a nightly libFuzzer workflow was considered and declined, because the scheduled
+   CI it needs is not wanted. The harness covers the same bounded-parser class every pull request.
+6. **The gate is the gate.** Every item lands through a green pull request into `main`,
    with `dev` aligned afterwards.
 
 ## 6. Checkpoints

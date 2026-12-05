@@ -9,10 +9,8 @@ the things a reader had to take on trust.
 
 ### Added
 
-- **Fuzz targets** for `vn-pdf`, `vn-signature` and `vn-binary`, in a `fuzz/` workspace of
-  its own (nightly, libFuzzer) with a weekly workflow. The parser door's obligation, kept.
 - **`deny.toml`** and a `cargo deny` workflow (advisories, licences, bans, sources), on the
-  pull requests that touch a manifest and weekly. It found a real one on its first run:
+  pull requests that touch a manifest and on demand. It found a real one on its first run:
   `webpki-root-certs` 1.0.9 trusted a distrusted emSign root (RUSTSEC-2026-0383), and the
   lock is now on 1.0.12. The seven `zip` advisories are open against a version this MSRV
   cannot replace; none is reachable — `vn_platform::archive` never calls `extract` or the
@@ -20,7 +18,7 @@ the things a reader had to take on trust.
   so the AES and legacy-decoder advisories cannot be reached either. The reasoning lives in
   `deny.toml` beside each ignore.
 - **A `Quality` workflow** — the 1.95 MSRV and `cargo semver-checks` against the newest tag
-  — weekly, and as a gate on a release tag rather than on every pull request.
+  — on demand, and as a gate on a release tag rather than on every pull request.
 - **`cargo xtask release-check <tag>`** and **`changelog-section <tag>`**: the version, the
   README pin and the changelog must agree with the tag, and the release body is now the
   changelog's own section instead of a paragraph typed beside it.
@@ -36,6 +34,10 @@ the things a reader had to take on trust.
 
 ### Changed
 
+- **No fuzz targets.** The parser crates keep the deterministic mutation harness that runs
+  in the gate; a nightly libFuzzer workflow was considered and declined — the scheduled CI
+  it needs is not wanted, and the harness catches the same bounded-parser class on every
+  pull request.
 - **The gate is three short jobs, one per platform.** `ci.yml` runs `cargo xtask ci` on
   Linux, Windows and macOS in parallel, and that command is now just fmt, clippy, the
   tests, the audits and the notices check. The release build and the docs moved to the

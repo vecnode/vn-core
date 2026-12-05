@@ -8,9 +8,14 @@ of them have moved.
 
 | Artifact | Built by | Proof |
 | --- | --- | --- |
-| `vn-core-<version>-universal.zip` | `release.yml` on the `v*` tag | the tagged tree, `run.sh`, `run.bat` |
+| `vn-core-<version>-universal.zip` | one `universal` job on Ubuntu, from the tag | the tagged tree, `run.sh`, `run.bat` |
 | `SHA256SUMS.txt` | the same workflow, after the archive is attached | one checksum per asset |
 | the tag's release notes | `CHANGELOG.md` | the section naming the version |
+
+**One archive, every platform.** The gate tests on Linux, Windows and macOS, but those jobs
+publish nothing: the release is a single portable source zip, built once, that a person on
+any of the three unpacks and runs with `cargo`. It is not one zip per platform and it
+contains no binaries.
 
 A native executable is not shipped: a binary cannot be built once and run on three
 operating systems, so the archive is portable source and each application ships its own
