@@ -244,17 +244,82 @@ fn notices_write() -> ExitCode {
     }
 }
 
-/// Fail when the notices on disk no longer describe the graph.
+/// Fail when the page no longer covers the lockfile.
+///
+/// This check is offline and host-independent on purpose: it compares the package set in
+/// `Cargo.lock` with the rows on the page. The licences themselves are refreshed by
+/// `cargo xtask notices`, which reads them from the registry and therefore needs the
+/// network — but a dependency added without a page update is caught here, on every
+/// platform, in a second.
 fn notices_check() -> ExitCode {
     let path = workspace_root().join("docs").join("THIRD-PARTY-NOTICES.md");
-    let current = std::fs::read_to_string(&path).unwrap_or_default();
-    if current == notices_page() {
-        println!("notices: ok (the page describes the graph)");
-        ExitCode::SUCCESS
-    } else {
-        eprintln!("notices: docs/THIRD-PARTY-NOTICES.md is stale; run `cargo xtask notices`");
-        ExitCode::FAILURE
+    let page = std::fs::read_to_string(&path).unwrap_or_default();
+    let lock = std::fs::read_to_string(workspace_root().join("Cargo.lock")).unwrap_or_default();
+
+    let mut expected: BTreeMap<String, String> = BTreeMap::new();
+    let mut name: Option<String> = None;
+    let mut version: Option<String> = None;
+    let mut has_source = false;
+    let mut flush = |name: &mut Option<String>, version: &mut Option<String>, has_source: &mut bool| {
+        if let (Some(name), Some(version)) = (name.take(), version.take())
+            && *has_source
+        {
+            expected.insert(format!("{name} {version}"), String::new());
+        }
+        *has_source = false;
+    };
+    for line in lock.lines() {
+        if line.starts_with("[[package]]") {
+            flush(&mut name, &mut version, &mut has_source);
+            continue;
+        }
+        if let Some(value) = line.strip_prefix("name = \"") {
+            name = value.strip_suffix('"').map(str::to_owned);
+        } else if let Some(value) = line.strip_prefix("version = \"") {
+            version = value.strip_suffix('"').map(str::to_owned);
+        } else if line.starts_with("source = ") {
+            has_source = true;
+        }
     }
+    flush(&mut name, &mut version, &mut has_source);
+
+    let mut listed: BTreeMap<String, String> = BTreeMap::new();
+    let mut detail = false;
+    for line in page.lines() {
+        if line.starts_with("## Every crate") {
+            detail = true;
+            continue;
+        }
+        if !detail {
+            continue;
+        }
+        if let Some(row) = line.strip_prefix("| `") {
+            let mut cells = row.split(" | ");
+            let (Some(name), Some(version)) = (cells.next(), cells.next()) else {
+                continue;
+            };
+            let name = name.trim_end_matches('`');
+            if name.starts_with("vn-") || name == "xtask" {
+                continue;
+            }
+            listed.insert(format!("{name} {version}"), String::new());
+        }
+    }
+
+    let missing: Vec<&String> = expected.keys().filter(|key| !listed.contains_key(*key)).collect();
+    let extra: Vec<&String> = listed.keys().filter(|key| !expected.contains_key(*key)).collect();
+    if missing.is_empty() && extra.is_empty() {
+        println!("notices: ok ({} crates, the lockfile's set)", expected.len());
+        return ExitCode::SUCCESS;
+    }
+    eprintln!("notices: docs/THIRD-PARTY-NOTICES.md is stale; run `cargo xtask notices`");
+    for key in missing.iter().take(8) {
+        eprintln!("  missing from the page: {key}");
+    }
+    for key in extra.iter().take(8) {
+        eprintln!("  not in the lockfile: {key}");
+    }
+    ExitCode::FAILURE
 }
 
 /// One row of the resolved graph.
