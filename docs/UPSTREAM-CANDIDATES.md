@@ -609,8 +609,8 @@ Still open:
    store the raw string or the safe one is an application's decision; this module only
    guarantees the drawn half.
 3. **The first downstream port.** Which of the seven an application reaches for first is the
-   real test of the wave. `PORT-PLAN.md` starts with the launcher, which already truncates
-   release notes and measures a download rate — two of the seven, on its first screen.
+   real test of the wave. The four ports answered it: the launcher already truncates release
+   notes and measures a download rate — two of the seven, on its first screen.
 
 ## 10. Wave three — the honest parser
 
@@ -637,7 +637,8 @@ made `vn-pdf` work, and they are not optional:
    arguments, never constants.
 3. **Total.** No panic, no `unwrap`, no slicing untrusted bytes before the bounds are known,
    saturating arithmetic.
-4. **A report.** What it could not use goes in a [`Problems`](crates/vn-core/src/report.rs), not
+4. **A report.** What it could not use goes in a
+   [`Problems`](../crates/vn-core/src/report.rs), not
    in prose the application appends afterwards.
 5. **A proof.** A synthesised corpus, a mutation harness in the gate, a `cargo-fuzz` target.
 6. **One dependency at most**, argued in `THIRD-PARTY-NOTICES.md`, as `miniz_oxide` is for

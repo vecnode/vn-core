@@ -1,10 +1,11 @@
 # Plan — the node graph and its editor
 
-**Status:** accepted, 2026-12-05. `vn_ui::chart` (0.3.3) and `vn_shell::geometry` (0.3.4)
-are on `dev`; the tags follow the merge. The node graph itself is not implemented. The
-maintainer has admitted it as a core module ahead of a second downstream consumer; the
-exception and its cost are in §4. This is the working plan for the wave after 0.3.4; the
-contract is still [`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3 points here.
+**Status:** accepted, 2026-12-05. `vn_ui::chart`, `vn_shell::geometry` and `vn-graph` N1 are
+on `dev` in 0.3.3; the tag follows the merge. The canvas, the evaluation and the Graph screen
+are not implemented. The maintainer has admitted the module as a core crate ahead of a second
+downstream consumer; the exception and its cost are in §4. This is the working plan for the
+wave after 0.3.3; the contract is still [`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3
+points here.
 
 **The decision is made.** A crate normally enters this repository only when at least two
 downstream applications need it. The reference application is not a downstream application.
@@ -18,7 +19,7 @@ from an output to an input, a topological plan, and a bounded evaluation. `vn-gr
 model and its file format; `vn-ui::nodes` is the canvas, palette and inspector; the reference
 application gets a Graph screen. It is written from the design of `egui-app-nodes`, not
 ported: no `unsafe`, no panic, no I/O, typed wires, a deterministic plan and a bounded
-evaluation. The milestones are N0–N6, and the first release is 0.4.0.
+evaluation. The milestones are N0–N6: N1 is in 0.3.3, and N2–N6 are the 0.4.x line.
 
 ---
 
@@ -30,9 +31,9 @@ Measured in this checkout on 2026-12-05:
 
 | Fact | Evidence |
 | --- | --- |
-| `v0.3.4` is the version on `dev`; the tag follows the merge. | `git describe --tags`, `git log` |
+| `v0.3.3` is the version on `dev`; the tag follows the merge. | `git describe --tags`, `git log` |
 | The gate is green. | `cargo xtask ci` → `ci: ok in 8.1s` (warm) |
-| 546 test results pass, plus 3 doctests, in this checkout. | the gate's `test result:` lines, summed; the README badge is the Linux gate's own count, which includes a different platform-gated set |
+| 576 test results pass, plus 3 doctests, in this checkout. | the gate's `test result:` lines, summed; the README badge is the Linux gate's own count, which includes a different platform-gated set |
 | 11 crates and one reference application. | `crates/`, `apps/` |
 | The largest crates are the vocabulary and the machine: `vn-platform` (6 073 lines), `vn-core` (5 840), `vn-ui` (4 700+ with the chart), `vn-pdf` (4 048). | `Get-ChildItem -Recurse -Filter *.rs` |
 | The pure crates are held to the layering audit; `vn-shell` is the only `eframe` dependency. | `cargo xtask audit` |
@@ -48,8 +49,8 @@ The candidates, with the evidence and the consumer count that decide them:
 | Candidate | Evidence | Consumers | Effort | Verdict |
 | --- | --- | --- | --- | --- |
 | **Node graph and editor** | the request; the kit has no canvas; `egui-app-nodes` is a working design reference | none downstream; the demo is the first, by the exception in §4 | 4–6 weeks | **This wave**, admitted |
-| **`vn_ui::chart`** | `PLAN-0.3.md` §4: finance, ranger and personal draw charts by hand; the palette and type scale already exist; no dependency needed | three | 1–2 weeks | **On `dev`, 0.3.3** |
-| **Window geometry** | `WindowPrefs` held only `screen` and `dark`; `launch::native_options` always used the brand's start size | all four | 1–2 days | **On `dev`, 0.3.4** |
+| **`vn_ui::chart`** | the earlier assessment: finance, ranger and personal draw charts by hand; the palette and type scale already exist | three | 1–2 weeks | **On `dev`, 0.3.3** |
+| **Window geometry** | `WindowPrefs` held only `screen` and `dark`; `launch::native_options` always used the brand's start size | all four | 1–2 days | **On `dev`, 0.3.3** |
 | **`vn_platform::tray`** | ranger is the only application with one; `tray-icon` + `ksni` is a platform matrix that needs a real desktop session | one | 1–2 weeks | **Defer**; the consumer rule still says no |
 | **`vn_net::update`** | launcher; personal's `LauncherUpdate` is unverified | one | 3–5 days | **Spike, no module** |
 | **`vn_platform::journal` / `backup`** | ranger / finance + personal; not asked for by the ports | one / two | 1–2 weeks | **Measure**, do not start |
@@ -59,16 +60,17 @@ The candidates, with the evidence and the consumer count that decide them:
 
 | Work | State | Next |
 | --- | --- | --- |
-| `vn-graph` model, plan and evaluation | admitted, not built | N1–N2 |
+| `vn-graph` model | on `dev` in 0.3.3; ids, graph, pins, links, limits, errors, 30 tests | N2: plan and evaluation |
+| `vn-graph` plan and evaluation | admitted, not built | N2 |
 | `vn-ui::nodes` canvas | admitted, not built | N3–N4 |
 | Graph screen in the reference application | admitted, not built | N5 |
 | `vn_ui::chart` | on `dev` in 0.3.3, used by Overview | closed |
-| `vn_shell::geometry` | on `dev` in 0.3.4, used by launch and Settings | closed |
+| `vn_shell::geometry` | on `dev` in 0.3.3, used by launch and Settings | closed |
 | `JsonFile::load_bounded(max)` | not built; the graph file needs it | N5 |
 | Tray | deferred; one consumer and a desktop session | not in this wave |
 
-The documentation debt this assessment found is closed: `PLAN-0.3.md` is valid UTF-8,
-`PLAN.md` is at 0.3.4, and the README lists all eleven crates.
+The documentation debt this assessment found is closed: the old phase plans are gone,
+`PLAN.md` is at 0.3.3, and the README lists all twelve crates.
 
 ### 3. Why the node graph, and why now
 
@@ -231,15 +233,16 @@ The dependency law gains one edge, and no others:
 vn-core  ←  vn-graph  ←  vn-ui
 ```
 
-`vn-graph` depends on `vn-core`; `vn-ui` depends on `vn-graph`. Everything else is the law
-already in [`ARCHITECTURE.md`](ARCHITECTURE.md) §1: `vn-core ← vn-platform ← vn-shell`,
+`vn-graph` depends on `vn-core`; the canvas will depend on `vn-graph` when
+`vn-ui::nodes` lands. Everything else is the law already in
+[`ARCHITECTURE.md`](ARCHITECTURE.md) §1: `vn-core ← vn-platform ← vn-shell`,
 `vn-core ← vn-ui ← vn-shell`, and the `vn-net` and `vn-sys` branches beside them.
 
-- **`vn-graph`** — a new pure crate: identifiers, the graph, typed pins, links, a
-  deterministic plan, a bounded evaluation and the versioned file DTO. No egui, no
-  filesystem, no clock, no thread, no `panic!`. It depends on `vn-core` for `text`
-  (a label is sanitised with `one_line` and cut with `elide`) and on `serde` **optionally**,
-  for the file DTO only.
+- **`vn-graph`** — the pure crate: identifiers, the graph, typed pins, links and limits are
+  in 0.3.3; the deterministic plan, the bounded evaluation and the versioned file DTO are
+  N2. No egui, no filesystem, no clock, no thread, no `panic!`. It depends on `vn-core` for
+  `text` (a label is sanitised with `one_line` and cut with `elide`); `serde` is added for
+  the file DTO only, when the DTO lands.
 - **`vn-ui::nodes`** — a module of the kit: the canvas, the transform, hit testing, painting,
   selection, wire dragging, the palette and the inspector widgets. It depends on `egui` and
   `vn-graph`, like the rest of the kit depends on `egui`; it does no I/O.
@@ -273,6 +276,11 @@ module boundary is enough; a crate would be another manifest, another row in the
 law and another version to keep in step, for a feature one application uses today.
 
 ### 9. The model
+
+**N1 is delivered.** `crates/vn-graph` implements the ids, the graph, typed pins, links,
+limits, errors and 30 tests. The sketch below is the whole model; `params`, `Value`, pin
+defaults and the file DTO are N2, and the evaluator is N2 too. A field marked `default` or
+`params` is the next slice, not a claim about the crate today.
 
 ```rust
 // vn-graph
@@ -690,7 +698,7 @@ and the job's result is a `Report` the page draws when it arrives.
 | # | Milestone | What lands | Estimate | Release |
 | --- | --- | --- | --- | --- |
 | N0 | **Decide** | the exception in §4: `vn-graph` in `crates/`, `vn-ui::nodes` in the kit, the demo as the first consumer | done | — |
-| N1 | **The model** | `vn-graph`: ids, graph, pins, links, limits, errors, tests | 3–4 days | 0.4.0 |
+| N1 | **The model** | `vn-graph`: ids, graph, pins, links, limits, errors, tests | delivered in 0.3.3 | 0.3.3 |
 | N2 | **The engine** | `Plan`, values, `Evaluator`, `Report`, budget, the file DTO, the bench | 3–4 days | 0.4.0 |
 | N3 | **The canvas, read-only** | `vn-ui::nodes`: transform, layout, hit test, paint, culling, theme, the headless paint test | 4–5 days | 0.4.0 |
 | N4 | **The editor** | selection, drag, wires, palette, inspector, outline, undo/redo | 5–6 days | 0.4.1 |

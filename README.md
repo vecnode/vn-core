@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="538 tests" src="https://img.shields.io/badge/tests-538-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="568 tests" src="https://img.shields.io/badge/tests-568-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -14,7 +14,7 @@ OSS cross-platform pure Rust application template.
 
 It is two things:
 
-1. **eleven crates** — the foundation an application in the suite builds on;
+1. **twelve crates** — the foundation an application in the suite builds on;
 2. **one reference application** — `vn-core-demo`, a small but complete desktop app that
    exercises every shared capability and is the template a new `vn-*` application starts
    from.
@@ -27,6 +27,7 @@ It is two things:
 | **`vn-platform`** | The only crate that touches the machine: folders, atomic JSON files, the single-instance lock, the process runner, the URL/path opener, hashing, a bounded folder walk, a zip unpack, autostart, PATH detection, a polling watch, a git client, elevation and battery probes, and logging — one writer thread, per-module directives, rotation, a panic hook and `tail`. | `vn-core` |
 | **`vn-net`** | The opt-in network half: a bounded HTTP `GET`/`POST`, a verified download and the install pipeline built on it, a TTL response cache, GitHub releases as data, a typed local Ollama client, and connectivity facts. Applications that promise "no socket" never depend on it. | `vn-platform` |
 | **`vn-docker`** | Docker as data: validated container and image identifiers, one argv per allowed operation (`ps`, `inspect`, `logs`, `stats`, `start`, `stop`, `restart`, `rm`, `rmi`), and total parsers for the CLI's JSON. No `run`, `exec`, `prune` or shell. | `serde_json` |
+| **`vn-graph`** | The headless dataflow model: nodes, typed pins, links, a deterministic edit surface and `Limits`. One wire per input, fan-out from an output, cycles refused with their path, every budget and id exhaustion a typed error. No UI, no I/O, no clock. | `vn-core` |
 | **`vn-pdf`** | A bounded PDF **text** reader: the object graph, object streams and xref streams, the page tree, bounded FlateDecode, `/ToUnicode` and the WinAnsi/MacRoman/Standard encodings with `/Differences`, positioned runs and rows. No renderer. One dependency (`miniz_oxide`), no I/O, no `unsafe`. | `miniz_oxide` |
 | **`vn-signature`** | Body signatures as data: the hex vocabulary under a `Limits`, a match under a `Budget`, and `.ndb` lines that report their bad lines instead of disabling the library. No I/O, no `unsafe`. | `vn-core` |
 | **`vn-binary`** | The shape of an executable from its header: format, sections, writable-and-executable count, imports, entropy and appended bytes, with an import hash for a family. | `object` |
@@ -45,6 +46,7 @@ vn-core  ←  vn-platform  ←  vn-shell  ←  application
 
 vn-pdf  (bytes → pages; only miniz_oxide — no vn-* dependency)
 vn-docker  (strings → an argv; only serde_json — no vn-* dependency)
+vn-graph  (a graph → a graph edit; only vn-core)
 vn-signature  (a database → signatures; only vn-core, for Problems)
 vn-binary  (a header → structure; only object)
 ```
@@ -85,10 +87,10 @@ Depend on an exact tag, never a branch:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.4", package = "vn-core" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.4", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.4", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.4", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.3", package = "vn-core" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.3", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.3", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.3.3", package = "vn-shell" }
 ```
 
 ## Running it
@@ -142,7 +144,7 @@ cargo. There is no installer and no signing.
 | Document | What it answers |
 | --- | --- |
 | [`docs/PLAN.md`](docs/PLAN.md) | what this repository is, the survey behind it, and the architecture |
-| [`docs/PORT-PLAN.md`](docs/PORT-PLAN.md) | how each downstream application moves onto it |
+| [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) | the current wave: the graph model, the canvas and the Graph screen |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |
 | [`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) | what the core should be next: the real-time-safe modules, and the three classes that admit one |
@@ -151,9 +153,6 @@ cargo. There is no installer and no signing.
 | [`docs/LOG.md`](docs/LOG.md) | the line, the writer, the directives, and how to follow a log from a window or a terminal |
 | [`docs/RELEASING.md`](docs/RELEASING.md) | tag → verify → align the four downstream pins |
 | [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md) | every third-party crate a release resolves, and its licence |
-| [`docs/PLAN-0.2.md`](docs/PLAN-0.2.md) | the release that made the suite one core, and the four ports |
-| [`docs/PLAN-0.3.md`](docs/PLAN-0.3.md) | the seams the ports left, and the proof release that closed them |
-| [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) | the next wave: the node graph, its editor and the Graph screen (planned) |
 | [`AGENTS.md`](AGENTS.md) | how to work in this repository |
 | [`SECURITY.md`](SECURITY.md) | the threat model and how to report a problem |
 

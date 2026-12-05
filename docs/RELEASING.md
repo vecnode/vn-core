@@ -50,8 +50,9 @@ native builds.
    It prints each sibling application's version, its pinned tag and this release's tag.
    A `stale` row is the work: a one-line pin bump, a changelog line naming the tag, and a
    pull request in that repository. Nothing here edits another repository.
-10. **Update `docs/PLAN-0.2.md`** (or the plan in force) if the release closes a
-    workstream, and `docs/UPSTREAM-CANDIDATES.md` if it answers a candidate.
+10. **Update `docs/PLAN.md`** (and [`PLAN-NODES.md`](PLAN-NODES.md) when the current wave
+    closes) if the release changes the plan, and `docs/UPSTREAM-CANDIDATES.md` if it answers
+    a candidate.
 
 ## What never happens
 

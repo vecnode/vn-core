@@ -2,14 +2,19 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## 0.3.4 — the window remembers
+## 0.3.3 — the chart, the window and the graph
 
-The shell remembered the screen and the palette but not the window. This release adds the
-missing value: a pure geometry, a controller that speaks `ViewportCommand`, and a file the
-reference application writes 400 ms after a move stops.
+The kit grows the two primitives three applications were drawing by hand, and the core gains
+the headless graph its editor will edit. All three are additive: no existing item changed,
+`WindowPrefs` is untouched, and the four downstream struct literals still compile.
 
 ### Added
 
+- **`vn_ui::chart`** — `LineChart` over one or more `Series` of `Point`s, `BarChart` with
+  optional category labels, and `Sparkline`, plus `ChartStyle` resolved from the theme.
+  A line chart may fill its area, fix its range or draw without axes. The response reports
+  the range and the number of points or bars actually drawn. Bounded at 4 096 points and 512
+  bars, non-finite points skipped, a flat series padded rather than divided by zero.
 - **`vn_shell::geometry`** — `WindowGeometry` (outer position, inner size, maximised and
   fullscreen flags) with `from_brand`, `from_viewport`, `sanitised` and `resolved`.
   `GeometryLimits` holds the minimum, the maximum and the grab margin; `resolved` clamps a
@@ -23,46 +28,28 @@ reference application writes 400 ms after a move stops.
   sentence and the brand's default geometry rather than a window that does not open.
 - **`launch::native_options_with_geometry`** — the viewport builder with a saved position,
   size and state. `native_options` is unchanged and still opens the brand's start size.
-- **The reference application** saves its geometry, restores it on the next launch, and
-  offers Center, Maximize, Restore and Fullscreen in Settings.
+- **`vn-graph`** — the headless dataflow model: `NodeId`, `PinId` and `LinkId`, `Graph`,
+  `Node`, `Pin`, `Link`, `PinType` and `Limits`. One wire per input and fan-out from an
+  output; exact types, `Any` wildcards and the lossless `Int` → `Float`/`Number` widening;
+  a wire that would close a cycle is refused with the path. The model is pure and
+  deterministic (`BTreeMap`, insertion order), and every budget or id exhaustion is a typed
+  error.
+- **The reference application** draws a line chart, a bar chart and a sparkline from one
+  deterministic series; saves and restores its window geometry; and offers Center, Maximize,
+  Restore and Fullscreen in Settings.
 
 ### Changed
 
-- The shell's documentation and [`docs/UI.md`](docs/UI.md) name the geometry contract; the
-  Settings screenshot is refreshed.
+- The `vn-ui` and `vn-shell` crate docs, [`docs/UI.md`](docs/UI.md) and
+  [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) name the chart and geometry vocabulary.
+- The dependency law gains `vn-core ← vn-graph`, and `xtask` holds `vn-graph` to the same
+  purity audit as the other parser-shaped crates.
 
 ### Upgrading
 
-None. `WindowPrefs` is unchanged, so an existing struct literal still compiles; the geometry
-lives in its own file. An application opts in by loading `GeometryPrefs` and calling
-`native_options_with_geometry`.
-
-## 0.3.3 — the chart release
-
-The kit grows the one visual primitive three applications were drawing by hand: a chart.
-The data is borrowed, the arithmetic is one projection, and the colours are the palette's
-own, so a chart cannot drift from the card it sits on.
-
-### Added
-
-- **`vn_ui::chart`** — `LineChart` over one or more `Series` of `Point`s, `BarChart` with
-  optional category labels, and `Sparkline`, plus `ChartStyle` resolved from the theme.
-  A line chart may fill its area, fix its range or draw without axes. The response reports
-  the range and the number of points or bars actually drawn.
-- **Bounded by construction.** A line draws at most 4 096 points and a bar chart at most 512
-  bars, sampling a longer series evenly; a non-finite point is skipped; a flat series is
-  padded rather than divided by zero. The module owns no state, reads no clock and opens no
-  file.
-- **The reference application's Overview** draws a line chart, a bar chart and a sparkline
-  from one deterministic series, so the module has a live consumer.
-
-### Changed
-
-- The `vn-ui` crate docs and [`docs/UI.md`](docs/UI.md) name the chart vocabulary.
-
-### Upgrading
-
-None. `vn_ui::chart` is a new module and no existing item changed.
+None. `vn_ui::chart` and `vn_shell::geometry` are new modules, `vn-graph` is a new crate, and
+`WindowPrefs` is unchanged. An application opts into the window geometry by loading
+`GeometryPrefs` and calling `native_options_with_geometry`.
 
 ## 0.3.2 — the proof release
 
@@ -562,5 +549,5 @@ These are real defects found in the copies the extraction replaced:
 
 ### Upgrading
 
-This is the first release; there is nothing to upgrade from. `docs/PORT-PLAN.md` is the
-per-application migration procedure.
+This is the first release; there is nothing to upgrade from. The per-application migration
+record lives in git history and [`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) §12.

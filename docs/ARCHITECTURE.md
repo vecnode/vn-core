@@ -1,8 +1,7 @@
 # Architecture
 
 This document states the rules the code is held to. The reasoning behind the repository
-is in [`PLAN.md`](PLAN.md); the per-application migration is in
-[`PORT-PLAN.md`](PORT-PLAN.md).
+is in [`PLAN.md`](PLAN.md); the next wave is in [`PLAN-NODES.md`](PLAN-NODES.md).
 
 ## 1. The dependency law
 
@@ -14,6 +13,7 @@ vn-core  ←  vn-platform  ←  vn-shell  ←  application
 
 vn-pdf  (bytes → pages; miniz_oxide is its only dependency — no vn-* crate)
 vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* crate)
+vn-graph  (a graph → a graph edit; vn-core is its only dependency — no egui)
 ```
 
 | Rule | Why it exists | How it is enforced |
@@ -24,6 +24,7 @@ vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* c
 | `vn-sys` is separate from `vn-platform` | `sysinfo` is not small, and an application that needs a folder and a lock should not compile it | Manifest |
 | The application is never a dependency | The core is independent; the example implements it | `xtask audit`: every core crate's `cargo tree` must be free of `vn-core-demo` |
 | `vn-ui` depends on `egui` but not `eframe` | A drawing crate can be exercised headlessly; a window cannot | Manifest |
+| `vn-graph` is pure and headless | The dataflow model must be testable without a window, a file or a clock, and the canvas may depend on it | `xtask audit` (`PURE_CRATES`) and the manifest |
 | `vn-shell` is the only crate that depends on `eframe` | One window, one event loop, one place where the frame is owned | Manifest |
 | No crate ships `unsafe` | The suite's safety claim | `unsafe_code = "forbid"` in every crate plus a textual audit |
 
@@ -200,6 +201,23 @@ executable when it holds code and never reported writable.
 **Deliberately absent:** `run`, `exec`, `cp`, `system prune`, `volume rm`, `network rm`, and
 every bulk operation — those are the application's policy, not a primitive.
 
+### 2.3f `vn-graph` — the dataflow model
+
+A node graph is a program written as a picture: a node is a function, a pin is a typed argument
+or result, and a link is a wire from an output to an input. The crate owns the model and the
+edits; an application owns what a node *means*.
+
+| Module | Contract |
+| --- | --- |
+| `ids` | `NodeId`, `LinkId` (checked `NonZeroU32`) and `PinId { node, kind, port }`. A pin cannot name a different node. |
+| `pin` | `PinKind`, `PinType` and `Pin`: the wire rule is exact types, `Any` on either end, and the lossless `Int` → `Float`/`Number` widening. |
+| `limits` | `Limits`: nodes, links, pins per side, label characters, kind characters. |
+| `model` | `Graph`, `Node`, `Link` and `Layout2d`: add/remove, connect/disconnect, one wire per input, fan-out from an output, cycles refused with their path, deterministic `BTreeMap` indexes, topology and payload revisions. |
+| `error` | `GraphError` and `LimitKind`: every refusal is data, with a sentence a canvas can show. |
+
+The crate is pure: no egui, no file, no clock and no thread. It is in the purity audit beside
+`vn-pdf` and `vn-docker`; the evaluator, the plan and the file format are the next layer.
+
 ### 2.4 `vn-ui` — the kit
 
 | Module | Contract |
@@ -327,9 +345,9 @@ The promise is checkable rather than aspirational: `xtask audit` refuses `thread
 `cargo xtask audit` runs seven checks, and `cargo xtask ci` runs them after the tests:
 
 1. **unsafe** — no `unsafe ` in any crate or application source;
-2. **layers** — `vn-core`, `vn-ui` and `vn-pdf` name no filesystem, process, socket or
-   sleeping thread; `vn-shell` names no filesystem, process or socket (test modules are
-   excluded);
+2. **layers** — `vn-core`, `vn-ui`, `vn-pdf`, `vn-graph` and the other parser-shaped crates
+   name no filesystem, process, socket or sleeping thread; `vn-shell` names no filesystem,
+   process or socket (test modules are excluded);
 3. **network** — `cargo tree -p vn-core-demo` contains no HTTP/TLS crate;
 4. **independence** — no core crate's `cargo tree` contains the reference application;
 5. **text** — no mojibake in a source or document;

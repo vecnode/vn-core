@@ -29,6 +29,7 @@ and a `Brand`. Nothing domain-specific belongs here.
 crates/
   vn-core/        pure primitives — no I/O, no clock, no threads
   vn-docker/      Docker as data — identifiers, argv, JSON parsers, no I/O
+  vn-graph/       the headless dataflow graph — nodes, typed pins, links, no I/O
   vn-platform/    the machine — folders, files, locks, processes, logger
   vn-net/         opt-in HTTP + response cache
   vn-pdf/         bounded PDF text — bytes in, pages out, no I/O
@@ -39,7 +40,7 @@ crates/
 apps/
   vn-core-demo/   the reference application: the template to copy
 assets/fonts/     Inter (x2), JetBrains Mono + OFL licences
-docs/             PLAN, PORT-PLAN, ARCHITECTURE, UI, screenshots
+docs/             PLAN, PLAN-NODES, ARCHITECTURE, UI, screenshots
 xtask/            the repository's own commands
 ```
 
@@ -62,8 +63,8 @@ xtask/            the repository's own commands
 ## Constraints
 
 - **`unsafe_code = "forbid"` stays.** Never introduce `unsafe`, including in a test.
-- **The layering stays.** `vn-core`, `vn-ui`, `vn-pdf` and `vn-docker` may not name
-  `std::fs`, `std::process`, `std::net` or `thread::sleep`; `vn-shell` may not name the
+- **The layering stays.** `vn-core`, `vn-ui`, `vn-pdf`, `vn-docker` and `vn-graph` may not
+  name `std::fs`, `std::process`, `std::net` or `thread::sleep`; `vn-shell` may not name the
   first three. `xtask audit` enforces it; do not add a check that only the audit would miss.
 - **`vn-net` stays separate.** Do not move the HTTP client behind a feature of a crate the
   no-network applications depend on: a disabled optional dependency still appears in
@@ -79,7 +80,9 @@ xtask/            the repository's own commands
   comment says which two behaviours it joins.
 - **Do not commit secrets, user data, `target/` or `dist/`.**
 - **A change that only one downstream application needs belongs in that application**, not
-  here. Add a crate only when at least two of them need it.
+  here. Add a crate only when at least two of them need it, or when a deliberate exception
+  is recorded in [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) §4 and the changelog; `vn-graph`
+  is the first such exception.
 
 ## Definition of done
 

@@ -4,9 +4,9 @@
 //! in machine-checkable form:
 //!
 //! - **no unsafe** anywhere in the workspace sources;
-//! - **no side effects in the pure and drawing crates** — `vn-core` and `vn-ui` may not
-//!   name the filesystem, a process, a socket or a sleeping thread, which is what makes
-//!   "pure" and "real-time" checkable rather than aspirational;
+//! - **no side effects in the pure and drawing crates** — `vn-core`, `vn-ui` and `vn-graph`
+//!   may not name the filesystem, a process, a socket or a sleeping thread, which is what
+//!   makes "pure" and "real-time" checkable rather than aspirational;
 //! - **no socket in the reference application's graph** — proven with `cargo tree`, since
 //!   the lockfile necessarily contains `vn-net`'s dependencies when `vn-net` is a member.
 //!
@@ -23,11 +23,12 @@ use std::time::Instant;
 /// `vn-pdf` and `vn-docker` are pure in the same sense as `vn-core`: one takes bytes and
 /// returns pages, the other takes strings and returns an argv, and an application's file
 /// and process policy stays in the application.
-const PURE_CRATES: [&str; 6] = [
+const PURE_CRATES: [&str; 7] = [
     "vn-core",
     "vn-ui",
     "vn-pdf",
     "vn-docker",
+    "vn-graph",
     "vn-signature",
     "vn-binary",
 ];
