@@ -4,10 +4,15 @@
 //! into a rail: the shell iterates [`Screen::ALL`], groups by [`Screen::group`], paints
 //! [`Screen::icon`], persists [`Screen::slug`] and binds `Ctrl/Cmd+1..9` to the order.
 //!
+//! The trait lives in `vn-ui`, not `vn-shell`, because it names no window: an icon, three
+//! strings and `Copy + Eq`. That is also what lets a downstream crate implement it for
+//! its own enum — Rust's orphan rule refuses an impl of a foreign trait for a foreign
+//! type, and every application's screen enum is defined in the application, not here.
+//!
 //! The slug is the only value with a contract outside the process: it is written to the
 //! preferences file, so it must stay stable and must not be translated.
 
-use vn_ui::icons::Icon;
+use crate::icons::Icon;
 
 /// One page of an application.
 pub trait Screen: Copy + Eq + 'static {
