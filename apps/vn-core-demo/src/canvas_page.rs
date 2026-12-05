@@ -177,6 +177,22 @@ fn canvas(ui: &mut Ui, session: &mut GraphSession, style: &CanvasStyle) {
         style,
         session.report.as_ref(),
     );
+    if !response.change.is_empty() {
+        // The canvas reports *what* changed; the pane writes the sentence. A log line per
+        // gesture (not per frame) is what makes the Log page show the editor working.
+        let what = session
+            .canvas
+            .history
+            .last()
+            .map_or("edit", vn_ui::nodes::Command::kind);
+        log::info!(
+            target: "vn_core_demo::canvas",
+            "{what} · {} nodes · {} links · {} selected",
+            session.graph.node_count(),
+            session.graph.link_count(),
+            session.canvas.selection.len()
+        );
+    }
     // Frame from the rectangle the canvas actually took, not from a guess made before the
     // layout settled: a scroll area's available rectangle is not the widget's rectangle, and
     // fitting the graph into the wrong one is a graph drawn in the corner.

@@ -131,7 +131,9 @@ impl CanvasStyle {
             card: palette.surface,
             border: palette.border_2,
             text: palette.text,
-            muted: palette.text_3,
+            // One step darker than the caption grey: a pin label or a parameter row is a fact
+            // about the node, not a hint, and it must read on the card in both modes.
+            muted: palette.text_2,
             selection: palette.accent,
             marquee: palette.accent.gamma_multiply(0.18),
             pending: palette.accent_2,
@@ -199,5 +201,34 @@ mod tests {
         assert_eq!(metrics.snapped(5.0), 8.0);
         assert_eq!(metrics.snapped(-5.0), -8.0);
         assert_eq!(metrics.snapped(f32::NAN), 0.0);
+    }
+
+    #[test]
+    fn node_text_clears_the_contrast_floor_in_both_modes() {
+        use vn_core::color::Rgb;
+        let contrast =
+            |a: Color32, b: Color32| Rgb::new(a.r(), a.g(), a.b()).contrast(Rgb::new(b.r(), b.g(), b.b()));
+        for dark in [false, true] {
+            let style = CanvasStyle::from_theme(&Theme::new(&crate::theme::Brand::CORE, dark));
+            assert!(
+                contrast(style.text, style.card) >= 4.5,
+                "a node's label on its card, dark={dark}"
+            );
+            assert!(
+                contrast(style.muted, style.card) >= 4.5,
+                "a pin label or a parameter row, dark={dark}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_node_label_is_dark_on_a_light_card() {
+        // The rule behind the palette: in the light mode the node's own text is near-black,
+        // never the pale grey that reads on a dark card.
+        let style = CanvasStyle::from_theme(&Theme::new(&crate::theme::Brand::CORE, false));
+        assert!(style.text.r() < 80 && style.text.g() < 80 && style.text.b() < 80);
+        assert!(style.muted.r() < 120 && style.muted.g() < 120 && style.muted.b() < 120);
+        assert_eq!(style.text, style.palette.text);
+        assert_eq!(style.muted, style.palette.text_2);
     }
 }

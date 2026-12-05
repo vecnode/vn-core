@@ -35,7 +35,7 @@ Measured in this checkout on 2026-12-05:
 | --- | --- |
 | `v0.3.5` is the version on `dev`; the 0.3.3, 0.3.4 and 0.3.5 tags follow the merges. | `git describe --tags`, `git log` |
 | The gate is green. | `cargo xtask ci` → `ci: ok in 16.7s` (warm) |
-| 684 test results pass with `--workspace`, doctests included, in this checkout. | the gate's `test result:` lines, summed; the README badge is the Linux gate's own count, which includes a different platform-gated set |
+| 689 test results pass with `--workspace`, doctests included, in this checkout. | the gate's `test result:` lines, summed; the README badge is the Linux gate's own count, which includes a different platform-gated set |
 | 12 crates and one reference application. | `crates/`, `apps/` |
 | The largest crates are the vocabulary and the machine: `vn-platform` (6 073 lines), `vn-core` (5 800), `vn-ui` (8 212 with the chart and the canvas), `vn-graph` (3 529). | `Get-ChildItem -Recurse -Filter *.rs` |
 | The pure crates are held to the layering audit; `vn-shell` is the only `eframe` dependency. | `cargo xtask audit` |
@@ -66,7 +66,7 @@ The candidates, with the evidence and the consumer count that decide them:
 | `vn-graph` engine | in 0.3.4; values, params, kinds, plan, evaluation, report, budget, 43 tests | closed |
 | Graph worksheet in the reference application | in 0.3.4; add, wire, edit, evaluate | closed |
 | The versioned file format | in 0.3.5; `GraphFile`, schema 1, `to_file`/`into_graph`, 20 tests | closed |
-| `vn-ui::nodes` canvas | in 0.3.5; transform, layout, hit test, paint, culling, gestures, palette, inspector, outline, undo, 69 tests | closed |
+| `vn-ui::nodes` canvas | in 0.3.5; transform, layout, hit test, paint, culling, gestures, palette, inspector, outline, undo, 72 tests | closed |
 | Graph screen in the reference application | in 0.3.5; the Canvas tab draws, wires, pans, zooms, undoes and evaluates | save/load is the rest of N5 |
 | `vn_ui::chart` | on `dev` in 0.3.3, used by Overview | closed |
 | `vn_shell::geometry` | on `dev` in 0.3.3, used by launch and Settings | closed |
@@ -561,7 +561,10 @@ per frame.
 - **Text.** A label goes through `vn_core::text::elide`/`one_line`; a value is written into a
   reused buffer by `Value::write_display`. A galley is laid out once per `(text, font,
   colour)` and kept in a bounded cache in `CanvasState` (1 024 entries, cleared on a theme
-  change). A still frame looks the galley up; it does not format or lay out text.
+  change). A still frame looks the galley up; it does not format or lay out text. A collapsed
+  node draws its label and nothing else: a one-line header holding the label and the kind puts
+  two strings in one strip, and they overlap on every node narrow enough for it to matter. On an
+  expanded node the kind is drawn only when the label leaves room for it.
 - **Wires.** A cubic Bézier sampled at a fixed 16 points into a reused buffer; a wire is one
   `Shape::line`. A selected wire is a wider line, not a second geometry.
 - **Pins.** A filled circle for a connected pin, a ring for an unconnected one; the colour
@@ -639,7 +642,7 @@ it preserves ids, so redo is exact.
 `vn-ui::nodes` is in the kit: `transform`, `layout` (node size, pin positions, the wire sampler,
 the hit test), `paint`, `state` (the transform, selection, gesture, galley cache), `interact`
 (the gestures and the one entry point), `undo` (the command log), and `panels` (palette,
-inspector, outline). It owns no graph, does no I/O and has 69 tests.
+inspector, outline). It owns no graph, does no I/O and has 72 tests.
 
 Two deliberate differences from the sketch above:
 
@@ -706,6 +709,12 @@ panels become one chip-selected panel under it, because a canvas squeezed beside
 shows nothing. Widths are in egui points, so a 150 % Windows desktop and a Retina Mac reach the
 same layout at the same window size.
 
+The page is in the application's log as it is used: `vn_core_demo::graph` carries the seed, the
+structural edits and every evaluation with its duration and error count, and
+`vn_core_demo::canvas` carries one line per gesture (`move · 9 nodes · 9 links · 1 selected`).
+A parameter drag logs at debug, so a slider cannot flood the page. The kit itself stays
+log-free: it reports what changed, and the application writes the sentence.
+
 #### 13.2 The seed
 
 A graph that teaches the model in one look:
@@ -742,7 +751,7 @@ the status line's timing. Save/load and the "run as a job" demonstration are the
   one-line labels, a non-finite position, a repeated parameter key, an input default, the
   non-finite float spelling and a hostile document — 63 in the crate.
 - `vn-graph` next: the 1 000-node bench (N6).
-- `vn-ui::nodes` (delivered, 0.3.5): 69 tests — the transform round-trip and its clamps, node
+- `vn-ui::nodes` (delivered, 0.3.5): 72 tests — the transform round-trip and its clamps, node
   size, pin positions, the hit test for node, pin, wire and background, the wire sampler,
   graph bounds, selection rules, the marquee, the move/delete/wire commands, the undo log,
   the parameter merge, the cap, a 3-node headless paint that finds the labels and the

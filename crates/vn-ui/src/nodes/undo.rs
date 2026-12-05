@@ -130,6 +130,25 @@ impl Command {
         }
     }
 
+    /// A short, stable name for the kind of edit, for a log line or a status bar.
+    ///
+    /// The word is a code, not a sentence: the application owns the copy, and a page that
+    /// prints "move" in its own language looks the word up rather than translating a string
+    /// the kit chose.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Added(_) => "add",
+            Self::Removed(_) | Self::RemovedMany(_) => "remove",
+            Self::Connected(_) => "connect",
+            Self::Disconnected(_) => "disconnect",
+            Self::Moved(_) => "move",
+            Self::Labelled { .. } => "label",
+            Self::Parameter { .. } => "parameter",
+            Self::Collapsed { .. } => "collapse",
+        }
+    }
+
     /// Whether this command is about `node`, which the canvas' selection rules ask.
     #[must_use]
     pub fn is_about(&self, node: NodeId) -> bool {
@@ -274,6 +293,12 @@ impl History {
         }
         self.done.push(command);
         Ok(true)
+    }
+
+    /// The newest command, for a page that prints what was just edited.
+    #[must_use]
+    pub fn last(&self) -> Option<&Command> {
+        self.done.last()
     }
 
     /// Whether there is something to undo.

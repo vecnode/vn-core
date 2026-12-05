@@ -76,9 +76,18 @@ fn main() -> eframe::Result<()> {
         }
         Err(LockError::Io(error)) => {
             log::error!("the window lock could not be taken: {error}");
-            lock_note = Some(Notice::warn(format!(
-                "The window lock could not be taken ({error}); a second copy may open."
-            )));
+            // One sentence for one launch problem: if the folder is read-only, the lock and
+            // the settings fail for the same reason, and the notice says both facts once.
+            lock_note = Some(if paths.read_only {
+                Notice::warn(format!(
+                    "This session can't use its data folder ({error}), so settings won't be \
+                     saved and a second copy may open."
+                ))
+            } else {
+                Notice::warn(format!(
+                    "The window lock could not be taken ({error}); a second copy may open."
+                ))
+            });
             None
         }
     };

@@ -73,8 +73,8 @@ a logger. It never depends on egui.
 
 | Module | Contract |
 | --- | --- |
-| `paths` | One folder policy: absolute environment override → per-user directories resolved from the standard library (`APPDATA`/`LOCALAPPDATA`, `~/Library`, `XDG_*`) → writability probe → local/temp fallback, with a note explaining any move. |
-| `store` | `JsonFile<T>` and `write_atomic`: unique temp, `sync_all`, rename (retried on Windows sharing violations), directory sync. A corrupt file is `Load::invalid`, not an error. |
+| `paths` | One folder policy: absolute environment override → per-user directories resolved from the standard library (`APPDATA`/`LOCALAPPDATA`, `~/Library`, `XDG_*`) → writability probe → local/temp fallback, with a note explaining any move. `Paths::read_only` is the probe's answer kept: a folder can exist and refuse every write, and the application needs to know that before it builds a save button. |
+| `store` | `JsonFile<T>` and `write_atomic`: unique temp, `sync_all`, rename (retried on Windows sharing violations), directory sync. A corrupt file is `Load::invalid`, not an error. `StoreError::is_read_only` separates a folder that refuses writes from one bad file, so a caller can keep its settings in memory for the session instead of retrying the same failure. |
 | `instance` | `InstanceGuard`: advisory exclusive lock released by the OS; `request_wake`/`take_wake`; `request_stop`/`take_stop`. `try_lock_exclusive` returning `Ok(false)` is *held*, not success — and a caller must tell `LockError::Held` from `LockError::Io`: a lock that cannot be taken is not a second window, and treating it as one is an application that exits without opening. |
 | `runner` | Process groups (a job object on Windows), streamed lines, cooperative cancel via `AtomicBool`, `CREATE_NO_WINDOW`, `capture`, `available`. |
 | `open` | URL scheme allow-list and shell-metacharacter refusal; open a path; reveal it. |

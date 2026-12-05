@@ -236,6 +236,12 @@ impl GraphSession {
             .ok()?;
         self.selected = Some(add);
         self.canvas.select_only(add);
+        log::info!(
+            target: "vn_core_demo::graph",
+            "seeded {} nodes and {} links",
+            self.graph.node_count(),
+            self.graph.link_count()
+        );
         Some(())
     }
 
@@ -254,8 +260,10 @@ impl GraphSession {
         {
             Ok(id) => {
                 self.selected = Some(id);
+                self.canvas.select_only(id);
                 self.report = None;
                 self.notice = None;
+                log::info!(target: "vn_core_demo::graph", "added {} as node {}", spec.kind, id.get());
             }
             Err(error) => self.notice = Some(error.to_string()),
         }
@@ -267,10 +275,16 @@ impl GraphSession {
             return;
         };
         match self.graph.remove_node(id) {
-            Ok(_) => {
+            Ok(removed) => {
                 self.selected = None;
                 self.report = None;
                 self.notice = None;
+                log::info!(
+                    target: "vn_core_demo::graph",
+                    "removed node {} and {} links",
+                    id.get(),
+                    removed.links.len()
+                );
             }
             Err(error) => self.notice = Some(error.to_string()),
         }
@@ -289,6 +303,8 @@ impl GraphSession {
         self.framed = false;
         if self.seed().is_none() {
             self.notice = Some("the seed graph could not be built".to_owned());
+        } else {
+            log::info!(target: "vn_core_demo::graph", "reset: seeded again");
         }
     }
 
@@ -299,11 +315,12 @@ impl GraphSession {
             return;
         };
         match self.graph.connect(from, to) {
-            Ok(_) => {
+            Ok(link) => {
                 self.from = None;
                 self.to = None;
                 self.report = None;
                 self.notice = None;
+                log::info!(target: "vn_core_demo::graph", "connected link {}", link.get());
             }
             Err(error) => self.notice = Some(error.to_string()),
         }
@@ -316,6 +333,7 @@ impl GraphSession {
         } else {
             self.report = None;
             self.notice = None;
+            log::info!(target: "vn_core_demo::graph", "disconnected link {}", link.get());
         }
     }
 
@@ -342,9 +360,17 @@ impl GraphSession {
             Budget::default(),
         ) {
             Ok(report) => {
+                let elapsed = start.elapsed();
                 self.notice = None;
+                log::info!(
+                    target: "vn_core_demo::graph",
+                    "evaluated {} nodes in {} µs, {} errors",
+                    report.visited,
+                    elapsed.as_micros(),
+                    report.errors.len()
+                );
                 self.report = Some(report);
-                self.last_eval = Some(start.elapsed());
+                self.last_eval = Some(elapsed);
             }
             Err(error) => self.notice = Some(error.to_string()),
         }
@@ -354,6 +380,8 @@ impl GraphSession {
     pub fn set_label(&mut self, id: NodeId, label: &str) {
         if let Err(error) = self.graph.set_label(id, label) {
             self.notice = Some(error.to_string());
+        } else {
+            log::debug!(target: "vn_core_demo::graph", "node {} renamed", id.get());
         }
     }
 
@@ -362,6 +390,8 @@ impl GraphSession {
         if let Err(error) = self.graph.set_param(id, key, value) {
             self.notice = Some(error.to_string());
         } else {
+            // Debug, not info: a drag reports a new value on every frame it moves.
+            log::debug!(target: "vn_core_demo::graph", "node {} parameter {key} set", id.get());
             self.report = None;
         }
     }

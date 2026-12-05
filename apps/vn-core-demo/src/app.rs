@@ -29,6 +29,9 @@ pub struct DemoApp {
     window: WindowState,
     geometry_changed: Option<Instant>,
     paths: Paths,
+    /// Set once the data folder refused a write: settings then live in memory for this
+    /// session, and retrying would only repeat the same failure and the same notice.
+    settings_read_only: bool,
     /// The live log, and the handle that keeps the writer alive for the life of the window.
     logs: Logs,
     notice: Option<Notice>,
@@ -55,6 +58,7 @@ impl DemoApp {
             *geometry.value(),
             GeometryLimits::from_brand(&meta.brand.geometry),
         );
+        let settings_read_only = paths.read_only;
         let mut app = Self {
             meta,
             chrome,
@@ -69,6 +73,7 @@ impl DemoApp {
             window,
             geometry_changed: None,
             paths,
+            settings_read_only,
             _guard: guard,
         };
         if let Some(warning) = app.prefs.warning() {
@@ -77,6 +82,19 @@ impl DemoApp {
             app.notice = Some(Notice::warn(warning.to_owned()));
         } else if let Some(note) = &app.paths.fallback_note {
             app.notice = Some(Notice::warn(note.clone()));
+        }
+        if app.settings_read_only {
+            // One sentence, once, about the one thing that will not work: the app opens, draws
+            // and runs; it just cannot remember anything after the window closes.
+            log::warn!(
+                target: "vn_core_demo::prefs",
+                "settings are read-only: {} refused a write",
+                app.paths.data_dir.display()
+            );
+            app.notice = Some(Notice::warn(
+                "Settings can't be saved: the data folder is not writable. Everything else \
+                 works, and changes last until the window closes.",
+            ));
         }
         if let Some(path) = app.logs.path() {
             let path = path.display().to_string();
@@ -90,6 +108,25 @@ impl DemoApp {
     /// to filter. The target is the same shape `log` gives a crate's own module.
     fn log_line(&mut self, target: &str, line: String) {
         log::info!(target: target, "{line}");
+    }
+
+    /// Say, once, that the settings folder refused a write.
+    ///
+    /// The technical detail goes to the log and a short sentence to the notice: the person
+    /// needs to know that settings will not persist, not which temporary file the store tried
+    /// to create. The flag stops the app from trying again on every change, which is what
+    /// turned one folder problem into a notice on every geometry change.
+    fn settings_are_read_only(&mut self) {
+        if self.settings_read_only {
+            return;
+        }
+        self.settings_read_only = true;
+        let folder = self.paths.data_dir.display().to_string();
+        log::warn!(target: "vn_core_demo::prefs", "settings are read-only: {folder} refused a write");
+        self.notice = Some(Notice::warn(
+            "Settings can't be saved: the data folder is not writable. Everything else works, \
+             and changes last until the window closes.",
+        ));
     }
 
     /// Replace the startup notice, for a launch problem `new` could not know about.
@@ -204,15 +241,19 @@ impl DemoApp {
 
         let viewport = ui.ctx().input(|input| input.viewport().clone());
         let changed = self.window.observe(&viewport) | self.window.take_dirty();
-        if changed {
+        if changed && !self.settings_read_only {
             self.geometry_changed = Some(Instant::now());
         }
         if let Some(since) = self.geometry_changed
             && (since.elapsed() >= Duration::from_millis(400) || viewport.close_requested())
         {
             self.geometry.set(self.window.geometry());
-            if let Err(error) = self.geometry.save() {
-                self.notice = Some(Notice::error(format!("window geometry not saved: {error}")));
+            match self.geometry.save() {
+                Ok(()) => {}
+                Err(error) if error.is_read_only() => self.settings_are_read_only(),
+                Err(error) => {
+                    self.notice = Some(Notice::error(format!("window geometry not saved: {error}")));
+                }
             }
             self.geometry_changed = None;
         }
@@ -263,8 +304,14 @@ impl DemoApp {
         let prefs = self.chrome.prefs();
         if prefs != *self.prefs.value() {
             self.prefs.set(prefs);
-            if let Err(error) = self.prefs.save() {
-                self.notice = Some(Notice::error(format!("preferences not saved: {error}")));
+            if !self.settings_read_only {
+                match self.prefs.save() {
+                    Ok(()) => {}
+                    Err(error) if error.is_read_only() => self.settings_are_read_only(),
+                    Err(error) => {
+                        self.notice = Some(Notice::error(format!("preferences not saved: {error}")));
+                    }
+                }
             }
         }
 

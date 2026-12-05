@@ -54,8 +54,8 @@ is visible without writing a line of code.
 - The dependency law gains `vn-graph ← vn-ui::nodes`; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
   [`docs/UI.md`](docs/UI.md) and [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) name the canvas and
   the document, and the plan records the two places the shipped canvas differs from the sketch.
-- 65 tests in `vn-graph` (22 of them the document), 110 in `vn-ui` (69 of them the canvas);
-  684 test results pass with `--workspace` in this checkout.
+- 65 tests in `vn-graph` (22 of them the document), 113 in `vn-ui` (72 of them the canvas);
+  689 test results pass with `--workspace` in this checkout.
 
 ### Fixed
 
@@ -66,6 +66,18 @@ is visible without writing a line of code.
   running copy and leaves; a lock that cannot be *taken* now logs the error, opens the window
   anyway, and carries a warning notice saying a second copy may open. The data folder's fallback
   note and a failed `Paths::ensure` are logged too, instead of being dropped.
+- **A settings folder that refuses writes is a state, not an event.** `Paths::for_app` keeps the
+  writability probe's answer in `Paths::read_only`, and `StoreError::is_read_only` tells a refused
+  folder apart from one bad file. The application opens, says once that settings will last until
+  the window closes, writes nothing that would fail, and puts the same sentence on the Settings
+  page instead of raising a fresh error on every geometry change and preference edit.
+- **A collapsed node draws one text.** The header used to draw the label and the kind beside it,
+  and on a one-line header they overlap; the kind is now skipped when the node is collapsed, and
+  on an expanded node when there is no room for both.
+- **The canvas's text follows the theme, and is tested for it.** A pin label and a parameter row
+  use the palette's `text_2` rather than the caption grey, so a node reads dark on a light card
+  and light on a dark one; two tests assert the label and the secondary text clear 4.5:1 against
+  the card in both modes, and that a light-mode label is near-black.
 - **The document loads in one pass.** `Graph::insert_existing` copied the whole graph for every
   node, which is quadratic in the number of nodes; it now inserts, rolls a refused link back,
   and hands the graph back unchanged. A document's cycles are checked once with `Plan::build`
@@ -78,6 +90,13 @@ is visible without writing a line of code.
   refused, instead of losing the edit it could not revert.
 - `docs/PLAN-NODES.md` records the three gestures the canvas does not build (a right-click menu,
   a palette drag, a double-click to focus) rather than leaving the table implying they exist.
+
+### Changed
+
+- **The editor is in the log.** The graph session logs its seed, its structural edits and every
+  evaluation under `vn_core_demo::graph`; the canvas page logs one line per gesture under
+  `vn_core_demo::canvas` (`move · 9 nodes · 9 links · 1 selected`), and a parameter drag logs at
+  debug so it cannot flood the page. The Log tab shows the canvas working while it works.
 
 ### Upgrading
 

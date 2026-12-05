@@ -213,23 +213,39 @@ impl Frame<'_> {
             screen.left() + padding,
             screen.top() + (metrics.header * self.scale - galley.size().y) * 0.5,
         );
+        let label_right = at.x + galley.size().x;
         self.painter.galley(at, galley, self.style.text);
-        // The kind, when the node's label does not already say it. An unknown kind draws
-        // its key rather than nothing: a document from a newer build still reads.
+        if node.collapsed() {
+            // A collapsed node is its header, and a header holds one text: the label. Drawing
+            // the kind beside it as well is two strings in one strip, and they overlap on every
+            // node narrow enough for it to matter.
+            return;
+        }
+        // The kind, when the node's label does not already say it and there is room for both.
+        // An unknown kind draws its key rather than nothing: a document from a newer build
+        // still reads.
         let name = self
             .registry
             .get(node.kind())
             .map_or(node.kind(), |spec| spec.label);
-        if name != node.label() {
-            let galley = state
-                .scratch
-                .galley(self.painter.ctx(), name, &self.small, self.style.muted);
-            let at = pos2(
-                screen.right() - padding - galley.size().x,
-                screen.top() + (metrics.header * self.scale - galley.size().y) * 0.5,
-            );
-            self.painter.galley(at, galley, self.style.muted);
+        if name == node.label() {
+            return;
         }
+        let kind = state
+            .scratch
+            .galley(self.painter.ctx(), name, &self.small, self.style.muted);
+        let kind_left = screen.right() - padding - kind.size().x;
+        if kind_left - label_right < 8.0 * self.scale {
+            return;
+        }
+        self.painter.galley(
+            pos2(
+                kind_left,
+                screen.top() + (metrics.header * self.scale - kind.size().y) * 0.5,
+            ),
+            kind,
+            self.style.muted,
+        );
     }
 
     fn pins(&self, graph: &Graph, node: &Node, legible: bool) {
@@ -496,6 +512,28 @@ mod tests {
         let drawn = paint_at(4_000.0, 4_000.0, &mut state, &graph);
         // Still a picture — the empty-graph hint — just without four thousand dots.
         assert!(drawn.contains("Empty graph"), "{}", drawn.transcript());
+    }
+
+    #[test]
+    fn a_collapsed_node_shows_its_label_and_not_its_kind() {
+        let registry = registry();
+        let mut graph = Graph::new();
+        let id = graph
+            .add_spec(
+                registry.get("value.number").expect("spec"),
+                Layout2d::new(40.0, 40.0),
+            )
+            .expect("node");
+        graph.set_label(id, "Only").expect("label");
+        graph.set_collapsed(id, true).expect("collapse");
+        let mut state = CanvasState::new();
+        let drawn = paint_at(900.0, 600.0, &mut state, &graph);
+        assert!(drawn.contains("Only"), "{}", drawn.transcript());
+        assert!(
+            !drawn.text.iter().any(|text| text == "Number"),
+            "a collapsed header holds one text: {}",
+            drawn.transcript()
+        );
     }
 
     #[test]

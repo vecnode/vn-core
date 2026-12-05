@@ -37,6 +37,23 @@ pub enum StoreError {
     Serialize(String),
 }
 
+impl StoreError {
+    /// Whether the folder refused the write, which is a property of the session rather than of
+    /// this one file.
+    ///
+    /// A read-only profile, a redirected folder or a sandbox denies `create` and `write` with
+    /// [`std::io::ErrorKind::PermissionDenied`]. Retrying on every change would repeat the same
+    /// failure and the same notice; an application that sees this can keep its settings in
+    /// memory for the rest of the session and say so once.
+    #[must_use]
+    pub fn is_read_only(&self) -> bool {
+        match self {
+            Self::Io { source, .. } => source.kind() == std::io::ErrorKind::PermissionDenied,
+            Self::NoParent(_) | Self::Serialize(_) => false,
+        }
+    }
+}
+
 impl std::fmt::Display for StoreError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -286,5 +303,23 @@ mod tests {
             .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
             .collect();
         assert!(leftovers.is_empty());
+    }
+
+    #[test]
+    fn a_permission_failure_is_read_only_and_another_io_failure_is_not() {
+        let denied = StoreError::Io {
+            path: PathBuf::from("prefs.json"),
+            action: "create",
+            source: std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+        };
+        assert!(denied.is_read_only());
+        let missing = StoreError::Io {
+            path: PathBuf::from("prefs.json"),
+            action: "create",
+            source: std::io::Error::from(std::io::ErrorKind::NotFound),
+        };
+        assert!(!missing.is_read_only());
+        assert!(!StoreError::NoParent(PathBuf::from("x")).is_read_only());
+        assert!(!StoreError::Serialize("nope".to_owned()).is_read_only());
     }
 }

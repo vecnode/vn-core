@@ -631,6 +631,20 @@ fn settings(ui: &mut Ui, state: &mut State<'_>) -> Vec<Action> {
             ui.add_space(4.0);
             widgets::footnote(ui, note);
         }
+        if state.paths.read_only {
+            // A toast disappears; this is where a person looks when they wonder why the
+            // window does not remember its size.
+            ui.add_space(6.0);
+            widgets::notes(
+                ui,
+                widgets::Tone::Warn,
+                &[
+                    "This folder refused a write, so settings and window geometry are not saved. \
+                   Everything else works, and changes last until the window closes."
+                        .to_owned(),
+                ],
+            );
+        }
     });
 
     ui.add_space(10.0);
