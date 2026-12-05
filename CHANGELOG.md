@@ -45,7 +45,7 @@ page.
 - The dependency law gains `vn-graph ← vn-ui::nodes`; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
   [`docs/UI.md`](docs/UI.md) and [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) name the canvas and
   the document, and the plan records the two places the shipped canvas differs from the sketch.
-- 63 tests in `vn-graph` (20 of them the document), 104 in `vn-ui` (63 of them the canvas);
+- 63 tests in `vn-graph` (20 of them the document), 106 in `vn-ui` (65 of them the canvas);
   675 test results pass with `--workspace` in this checkout.
 
 ### Upgrading

@@ -100,12 +100,20 @@ impl Command {
             Self::Added(node) => graph.remove_node(node.id()).map(|_| ()),
             Self::Removed(removed) => graph.insert_existing(removed.node.clone(), &removed.links),
             Self::RemovedMany(removed) => {
-                // Put them back in the reverse order they were taken, so a node that was
-                // re-inserted before its consumer still has the consumer's links pointing at
-                // an id that exists by the time the link is inserted.
-                for entry in removed.iter().rev() {
-                    graph.insert_existing(entry.node.clone(), &entry.links)?;
+                // Two passes, on a staging copy: every node comes back before any wire is
+                // re-made, because a wire may point at a node that has not been re-inserted
+                // yet — ids do not follow the direction of the data. A refused link leaves the
+                // graph exactly as it was.
+                let mut staged = graph.clone();
+                for entry in removed {
+                    staged.insert_existing(entry.node.clone(), &[])?;
                 }
+                for entry in removed {
+                    for link in &entry.links {
+                        staged.insert_link(*link)?;
+                    }
+                }
+                *graph = staged;
                 Ok(())
             }
             Self::Connected(link) => graph.disconnect_link(link.id).map(|_| ()),
@@ -430,6 +438,37 @@ mod tests {
         let mut history = History::default();
         assert!(!history.undo(&mut graph).expect("undo"));
         assert!(!history.redo(&mut graph).expect("redo"));
+    }
+
+    #[test]
+    fn a_batch_removal_returns_every_node_and_wire_even_when_ids_run_backwards() {
+        // The wire runs from a newer node into an older one, so re-inserting the batch in any
+        // single pass would look up a pin on a node that is not there yet.
+        let mut graph = Graph::new();
+        let older = graph
+            .add_node("k", "Older", Layout2d::default(), &[PinType::Float], &[])
+            .expect("older");
+        let middle = graph
+            .add_node("k", "Middle", Layout2d::default(), &[], &[])
+            .expect("middle");
+        let newer = graph
+            .add_node("k", "Newer", Layout2d::default(), &[], &[PinType::Float])
+            .expect("newer");
+        let from = graph.node(newer).expect("newer").outputs()[0].id;
+        let to = graph.node(older).expect("older").inputs()[0].id;
+        graph.connect(from, to).expect("wire");
+        let mut removed = Vec::new();
+        for id in [older, middle, newer] {
+            removed.push(graph.remove_node(id).expect("remove"));
+        }
+        assert_eq!(graph.node_count(), 0);
+        let mut history = History::default();
+        history.record(Command::RemovedMany(removed));
+        assert!(history.undo(&mut graph).expect("undo"));
+        assert_eq!(graph.node_count(), 3);
+        assert_eq!(graph.link_count(), 1);
+        assert_eq!(graph.links()[0].from, from);
+        assert_eq!(graph.links()[0].to, to);
     }
 
     #[test]

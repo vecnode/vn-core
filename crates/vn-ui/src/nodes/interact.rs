@@ -386,10 +386,12 @@ fn keys(
         delete_selection(graph, state, change);
     }
     if undo && state.undo(graph).is_ok() {
+        prune_selection(graph, state);
         change.topology = true;
         change.payload = true;
     }
     if redo && state.redo(graph).is_ok() {
+        prune_selection(graph, state);
         change.topology = true;
         change.payload = true;
     }
@@ -458,6 +460,17 @@ fn select_in(graph: &Graph, state: &mut CanvasState, area: Rect, metrics: &Metri
         .map(|node| node.id())
         .collect();
     state.selected_link = None;
+}
+
+/// Drop selected ids that the graph no longer holds.
+///
+/// An undo can put back or take away what was selected, and a selection that names a node the
+/// graph does not have is an inspector that shows nothing and a Delete that does nothing.
+fn prune_selection(graph: &Graph, state: &mut CanvasState) {
+    state.selection.retain(|id| graph.node(*id).is_some());
+    if state.selected_link.is_some_and(|link| graph.link(link).is_none()) {
+        state.selected_link = None;
+    }
 }
 
 fn delete_selection(graph: &mut Graph, state: &mut CanvasState, change: &mut GraphChange) {
@@ -694,6 +707,17 @@ mod tests {
                 .any(|label| label.starts_with("Node graph, 2 nodes, 1 link;")),
             "the canvas announces itself and points at the outline: {labels:?}"
         );
+    }
+
+    #[test]
+    fn a_selection_that_names_a_removed_node_is_pruned() {
+        let mut graph = graph();
+        let mut state = CanvasState::new();
+        let id = graph.nodes()[0].id();
+        state.select_only(id);
+        graph.remove_node(id).expect("remove");
+        prune_selection(&graph, &mut state);
+        assert!(state.selection.is_empty());
     }
 
     #[test]
