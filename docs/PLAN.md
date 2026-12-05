@@ -594,6 +594,7 @@ the unit of review, a tag is the unit of consumption, and a phase is the unit of
 | Desktop | autostart, detect, watch, elevation, power | M7 | #17 | 0.1.4 |
 | Real-time-safe core | the code a frame runs: text, search, colour, time, window, diff, csv | M9 | #18 | 0.1.5 |
 | Honest parser | the code that reads hostile bytes: report, ISO, glob, signature, binary | M10 | #19 | 0.1.6 |
+| Rule language | one meaning per word: compare, lines, hex, import hash | — | — | unreleased |
 | Ports | the four applications move onto the core | M11 | — | after |
 
 Two facts the table makes visible. **A phase does not map to a release one-to-one**: 0.1.3

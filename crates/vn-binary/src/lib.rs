@@ -109,6 +109,12 @@ pub struct Structure {
     pub writable_executable: usize,
     /// How many imported symbols the file names, up to [`Limits::max_imports`].
     pub imports: usize,
+    /// The import names, in the order the header lists them.
+    ///
+    /// Kept because two files of one family list the same imports in the same order even when
+    /// their bytes differ, which is what [`import_hash`] turns into a value. Bounded by
+    /// [`Limits::max_imports`] and each name by [`Limits::max_name`].
+    pub import_names: Vec<String>,
     /// The highest Shannon entropy of any kept section, in hundredths of a bit per byte.
     ///
     /// 800 is 8.0, the ceiling; a section near it is compressed or encrypted data inside an
@@ -184,10 +190,21 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<Structure, BinaryError> {
         });
     }
 
-    let imports = file
-        .imports()
-        .map(|imports| imports.count().min(limits.max_imports))
-        .unwrap_or(0);
+    let mut import_names = Vec::new();
+    if let Ok(imports) = file.imports() {
+        for import in imports.take(limits.max_imports) {
+            let Ok(import) = import else {
+                continue;
+            };
+            let name = match &import.name() {
+                object::read::NameOrOrdinal::Name(name) => String::from_utf8_lossy(name).into_owned(),
+                // An ordinal is a number, and naming it as one is what the header does.
+                object::read::NameOrOrdinal::Ordinal(ordinal) => format!("#{ordinal}"),
+            };
+            import_names.push(short_name(&name, limits.max_name));
+        }
+    }
+    let imports = import_names.len();
 
     let appended_bytes = end_of_sections
         .filter(|end| (*end as usize) < bytes.len())
@@ -201,10 +218,34 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<Structure, BinaryError> {
         sections,
         writable_executable,
         imports,
+        import_names,
         max_entropy_x100,
         appended_bytes,
         truncated,
     })
+}
+
+/// The import hash: a value two files of one family share even when their bytes differ.
+///
+/// SHA-256 over each import name, lowercased, in the order the header lists them, each followed
+/// by a NUL so that `ab` + `c` and `a` + `bc` cannot collide. `None` when the file imports
+/// nothing — an empty set is not a family.
+///
+/// This is a fact about the header, not a verdict: installers, packers and runtime shims all
+/// import what their toolchain gave them, and a shared value says the two files were built the
+/// same way, not that either is safe.
+#[must_use]
+pub fn import_hash(structure: &Structure) -> Option<String> {
+    if structure.import_names.is_empty() {
+        return None;
+    }
+    use sha2::Digest as _;
+    let mut hasher = sha2::Sha256::new();
+    for name in &structure.import_names {
+        hasher.update(name.to_lowercase().as_bytes());
+        hasher.update([0_u8]);
+    }
+    Some(vn_core::hex::encode(hasher.finalize().as_slice()))
 }
 
 /// Whether a section is executable and writable, per the container's own flags.
@@ -393,5 +434,45 @@ mod tests {
         assert_eq!(short_name("short", 10), "short");
         assert_eq!(short_name("a-long-section-name", 6), "a-long");
         assert_eq!(short_name("ação", 3), "açã");
+    }
+
+    #[test]
+    fn an_import_hash_is_a_stable_name_for_a_family() {
+        let mut structure = read(&elf(SHF_ALLOC, 0), &Limits::default()).expect("an executable");
+        structure.import_names = vec![String::from("KERNEL32.dll"), String::from("ExitProcess")];
+        let hash = import_hash(&structure).expect("a hash");
+        assert_eq!(hash.len(), 64, "a SHA-256 in lowercase hex");
+        assert!(vn_core::hex::is_hex(&hash));
+        assert_eq!(import_hash(&structure).as_deref(), Some(hash.as_str()));
+    }
+
+    #[test]
+    fn the_import_hash_folds_case_and_respects_order() {
+        let mut structure = read(&elf(SHF_ALLOC, 0), &Limits::default()).expect("an executable");
+        structure.import_names = vec![String::from("KERNEL32.dll"), String::from("ExitProcess")];
+        let first = import_hash(&structure).expect("a hash");
+
+        structure.import_names = vec![String::from("kernel32.DLL"), String::from("exitprocess")];
+        assert_eq!(import_hash(&structure).as_deref(), Some(first.as_str()));
+
+        structure.import_names = vec![String::from("ExitProcess"), String::from("KERNEL32.dll")];
+        assert_ne!(import_hash(&structure).as_deref(), Some(first.as_str()));
+    }
+
+    #[test]
+    fn a_file_that_imports_nothing_has_no_import_hash() {
+        let structure = read(&elf(SHF_ALLOC, 0), &Limits::default()).expect("an executable");
+        assert_eq!(structure.imports, 0);
+        assert_eq!(import_hash(&structure), None);
+    }
+
+    #[test]
+    fn the_name_join_cannot_collide() {
+        // `ab`+`c` and `a`+`bc` must not produce one hash: the NUL is load-bearing.
+        let mut left = read(&elf(SHF_ALLOC, 0), &Limits::default()).expect("an executable");
+        left.import_names = vec![String::from("ab"), String::from("c")];
+        let mut right = read(&elf(SHF_ALLOC, 0), &Limits::default()).expect("an executable");
+        right.import_names = vec![String::from("a"), String::from("bc")];
+        assert_ne!(import_hash(&left), import_hash(&right));
     }
 }

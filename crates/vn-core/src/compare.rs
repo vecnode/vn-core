@@ -22,8 +22,8 @@
 //!   `prefix` on a port are refused when the pack is loaded rather than never firing.
 //!
 //! The vocabulary is closed on purpose: no regular expression, no property path, no code. `glob`
-//! is the [`crate::glob`] matcher and `under` is the directory check beside it, because both
-//! were already written once and were already trusted.
+//! is the [`crate::glob::glob`] matcher and `under` is the directory check beside it, because
+//! both were already written once and were already trusted.
 
 use crate::glob::glob;
 

@@ -2,6 +2,32 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased — wave four, one meaning per word
+
+The two applications that let a person write rules in a file — vn-finance's tax conditions and
+ranger's security packs — have been speaking different languages with the same words. This wave
+gives them one, and finishes the small pieces around it.
+
+### Added
+
+- **`vn-core::compare`** — `Op`, `Value`, `Kind` and `Rule`, with the two differences between the
+  rules made explicit instead of accidental: `Case` (exact or ASCII-folded) and `Missing` (what
+  an absent field does). `eq` is exact and folding is a policy, `Kind` refuses `gt` on a path and
+  `prefix` on a port at load time, `Glob` delegates to `vn-core::glob`, and `under` is the
+  normalising directory check: separators unified, case folded, trailing slash stripped and the
+  boundary required, so `/tmpfoo` is not under `/tmp`.
+- **`vn-core::lines`** — a record-per-line reader generic over the caller's parser. Complete
+  records are kept, a corrupt middle line is reported with its number through `Problems`, and a
+  final line that is unterminated *and* unparseable is reported as a torn tail, because a crash
+  and a defect are different facts. No JSON dependency: the format is the closure.
+- **`vn-core::hex`** — lowercase `encode` and `decode`, `is_hex` with the even-length check, and
+  `short(digest, n)`: the name a digest makes, which is the safe-name primitive ranger and
+  finance each wrote separately. The length stays the application's policy; the alphabet and the
+  guarantee — only `[0-9a-f]`, so no separator, dot or drive letter — are shared.
+- **`vn-binary::import_hash`** — the import hash beside the header facts that produce it: SHA-256
+  over each lowercased import name in header order, NUL-separated. `Structure` now keeps the
+  names (`import_names`, capped by `Limits`), and a file that imports nothing has no hash.
+
 ## 0.1.6 — wave three, the honest parser
 
 Wave two moved the code a frame runs. Wave three is the code that reads bytes nobody trusts:

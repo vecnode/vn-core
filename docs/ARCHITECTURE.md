@@ -56,6 +56,9 @@ fetch from the machine is *passed in*.
 | `diff` | `diff_by`: a merge over two lists sorted by the caller's key, reporting an index into each side, capped. No hash map. |
 | `csv` | `write_row` (RFC 4180 quoting plus formula neutralisation) and `parse` (bounded, borrowed cells). |
 | `report` | `Problems`: the bounded, deduplicated list of what a parser could not use, with a count of what it dropped. |
+| `compare` | `Rule`, `Op`, `Value`, `Kind`: one comparison vocabulary for the rule languages, with `Case` and `Missing` as explicit policies, and `under` for a directory relationship. |
+| `lines` | `read`: a record per line, the complete ones kept, a `Problems` report with line numbers, and a torn tail named as a crash rather than corruption. |
+| `hex` | `encode`, `decode`, `is_hex`, `short(digest, n)`: lowercase hexadecimal, and the name a digest makes. |
 
 **Non-goals:** configuration schemas, domain types, anything that needs a `Path`.
 
@@ -185,7 +188,8 @@ it is high-entropy data, and whether something was appended after the last secti
 
 | Module | Contract |
 | --- | --- |
-| `read` | `Structure { format, machine, bits, entry, sections, writable_executable, imports, max_entropy_x100, appended_bytes, truncated }`, capped by `Limits`. |
+| `read` | `Structure { format, machine, bits, entry, sections, writable_executable, imports, import_names, max_entropy_x100, appended_bytes, truncated }`, capped by `Limits`. |
+| `import_hash` | SHA-256 over each lowercased import name in header order, NUL-separated: two files of one family share it even when their bytes differ. |
 | `entropy_x100` | Shannon entropy in hundredths of a bit per byte, from a fixed 256-entry table: 0 for uniform data, 800 when every value appears equally often. |
 
 Parsing is `object` (Apache-2.0 OR MIT), the maintained Rust reader for PE, ELF and Mach-O; the
