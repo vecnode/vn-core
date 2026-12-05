@@ -59,6 +59,10 @@ fn main() -> ExitCode {
         "doc" => step("doc", &["doc", "--workspace", "--no-deps"]),
         "audit" => audit(),
         "dist" => dist(),
+        "downstream" => {
+            downstream();
+            ExitCode::SUCCESS
+        }
         "version" => {
             println!("vn-core {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
@@ -75,6 +79,73 @@ fn main() -> ExitCode {
     }
 }
 
+/// Print every sibling application's pinned `vn-core` tag against this release.
+///
+/// Read-only and offline: it reads the four `Cargo.toml` files that sit beside this
+/// repository, never edits them and never asks the network. A repository that is not
+/// checked out is a row that says so, not an error — the command is useful from a
+/// partial clone and from a release machine alike.
+fn downstream() {
+    const REPOS: [&str; 4] = ["vn-launcher", "vn-personal", "vn-finance", "vn-ranger"];
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    let current = format!("v{}", env!("CARGO_PKG_VERSION"));
+    println!(
+        "{:<14} {:>8} {:>10} {:>10}  state",
+        "repository", "version", "pinned", "current"
+    );
+    for repo in REPOS {
+        let manifest = root.join("..").join(repo).join("Cargo.toml");
+        let Ok(text) = std::fs::read_to_string(&manifest) else {
+            println!("{repo:<14} {:>8} {:>10} {current:>10}  not checked out", "-", "-");
+            continue;
+        };
+        let pinned = unique_tag(&text).unwrap_or_else(|| "mixed".to_owned());
+        let version = first_version(&text).unwrap_or_else(|| "-".to_owned());
+        let state = if pinned == current { "current" } else { "stale" };
+        println!("{repo:<14} {version:>8} {pinned:>10} {current:>10}  {state}");
+    }
+}
+
+/// The one `tag = "v…"` every `vn-*` dependency in a manifest names, when they agree.
+fn unique_tag(manifest: &str) -> Option<String> {
+    let mut tag: Option<String> = None;
+    for line in manifest.lines() {
+        let Some(start) = line.find("tag = \"") else {
+            continue;
+        };
+        let rest = &line[start + 7..];
+        let Some(end) = rest.find('"') else {
+            continue;
+        };
+        let value = &rest[..end];
+        if !value.starts_with('v') {
+            continue;
+        }
+        match &tag {
+            Some(existing) if existing != value => return None,
+            Some(_) => {}
+            None => tag = Some(value.to_owned()),
+        }
+    }
+    tag
+}
+
+/// The first `version = "…"` line of a manifest: `[workspace.package]` or a package.
+fn first_version(manifest: &str) -> Option<String> {
+    for line in manifest.lines() {
+        let Some(rest) = line.strip_prefix("version = \"") else {
+            continue;
+        };
+        let Some(end) = rest.find('"') else {
+            continue;
+        };
+        return Some(rest[..end].to_owned());
+    }
+    None
+}
+
 fn help() {
     println!(
         "cargo xtask <task>
@@ -87,6 +158,7 @@ fn help() {
   doc       build the API documentation
   audit     the unsafe, layering and no-socket audits
   dist      build the release binary and package it into dist/
+  downstream  print each sibling application's pinned tag against this release
   version   print the workspace version"
     );
 }
