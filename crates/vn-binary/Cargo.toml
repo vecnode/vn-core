@@ -14,6 +14,12 @@ publish = false
 workspace = true
 
 [dependencies]
-# The only dependency: a reader for the container formats. `object` is the maintained Rust
-# implementation of PE, ELF and Mach-O; writing one here would be a parser nobody reviews.
+# The reader for the container formats. `object` is the maintained Rust implementation of PE,
+# ELF and Mach-O; writing one here would be a parser nobody reviews.
 object = { workspace = true }
+# SHA-256 is already in the graph through `vn-platform::hash`, so the import hash adds no
+# package: it is a property of the header facts this crate already reads.
+sha2 = { workspace = true }
+# The hex encoding of that digest is `vn_core::hex`, which exists for exactly this: the name a
+# digest makes.
+vn-core = { workspace = true }

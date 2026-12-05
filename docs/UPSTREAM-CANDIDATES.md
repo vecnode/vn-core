@@ -77,6 +77,17 @@ belongs to in §3.
 Released in **0.1.6**: five modules, and §10 carries the account of the wave and of the parser
 door it established.
 
+### 2.4 Wave four — one meaning per word
+
+Unreleased: everything below is on `dev`, and §11 carries the argument.
+
+| Module | Crate | Since |
+| --- | --- | --- |
+| One comparison vocabulary for the two rule languages | `vn-core::compare` | 0.1.7 |
+| A record-per-line reader that survives a torn last line | `vn-core::lines` | 0.1.7 |
+| Hexadecimal, and the name a digest makes | `vn-core::hex` | 0.1.7 |
+| The import hash beside the header facts | `vn-binary` | 0.1.7 |
+
 | Module | Crate | Since |
 | --- | --- | --- |
 | A bounded report of what a parser could not use | `vn-core::report` | 0.1.6 |
@@ -702,3 +713,61 @@ There is one thing this wave has already bought regardless of the port, and it i
 parser door exists: the four parsers now sit behind one gate, with the same `Limits`, the same
 `Problems`, the same refusal discipline and — from here — the same fuzz target. A defect found
 once is fixed once.
+
+## 11. Wave four — one meaning per word
+
+### 11.1 The finding
+
+Two applications in the suite let a person write rules in a file: vn-finance evaluates a tax
+pack's conditions over a profile, ranger evaluates a security pack's predicates over a machine.
+Both are untrusted data evaluated without building a property path — the same discipline, written
+twice — and they disagree about the most basic word in the language:
+
+| | `vn-finance` `conditions.rs` | `vn-ranger` `pack/evaluate.rs` |
+| --- | --- | --- |
+| `eq` on text | **exact** (`actual == expected`) | **`eq_ignore_ascii_case`** |
+| `ne` against an absent field | **true**, documented as load-bearing | plain negation |
+| operators | `Eq, Ne, In, Gt, Gte, Lt, Lte, Exists` | `+ Prefix, Suffix, Contains, Glob, Under` |
+| validation | `is_condition_op`, 12 named fields | `FieldKind` with `accepts` |
+
+A pack written for one product and pasted into the other silently changes meaning, and nothing
+warns. This is the same class of defect as `describe_age`'s opposite argument order, one level
+up: not a function written twice, but a *language* written twice.
+
+### 11.2 The shortlist
+
+| # | Module | What it is | Consumers | Class | State |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `vn_core::compare` | `Op`, `Value`, `Kind`, `Rule`; `Case` and `Missing` as explicit policies; `under` | finance conditions, ranger packs | F | **in 0.1.7** |
+| 2 | `vn_core::lines` | a record-per-line reader generic over the caller's parser, reporting through `Problems` | finance `read_jsonl`, ranger journal, personal's log | A | **in 0.1.7** |
+| 3 | `vn_core::hex` | lowercase encode/decode, `short(digest, n)` — the name a digest makes | ranger `EntryId`, finance document names | F/A | **in 0.1.7** |
+| 4 | `vn_binary::import_hash` | the import hash as a header fact, beside sections and entropy | ranger `family_hash` | A | **in 0.1.7** |
+
+No new dependency: 1–3 are `vn-core`, and 4 reuses `sha2`, already in the graph through
+`vn-platform::hash`.
+
+### 11.3 The one design decision that matters
+
+`eq` case-insensitive is **not a second operator**. It is `eq` with `Case::Folded`, and a pack
+that means it says it. The alternative — two operators called `eq` and `eq_fold` — would have
+left the mistake available: a pack still has to remember which one its product meant. Making the
+policy a field of the rule means the migration from either product is a visible diff, and a pack
+that does not say is exact, which is the safe default.
+
+The same reasoning puts `Missing` in the rule: finance's `ne`-is-true is a *filing* rule, not a
+language rule, and it belongs in the data where a reader can see it.
+
+### 11.4 What the wave bought
+
+- One comparison, so `eq` means one thing.
+- One log reader, so "the last line was torn" is one sentence and not three behaviours.
+- One hex encoding, so a name built from a digest is provably only `[0-9a-f]`.
+- One import hash, next to the header facts it is derived from.
+
+### 11.5 What it refuses
+
+Unchanged from §6, and worth restating for this wave: `money` (third time — one consumer, and
+pt-PT formatting is locale and tax law), NIF validation, a file-name sanitiser (only finance has
+one, and the other two use content-derived names instead, which is why `hex` exists and that does
+not), `add_months` (finance only), YAML, SHA256SUMS, and signed rule packs until a second product
+signs something.

@@ -27,7 +27,10 @@
 //!   bounded reader;
 //! - [`report`] — the bounded, deduplicated list of what a parser could not use;
 //! - [`glob`](mod@glob) — `*` and `?` matching that cannot backtrack exponentially and does not
-//!   allocate.
+//!   allocate;
+//! - [`compare`] — one comparison vocabulary, with the case and absent-field policies explicit;
+//! - [`lines`] — a record-per-line reader that survives a torn last line;
+//! - [`hex`] — lowercase hexadecimal, and the name a digest makes.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -35,11 +38,14 @@
 
 pub mod bytes;
 pub mod color;
+pub mod compare;
 pub mod csv;
 pub mod debounce;
 pub mod diff;
 pub mod glob;
+pub mod hex;
 pub mod job;
+pub mod lines;
 pub mod load;
 pub mod notice;
 pub mod output;
@@ -54,6 +60,7 @@ pub mod window;
 
 pub use bytes::{format_bytes, percent};
 pub use color::Rgb;
+pub use compare::{Case, Kind, Missing, Op, Rule, under};
 pub use csv::{CsvError, Formula, Policy, Row};
 pub use debounce::Debounce;
 pub use diff::{Change, DiffError, DiffReport, Side};

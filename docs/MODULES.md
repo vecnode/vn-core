@@ -30,6 +30,10 @@ interface is clear and at least two applications need it; not yet built), **down
 | Glob matching | ranger `pack/evaluate.rs::glob` | `glob`: `*` and `?`, two-pointer, no allocation, no backtracking blow-up | `vn-core` |
 | Body signatures | ranger `content/pattern.rs` + `content/ndb.rs` (~30 KB) | `vn-signature`: the hex vocabulary under `Limits`, a match under a `Budget`, `.ndb` lines and a library that reports bad lines through `Problems` | `vn-signature` |
 | Executable structure | ranger `native/structs.rs` | `vn-binary`: format, sections, writable-and-executable count, imports, entropy and appended bytes, from the header | `vn-binary` |
+| Rule comparison | finance `conditions.rs` (`eq` exact, `ne` absent-is-true), ranger `pack/evaluate.rs` (`eq` folded) | `compare`: `Op`, `Value`, `Kind`, with `Case` and `Missing` as explicit policies, plus `under` | `vn-core` |
+| Line logs | finance `read_jsonl`, ranger `journal.rs` (torn tail), personal `append_log` | `lines`: records plus a `Problems` report, with a torn tail distinguished from corruption | `vn-core` |
+| Hexadecimal names | ranger `EntryId` (16 hex), finance document names (12 hex) | `hex`: `encode`, `decode`, `is_hex`, `short(digest, n)` | `vn-core` |
+| Import hash | ranger `structs.rs::family_hash` | `vn-binary::import_hash` over the names the header lists | `vn-binary` |
 | Settings that may be corrupt | `vnp-core/state.rs`, `vnf-store/settings.rs` | `load`: `Load<T>` with missing / loaded / invalid-and-defaults | `vn-core` |
 | Background job identity | `vnp-core/state.rs`, `vnr` scan messages | `job`: `JobId`, `JobOutcome`, `Progress`, `JobRow` | `vn-core` |
 | Notices | `vnp-core/state.rs`, `vnf` status string | `notice`: one sentence and one tone | `vn-core` |
