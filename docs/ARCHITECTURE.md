@@ -205,10 +205,11 @@ every bulk operation — those are the application's policy, not a primitive.
 | Module | Contract |
 | --- | --- |
 | `theme` | `Brand` (name, tagline, accent, mark, geometry), `Accent` presets, a 30-token `Palette` built from the brand, and `Theme` — palette, `TypeScale` (16 named roles), `Spacing`, `Radii` and `Geometry` in one `Copy` value. `install`/`apply`/`apply_theme` install it; `theme`/`palette`/`is_dark` read it; `refresh_window_theme` tells the native title bar. |
-| `widgets` | The vocabulary: cards, sections, KPIs, pills, badges, chips, buttons (including icon buttons and toggles), fields, a search field, separators, empty states, the table and its cells. Takes `&str`, never a domain type. |
+| `widgets` | The vocabulary: cards, sections, KPIs, pills, badges, chips, buttons (four kinds, optional icons, icon buttons and toggles), fields, a search field, separators, empty states, the table and its cells. `Tone` is `vn_core::notice::Tone`. Takes `&str`, never a domain type. |
+| `labels` | The chrome's words as a `Copy` value (`Labels::ENGLISH`), so a window in another language supplies its own. |
 | `icons` | 39 painter-drawn line icons on a 16-unit grid. No SVG, no glyph font. |
 | `fonts` | Inter (regular and semibold) and JetBrains Mono, embedded; egui's own families remain as fallback. |
-| `modal` | One modal surface: dimmed backdrop, title row, size limits. |
+| `modal` | One modal surface: dimmed backdrop, title row, size limits. `show_with` takes the application's labels; `show` is the deprecated Portuguese default. |
 | `brand` | The suite crystal: geometry shared, inlay from the brand's `Mark`; the window icon is rasterised from the same numbers. |
 
 The visual customisation of a whole application is the `Brand` value; the theme it
@@ -236,7 +237,9 @@ for action in output.actions { /* the application's own enum */ }
 `Chrome` owns: the top bar (mark, name, tagline, theme switch, spinner, status slot), the
 rail (groups from `Screen::group`, labels, icons, badge counts from a closure, order from
 `Screen::ALL`), the page header (label, subtitle, tools slot), the scroll reset on a screen
-change, the notice toast, and `Ctrl/Cmd+1..9`. It persists a screen slug and the palette.
+change, the notice toast, and `Ctrl/Cmd+1..9`. Its words come from `vn_ui::labels::Labels`
+(`Chrome::new` is English; `Chrome::with_labels` is any language), and `set_screen` moves
+without rebuilding it. It persists a screen slug and the palette.
 
 `jobs::Jobs` is the background-work board: `spawn` returns a `JobId` before the thread
 starts, progress and outcome arrive as events, the worker calls `request_repaint`, a panic

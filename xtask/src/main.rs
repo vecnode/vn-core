@@ -56,7 +56,11 @@ fn main() -> ExitCode {
         "fmt-fix" => step("fmt", &["fmt", "--all"]),
         "lint" => lint(),
         "test" => test(),
-        "doc" => step("doc", &["doc", "--workspace", "--no-deps"]),
+        "doc" => step_with_env(
+            "doc",
+            &["doc", "--workspace", "--no-deps"],
+            &[("RUSTDOCFLAGS", "-D warnings")],
+        ),
         "audit" => audit(),
         "dist" => dist(),
         "downstream" => {
@@ -172,6 +176,14 @@ fn ci() -> ExitCode {
         return ExitCode::FAILURE;
     }
     if test() != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
+    if step_with_env(
+        "doc",
+        &["doc", "--workspace", "--no-deps"],
+        &[("RUSTDOCFLAGS", "-D warnings")],
+    ) != ExitCode::SUCCESS
+    {
         return ExitCode::FAILURE;
     }
     if audit() != ExitCode::SUCCESS {
@@ -405,11 +417,17 @@ fn dist() -> ExitCode {
 }
 
 fn step(label: &str, args: &[&str]) -> ExitCode {
+    step_with_env(label, args, &[])
+}
+
+fn step_with_env(label: &str, args: &[&str], envs: &[(&str, &str)]) -> ExitCode {
     let start = Instant::now();
-    let status = Command::new(cargo())
-        .args(args)
-        .current_dir(workspace_root())
-        .status();
+    let mut command = Command::new(cargo());
+    command.args(args).current_dir(workspace_root());
+    for (key, value) in envs {
+        command.env(key, value);
+    }
+    let status = command.status();
     match status {
         Ok(status) if status.success() => {
             println!("{label}: ok in {:.1}s", start.elapsed().as_secs_f32());

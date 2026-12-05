@@ -125,12 +125,18 @@ From `vn_ui::widgets`, all taking `&str` and palette values, never a domain type
 | Structure | `card`, `section`, `capped`, `lead`, `empty`, `separator` |
 | Text | `micro_label`, `caption`, `footnote`, `figure`, `icon_label` |
 | State | `pill`, `badge`, `severity`, `count`, `meter`, `Tone` |
-| Actions | `button`, `button_enabled`, `primary_button`, `primary_button_enabled`, `icon_button`, `icon_toggle`, `chip` |
+| Actions | `button`, `button_enabled`, `primary_button`, `primary_button_enabled`, `ButtonKind`, `button_with`, `button_with_full`, `icon_button`, `icon_toggle`, `chip` |
 | Data | `Kpi`, `kpi_rows`, `kpi_grid`, `Def`, `defs`, `notes`, `table`, `Cells`, `Column` |
 | Input | `field`, `search_field`, `path` |
 
-`Tone` maps a meaning to a foreground, background and border; the palette supplies the
-colours, so a tone is never a hex value at a call site.
+`Tone` is `vn_core::notice::Tone`: a notice and a pill describe the same six meanings, so
+there is one vocabulary and the kit only decides how each is drawn
+(`colours(tone, &palette)`).
+
+The chrome's words are `vn_ui::labels::Labels` — theme chip, dismiss, close, the privacy
+line and the telemetry line — so a window that speaks another language supplies six
+strings instead of forking the shell. `Chrome::with_labels` installs them; `Chrome::new`
+uses `Labels::ENGLISH`.
 
 ## The shell
 

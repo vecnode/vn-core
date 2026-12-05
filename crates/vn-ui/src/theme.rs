@@ -692,13 +692,22 @@ impl Default for TypeScale {
 ///
 /// An application that wants its own numbers does not copy this type: it builds one.
 ///
-/// ```ignore
-/// let theme = vn_ui::theme::Theme {
-///     palette: vn_ui::theme::Palette::dark(vn_ui::theme::Accent::AZURE),
-///     geometry: vn_ui::theme::Geometry { top_bar: 64.0, ..vn_ui::theme::Geometry::COMPACT },
-///     ..vn_ui::theme::Theme::new(&BRAND, true)
+/// ```
+/// use vn_ui::theme::{Accent, Brand, Geometry, Mark, Palette, Theme};
+///
+/// const BRAND: Brand = Brand {
+///     name: "my-app",
+///     tagline: "one line",
+///     accent: Accent::AZURE,
+///     mark: Mark::AZURE,
+///     geometry: Geometry::COMPACT,
 /// };
-/// vn_ui::theme::apply_theme(ctx, &theme);
+/// let theme = Theme {
+///     palette: Palette::dark(Accent::AZURE),
+///     geometry: Geometry { top_bar: 64.0, ..Geometry::COMPACT },
+///     ..Theme::new(&BRAND, true)
+/// };
+/// assert_eq!(theme.geometry.top_bar, 64.0);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {

@@ -17,6 +17,7 @@
 pub mod brand;
 pub mod fonts;
 pub mod icons;
+pub mod labels;
 pub mod modal;
 pub mod screen;
 pub mod theme;

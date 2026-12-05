@@ -16,6 +16,7 @@
 
 use egui::{Align, Align2, Layout, RichText, Sense, Ui, Vec2};
 use vn_core::notice::{Notice, Tone};
+use vn_ui::labels::Labels;
 use vn_ui::{icons, theme, widgets};
 
 use crate::meta::AppMeta;
@@ -79,6 +80,7 @@ pub struct Chrome {
     applied_dark: Option<bool>,
     last_screen: Option<String>,
     reset_scroll: u8,
+    labels: Labels,
 }
 
 /// A small type-erasure helper so `Chrome` can hold any `Screen` value.
@@ -107,8 +109,17 @@ mod dyn_screen {
 
 impl Chrome {
     /// Build the chrome, opening on the screen the preferences name (or `initial`).
+    ///
+    /// The chrome's words are English; an application whose window speaks another
+    /// language calls [`Chrome::with_labels`] instead.
     #[must_use]
     pub fn new<S: Screen>(meta: AppMeta, initial: S, prefs: &WindowPrefs) -> Self {
+        Self::with_labels(meta, initial, prefs, Labels::ENGLISH)
+    }
+
+    /// Build the chrome with the application's own words.
+    #[must_use]
+    pub fn with_labels<S: Screen>(meta: AppMeta, initial: S, prefs: &WindowPrefs, labels: Labels) -> Self {
         let screen = S::from_slug(&prefs.screen).unwrap_or(initial);
         Self {
             meta,
@@ -117,7 +128,18 @@ impl Chrome {
             applied_dark: None,
             last_screen: None,
             reset_scroll: 4,
+            labels,
         }
+    }
+
+    /// Move to a screen without waiting for a click.
+    ///
+    /// A page that asks for another one — a "go to Settings" button, `--page` at launch —
+    /// uses this instead of rebuilding the chrome; the scroll resets exactly as it does
+    /// for a rail click.
+    pub fn set_screen<S: Screen>(&mut self, screen: S) {
+        self.screen = dyn_screen::ScreenValue::of(screen);
+        self.reset_scroll = 4;
     }
 
     /// The screen currently showing.
@@ -207,7 +229,11 @@ impl Chrome {
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let theme_label = if self.dark { "light" } else { "dark" };
+                        let theme_label = if self.dark {
+                            self.labels.theme_light
+                        } else {
+                            self.labels.theme_dark
+                        };
                         if widgets::chip(ui, false, theme_label).clicked() {
                             self.dark = !self.dark;
                             events.push(ShellEvent::SetDark(self.dark));
@@ -274,16 +300,19 @@ impl Chrome {
                 ui.horizontal(|ui| {
                     icons::inline(ui, icons::Icon::Lock, 13.0, palette.ok);
                     ui.label(
-                        RichText::new("Data stays on this computer")
+                        RichText::new(self.labels.privacy)
                             .size(theme::CAPTION)
                             .color(palette.text_3),
                     );
                 });
                 ui.add_space(2.0);
                 ui.label(
-                    RichText::new(self.meta.foot())
-                        .size(theme::CAPTION)
-                        .color(palette.text_4),
+                    RichText::new(format!(
+                        "v{} \u{00B7} {}",
+                        self.meta.version, self.labels.telemetry
+                    ))
+                    .size(theme::CAPTION)
+                    .color(palette.text_4),
                 );
             });
     }
@@ -435,7 +464,7 @@ impl Chrome {
                                     .size(theme::BODY_SMALL)
                                     .color(foreground),
                             );
-                            if widgets::chip(ui, false, "dismiss").clicked() {
+                            if widgets::chip(ui, false, self.labels.dismiss).clicked() {
                                 events.push(ShellEvent::DismissNotice);
                             }
                         });
@@ -467,15 +496,7 @@ fn key_for(number: usize) -> egui::Key {
 
 /// The foreground, background and border of a tone.
 fn widget_tone(tone: Tone, palette: &theme::Palette) -> (egui::Color32, egui::Color32, egui::Color32) {
-    let tone = match tone {
-        Tone::Ok => widgets::Tone::Ok,
-        Tone::Warn => widgets::Tone::Warn,
-        Tone::Danger => widgets::Tone::Danger,
-        Tone::Slate => widgets::Tone::Slate,
-        Tone::Na => widgets::Tone::Na,
-        Tone::Accent => widgets::Tone::Accent,
-    };
-    tone.colours(palette)
+    widgets::colours(tone, palette)
 }
 
 #[cfg(test)]
@@ -553,6 +574,49 @@ mod tests {
             });
         });
         assert_eq!(seen, Some(TestScreen::One));
+    }
+
+    #[test]
+    fn setting_the_screen_moves_the_page_callback() {
+        let mut chrome = chrome();
+        chrome.set_screen(TestScreen::Two);
+        assert_eq!(chrome.screen_slug(), "two");
+        let mut seen = None;
+        let _ = vn_ui_test::draw(1_200.0, 800.0, |ui| {
+            let view = View::<TestScreen>::default();
+            let _ = chrome.show(ui, &view, &mut |_ui, screen| {
+                seen = Some(screen);
+                Vec::<()>::new()
+            });
+        });
+        assert_eq!(seen, Some(TestScreen::Two));
+    }
+
+    #[test]
+    fn a_window_that_speaks_portuguese_draws_its_own_words() {
+        // The chrome owns the frame, not the language: a `Labels` value is the whole
+        // translation surface, and the English default must not leak through.
+        let meta = AppMeta {
+            brand: vn_ui::theme::Brand::CORE,
+            app_id: "vn-core-test",
+            version: "0.1.0",
+        };
+        let labels = Labels {
+            theme_light: "claro",
+            theme_dark: "escuro",
+            dismiss: "fechar",
+            close: "fechar",
+            privacy: "Os dados ficam neste computador",
+            telemetry: "sem telemetria",
+        };
+        let mut chrome = Chrome::with_labels(meta, TestScreen::One, &WindowPrefs::default(), labels);
+        let drawn = vn_ui_test::draw(1_200.0, 800.0, |ui| {
+            let view = View::<TestScreen>::default();
+            let _ = chrome.show(ui, &view, &mut |_ui, _screen| Vec::<()>::new());
+        });
+        assert!(drawn.contains("Os dados ficam"), "{}", drawn.transcript());
+        assert!(drawn.contains("sem telemetria"), "{}", drawn.transcript());
+        assert!(!drawn.contains("Data stays"), "the English default leaked");
     }
 
     #[test]
