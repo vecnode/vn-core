@@ -145,6 +145,8 @@ cargo. There is no installer and no signing.
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | the dependency law and each crate's contract |
 | [`docs/UI.md`](docs/UI.md) | the design system: brand, palette, type, widgets |
 | [`docs/LOG.md`](docs/LOG.md) | the line, the writer, the directives, and how to follow a log from a window or a terminal |
+| [`docs/RELEASING.md`](docs/RELEASING.md) | tag → verify → align the four downstream pins |
+| [`docs/PLAN-0.2.md`](docs/PLAN-0.2.md) | the release that made the suite one core, and the four ports |
 | [`AGENTS.md`](AGENTS.md) | how to work in this repository |
 | [`SECURITY.md`](SECURITY.md) | the threat model and how to report a problem |
 

@@ -771,3 +771,86 @@ pt-PT formatting is locale and tax law), NIF validation, a file-name sanitiser (
 one, and the other two use content-derived names instead, which is why `hex` exists and that does
 not), `add_months` (finance only), YAML, SHA256SUMS, and signed rule packs until a second product
 signs something.
+
+## 12. Wave five — what the four ports proved
+
+The ports are done. Four applications now take one exact tag (`v0.3.0`) and ship their own
+patch: **vn-launcher 0.1.3**, **vn-personal 0.1.4**, **vn-finance 0.1.8**, **vn-ranger 0.1.9**.
+Together they deleted roughly **13 400 lines** of foundation and added back about **4 400**,
+most of it adapters where a product's policy genuinely differs.
+
+### 12.1 What the ports took
+
+| Module | Taken by | Evidence |
+| --- | --- | --- |
+| `vn_ui::theme` (`Theme`, `TypeScale`, `Spacing`, `Radii`) | all four | each application's `theme.rs` is gone; the brand is the only local look value |
+| `vn_ui::{widgets, icons, fonts, modal, brand}` | all four | 39 icons and 30-odd widgets, drawn and tested once |
+| `vn_shell::chrome::{Chrome, View, Screen}` | all four | each application's hand-drawn top bar and rail are gone |
+| `vn_platform::{store, paths, instance}` | four | atomic writes, folder policy, one window per data directory |
+| `vn_platform::{runner, open}` | personal, ranger | process groups, argv safety, URL/file opening |
+| `vn_platform::{autostart, elevation, power, watch}` | ranger | the platform matrix written once |
+| `vn_platform::log` + `vn_shell::logs` | launcher, personal | the live view and the file are the same records |
+| `vn_core::{job, notice, output, time, window, diff, glob, report, schedule, debounce}` | several | the vocabulary a frame and a job board run on |
+| `vn-core::{lines, hex, compare}` | finance, ranger | one reader, one encoding, one comparison |
+| `vn-signature::pattern`, `vn-binary` | ranger | the parser door held |
+| `vn-net` | launcher only | personal and finance promise no TLS stack; ranger has no network |
+
+The parser door earned itself: ranger deleted its PE/ELF/Mach-O reader and its byte-pattern
+engine, and kept only what the shared crates cannot express (§12.4).
+
+### 12.2 What the ports kept, and why
+
+- **Money, NIF, the tax calendar, receipts, rules** — finance, one product.
+- **Sigma, quarantine, collectors, packs, tray, journal** — ranger, one product.
+- **The `[DOCKER]`/`[MCP]`/`[AI]` tag vocabulary and the `Mcp` line** — personal. A tag is a
+  product's own words; the core classifies a line, it does not name the product's tools.
+- **`Load<T>` as a request state** (Unknown/Loading/Ready/Failed) — personal. `vn_core::load`
+  is a file outcome, a different question with a different answer.
+- **The TLS-free network half** — personal (`curl` for GitHub, raw TCP for Ollama) and finance
+  (no socket at all). `vn-net` cannot be the suite's only door, and it is not.
+
+### 12.3 The gaps the ports found
+
+| Candidate | Consumers | Verdict | Shape |
+| --- | --- | --- | --- |
+| **Chrome copy is English** | personal, finance (Portuguese); launcher English; ranger English | **yes** | a `Copy` string struct on `AppMeta` or `View`: theme chip, rail foot, dismiss, title |
+| **`vn_ui::modal` close chip** | personal, finance, ranger | **yes**, with the copy | the same struct |
+| **`Chrome::set_screen`** | personal, finance, ranger | **yes** | a setter; all three rebuild the chrome because there is none |
+| `vn_platform::hash` with MD5/SHA-1 | ranger | not yet | one consumer; a second database reader would earn it |
+| `vn_platform::watch` as an event stream | ranger | not yet | the platform watcher is a poll; ranger's is per-path and event-driven |
+| `vn_core::debounce` per path | ranger | not yet | one quiet period is the wrong shape for many paths |
+| `.ndb` offsets with levels (`EP+n`, `S0+n`) | ranger | not yet | one consumer; the grammar is ClamAV's, not the suite's |
+| `vn_binary` Authenticode and import-hash prefix | ranger | not yet | the prefix is a compatibility question: adding it changes values |
+| `vn_platform::journal` (hash-chained) | ranger (finance keeps its audit in the vault) | not yet | one consumer |
+| `vn_platform::tray` | ranger | not yet | one consumer and a desktop session to verify |
+
+The first three are one change: a copy value for the chrome. They are the only gaps that a
+person using a Portuguese application would notice today, and they are the 0.3.1 candidate.
+
+### 12.4 What the wave proved wrong
+
+1. **"The kit's icons are neutral."** They were vn-personal's twenty-five, exactly. The
+   launcher needed fourteen more (`search`, `refresh`, `check`, `alert`, `package`, the
+   chevrons, `close`, `folder`, `trash`, `plus`, `grid`, `rows`, `dot`); 0.3.0 added them.
+2. **"The theme is shared."** It was six free functions reading the context. 0.3.0 made it a
+   `Copy` value (`Theme` + `TypeScale` + `Spacing` + `Radii` + `Geometry`) that an application
+   can hold and change, and every port uses it.
+3. **"There will be one HTTP crate."** Two products promise no TLS stack in `Cargo.lock`.
+   Their network halves stay local, and `vn-net` is the launcher's door, not the suite's.
+4. **"The chrome fits every product."** It fits the drawing; it does not fit the words. A
+   Portuguese application draws an English "light"/"dark" and rail foot today.
+5. **"Deletion means zero local code."** It means zero duplicated *implementation*. Adapters
+   survive where the product's policy differs — an error type, a folder rule, a hash family,
+   a watcher. They are named in each `docs/PORT-NOTES.md` and none of them re-implements a
+   module the core owns.
+
+### 12.5 What is still not in the core
+
+`money`, NIF, tax law, sigma, quarantine, collectors, tray, journal, the launcher's catalogue
+and the personal assistant's plans: unchanged from §6 and §11.5, and now with the port as the
+evidence rather than the survey.
+
+The release-contract items the ports exposed are not modules: finance publishes only a Windows
+archive where the launcher and personal also publish a source folder, and ranger's
+`THIRD-PARTY-NOTICES.md` had drifted because its generator is not in the tree. Both are
+follow-ups in those repositories, not reasons to grow the core.
