@@ -1,11 +1,11 @@
 # Plan — the node graph and its editor
 
 **Status:** accepted, 2026-12-05. `vn_ui::chart`, `vn_shell::geometry` and `vn-graph` N1 are
-on `dev` in 0.3.3; the tag follows the merge. The canvas, the evaluation and the Graph screen
-are not implemented. The maintainer has admitted the module as a core crate ahead of a second
-downstream consumer; the exception and its cost are in §4. This is the working plan for the
-wave after 0.3.3; the contract is still [`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3
-points here.
+in 0.3.3; the node engine, its kinds and the Graph worksheet are in 0.3.4. Both tags follow
+the merge. The canvas, the file format and the editor screen are not implemented. The
+maintainer has admitted the module as a core crate ahead of a second downstream consumer; the
+exception and its cost are in §4. This is the working plan for the wave after 0.3.4; the
+contract is still [`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3 points here.
 
 **The decision is made.** A crate normally enters this repository only when at least two
 downstream applications need it. The reference application is not a downstream application.
@@ -16,10 +16,11 @@ second proof, not a precondition. §4 records the exception and what it costs.
 
 **In one paragraph.** The graph is a headless dataflow model: nodes with typed pins, links
 from an output to an input, a topological plan, and a bounded evaluation. `vn-graph` is that
-model and its file format; `vn-ui::nodes` is the canvas, palette and inspector; the reference
-application gets a Graph screen. It is written from the design of `egui-app-nodes`, not
-ported: no `unsafe`, no panic, no I/O, typed wires, a deterministic plan and a bounded
-evaluation. The milestones are N0–N6: N1 is in 0.3.3, and N2–N6 are the 0.4.x line.
+model, its kinds, its engine and (in N3) its file format; `vn-ui::nodes` is the canvas, palette
+and inspector; the reference application gets a Graph screen. It is written from the design of
+`egui-app-nodes`, not ported: no `unsafe`, no panic, no I/O, typed wires, a deterministic plan
+and a bounded evaluation. The milestones are N0–N6: N1 in 0.3.3, N2 in 0.3.4, N3–N6 in
+0.3.5–0.3.7.
 
 ---
 
@@ -31,10 +32,10 @@ Measured in this checkout on 2026-12-05:
 
 | Fact | Evidence |
 | --- | --- |
-| `v0.3.3` is the version on `dev`; the tag follows the merge. | `git describe --tags`, `git log` |
-| The gate is green. | `cargo xtask ci` → `ci: ok in 8.1s` (warm) |
-| 576 test results pass, plus 3 doctests, in this checkout. | the gate's `test result:` lines, summed; the README badge is the Linux gate's own count, which includes a different platform-gated set |
-| 11 crates and one reference application. | `crates/`, `apps/` |
+| `v0.3.4` is the version on `dev`; the 0.3.3 and 0.3.4 tags follow the merge. | `git describe --tags`, `git log` |
+| The gate is green. | `cargo xtask ci` → `ci: ok in 9.0s` (warm) |
+| 589 test results pass, plus 3 doctests, in this checkout. | the gate's `test result:` lines, summed; the README badge is the Linux gate's own count, which includes a different platform-gated set |
+| 12 crates and one reference application. | `crates/`, `apps/` |
 | The largest crates are the vocabulary and the machine: `vn-platform` (6 073 lines), `vn-core` (5 840), `vn-ui` (4 700+ with the chart), `vn-pdf` (4 048). | `Get-ChildItem -Recurse -Filter *.rs` |
 | The pure crates are held to the layering audit; `vn-shell` is the only `eframe` dependency. | `cargo xtask audit` |
 
@@ -60,17 +61,19 @@ The candidates, with the evidence and the consumer count that decide them:
 
 | Work | State | Next |
 | --- | --- | --- |
-| `vn-graph` model | on `dev` in 0.3.3; ids, graph, pins, links, limits, errors, 30 tests | N2: plan and evaluation |
-| `vn-graph` plan and evaluation | admitted, not built | N2 |
+| `vn-graph` model | in 0.3.3; ids, graph, pins, links, limits, errors, 30 tests | closed |
+| `vn-graph` engine | in 0.3.4; values, params, kinds, plan, evaluation, report, budget, 43 tests | closed |
+| Graph worksheet in the reference application | in 0.3.4; add, wire, edit, evaluate | closed |
+| The versioned file format | not built | N3 |
 | `vn-ui::nodes` canvas | admitted, not built | N3–N4 |
 | Graph screen in the reference application | admitted, not built | N5 |
 | `vn_ui::chart` | on `dev` in 0.3.3, used by Overview | closed |
 | `vn_shell::geometry` | on `dev` in 0.3.3, used by launch and Settings | closed |
-| `JsonFile::load_bounded(max)` | not built; the graph file needs it | N5 |
+| `JsonFile::load_bounded(max)` | not built; the graph file needs it | N3 |
 | Tray | deferred; one consumer and a desktop session | not in this wave |
 
 The documentation debt this assessment found is closed: the old phase plans are gone,
-`PLAN.md` is at 0.3.3, and the README lists all twelve crates.
+`PLAN.md` is at 0.3.4, and the README lists all twelve crates.
 
 ### 3. Why the node graph, and why now
 
@@ -239,10 +242,10 @@ vn-core  ←  vn-graph  ←  vn-ui
 `vn-core ← vn-ui ← vn-shell`, and the `vn-net` and `vn-sys` branches beside them.
 
 - **`vn-graph`** — the pure crate: identifiers, the graph, typed pins, links and limits are
-  in 0.3.3; the deterministic plan, the bounded evaluation and the versioned file DTO are
-  N2. No egui, no filesystem, no clock, no thread, no `panic!`. It depends on `vn-core` for
-  `text` (a label is sanitised with `one_line` and cut with `elide`); `serde` is added for
-  the file DTO only, when the DTO lands.
+  in 0.3.3; values, params, kinds, the deterministic plan, the bounded evaluation and the
+  report are in 0.3.4. The versioned file DTO is N3. No egui, no filesystem, no clock, no
+  thread, no `panic!`. It depends on `vn-core` for `text` (a label is sanitised with `one_line`
+  and cut with `elide`); `serde` is added for the file DTO only, when the DTO lands.
 - **`vn-ui::nodes`** — a module of the kit: the canvas, the transform, hit testing, painting,
   selection, wire dragging, the palette and the inspector widgets. It depends on `egui` and
   `vn-graph`, like the rest of the kit depends on `egui`; it does no I/O.
@@ -277,10 +280,11 @@ law and another version to keep in step, for a feature one application uses toda
 
 ### 9. The model
 
-**N1 is delivered.** `crates/vn-graph` implements the ids, the graph, typed pins, links,
-limits, errors and 30 tests. The sketch below is the whole model; `params`, `Value`, pin
-defaults and the file DTO are N2, and the evaluator is N2 too. A field marked `default` or
-`params` is the next slice, not a claim about the crate today.
+**N1 and N2 are delivered.** `crates/vn-graph` implements the ids, the graph, typed pins,
+links, limits, errors and 30 tests in 0.3.3; 0.3.4 adds `Value`, `Params`, `NodeSpec`,
+`NodeRegistry`, `Plan`, `Evaluator`, `Report`, `Budget`, `evaluate` and 13 more tests. The
+sketch below is the whole model. The file DTO is N3; a field marked `default` or `params` is
+now real, and `GraphFile` is the part still to come.
 
 ```rust
 // vn-graph
@@ -415,12 +419,12 @@ rather than a derive that happens to be stable.
 #### 10.1 Plan and cycle
 
 `Plan::build(&Graph)` runs Kahn's algorithm once per topology revision and returns the order
-or `WouldCycle { nodes }` with a concrete cycle for the editor to paint. There is no
-"append the leftovers and carry on": a graph that cannot be ordered is a graph that cannot
-be run, and saying so is more useful than a value that silently depends on node ids.
+or `GraphError::Cycle { nodes }` with the nodes that are in it. There is no "append the
+leftovers and carry on": a graph that cannot be ordered is a graph that cannot be run, and
+saying so is more useful than a value that silently depends on node ids.
 
-`Plan` also stores the outgoing adjacency (producer → consumers) for the dirty pass. It is
-rebuilt when `graph.topology_revision` changes, not when a parameter changes.
+The delivered `Plan` stores the order. The outgoing adjacency for a dirty pass is the next
+step (N6); it belongs beside the plan when the dirty pass lands.
 
 #### 10.2 Values and types
 
@@ -454,7 +458,7 @@ pub trait Evaluator {
         node: &Node,
         inputs: &[Option<Value>],   // parallel to node.inputs; None when unconnected
         env: &Env,                  // now_ms, frame — both passed in, never read from a clock
-        out: &mut ValueSink,        // reused buffer; one Vec for the whole pass
+        out: &mut ValueSink,        // one bounded buffer per node
     ) -> Result<(), EvalError>;
 }
 ```
@@ -466,27 +470,28 @@ see `None`, while independent branches continue. The report is the page's data:
 ```rust
 pub struct Report {
     pub values: BTreeMap<PinId, Value>, // every output that was produced
-    pub errors: Vec<NodeError>,         // node, sentence, topology index
+    pub errors: Vec<NodeError>,         // node and its typed error
     pub visited: usize,
     pub steps: u64,
     pub budget_hit: bool,
 }
 ```
 
-The budget is spent per visited node and per link walked, and the evaluator may charge its
-own work through `ValueSink`'s item cap. A graph that exceeds it stops with `budget_hit`
-rather than freezing the window. The first release does a full pass; the demo's graphs are
-small. The second release adds `Plan::dirty(changed)` and reuses the previous values, which
-is the difference between "evaluates" and "evaluates while a person drags a slider".
+The budget is spent per visited node; a node's own output count is the `ValueSink` cap. A
+graph that exceeds the budget stops with `budget_hit` rather than freezing the window. The
+delivered pass is a full pass; the demo's graphs are small. The dirty pass —
+`Plan::dirty(changed)` reusing the previous values — is N6, and it is the difference between
+"evaluates" and "evaluates while a person drags a slider".
 
 #### 10.4 What runs where
 
 - `vn-graph` evaluation is pure and bounded. It may run on the UI thread for a small graph,
   and it may run on a `Jobs` thread for a large one because `Graph`, `Plan` and `Value` are
   `Send` (no `Rc`, no `RefCell`, no lock).
-- The application decides which. The demo evaluates synchronously under a "Live" toggle and
-  offers a "Run as job" button that evaluates a generated large graph on the job board, so
-  the no-blocking claim has a live demonstration and not only an audit.
+- The application decides which. The delivered worksheet evaluates synchronously on its
+  Evaluate button; a Live toggle and a "Run as job" demonstration for a generated large graph
+  are the later milestones, so the no-blocking claim has a live demonstration and not only an
+  audit.
 - A node that needs the file system, a process or a socket is **not** an `Evaluator` node in
   this design. It is an application job that produces a value, and the graph consumes the
   result. That keeps "pure" true and keeps the frame out of the machine.
@@ -661,36 +666,37 @@ A graph that teaches the model in one look:
 
 ```text
 Number 2 ─┐
-          ├─ Multiply ─┐
-Number 4 ─┘            ├─ Add ─┬─ Display
-Number 1 ──────────────┘        └─ Compare ── Display
-Number 10 ────────────────────────────┘
+          ├─ Add ── Display
+Number 3 ─┘
 ```
 
-The exact shape is less important than the properties: two producers feeding one consumer,
-a fan-out, a comparison that produces a `Bool`, two sinks, and a result a person can check.
-The status bar shows `= 9` for the default selection.
+The delivered seed is deliberately small: two producers feeding one consumer and one sink, a
+result a person can check. The richer seed (a fan-out, a comparison that produces a `Bool`, two
+sinks) belongs to the canvas milestone, when the page has room to draw it. The report shows
+`= 5` for the default selection.
 
 #### 13.3 The evaluator and the registry
 
-The demo owns `nodes.rs`: `NodeRegistry` with nine specs and an `Evaluator` that implements
+The demo owns `graph.rs`: `NodeRegistry` with nine specs and an `Evaluator` that implements
 them. `vn-graph` never learns what addition is. The registry table is Appendix B.
 
-A "Live" checkbox evaluates after every edit; a "Run" button evaluates once; a "Run as job"
-button builds a 2 000-node chain and evaluates it on the job board, with progress and a
-cancel. That is the demonstration of the real-time split: the frame never waits for the job,
-and the job's result is a `Report` the page draws when it arrives.
+The delivered worksheet has Add, Delete, Reset, two wire pickers, a per-link remove, an
+Evaluate button and a report. A "Live" checkbox, a "Run as job" button and the save/load
+surface are the later milestones: the live split is demonstrated by the pure evaluator and
+the plan, and the job demonstration arrives with the canvas.
 
 #### 13.4 Tests
 
-- `vn-graph`: ids, every `connect` refusal, cycle with its path, remove/insert round-trip,
-  limits, file round-trip, hostile file, deterministic report, evaluation order, an error
-  that stops one branch and not the other, budget, `Value` display.
-- `vn-ui::nodes`: hit test, pin positions, transform round-trip, selection rules, a 3-node
-  headless paint that finds the labels and the result, a 200-node paint that finds no panic
-  and a plausible mesh count, the outline in the accesskit tree.
-- The demo: the Graph page draws its palette and status; the seed evaluates to 9; save/load
-  round-trips; a corrupt file shows a notice and keeps the window open.
+- `vn-graph` today: ids, every `connect` refusal, cycle with its path, remove/insert round-trip,
+  limits, deterministic report, evaluation order, a missing input, an independent branch after
+  a failure, budget, a node writing too many outputs, a spec default, `Value` display and
+  sorted parameters — 43 tests.
+- `vn-graph` next: the file round-trip, a hostile file, the 1 000-node bench.
+- `vn-ui::nodes` (N3–N4): hit test, pin positions, transform round-trip, selection rules, a
+  3-node headless paint that finds the labels and the result, a 200-node paint that finds no
+  panic and a plausible mesh count, the outline in the accesskit tree.
+- The demo page is checked by the gate (it is an application, not a library); the seed
+  evaluates to 5 and the page's controls are exercised by hand until the canvas lands.
 - `cargo xtask ci` is the gate; the benchmark is not a test.
 
 ### 14. Milestones
@@ -699,11 +705,11 @@ and the job's result is a `Report` the page draws when it arrives.
 | --- | --- | --- | --- | --- |
 | N0 | **Decide** | the exception in §4: `vn-graph` in `crates/`, `vn-ui::nodes` in the kit, the demo as the first consumer | done | — |
 | N1 | **The model** | `vn-graph`: ids, graph, pins, links, limits, errors, tests | delivered in 0.3.3 | 0.3.3 |
-| N2 | **The engine** | `Plan`, values, `Evaluator`, `Report`, budget, the file DTO, the bench | 3–4 days | 0.4.0 |
-| N3 | **The canvas, read-only** | `vn-ui::nodes`: transform, layout, hit test, paint, culling, theme, the headless paint test | 4–5 days | 0.4.0 |
-| N4 | **The editor** | selection, drag, wires, palette, inspector, outline, undo/redo | 5–6 days | 0.4.1 |
-| N5 | **The demo** | the Graph screen, the seed, the nine kinds, save/load with the bounded load, the job demonstration | 3–4 days | 0.4.1 |
-| N6 | **The proof** | the 1 000-node bench, the dirty pass, accessibility, docs, the screenshot, the gate | 3–4 days | 0.4.2 |
+| N2 | **The engine** | values, params, kinds, `Plan`, `Evaluator`, `Report`, budget, the worksheet | delivered in 0.3.4 | 0.3.4 |
+| N3 | **The canvas, read-only** | the versioned file DTO; `vn-ui::nodes`: transform, layout, hit test, paint, culling, theme, the headless paint test | 4–5 days | 0.3.5 |
+| N4 | **The editor** | selection, drag, wires, palette, inspector, outline, undo/redo | 5–6 days | 0.3.5 |
+| N5 | **The demo** | the Graph screen, the seed, the nine kinds, save/load with the bounded load, the job demonstration | 3–4 days | 0.3.6 |
+| N6 | **The proof** | the 1 000-node bench, the dirty pass, accessibility, docs, the screenshot, the gate | 3–4 days | 0.3.7 |
 
 The dependencies are N0 → N1 → N2 → N3 → N4 → N5 → N6, except that N5's page shell can start
 beside N3 and N4's undo can follow the rest of the editing. N0 is done: the crate goes into
@@ -754,7 +760,7 @@ dataflow DAG that a window can run and a person can edit.
    because nothing existing changes).
 6. The provenance of the design is recorded in `NOTICE`/`THIRD-PARTY-NOTICES` if any code is
    derived; the clean implementation says so in `docs/PLAN-NODES.md` and the crate docs.
-7. The two-consumer exception is recorded in `PLAN.md`, §4 of this plan and the 0.4.0
+7. The two-consumer exception is recorded in `PLAN.md`, §4 of this plan and the 0.3.4
    changelog; the release note says the crate is new and has not been adopted downstream yet.
 
 ---
@@ -772,8 +778,8 @@ dataflow DAG that a window can run and a person can edit.
 | `egui-nodes/src/ui/editor` | `vn-ui/src/nodes/` | no second graph, no sync; the canvas borrows |
 | `egui-nodes/src/ui/nodes_engine/canvas` | `vn-ui/src/nodes/canvas.rs` + `paint.rs` + `hit.rs` | egui 0.37; theme tokens; culling; scratch buffers |
 | `egui-nodes/src/ui/nodes_engine/mod.rs` | `vn-ui/src/nodes/` | no `slab`; node storage is the graph's `Vec` |
-| `egui-nodes/src/ui/default_node.rs` | `apps/vn-core-demo/src/nodes.rs` | the nine demo kinds and their evaluator |
-| `egui-nodes/src/ui/workspace.rs` | later | tabs are a non-goal for 0.4 |
+| `egui-nodes/src/ui/default_node.rs` | `apps/vn-core-demo/src/graph.rs` | the nine demo kinds and their evaluator |
+| `egui-nodes/src/ui/workspace.rs` | later | tabs are a non-goal for 0.3.x |
 | `egui-nodes/src/io.rs` | the demo, via `vn_platform::store` | the UI crate does no I/O |
 | `egui-nodes/src/ui/editor/shell_viewer.rs` | later | a shell viewer is a second product |
 

@@ -8,6 +8,8 @@ use vn_ui::icons::Icon;
 pub enum Demo {
     /// What this application is.
     Overview,
+    /// The node graph worksheet: add, wire, evaluate.
+    Graph,
     /// The job board: start work, watch it, cancel it.
     Tasks,
     /// Everything that happened, as one list.
@@ -17,11 +19,18 @@ pub enum Demo {
 }
 
 impl Screen for Demo {
-    const ALL: &'static [Self] = &[Self::Overview, Self::Tasks, Self::Log, Self::Settings];
+    const ALL: &'static [Self] = &[
+        Self::Overview,
+        Self::Graph,
+        Self::Tasks,
+        Self::Log,
+        Self::Settings,
+    ];
 
     fn slug(self) -> &'static str {
         match self {
             Self::Overview => "overview",
+            Self::Graph => "graph",
             Self::Tasks => "tasks",
             Self::Log => "log",
             Self::Settings => "settings",
@@ -31,6 +40,7 @@ impl Screen for Demo {
     fn label(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
+            Self::Graph => "Graph",
             Self::Tasks => "Tasks",
             Self::Log => "Log",
             Self::Settings => "Settings",
@@ -40,6 +50,7 @@ impl Screen for Demo {
     fn subtitle(self) -> &'static str {
         match self {
             Self::Overview => "What the shared core gives an application.",
+            Self::Graph => "A real-time dataflow graph: typed wires, a plan, an evaluation.",
             Self::Tasks => "Background work with an identity, a progress line and an outcome.",
             Self::Log => "The modules, live, filtered by level, module and search.",
             Self::Settings => "The folders, the preferences and the palette in force.",
@@ -49,7 +60,7 @@ impl Screen for Demo {
     fn group(self) -> &'static str {
         match self {
             Self::Overview => "Application",
-            Self::Tasks | Self::Log => "Runtime",
+            Self::Graph | Self::Tasks | Self::Log => "Runtime",
             Self::Settings => "Configuration",
         }
     }
@@ -57,6 +68,7 @@ impl Screen for Demo {
     fn icon(self) -> Icon {
         match self {
             Self::Overview => Icon::Dashboard,
+            Self::Graph => Icon::Grid,
             Self::Tasks => Icon::Checklist,
             Self::Log => Icon::Activity,
             Self::Settings => Icon::Sliders,
@@ -71,7 +83,7 @@ impl Demo {
         match self {
             Self::Tasks => Some(running),
             Self::Log => Some(log_lines),
-            Self::Overview | Self::Settings => None,
+            Self::Overview | Self::Graph | Self::Settings => None,
         }
     }
 }

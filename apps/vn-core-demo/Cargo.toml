@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 vn-core = { workspace = true }
+vn-graph = { workspace = true }
 vn-platform = { workspace = true }
 vn-ui = { workspace = true }
 vn-shell = { workspace = true }

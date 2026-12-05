@@ -6,6 +6,7 @@
 //! narrowing and no implicit text conversion: a graph that needs one writes a node for it.
 
 use crate::ids::PinId;
+use crate::value::Value;
 
 pub use crate::ids::PinKind;
 
@@ -64,7 +65,7 @@ impl PinType {
 /// The id carries the side and the port, so `pin.kind()` is `pin.id.kind()` and there is no
 /// second source of truth. The label is what a canvas draws; it is created as `in0`, `out0`
 /// and can be replaced by [`Graph::set_pin_label`](crate::Graph::set_pin_label).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Pin {
     /// The stable address of the pin.
     pub id: PinId,
@@ -72,11 +73,24 @@ pub struct Pin {
     pub label: String,
     /// The type a wire must satisfy.
     pub ty: PinType,
+    /// The value an unconnected input gets, if it has one.
+    pub default: Option<Value>,
 }
 
 impl Pin {
-    pub(crate) fn new(id: PinId, label: String, ty: PinType) -> Self {
-        Self { id, label, ty }
+    pub(crate) fn new(id: PinId, label: String, ty: PinType, default: Option<Value>) -> Self {
+        Self {
+            id,
+            label,
+            ty,
+            default,
+        }
+    }
+
+    /// The value an unconnected input gets, if it has one.
+    #[must_use]
+    pub fn default(&self) -> Option<&Value> {
+        self.default.as_ref()
     }
 
     /// Which side of the node the pin is on.

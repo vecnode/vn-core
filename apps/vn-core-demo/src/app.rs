@@ -15,6 +15,7 @@ use vn_shell::meta::AppMeta;
 use vn_shell::prefs::Prefs;
 use vn_shell::screen::Screen;
 
+use crate::graph::GraphSession;
 use crate::pages::{self, Action};
 use crate::screens::Demo;
 
@@ -32,6 +33,7 @@ pub struct DemoApp {
     logs: Logs,
     notice: Option<Notice>,
     clicks: u64,
+    graph: GraphSession,
     started: Instant,
     _guard: Option<InstanceGuard>,
 }
@@ -60,6 +62,7 @@ impl DemoApp {
             notice: None,
             logs: Logs::new(log),
             clicks: 0,
+            graph: GraphSession::new(),
             started: Instant::now(),
             prefs,
             geometry,
@@ -221,6 +224,7 @@ impl DemoApp {
                 logs: &mut self.logs,
                 clicks: &mut self.clicks,
                 notice: &mut self.notice,
+                graph: &mut self.graph,
                 paths: &self.paths,
                 meta: &self.meta,
                 window: &mut self.window,

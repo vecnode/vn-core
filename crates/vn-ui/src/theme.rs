@@ -983,26 +983,26 @@ pub fn is_dark(ctx: &Context) -> bool {
 /// a white bar — an unreadable top bar that only comes right when the palette is chosen
 /// again by hand or focus leaves and returns.
 ///
-/// So: not on the first frame, which is the frame that is already too early; and not
-/// while the window is inactive, because the caption that goes wrong is the active one.
+/// So: on the active frames, including the first one, until the caption has had time to be
+/// created. The counter is per palette, so choosing light after dark tells the bar again.
 pub fn refresh_window_theme(ctx: &Context) {
-    let told = egui::Id::unique("vn-core/title-bar-theme");
-    if ctx.data(|data| data.get_temp::<bool>(told).unwrap_or(false)) {
-        return;
-    }
-    if ctx.cumulative_frame_nr() == 0 {
-        ctx.request_repaint();
+    const ATTEMPTS: u8 = 8;
+    let dark = is_dark(ctx);
+    let told = egui::Id::unique(("vn-core/title-bar-theme", dark));
+    let attempts = ctx.data(|data| data.get_temp::<u8>(told).unwrap_or(0));
+    if attempts >= ATTEMPTS {
         return;
     }
     if !ctx.input(|input| input.focused) {
         return;
     }
-    ctx.data_mut(|data| data.insert_temp(told, true));
-    ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(if is_dark(ctx) {
+    ctx.data_mut(|data| data.insert_temp(told, attempts + 1));
+    ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(if dark {
         egui::SystemTheme::Dark
     } else {
         egui::SystemTheme::Light
     }));
+    ctx.request_repaint();
 }
 
 /// A card's corner radius.
@@ -1295,20 +1295,31 @@ mod tests {
     fn the_title_bar_hears_the_palette_again_once_the_window_is_up() {
         // The command egui sends with the first frame lands while the window is coming
         // up, and Windows colours the title with it but not the caption. The window says
-        // it once more on the next frame, when it is up — and never again.
+        // it on the next eight active frames, so a release build that reaches the caption
+        // before it exists still gets a later chance.
         let asked = Context::default();
         apply(&asked, true);
-        assert_eq!(frame(&asked, true, true), [egui::SystemTheme::Dark], "too early");
-        assert_eq!(frame(&asked, true, true), [egui::SystemTheme::Dark], "up: told");
-        assert_eq!(frame(&asked, true, true), [], "and it was the only one owed");
+        assert_eq!(
+            frame(&asked, true, true),
+            [egui::SystemTheme::Dark, egui::SystemTheme::Dark],
+            "the first active frame and egui's own"
+        );
+        for attempt in 2..=8 {
+            assert_eq!(
+                frame(&asked, true, true),
+                [egui::SystemTheme::Dark],
+                "attempt {attempt}"
+            );
+        }
+        assert_eq!(frame(&asked, true, true), [], "and it was the only eight owed");
         assert_eq!(frame(&asked, true, true), [], "not a command per frame");
     }
 
     #[test]
     fn the_title_bar_waits_for_an_active_window() {
         // The caption that goes wrong is the active one. An unfocused frame is not the
-        // frame that can repair it, and sending then would spend the one message on a
-        // window that cannot show it.
+        // frame that can repair it, and sending then would spend an attempt on a window
+        // that cannot show it.
         let asked = Context::default();
         apply(&asked, false);
         assert_eq!(
@@ -1322,21 +1333,38 @@ mod tests {
             [egui::SystemTheme::Light],
             "focus arrives"
         );
-        assert_eq!(frame(&asked, true, true), [], "once per window");
+        for attempt in 2..=8 {
+            assert_eq!(
+                frame(&asked, true, true),
+                [egui::SystemTheme::Light],
+                "attempt {attempt}"
+            );
+        }
+        assert_eq!(frame(&asked, true, true), [], "eight attempts, then quiet");
     }
 
     #[test]
     fn switching_the_palette_tells_the_title_bar_again() {
-        // The one-shot record is about the *first* frame, not about the palette. A
-        // person who chooses light after opening dark must see the caption follow.
+        // The attempt count is per palette. A person who chooses light after opening dark
+        // must see the caption follow, and it gets the same few attempts as the first
+        // palette.
         let asked = Context::default();
         apply(&asked, true);
         let _ = frame(&asked, true, true);
         let _ = frame(&asked, true, true);
         apply(&asked, false);
-        // `apply` pins the egui theme; the next pass derives Light and egui's own sync
-        // sends it. The refresh is a no-op because this window has been told already.
-        assert_eq!(frame(&asked, true, true), [egui::SystemTheme::Light]);
+        assert_eq!(
+            frame(&asked, true, true),
+            [egui::SystemTheme::Light, egui::SystemTheme::Light],
+            "egui's own and the first refresh"
+        );
+        for attempt in 2..=8 {
+            assert_eq!(
+                frame(&asked, true, true),
+                [egui::SystemTheme::Light],
+                "attempt {attempt}"
+            );
+        }
         assert_eq!(frame(&asked, true, true), []);
     }
 }

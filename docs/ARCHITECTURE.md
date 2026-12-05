@@ -13,7 +13,7 @@ vn-core  ←  vn-platform  ←  vn-shell  ←  application
 
 vn-pdf  (bytes → pages; miniz_oxide is its only dependency — no vn-* crate)
 vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* crate)
-vn-graph  (a graph → a graph edit; vn-core is its only dependency — no egui)
+vn-graph  (a graph → values; vn-core is its only dependency — no egui)
 ```
 
 | Rule | Why it exists | How it is enforced |
@@ -201,22 +201,26 @@ executable when it holds code and never reported writable.
 **Deliberately absent:** `run`, `exec`, `cp`, `system prune`, `volume rm`, `network rm`, and
 every bulk operation — those are the application's policy, not a primitive.
 
-### 2.3f `vn-graph` — the dataflow model
+### 2.3f `vn-graph` — the dataflow model and engine
 
 A node graph is a program written as a picture: a node is a function, a pin is a typed argument
-or result, and a link is a wire from an output to an input. The crate owns the model and the
-edits; an application owns what a node *means*.
+or result, and a link is a wire from an output to an input. The crate owns the model, the plan
+and the executor; an application owns what a node *means*.
 
 | Module | Contract |
 | --- | --- |
 | `ids` | `NodeId`, `LinkId` (checked `NonZeroU32`) and `PinId { node, kind, port }`. A pin cannot name a different node. |
-| `pin` | `PinKind`, `PinType` and `Pin`: the wire rule is exact types, `Any` on either end, and the lossless `Int` → `Float`/`Number` widening. |
-| `limits` | `Limits`: nodes, links, pins per side, label characters, kind characters. |
-| `model` | `Graph`, `Node`, `Link` and `Layout2d`: add/remove, connect/disconnect, one wire per input, fan-out from an output, cycles refused with their path, deterministic `BTreeMap` indexes, topology and payload revisions. |
+| `pin` | `PinKind`, `PinType` and `Pin`: the wire rule is exact types, `Any` on either end, and the lossless `Int` → `Float`/`Number` widening. A pin carries an unconnected-input default. |
+| `limits` | `Limits`: nodes, links, pins per side, label characters, kind characters and text characters. |
+| `model` | `Graph`, `Node`, `Link` and `Layout2d`: add/remove, connect/disconnect, one wire per input, fan-out from an output, cycles refused with their path, deterministic `BTreeMap` indexes, topology and payload revisions, parameters. |
 | `error` | `GraphError` and `LimitKind`: every refusal is data, with a sentence a canvas can show. |
+| `value` | `Value` (`Bang`, `Bool`, `Int`, `Float`, `Text`, `List`) and `Params`: the data on a wire, its runtime type, checked conversions and a sorted parameter map. |
+| `spec` | `NodeSpec`, `PinSpec`, `ParamSpec`, `DefaultValue` and `NodeRegistry`: node kinds as borrowed data, so a palette and a loader share one description. |
+| `eval` | `Plan`, `Evaluator`, `Env`, `ValueSink`, `Budget`, `Report` and `evaluate`: a deterministic topological order and a bounded pass that records a failed node and continues the independent branches. |
 
 The crate is pure: no egui, no file, no clock and no thread. It is in the purity audit beside
-`vn-pdf` and `vn-docker`; the evaluator, the plan and the file format are the next layer.
+`vn-pdf` and `vn-docker`; the versioned file format is the next layer, and the application owns
+the evaluator that gives its kinds meaning.
 
 ### 2.4 `vn-ui` — the kit
 

@@ -16,6 +16,8 @@ use crate::error::{GraphError, LimitKind};
 use crate::ids::{LinkId, NodeId, PinId, PinKind};
 use crate::limits::Limits;
 use crate::pin::{Pin, PinType};
+use crate::spec::NodeSpec;
+use crate::value::{Params, Value};
 
 /// A position on the editor's canvas, in graph space.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -54,6 +56,7 @@ pub struct Node {
     collapsed: bool,
     inputs: Vec<Pin>,
     outputs: Vec<Pin>,
+    params: Params,
 }
 
 impl Node {
@@ -97,6 +100,18 @@ impl Node {
     #[must_use]
     pub fn outputs(&self) -> &[Pin] {
         &self.outputs
+    }
+
+    /// The node's parameters.
+    #[must_use]
+    pub fn params(&self) -> &Params {
+        &self.params
+    }
+
+    /// The value of one parameter.
+    #[must_use]
+    pub fn param(&self, key: &str) -> Option<&Value> {
+        self.params.get(key)
     }
 
     /// The number of pins on both sides.
@@ -269,6 +284,68 @@ impl Graph {
         inputs: &[PinType],
         outputs: &[PinType],
     ) -> Result<NodeId, GraphError> {
+        let inputs = inputs
+            .iter()
+            .enumerate()
+            .map(|(port, ty)| (format!("in{port}"), *ty, None))
+            .collect();
+        let outputs = outputs
+            .iter()
+            .enumerate()
+            .map(|(port, ty)| (format!("out{port}"), *ty, None))
+            .collect();
+        self.insert_node(kind, label, layout, inputs, outputs, Params::default())
+    }
+
+    /// Add a node from a borrowed [`NodeSpec`].
+    ///
+    /// The spec supplies the pin labels, the pin types, the unconnected-input defaults and
+    /// the initial parameters. The registry stays in the application; the graph only stores
+    /// what the spec described. Unknown kinds are the application's business, so this method
+    /// does not consult a registry.
+    ///
+    /// # Errors
+    ///
+    /// The same refusals as [`Graph::add_node`].
+    pub fn add_spec(&mut self, spec: &NodeSpec, layout: Layout2d) -> Result<NodeId, GraphError> {
+        let inputs = spec
+            .inputs
+            .iter()
+            .map(|pin| {
+                (
+                    pin.label.to_owned(),
+                    pin.ty,
+                    pin.default.map(|default| default.to_value()),
+                )
+            })
+            .collect();
+        let outputs = spec
+            .outputs
+            .iter()
+            .map(|pin| {
+                (
+                    pin.label.to_owned(),
+                    pin.ty,
+                    pin.default.map(|default| default.to_value()),
+                )
+            })
+            .collect();
+        let mut params = Params::default();
+        for param in spec.params {
+            params.set(param.key, param.default.to_value());
+        }
+        self.insert_node(spec.kind, spec.label, layout, inputs, outputs, params)
+    }
+
+    fn insert_node(
+        &mut self,
+        kind: &str,
+        label: &str,
+        layout: Layout2d,
+        inputs: Vec<(String, PinType, Option<Value>)>,
+        outputs: Vec<(String, PinType, Option<Value>)>,
+        params: Params,
+    ) -> Result<NodeId, GraphError> {
         if kind.trim().is_empty() {
             return Err(GraphError::EmptyKind);
         }
@@ -300,19 +377,21 @@ impl Graph {
         let label = sanitise(label, self.limits.label_chars);
         let id = self.alloc_node()?;
         let mut in_pins = Vec::with_capacity(inputs.len());
-        for (port, ty) in inputs.iter().enumerate() {
+        for (port, (label, ty, default)) in inputs.into_iter().enumerate() {
             in_pins.push(Pin::new(
                 PinId::new(id, PinKind::Input, port as u16),
-                format!("in{port}"),
-                *ty,
+                sanitise(&label, self.limits.label_chars),
+                ty,
+                default,
             ));
         }
         let mut out_pins = Vec::with_capacity(outputs.len());
-        for (port, ty) in outputs.iter().enumerate() {
+        for (port, (label, ty, default)) in outputs.into_iter().enumerate() {
             out_pins.push(Pin::new(
                 PinId::new(id, PinKind::Output, port as u16),
-                format!("out{port}"),
-                *ty,
+                sanitise(&label, self.limits.label_chars),
+                ty,
+                default,
             ));
         }
         let index = self.nodes.len();
@@ -324,6 +403,7 @@ impl Graph {
             collapsed: false,
             inputs: in_pins,
             outputs: out_pins,
+            params,
         });
         self.by_id.insert(id, index);
         self.bump_topology();
@@ -488,6 +568,31 @@ impl Graph {
         Ok(())
     }
 
+    /// One parameter of a node.
+    #[must_use]
+    pub fn param(&self, id: NodeId, key: &str) -> Option<&Value> {
+        self.node(id)?.param(key)
+    }
+
+    /// Set a parameter, replacing or inserting it, and bump the payload revision.
+    ///
+    /// Text is cut to [`Limits::text_chars`]; every other value is stored as it is.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::UnknownNode`] when the id is not in the graph.
+    pub fn set_param(&mut self, id: NodeId, key: &str, value: Value) -> Result<(), GraphError> {
+        let cap = self.limits.text_chars;
+        let value = match value {
+            Value::Text(text) => Value::Text(std::sync::Arc::from(elide(&text, cap).as_ref())),
+            other => other,
+        };
+        let node = self.node_mut(id).ok_or(GraphError::UnknownNode(id))?;
+        node.params.set(key, value);
+        self.bump_payload();
+        Ok(())
+    }
+
     fn node_mut(&mut self, id: NodeId) -> Option<&mut Node> {
         self.by_id
             .get(&id)
@@ -595,6 +700,7 @@ mod tests {
             pins_per_node: 8,
             label_chars: 64,
             kind_chars: 32,
+            text_chars: 64,
         }
     }
 
@@ -763,6 +869,7 @@ mod tests {
             pins_per_node: 1,
             label_chars: 8,
             kind_chars: 8,
+            text_chars: 8,
         });
         add(&mut graph, "a", &[], &[PinType::Float]);
         let error = graph.add_node("b", "b", Layout2d::default(), &[], &[]);
@@ -796,6 +903,7 @@ mod tests {
             pins_per_node: 4,
             label_chars: 8,
             kind_chars: 8,
+            text_chars: 8,
         });
         let a = add(&mut graph, "a", &[], &[PinType::Float]);
         let b = add(&mut graph, "b", &[PinType::Float], &[]);

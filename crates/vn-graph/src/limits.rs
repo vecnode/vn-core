@@ -21,6 +21,8 @@ pub struct Limits {
     pub label_chars: usize,
     /// The longest node kind key, in characters.
     pub kind_chars: usize,
+    /// The longest text a parameter may hold, in characters.
+    pub text_chars: usize,
 }
 
 impl Default for Limits {
@@ -31,6 +33,7 @@ impl Default for Limits {
             pins_per_node: 32,
             label_chars: 256,
             kind_chars: 64,
+            text_chars: 4_096,
         }
     }
 }

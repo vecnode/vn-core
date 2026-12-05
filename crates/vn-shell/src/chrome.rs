@@ -7,7 +7,7 @@
 //! What the chrome guarantees, because four applications each got one of these wrong:
 //!
 //! - the theme is applied on the frame the preference changes, and the native title bar
-//!   is told again once the window has focus (`vn_ui::theme::refresh_window_theme`);
+//!   is told on the first active frames (`vn_ui::theme::refresh_window_theme`);
 //! - a screen change resets the scroll to the top, for the few frames the new page needs
 //!   to settle;
 //! - `Ctrl/Cmd+1..9` selects the first nine screens in [`Screen::ALL`], the same order

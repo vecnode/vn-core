@@ -2,6 +2,43 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.4 — the node engine and the worksheet
+
+`vn-graph` learns what a node *does*: values, parameters, kinds, a plan and a bounded
+evaluation. The reference application gains a Graph page that exercises all of it. The title
+bar repair also retries across the first active frames, because a release build can reach the
+caption before Windows has finished creating it.
+
+### Added
+
+- **`vn_graph::Value`** — `Bang`, `Bool`, `Int`, `Float`, `Text` (an `Arc<str>`) and `List`
+  (an `Arc<[Value]>`), with the runtime type, checked conversions and a bounded display form.
+- **`vn_graph::Params`** — a node's parameters, sorted by key, with `Graph::set_param` cutting
+  text to `Limits::text_chars`.
+- **`NodeSpec` and `NodeRegistry`** — node kinds as borrowed data: pin labels and types,
+  unconnected-input defaults and parameter defaults, so an application can declare a palette
+  and create nodes with `Graph::add_spec`.
+- **`Plan`** — a deterministic topological order, built once per evaluation and refusing a
+  cycle with the nodes that are in it.
+- **`Evaluator`, `Env`, `ValueSink`, `Budget`, `Report` and `evaluate`** — the executor hands
+  each node its inputs, records a failure without stopping independent branches, and counts
+  every visited node against the budget. `Env` carries the application's clock as data; the
+  graph never reads one.
+- **The Graph page** in the reference application — add a kind, choose an output and an
+  input, connect, edit a selected node's label and parameters, remove a wire, evaluate and
+  read the report. It is the worksheet for the model; the canvas editor is the next layer.
+
+### Changed
+
+- `vn_ui::theme::refresh_window_theme` tells the native title bar on the first eight active
+  frames instead of once. A dark window therefore opens with a dark caption even when the
+  release build reaches the first frame before Windows has drawn it.
+
+### Upgrading
+
+None. The node engine and the Graph page are additive; the four downstream applications can
+pin `v0.3.4` without changing a line.
+
 ## 0.3.3 — the chart, the window and the graph
 
 The kit grows the two primitives three applications were drawing by hand, and the core gains

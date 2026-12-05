@@ -14,6 +14,7 @@
 #![allow(unreachable_pub)]
 
 mod app;
+mod graph;
 mod pages;
 mod screens;
 
