@@ -40,15 +40,29 @@ jobs:
     permissions:
       contents: read
 
+  # The MSRV and the API contract gate the tag, not every pull request: they are the
+  # claims a release makes about itself.
+  quality:
+    name: Quality
+    uses: ./.github/workflows/quality.yml
+    permissions:
+      contents: read
+      checks: write
+
   prepare:
     name: Prepare release
-    needs: gate
+    needs: [gate, quality]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 1
+
+      - name: Check the documentation
+        env:
+          RUSTDOCFLAGS: '-D warnings'
+        run: cargo doc --workspace --no-deps
 
       - name: Create or update the draft release
         env:

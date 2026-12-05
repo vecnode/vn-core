@@ -33,17 +33,39 @@ allow = [
     "Ubuntu-font-1.0",
     "BSL-1.0",
     "0BSD",
+    # The bundled root certificates (`webpki-root-certs`) are data, not code, and the
+    # Community Data License Agreement Permissive 2.0 is how that data set is published.
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.93
 
 [advisories]
-ignore = []
+# `zip` 8.6.0 is the newest release this workspace's MSRV can resolve, and seven
+# advisories are open against it. None of them is reachable here: the only reader is
+# `vn_platform::archive`, which never calls `extract`/`ZipStreamReader` (it walks
+# `by_index` itself, refuses special modes, and accepts only Stored and Deflated — so the
+# AES, Shrink/Reduce/Implode and stream-reader advisories cannot be reached either).
+# The day a fixed release exists for this MSRV, the pin moves and these entries go.
+#
+# RUSTSEC-2026-0383 (distrusted emSign roots) was real and is fixed: the lock pins
+# `webpki-root-certs` 1.0.12.
+ignore = [
+    { id = "RUSTSEC-2026-0367", reason = "ZipArchive::extract is never called; vn-platform walks entries itself" },
+    { id = "RUSTSEC-2026-0368", reason = "ZipArchive::extract is never called; symlinks are refused by mode before any write" },
+    { id = "RUSTSEC-2026-0369", reason = "ZipStreamReader is never used" },
+    { id = "RUSTSEC-2026-0429", reason = "ZipArchive::extract is never called" },
+    { id = "RUSTSEC-2026-0545", reason = "AES entries are refused: only Stored and Deflated are accepted" },
+    { id = "RUSTSEC-2026-0546", reason = "ZipArchive::extract is never called" },
+    { id = "RUSTSEC-2026-0547", reason = "Shrink/Reduce/Implode are refused: only Stored and Deflated are accepted" },
+    { id = "RUSTSEC-2026-0548", reason = "ZipStreamReader is never used" },
+]
 
 [bans]
-# Two versions of one crate are a warning to look at, not a failure: the graph is allowed
-# to prefer a newer one transitively. A wildcard version is never allowed.
+# A path dependency inside this workspace has no version requirement, which cargo-deny
+# calls a wildcard; the requirement it wants (a version beside the path) is not what a
+# workspace needs. A wildcard on a registry dependency is still an error.
+wildcards = "warn"
 multiple-versions = "warn"
-wildcards = "deny"
 highlight = "all"
 
 [sources]

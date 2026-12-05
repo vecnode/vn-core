@@ -288,30 +288,6 @@ fn notices_page() -> String {
             build.insert(key, row);
         }
     }
-    let full = tree_graph(&[
-        "tree",
-        "--workspace",
-        "--edges",
-        "normal,build,dev",
-        "--prefix",
-        "none",
-        "--format",
-        "{p}|{l}",
-    ]);
-    let mut test_only: BTreeMap<String, CrateRow> = BTreeMap::new();
-    for (key, row) in full {
-        if !build.contains_key(&key) {
-            test_only.insert(key, row);
-        }
-    }
-
-    let mut scopes: Vec<(&str, &CrateRow)> = build
-        .values()
-        .map(|row| ("build", row))
-        .chain(test_only.values().map(|row| ("test", row)))
-        .collect();
-    scopes.sort_by(|a, b| a.1.name.cmp(&b.1.name).then(a.1.version.cmp(&b.1.version)));
-
     let mut groups: BTreeMap<&str, usize> = BTreeMap::new();
     for row in build.values() {
         *groups.entry(row.license.as_str()).or_default() += 1;
@@ -330,20 +306,19 @@ fn notices_page() -> String {
     );
     page.push_str("## Totals\n\n");
     page.push_str(&format!(
-        "{} crates are reached by a release build of any platform (Windows, Linux and macOS),\n\
-         and {} more by the tests. This page is generated: `cargo xtask notices` rewrites it and\n\
-         `cargo xtask notices-check` fails the gate when it is stale.\n\n",
+        "{} crates are reached by a release build of any platform (Windows, Linux and macOS).\n\
+         This page is generated: `cargo xtask notices` rewrites it and `cargo xtask\n\
+         notices-check` fails the gate when it is stale.\n\n",
         build.len(),
-        test_only.len()
     ));
     page.push_str("| Licence expression | Crates in a release build |\n|---|---:|\n");
     for (license, count) in groups {
         page.push_str(&format!("| `{license}` | {count} |\n"));
     }
-    page.push_str("\n## Every crate\n\n| Crate | Version | Licence | Scope |\n|---|---|---|---|\n");
-    for (scope, row) in scopes {
+    page.push_str("\n## Every crate\n\n| Crate | Version | Licence |\n|---|---|---|\n");
+    for row in build.values() {
         page.push_str(&format!(
-            "| `{}` | {} | {} | {scope} |\n",
+            "| `{}` | {} | {} |\n",
             row.name, row.version, row.license
         ));
     }
@@ -422,19 +397,6 @@ fn ci() -> ExitCode {
         return ExitCode::FAILURE;
     }
     if test() != ExitCode::SUCCESS {
-        return ExitCode::FAILURE;
-    }
-    // The release profile is what a person runs; a `cfg(test)`-only build can hide a
-    // release-only link failure or a panic strategy difference.
-    if step("build", &["build", "--release", "--locked", "-p", "vn-core-demo"]) != ExitCode::SUCCESS {
-        return ExitCode::FAILURE;
-    }
-    if step_with_env(
-        "doc",
-        &["doc", "--workspace", "--no-deps"],
-        &[("RUSTDOCFLAGS", "-D warnings")],
-    ) != ExitCode::SUCCESS
-    {
         return ExitCode::FAILURE;
     }
     if audit() != ExitCode::SUCCESS {

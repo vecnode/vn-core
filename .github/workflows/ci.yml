@@ -1,16 +1,14 @@
 name: CI
 
-# One fast job, on the cheapest runner, and it is the same command a contributor runs.
+# The gate, on every platform the suite ships: one command — the same one a contributor
+# runs — on Linux, Windows and macOS in parallel. A `#[cfg]` mistake is a compile error on
+# one of them and a path or window test is a runtime failure on another, which a single
+# Linux runner cannot see.
 #
-# Why not a three-runner matrix: the window's graphics stack is the expensive part of a
-# cold build, and a `#[cfg]` mistake is a *compile* error, not a runtime one. A Linux job
-# that type-checks every shared crate for Windows and macOS catches the mistake that a
-# second and third runner would catch, at a third of the price. The release workflow is
-# where each platform is actually linked and run.
-#
-# The job is named `Gate` because that name is the required status check on `main`
-# (see the branch protection rule). Renaming it means updating the rule with it.
-
+# It is deliberately small: fmt, clippy, the tests, the audits and the notices freshness
+# check — about a minute of work once the cache is warm. The release build, the docs, the
+# MSRV, the API diff and `cargo deny` live in their own workflows (release.yml,
+# quality.yml, deny.yml), so a pull request waits for the thing it broke, not for a release.
 on:
   pull_request:
   workflow_dispatch:
@@ -29,13 +27,15 @@ env:
 
 jobs:
   gate:
-    name: Gate
-    runs-on: ubuntu-latest
+    name: Gate (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 1
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -43,65 +43,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: vn-core-ci
+          shared-key: vn-core-${{ matrix.os }}
           cache-on-failure: true
 
-      # Formatting, clippy with warnings denied, the tests, and the audits (no unsafe, no
-      # side effects in the pure crates, no socket in the application graph).
       - name: Gate
         run: cargo xtask ci
-
-      # A `#[cfg]` bug lives on the platform that is not compiled. `cargo check` links
-      # nothing, so a Windows or macOS target needs no native libraries and no C
-      # cross-compiler here. `vn-net` is deliberately out of this list: its TLS provider
-      # is built by a C toolchain (ring) and would need one per target. Its own code is
-      # tested on this runner.
-      - name: Type-check the other two platforms
-        run: |
-          rustup target add x86_64-pc-windows-msvc x86_64-apple-darwin
-          CARGO_PROFILE_DEV_DEBUG=0 cargo check --target x86_64-pc-windows-msvc \
-            -p vn-core -p vn-platform -p vn-pdf -p vn-docker -p vn-ui -p vn-ui-test -p vn-shell -p vn-sys -p vn-core-demo
-          CARGO_PROFILE_DEV_DEBUG=0 cargo check --target x86_64-apple-darwin \
-            -p vn-core -p vn-platform -p vn-pdf -p vn-docker -p vn-ui -p vn-ui-test -p vn-shell -p vn-sys -p vn-core-demo
-
-  # `rust-version = "1.95"` is a claim a stable-toolchain job never tests: a contributor on
-  # a newer compiler can use an API that did not exist when the MSRV was written. This job
-  # is the claim.
-  msrv:
-    name: MSRV (1.95)
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: dtolnay/rust-toolchain@1.95.0
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: vn-core-msrv
-          cache-on-failure: true
-
-      - name: Check at the minimum supported Rust version
-        env:
-          CARGO_PROFILE_DEV_DEBUG: '0'
-        run: cargo check --workspace --all-targets --locked
-
-  # The public API is a contract. A new tag is compared with the last one, so an
-  # accidental break is a red check rather than an Upgrading note somebody remembers to
-  # write. The baseline is the newest tag, which is the release this pull request follows.
-  api:
-    name: API
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-
-      - name: Baseline tag
-        id: baseline
-        run: echo "rev=$(git tag --sort=-v:refname | head -n 1)" >> "$GITHUB_OUTPUT"
-
-      - uses: obi1kenobi/cargo-semver-checks-action@v2
-        with:
-          baseline-rev: ${{ steps.baseline.outputs.rev }}
