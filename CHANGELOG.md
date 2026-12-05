@@ -2,6 +2,54 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.2.0 — the window and the log
+
+Two things the suite could not do before: prove that a dark window opens with a dark
+title bar, and follow its own modules while it runs.
+
+### Added
+
+- **`vn-core::log`** — the level, the record and the filter of a log line, as data.
+  `Level` orders severity the way a filter reads it; `Record` is the owned line;
+  `parse_line` reads the text format back into a borrowed `Line` with no allocation;
+  `Filter`/`Directive` take `RUST_LOG`-shaped `target=level` rules, the longest matching
+  target wins at a `::` boundary, and a bad token is reported through `Problems` and
+  skipped. `time::format_unix_millis` and `store::now_unix_millis` carry the millisecond.
+- **`vn-platform::log` v2** — a writer thread behind a bounded queue (`try_send`; a full
+  queue drops and counts, it never waits), per-module directives, text or JSONL,
+  rotation at 8 MiB with `keep` copies, a panic hook that writes one `ERROR` under
+  `panic`, `flush`, and `tail(path, offset)` that returns only complete new lines and
+  reports a truncated or rotated file as `reset`. `init` keeps its signature and honours
+  `RUST_LOG`; `init_with` takes the whole `LogConfig`.
+- **`vn-shell::logs::Logs`** — the live view: a bounded `Window` of 5 000 records, drained
+  with `try_recv`, filtered by a level floor, a module prefix and a folded search (the
+  same `acao` → `ação` rule as every list), with follow, pause, newest-first, clear and
+  reveal. The demo's Log page now shows the real log, not a hand-pushed list.
+- [`docs/LOG.md`](docs/LOG.md) — the format, the writer, the directives, the limits, what
+  not to log, and how to follow a file from a terminal.
+
+### Fixed
+
+- **The dark window opens with a dark title bar, and the first frame is tested.** The
+  `SetTheme` command egui sends with frame zero reaches the title but not the caption on
+  Windows; `vn-ui::theme::refresh_window_theme` sends it once more on the first focused
+  frame, and the tests now assert that sequence (nothing on frame zero, one command on the
+  first focused frame, nothing after) and that the chrome's top bar paints the palette's
+  `surface` on its first frame in both modes.
+- **A new profile opens dark.** `WindowPrefs`'s default is the suite's dark window, not
+  the light one the template happened to inherit; a light choice is persisted and read
+  back.
+
+### Upgrading
+
+- `vn_platform::log::init` still returns a `LogHandle` and still takes
+  `(app, log_dir, default_level)`. An application now **keeps the handle alive for the
+  life of the window** (it owns the writer) and may take records with `drain(max)`.
+- `WindowPrefs::default().dark` is `true`. An application that wrote its own default must
+  write `dark: false` explicitly if it wants light on a new profile.
+- `vn_shell::Chrome` is unchanged. A window that wants the Log page builds
+  `vn_shell::logs::Logs::new(handle)` and calls `show(ui)` in its page callback.
+
 ## 0.1.7 — wave four, one meaning per word
 
 The two applications that let a person write rules in a file — vn-finance's tax conditions and

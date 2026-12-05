@@ -147,6 +147,19 @@ pub fn now_unix() -> i64 {
         .map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
+/// The current instant in milliseconds since the Unix epoch.
+///
+/// A log line orders three things that happen in one second by this value; a whole-second
+/// clock would give them the same timestamp and a reader no order.
+#[must_use]
+pub fn now_unix_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        })
+}
+
 /// A JSON file with an atomic writer.
 ///
 /// The type parameter is the value, not a schema: a caller that adds a field with

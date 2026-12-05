@@ -41,7 +41,7 @@ impl Screen for Demo {
         match self {
             Self::Overview => "What the shared core gives an application.",
             Self::Tasks => "Background work with an identity, a progress line and an outcome.",
-            Self::Log => "One list of what happened, in order.",
+            Self::Log => "The modules, live, filtered by level, module and search.",
             Self::Settings => "The folders, the preferences and the palette in force.",
         }
     }
