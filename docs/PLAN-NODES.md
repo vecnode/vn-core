@@ -652,6 +652,12 @@ Two deliberate differences from the sketch above:
    still reused for the hit test, and the reused part of the paint pass — text — is the
    expensive one: a still frame lays out no text at all.
 
+Three gestures from §11.4 are not built, and are named here rather than implied: the right-click
+context menu, dragging a kind from the palette onto the canvas (a click already lands the node
+at the centre of the view), and double-click to focus the inspector. The palette, inspector and
+outline make every one of them reachable another way; a later release can add the shortcuts
+without changing the model.
+
 ### 12. Persistence
 
 The demo owns a `JsonFile<GraphFile>` at `paths.data_file("graph.json")`:
