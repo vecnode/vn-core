@@ -8,12 +8,14 @@ use vn_platform::instance::InstanceGuard;
 use vn_platform::log::LogHandle;
 use vn_platform::paths::Paths;
 use vn_shell::chrome::{Chrome, FrameOutput, ShellEvent, View};
+use vn_shell::geometry::{GeometryLimits, GeometryPrefs, WindowState};
 use vn_shell::jobs::{JobEvent, Jobs};
 use vn_shell::logs::Logs;
 use vn_shell::meta::AppMeta;
 use vn_shell::prefs::Prefs;
 use vn_shell::screen::Screen;
 
+use crate::graph::GraphSession;
 use crate::pages::{self, Action};
 use crate::screens::Demo;
 
@@ -23,11 +25,15 @@ pub struct DemoApp {
     chrome: Chrome,
     jobs: Jobs,
     prefs: Prefs,
+    geometry: GeometryPrefs,
+    window: WindowState,
+    geometry_changed: Option<Instant>,
     paths: Paths,
     /// The live log, and the handle that keeps the writer alive for the life of the window.
     logs: Logs,
     notice: Option<Notice>,
     clicks: u64,
+    graph: GraphSession,
     started: Instant,
     _guard: Option<InstanceGuard>,
 }
@@ -38,12 +44,17 @@ impl DemoApp {
     pub fn new(
         meta: AppMeta,
         prefs: Prefs,
+        geometry: GeometryPrefs,
         paths: Paths,
         log: Option<LogHandle>,
         guard: Option<InstanceGuard>,
         context: egui::Context,
     ) -> Self {
         let chrome = Chrome::new(meta, Demo::Overview, prefs.value());
+        let window = WindowState::new(
+            *geometry.value(),
+            GeometryLimits::from_brand(&meta.brand.geometry),
+        );
         let mut app = Self {
             meta,
             chrome,
@@ -51,12 +62,18 @@ impl DemoApp {
             notice: None,
             logs: Logs::new(log),
             clicks: 0,
+            graph: GraphSession::new(),
             started: Instant::now(),
             prefs,
+            geometry,
+            window,
+            geometry_changed: None,
             paths,
             _guard: guard,
         };
         if let Some(warning) = app.prefs.warning() {
+            app.notice = Some(Notice::warn(warning.to_owned()));
+        } else if let Some(warning) = app.geometry.warning() {
             app.notice = Some(Notice::warn(warning.to_owned()));
         } else if let Some(note) = &app.paths.fallback_note {
             app.notice = Some(Notice::warn(note.clone()));
@@ -172,6 +189,21 @@ impl DemoApp {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
         }
 
+        let viewport = ui.ctx().input(|input| input.viewport().clone());
+        let changed = self.window.observe(&viewport) | self.window.take_dirty();
+        if changed {
+            self.geometry_changed = Some(Instant::now());
+        }
+        if let Some(since) = self.geometry_changed
+            && (since.elapsed() >= Duration::from_millis(400) || viewport.close_requested())
+        {
+            self.geometry.set(self.window.geometry());
+            if let Err(error) = self.geometry.save() {
+                self.notice = Some(Notice::error(format!("window geometry not saved: {error}")));
+            }
+            self.geometry_changed = None;
+        }
+
         let running = self.jobs.running();
         let log_lines = self.logs.len();
         let uptime = self.started.elapsed().as_secs();
@@ -192,8 +224,10 @@ impl DemoApp {
                 logs: &mut self.logs,
                 clicks: &mut self.clicks,
                 notice: &mut self.notice,
+                graph: &mut self.graph,
                 paths: &self.paths,
                 meta: &self.meta,
+                window: &mut self.window,
             };
             pages::show(ui, screen, &mut state)
         });

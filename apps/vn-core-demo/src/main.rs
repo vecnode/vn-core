@@ -14,11 +14,13 @@
 #![allow(unreachable_pub)]
 
 mod app;
+mod graph;
 mod pages;
 mod screens;
 
 use vn_platform::instance::{self, InstanceGuard};
 use vn_platform::paths::Paths;
+use vn_shell::geometry::{GeometryPrefs, WindowGeometry};
 use vn_shell::launch;
 use vn_shell::meta::AppMeta;
 use vn_shell::prefs::Prefs;
@@ -62,7 +64,11 @@ fn main() -> eframe::Result<()> {
 
     // 4. The preferences, and the brand installed before the first frame.
     let prefs = Prefs::load(paths.data_file("window.json"));
-    let options = launch::native_options(&meta);
+    let geometry = GeometryPrefs::load(
+        paths.data_file("window-geometry.json"),
+        WindowGeometry::from_brand(&BRAND.geometry),
+    );
+    let options = launch::native_options_with_geometry(&meta, Some(geometry.value()));
     let title = meta.title();
 
     eframe::run_native(
@@ -73,6 +79,7 @@ fn main() -> eframe::Result<()> {
             Ok(Box::new(app::DemoApp::new(
                 meta,
                 prefs,
+                geometry,
                 paths,
                 log,
                 guard,

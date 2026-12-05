@@ -4,6 +4,7 @@ members = [
   "crates/vn-binary",
   "crates/vn-core",
   "crates/vn-docker",
+  "crates/vn-graph",
   "crates/vn-platform",
   "crates/vn-net",
   "crates/vn-pdf",
@@ -20,7 +21,7 @@ members = [
 default-members = ["apps/vn-core-demo"]
 
 [workspace.package]
-version = "0.3.2"
+version = "0.3.4"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.95"
@@ -53,6 +54,7 @@ semicolon_if_nothing_returned = "warn"
 vn-binary = { path = "crates/vn-binary" }
 vn-core = { path = "crates/vn-core" }
 vn-docker = { path = "crates/vn-docker" }
+vn-graph = { path = "crates/vn-graph" }
 vn-platform = { path = "crates/vn-platform" }
 vn-net = { path = "crates/vn-net" }
 vn-pdf = { path = "crates/vn-pdf" }

@@ -1,8 +1,7 @@
 # Architecture
 
 This document states the rules the code is held to. The reasoning behind the repository
-is in [`PLAN.md`](PLAN.md); the per-application migration is in
-[`PORT-PLAN.md`](PORT-PLAN.md).
+is in [`PLAN.md`](PLAN.md); the next wave is in [`PLAN-NODES.md`](PLAN-NODES.md).
 
 ## 1. The dependency law
 
@@ -14,6 +13,7 @@ vn-core  ←  vn-platform  ←  vn-shell  ←  application
 
 vn-pdf  (bytes → pages; miniz_oxide is its only dependency — no vn-* crate)
 vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* crate)
+vn-graph  (a graph → values; vn-core is its only dependency — no egui)
 ```
 
 | Rule | Why it exists | How it is enforced |
@@ -24,6 +24,7 @@ vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* c
 | `vn-sys` is separate from `vn-platform` | `sysinfo` is not small, and an application that needs a folder and a lock should not compile it | Manifest |
 | The application is never a dependency | The core is independent; the example implements it | `xtask audit`: every core crate's `cargo tree` must be free of `vn-core-demo` |
 | `vn-ui` depends on `egui` but not `eframe` | A drawing crate can be exercised headlessly; a window cannot | Manifest |
+| `vn-graph` is pure and headless | The dataflow model must be testable without a window, a file or a clock, and the canvas may depend on it | `xtask audit` (`PURE_CRATES`) and the manifest |
 | `vn-shell` is the only crate that depends on `eframe` | One window, one event loop, one place where the frame is owned | Manifest |
 | No crate ships `unsafe` | The suite's safety claim | `unsafe_code = "forbid"` in every crate plus a textual audit |
 
@@ -200,12 +201,34 @@ executable when it holds code and never reported writable.
 **Deliberately absent:** `run`, `exec`, `cp`, `system prune`, `volume rm`, `network rm`, and
 every bulk operation — those are the application's policy, not a primitive.
 
+### 2.3f `vn-graph` — the dataflow model and engine
+
+A node graph is a program written as a picture: a node is a function, a pin is a typed argument
+or result, and a link is a wire from an output to an input. The crate owns the model, the plan
+and the executor; an application owns what a node *means*.
+
+| Module | Contract |
+| --- | --- |
+| `ids` | `NodeId`, `LinkId` (checked `NonZeroU32`) and `PinId { node, kind, port }`. A pin cannot name a different node. |
+| `pin` | `PinKind`, `PinType` and `Pin`: the wire rule is exact types, `Any` on either end, and the lossless `Int` → `Float`/`Number` widening. A pin carries an unconnected-input default. |
+| `limits` | `Limits`: nodes, links, pins per side, label characters, kind characters and text characters. |
+| `model` | `Graph`, `Node`, `Link` and `Layout2d`: add/remove, connect/disconnect, one wire per input, fan-out from an output, cycles refused with their path, deterministic `BTreeMap` indexes, topology and payload revisions, parameters. |
+| `error` | `GraphError` and `LimitKind`: every refusal is data, with a sentence a canvas can show. |
+| `value` | `Value` (`Bang`, `Bool`, `Int`, `Float`, `Text`, `List`) and `Params`: the data on a wire, its runtime type, checked conversions and a sorted parameter map. |
+| `spec` | `NodeSpec`, `PinSpec`, `ParamSpec`, `DefaultValue` and `NodeRegistry`: node kinds as borrowed data, so a palette and a loader share one description. |
+| `eval` | `Plan`, `Evaluator`, `Env`, `ValueSink`, `Budget`, `Report` and `evaluate`: a deterministic topological order and a bounded pass that records a failed node and continues the independent branches. |
+
+The crate is pure: no egui, no file, no clock and no thread. It is in the purity audit beside
+`vn-pdf` and `vn-docker`; the versioned file format is the next layer, and the application owns
+the evaluator that gives its kinds meaning.
+
 ### 2.4 `vn-ui` — the kit
 
 | Module | Contract |
 | --- | --- |
 | `theme` | `Brand` (name, tagline, accent, mark, geometry), `Accent` presets, a 30-token `Palette` built from the brand, and `Theme` — palette, `TypeScale` (16 named roles), `Spacing`, `Radii` and `Geometry` in one `Copy` value. `install`/`apply`/`apply_theme` install it; `theme`/`palette`/`is_dark` read it; `refresh_window_theme` tells the native title bar. |
 | `widgets` | The vocabulary: cards, sections, KPIs, pills, badges, chips, buttons (four kinds, optional icons, icon buttons and toggles), fields, a search field, separators, empty states, the table and its cells. `Tone` is `vn_core::notice::Tone`. Takes `&str`, never a domain type. |
+| `chart` | `LineChart` over borrowed `Series` of `Point`s, `BarChart` with optional labels, and `Sparkline`; `ChartStyle` from the theme. Bounded points/bars, non-finite values skipped, no state and no I/O. |
 | `labels` | The chrome's words as a `Copy` value (`Labels::ENGLISH`), so a window in another language supplies its own. |
 | `icons` | 39 painter-drawn line icons on a 16-unit grid. No SVG, no glyph font. |
 | `fonts` | Inter (regular and semibold) and JetBrains Mono, embedded; egui's own families remain as fallback. |
@@ -259,6 +282,13 @@ one the four applications show; light is a choice and is persisted.
 
 `launch` assembles the viewport (title, app id, start/min size, icon) and installs the
 fonts, the brand and the palette before the first frame.
+
+`geometry` is the window as a value: `WindowGeometry` (position, size, maximised, fullscreen),
+`GeometryLimits`, the pure `resolved` clamp against a monitor rectangle, and `WindowState` —
+the controller that observes `ViewportInfo` and sends `ViewportCommand`s. `GeometryPrefs`
+persists it in `window-geometry.json`; `native_options_with_geometry` applies it at launch.
+egui reports the current monitor's size, not its origin, so a second monitor is left where
+the operating system put it.
 
 **Non-goals:** domain state, a router, a plugin system, a second viewport.
 
@@ -319,9 +349,9 @@ The promise is checkable rather than aspirational: `xtask audit` refuses `thread
 `cargo xtask audit` runs seven checks, and `cargo xtask ci` runs them after the tests:
 
 1. **unsafe** — no `unsafe ` in any crate or application source;
-2. **layers** — `vn-core`, `vn-ui` and `vn-pdf` name no filesystem, process, socket or
-   sleeping thread; `vn-shell` names no filesystem, process or socket (test modules are
-   excluded);
+2. **layers** — `vn-core`, `vn-ui`, `vn-pdf`, `vn-graph` and the other parser-shaped crates
+   name no filesystem, process, socket or sleeping thread; `vn-shell` names no filesystem,
+   process or socket (test modules are excluded);
 3. **network** — `cargo tree -p vn-core-demo` contains no HTTP/TLS crate;
 4. **independence** — no core crate's `cargo tree` contains the reference application;
 5. **text** — no mojibake in a source or document;

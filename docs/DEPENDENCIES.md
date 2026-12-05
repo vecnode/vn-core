@@ -4,14 +4,14 @@ The suite is four desktop applications that people run on their own machines; ev
 that enters the graph is compiled by them, shipped to them, and audited by somebody. The
 policy is therefore conservative and written down.
 
-## The numbers at 0.1.7
+## The numbers at 0.3.4
 
 | Measure | Value |
 | --- | --- |
 | Dependencies of `vn-core` | **0** |
 | Direct third-party dependencies in the workspace | **13** (`serde`, `serde_json`, `log`, `fs4`, `sha2`, `command-group`, `zip`, `miniz_oxide`, `object`, `ureq`, `egui`, `eframe`, `sysinfo`) |
-| Direct dependency declarations across the eleven crates and the application | 37 |
-| Packages in `Cargo.lock`, all platforms and dev-dependencies included | 450 |
+| Direct dependency declarations across the twelve crates and the application | 40 |
+| Packages in `Cargo.lock`, all platforms and dev-dependencies included | 451 |
 | Declared dependencies whose source never names them | **0** — `cargo xtask audit` fails otherwise |
 | Release binary (`vn-core-demo`, Windows x86_64) | 13.7 MB, measured at 0.1.0 |
 
@@ -32,7 +32,8 @@ either (446 → 447 is the crate's own entry).
 nothing else. `vn-binary` needs `object`, the maintained reader for PE, ELF and Mach-O, and that
 is the one dependency wave three bought: it arrives with default features off, so it reads
 headers and does not pull in the compressed-debug-section decoders the suite never opens
-(447 → 450 is `vn-signature`, `object` and `vn-binary`).
+(447 → 450 is `vn-signature`, `object` and `vn-binary`). `vn-graph` needs only `vn-core`, so it
+adds its own entry and no package (450 → 451).
 
 ## What was removed, and why
 

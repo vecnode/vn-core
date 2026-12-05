@@ -1,6 +1,8 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.1.7 released. `dev` is even with `main`; the next phase starts from it.
+**Status:** 0.3.4 is on `dev`; the 0.3.3 and 0.3.4 tags follow the merge. The 0.2 plan and the
+0.3.x line are executed, except C3's update spike; the next wave is the node editor and the
+Graph screen, planned in [`PLAN-NODES.md`](PLAN-NODES.md).
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,
@@ -27,9 +29,9 @@ four times, and where a security review has to be repeated four times.
 
 The repository therefore has two products:
 
-1. **The crates** — `vn-core`, `vn-platform`, `vn-net`, `vn-pdf`, `vn-ui`,
-   `vn-ui-test`, `vn-shell` — the shared foundation, versioned together and consumed by git
-   tag.
+1. **The crates** — `vn-core`, `vn-binary`, `vn-docker`, `vn-platform`, `vn-net`, `vn-pdf`,
+   `vn-signature`, `vn-ui`, `vn-ui-test`, `vn-shell`, `vn-sys` — the shared foundation,
+   versioned together and consumed by git tag.
 2. **The reference application** — `apps/vn-core-demo`, a small but complete
    desktop app that exercises every shared capability. It is what the CI release
    zip contains, and it is the template a new `vn-*` application starts from.
@@ -132,6 +134,7 @@ vn-core/
                              glob, the problem report
     vn-binary/               the shape of an executable, from its header
     vn-docker/               Docker as data: identifiers, argv, JSON parsers
+    vn-graph/                the headless dataflow graph: nodes, typed pins, links
     vn-platform/             OS side effects: paths, store, instance, runner,
                              opener, hash, walk, archive, log
     vn-net/                  HTTP, download/install, cache, GitHub releases, Ollama,
@@ -148,7 +151,7 @@ vn-core/
     fonts/                   Inter (x2), JetBrains Mono + OFL licences
   docs/
     PLAN.md                  this document
-    PORT-PLAN.md             how each downstream moves onto 0.1.7
+    PLAN-NODES.md            the current wave: graph, canvas and Graph screen
     MODULES.md               which downstream module lives here, and which is next
     ARCHITECTURE.md          the dependency law, module by module
     UI.md                    the design system in one page
@@ -167,6 +170,7 @@ vn-core        ← vn-platform ← vn-shell ← app
 
 vn-pdf  (bytes → pages; miniz_oxide is its only dependency — no vn-* crate)
 vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* crate)
+vn-graph  (a graph → a graph edit; vn-core is its only dependency — no egui)
 ```
 
 Written as rules, enforced by `xtask audit`:
@@ -184,6 +188,8 @@ Written as rules, enforced by `xtask audit`:
 * `vn-ui` depends on `egui` but **not** `eframe`. It draws; it does not own a
   window or an event loop, which is what makes it testable headlessly and
   reusable by any host.
+* `vn-graph` is pure and headless: `vn-core` is its only dependency. The canvas may
+  depend on it when `vn-ui::nodes` lands; the graph never depends on the UI.
 * `vn-shell` is the only crate that depends on `eframe`.
 * **The application is a consumer, never a dependency.** `cargo xtask audit`
   proves that no core crate's graph contains `vn-core-demo`.
@@ -555,24 +561,11 @@ of each phase so a regression is visible.
 
 ---
 
-## 8. The port
+## 8. The port — delivered
 
-Full detail, file by file, in [`PORT-PLAN.md`](PORT-PLAN.md). The order is by
-risk, not by size:
-
-1. **vn-launcher** — smallest (12.8k LOC), already the closest to the target
-   shape, and the only one on egui 0.36, so its port proves the upgrade path.
-2. **vn-personal** — the source of the UI kit and the job board; porting it
-   validates the generic shell against the application it was modelled on, and
-   its CLI proves the headless half.
-3. **vn-finance** — the cleanest layering and the strictest no-network promise;
-   it validates that `vn-core`/`vn-platform` alone suffice without `vn-net`.
-4. **vn-ranger** — the largest and the most native; its platform plumbing is the
-   most complete, so it ports last and contributes back what the others lack
-   (tray, autostart, elevation).
-
-Each port is a branch in its own repository, one pull request per crate
-boundary, with the application green at every commit. No big-bang rewrite.
+The four applications moved onto the 0.3.x line: launcher 0.1.3, personal 0.1.4, finance
+0.1.8 and ranger 0.1.9. The per-file record is in [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md)
+§12 and in git history; no separate port plan is kept.
 
 ---
 
@@ -582,7 +575,7 @@ A **phase** is a body of work with one theme; a **milestone** is a marker inside
 **release** is a tag. Every change reaches `main` through one squashed pull request, so a PR is
 the unit of review, a tag is the unit of consumption, and a phase is the unit of planning.
 
-### 9.1 The phases so far
+### 9.1 The phases
 
 | Phase | Theme | Milestones | Pull requests | Releases |
 | --- | --- | --- | --- | --- |
@@ -595,7 +588,10 @@ the unit of review, a tag is the unit of consumption, and a phase is the unit of
 | Real-time-safe core | the code a frame runs: text, search, colour, time, window, diff, csv | M9 | #18 | 0.1.5 |
 | Honest parser | the code that reads hostile bytes: report, ISO, glob, signature, binary | M10 | #19 | 0.1.6 |
 | Rule language | one meaning per word: compare, lines, hex, import hash | M11 | #20 | 0.1.7 |
-| Ports | the four applications move onto the core | M12 | — | after |
+| Ports | the four applications move onto the core | M12 | — | 0.3.0–0.3.2 |
+| Charts, geometry, graph model | the two kit modules and `vn-graph` N1 | — | — | 0.3.3 |
+| Node engine | values, kinds, plan, evaluation, the worksheet | M13 (N2) | — | 0.3.4 |
+| Node editor | the canvas and the Graph screen | M13 (N3–N6) | — | 0.3.5–0.3.7 |
 
 Two facts the table makes visible. **A phase does not map to a release one-to-one**: 0.1.3
 carried the end of Documents and all of Tools, and 0.1.4 carried the end of Documents, all of
@@ -606,7 +602,7 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 
 | # | Milestone | State |
 | --- | --- | --- |
-| M0 | Plan + governance | **delivered**: this document and `PORT-PLAN.md` on `dev`; `main` protected; `dev` created |
+| M0 | Plan + governance | **delivered**: this document on `dev`; `main` protected; `dev` created |
 | M1 | Workspace skeleton | **delivered**: the crates + demo + xtask compile; `cargo xtask ci` green |
 | M2 | Core + platform | **delivered**: time, bytes, load, jobs, notices; paths, store, instance, runner, open, hash, log; a unit test for each; audits pass |
 | M3 | UI kit + shell | **delivered**: theme/widgets/icons/fonts/modal; chrome, launch, prefs; the demo with four screens, jobs and a settings file; headless render tests |
@@ -614,37 +610,40 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M5 | Documents | **P1 in 0.1.2, P2–P3 in 0.1.3, P4 in 0.1.4**: `vn-pdf`, the bounded text reader and its fuzz proof |
 | M6 | Tools | **shipped in 0.1.3**: `vn-docker` — validated identifiers, one argv per operation, total parsers; the executor in `vn-platform::docker` |
 | M7 | Desktop | **autostart, detect, watch, elevation and battery in 0.1.4**; `tray` is ahead, and it needs a real desktop session to verify (`tray-icon` on Windows/macOS, `ksni` on Linux) |
-| M8 | The release line | **running**: `v0.1.0` … `v0.1.6`; one universal archive and `SHA256SUMS.txt` per tag |
+| M8 | The release line | **running**: `v0.1.0` … `v0.3.2` released, `0.3.3` and `0.3.4` on `dev`; one universal archive and `SHA256SUMS.txt` per tag |
 | M9 | The real-time-safe core | **delivered in 0.1.5**: `text`, `search`, `color`, `time`, `window`, `diff`, `csv` — the seven modules of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) wave two |
 | M10 | The honest parser | **delivered in 0.1.6**: `report`, `time::parse_iso`, `glob`, `vn-signature`, `vn-binary` — wave three, and the parser door it established |
 | M11 | The rule language | **delivered in 0.1.7**: `compare`, `lines`, `hex` and `vn-binary::import_hash` — one comparison for the two rule languages, one log reader, one name a digest makes |
-| M12 | Downstream ports | ahead: launcher → personal → finance → ranger, each on its own branch |
+| M12 | Downstream ports | **delivered**: launcher 0.1.3, personal 0.1.4, finance 0.1.8, ranger 0.1.9, each on an exact tag; the 0.3.x line closed the seams they found |
+| M13 | The node graph | **N1 in 0.3.3, N2 in 0.3.4**: the model, the engine and the worksheet; the canvas, the Graph screen and the file format are ahead — [`PLAN-NODES.md`](PLAN-NODES.md) |
 
 The first three milestones were the first pull request. M4 shipped in 0.1.1, M5 across
 0.1.2–0.1.4, M6 in 0.1.3, M7's five modules in 0.1.4, the seven wave-two vocabulary modules in
-0.1.5 and wave three in 0.1.6; `tray` and the downstream ports are the work ahead. A port is one
-repository at a time and is not blocked by the next tag.
+0.1.5, wave three in 0.1.6 and the ports in 0.3.0–0.3.2. `tray` remains the one deferred
+session problem; M13 is the next phase, not a port.
 
-### 9.3 The next phase
+### 9.3 The next phase: the node graph
 
-**Ports (M12).** [`PORT-PLAN.md`](PORT-PLAN.md) is the plan: launcher first (smallest, and on
-the old egui), then personal, finance, ranger. Each port is a branch in its own repository, one
-pull request per crate boundary, the application green at every commit. Two things will come
-back from it and both belong in this document: which modules an application actually consumed,
-and any API that had to be reshaped to be usable. A module that only works in the demonstration
-is not finished.
+**Ports (M12) are delivered.** The four applications take one exact tag, and the 0.3.x line
+closed the seams the ports exposed: one `Tone`, chrome labels, `Chrome::set_screen`, the four
+button kinds, a generated third-party notice, a release check and an accessible rail.
 
-**Candidates for the phase after that**, in the order I would argue them, none committed until a
-phase owns it:
+**The next phase (M13) is the node editor and the Graph screen.** [`PLAN-NODES.md`](PLAN-NODES.md)
+is the plan: the model (0.3.3), the engine and worksheet (0.3.4), the `vn-ui::nodes` canvas,
+the file format and a Graph screen (0.3.5–0.3.7). The reference application is not a downstream
+application, so the crate is admitted by a deliberate exception: the demo is the first
+consumer, and the next downstream port is the second proof and the API review. §4 of the plan
+records the exception and its cost; this is not a silent weakening of the two-consumer rule.
 
-1. **The tray** — the one open item from wave one. Still a session problem rather than a module,
-   and still needs a real desktop to verify.
-2. **A fuzz target for the parsers** — `vn-signature` and `vn-binary` have hostile-input tests;
-   the gate has a mutation harness for `vn-pdf` only. The parser door promises a fuzz target, and
-   that promise is the next thing to keep.
-3. **The `vn-ui` bridge** — wave two left `vn-ui` without a dependency on `vn-core`, so its
-   contrast helpers are still its own. The change is small; the reason to make it is that a
-   palette test should be testing the arithmetic the applications use.
+**Charts, window geometry and the graph model are 0.3.3; the node engine and its worksheet
+are 0.3.4 on `dev`.** The tags follow the merge. The next layer is the canvas editor and the
+file format. `vn_ui::chart` is the line, bar and sparkline the three applications were drawing by
+hand; `vn_shell::geometry` is the position, size and state the window remembers; `vn-graph`
+is the headless model its editor will edit. The remaining candidate, in the order I would
+argue it, none committed until a phase owns it:
+
+1. **The tray** — still the one open item from wave one. Still a session problem rather than
+   a module, and still needs a real desktop to verify.
 
 ---
 

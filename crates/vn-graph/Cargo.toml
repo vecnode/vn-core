@@ -1,0 +1,17 @@
+[package]
+name = "vn-graph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "The vn-* suite's headless dataflow graph: typed pins, links, kinds, plan and bounded evaluation"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+vn-core = { workspace = true }

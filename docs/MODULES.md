@@ -70,13 +70,31 @@ interface is clear and at least two applications need it; not yet built), **down
 | App chrome | four copies of `app.rs` | `Chrome`, `Screen`, `View`, `launch`, `Prefs` | `vn-shell` |
 | Background jobs UI | `vnp` worker/job board, `vnr` scan channels | `jobs::Jobs` | `vn-shell` |
 | Headless UI tests | four hand-rolled harnesses | `draw`, `step`, `Drawn` | `vn-ui-test` |
+| Charts | finance, ranger and personal draw by hand | `chart`: `LineChart`, `BarChart`, `Sparkline`, `ChartStyle`; borrowed data, bounded, theme colours | `vn-ui` |
+| Window geometry | the four applications remembered the screen but not the window | `geometry`: `WindowGeometry`, `GeometryLimits`, `resolved`, `WindowState`, `GeometryPrefs`, `native_options_with_geometry` | `vn-shell` |
+| Dataflow graph model and engine | the editor needs a headless graph; no downstream consumer yet | `vn-graph`: `NodeId`/`PinId`/`LinkId`, typed pins, one wire per input, fan-out, cycles refused with their path, `Limits`, deterministic `BTreeMap` indexes; `Value`, `Params`, `NodeSpec`/`NodeRegistry`, `Plan`, `Evaluator`, `Report`, `Budget` | `vn-graph` |
+
+## Admitted (the demo is the first consumer)
+
+The full design, the real-time-safety classes and the priority order for the earlier waves is
+in [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md). Wave one and wave two are closed, and
+the 0.3.x line closed the seams the four ports exposed and added the chart, the window
+geometry, the graph model and its engine.
+
+The node graph is the current wave and has its own plan in [`PLAN-NODES.md`](PLAN-NODES.md).
+The model and the engine have landed; the canvas and the file format have not. It is admitted
+by a deliberate exception to the two-consumer rule — the reference application is not a
+downstream application — because the model is generic, the demo is a real consumer, and the
+next port is the API review.
+[`PLAN-NODES.md`](PLAN-NODES.md) §4 records the cost.
+
+| Area | Why it is admitted now | Shape it should take |
+| --- | --- | --- |
+| **Node editor** | The kit has no canvas. The demo is the first surface, and a canvas is where a paint regression hides. | `vn-ui::nodes`: pan/zoom, culling, hit testing, selection, wire dragging, a palette, an inspector and an accessible outline; theme tokens only, no I/O. |
 
 ## Next (interface clear, two consumers)
 
-The full design, the real-time-safety classes and the priority order for the candidates
-below is in [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md). Wave one is closed — `vn-pdf`
-shipped P1–P4, `vn-docker` shipped as a validated client rather than a manager — and wave
-two has started with `vn_core::text`.
+The candidates below have their consumers today; none is committed until a phase owns it.
 
 | Area | Why it is not here yet | Shape it should take |
 | --- | --- | --- |

@@ -19,6 +19,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod chrome;
+pub mod geometry;
 pub mod jobs;
 pub mod launch;
 pub mod logs;

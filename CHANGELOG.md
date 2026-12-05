@@ -2,6 +2,92 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.4 — the node engine and the worksheet
+
+`vn-graph` learns what a node *does*: values, parameters, kinds, a plan and a bounded
+evaluation. The reference application gains a Graph page that exercises all of it. The title
+bar repair also retries across the first active frames, because a release build can reach the
+caption before Windows has finished creating it.
+
+### Added
+
+- **`vn_graph::Value`** — `Bang`, `Bool`, `Int`, `Float`, `Text` (an `Arc<str>`) and `List`
+  (an `Arc<[Value]>`), with the runtime type, checked conversions and a bounded display form.
+- **`vn_graph::Params`** — a node's parameters, sorted by key, with `Graph::set_param` cutting
+  text to `Limits::text_chars`.
+- **`NodeSpec` and `NodeRegistry`** — node kinds as borrowed data: pin labels and types,
+  unconnected-input defaults and parameter defaults, so an application can declare a palette
+  and create nodes with `Graph::add_spec`.
+- **`Plan`** — a deterministic topological order, built once per evaluation and refusing a
+  cycle with the nodes that are in it.
+- **`Evaluator`, `Env`, `ValueSink`, `Budget`, `Report` and `evaluate`** — the executor hands
+  each node its inputs, records a failure without stopping independent branches, and counts
+  every visited node against the budget. `Env` carries the application's clock as data; the
+  graph never reads one.
+- **The Graph page** in the reference application — add a kind, choose an output and an
+  input, connect, edit a selected node's label and parameters, remove a wire, evaluate and
+  read the report. It is the worksheet for the model; the canvas editor is the next layer.
+
+### Changed
+
+- `vn_ui::theme::refresh_window_theme` tells the native title bar on the first eight active
+  frames instead of once. A dark window therefore opens with a dark caption even when the
+  release build reaches the first frame before Windows has drawn it.
+
+### Upgrading
+
+None. The node engine and the Graph page are additive; the four downstream applications can
+pin `v0.3.4` without changing a line.
+
+## 0.3.3 — the chart, the window and the graph
+
+The kit grows the two primitives three applications were drawing by hand, and the core gains
+the headless graph its editor will edit. All three are additive: no existing item changed,
+`WindowPrefs` is untouched, and the four downstream struct literals still compile.
+
+### Added
+
+- **`vn_ui::chart`** — `LineChart` over one or more `Series` of `Point`s, `BarChart` with
+  optional category labels, and `Sparkline`, plus `ChartStyle` resolved from the theme.
+  A line chart may fill its area, fix its range or draw without axes. The response reports
+  the range and the number of points or bars actually drawn. Bounded at 4 096 points and 512
+  bars, non-finite points skipped, a flat series padded rather than divided by zero.
+- **`vn_shell::geometry`** — `WindowGeometry` (outer position, inner size, maximised and
+  fullscreen flags) with `from_brand`, `from_viewport`, `sanitised` and `resolved`.
+  `GeometryLimits` holds the minimum, the maximum and the grab margin; `resolved` clamps a
+  window to a monitor rectangle, centres a missing position, raises a size below the minimum,
+  and never panics on a non-finite value.
+- **`WindowState`** — the last geometry the viewport reported, `observe` to record it,
+  `apply` to send it back, and `center`, `maximize`, `fullscreen`, `restore`, `minimize` and
+  `focus` as the window-control vocabulary. A maximised or fullscreen window keeps its
+  restore size.
+- **`GeometryPrefs`** — `window-geometry.json` through `JsonFile`, so a corrupt file is a
+  sentence and the brand's default geometry rather than a window that does not open.
+- **`launch::native_options_with_geometry`** — the viewport builder with a saved position,
+  size and state. `native_options` is unchanged and still opens the brand's start size.
+- **`vn-graph`** — the headless dataflow model: `NodeId`, `PinId` and `LinkId`, `Graph`,
+  `Node`, `Pin`, `Link`, `PinType` and `Limits`. One wire per input and fan-out from an
+  output; exact types, `Any` wildcards and the lossless `Int` → `Float`/`Number` widening;
+  a wire that would close a cycle is refused with the path. The model is pure and
+  deterministic (`BTreeMap`, insertion order), and every budget or id exhaustion is a typed
+  error.
+- **The reference application** draws a line chart, a bar chart and a sparkline from one
+  deterministic series; saves and restores its window geometry; and offers Center, Maximize,
+  Restore and Fullscreen in Settings.
+
+### Changed
+
+- The `vn-ui` and `vn-shell` crate docs, [`docs/UI.md`](docs/UI.md) and
+  [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) name the chart and geometry vocabulary.
+- The dependency law gains `vn-core ← vn-graph`, and `xtask` holds `vn-graph` to the same
+  purity audit as the other parser-shaped crates.
+
+### Upgrading
+
+None. `vn_ui::chart` and `vn_shell::geometry` are new modules, `vn-graph` is a new crate, and
+`WindowPrefs` is unchanged. An application opts into the window geometry by loading
+`GeometryPrefs` and calling `native_options_with_geometry`.
+
 ## 0.3.2 — the proof release
 
 The core's claims are now checks. Nothing in the public API changed; this release is about
@@ -500,5 +586,5 @@ These are real defects found in the copies the extraction replaced:
 
 ### Upgrading
 
-This is the first release; there is nothing to upgrade from. `docs/PORT-PLAN.md` is the
-per-application migration procedure.
+This is the first release; there is nothing to upgrade from. The per-application migration
+record lives in git history and [`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) §12.
