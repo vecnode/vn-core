@@ -1,8 +1,8 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.3.2 released. The 0.2 plan and the 0.3.x line are executed, except C3's update
-spike; the next wave is the node graph and its editor, planned in
-[`PLAN-NODES.md`](PLAN-NODES.md).
+**Status:** 0.3.4 is on `dev`; the 0.3.3 and 0.3.4 tags follow the merge. The 0.2 plan and
+the 0.3.x line are executed, except C3's update spike; the next wave is the node graph and
+its editor, planned in [`PLAN-NODES.md`](PLAN-NODES.md).
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,
@@ -598,6 +598,7 @@ the unit of review, a tag is the unit of consumption, and a phase is the unit of
 | Honest parser | the code that reads hostile bytes: report, ISO, glob, signature, binary | M10 | #19 | 0.1.6 |
 | Rule language | one meaning per word: compare, lines, hex, import hash | M11 | #20 | 0.1.7 |
 | Ports | the four applications move onto the core | M12 | — | 0.3.0–0.3.2 |
+| Charts and geometry | the two kit modules the assessment named | — | — | 0.3.3–0.3.4 |
 | Node graph | the pure dataflow model, the canvas and the demo screen | M13 (N0–N6) | — | 0.4.0–0.4.2 |
 
 Two facts the table makes visible. **A phase does not map to a release one-to-one**: 0.1.3
@@ -617,7 +618,7 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M5 | Documents | **P1 in 0.1.2, P2–P3 in 0.1.3, P4 in 0.1.4**: `vn-pdf`, the bounded text reader and its fuzz proof |
 | M6 | Tools | **shipped in 0.1.3**: `vn-docker` — validated identifiers, one argv per operation, total parsers; the executor in `vn-platform::docker` |
 | M7 | Desktop | **autostart, detect, watch, elevation and battery in 0.1.4**; `tray` is ahead, and it needs a real desktop session to verify (`tray-icon` on Windows/macOS, `ksni` on Linux) |
-| M8 | The release line | **running**: `v0.1.0` … `v0.3.2`; one universal archive and `SHA256SUMS.txt` per tag |
+| M8 | The release line | **running**: `v0.1.0` … `v0.3.2` released, `0.3.3` and `0.3.4` on `dev`; one universal archive and `SHA256SUMS.txt` per tag |
 | M9 | The real-time-safe core | **delivered in 0.1.5**: `text`, `search`, `color`, `time`, `window`, `diff`, `csv` — the seven modules of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) wave two |
 | M10 | The honest parser | **delivered in 0.1.6**: `report`, `time::parse_iso`, `glob`, `vn-signature`, `vn-binary` — wave three, and the parser door it established |
 | M11 | The rule language | **delivered in 0.1.7**: `compare`, `lines`, `hex` and `vn-binary::import_hash` — one comparison for the two rule languages, one log reader, one name a digest makes |
