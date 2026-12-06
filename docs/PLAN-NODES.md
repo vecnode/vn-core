@@ -2,8 +2,9 @@
 
 **Status:** accepted, 2026-12-05. `vn_ui::chart`, `vn_shell::geometry` and `vn-graph` N1 are
 in 0.3.3; the node engine, its kinds and the Graph worksheet are in 0.3.4; the versioned file
-format, the canvas, the editor's gestures and the Canvas screen are in 0.3.5. The three tags
-follow the merges. What remains of N5 is save/load and `JsonFile::load_bounded`. The maintainer
+format, the canvas, the editor's gestures and the Canvas screen are in 0.3.5. The 0.3.3–0.3.5
+tags were placed on `dev` before the reset; from 0.3.6 the tag goes on `main`'s merge commit.
+What remains of N5 is save/load and `JsonFile::load_bounded`. The maintainer
 has admitted the module as a core crate ahead of a second downstream consumer; the exception and
 its cost are in §4. This is the working plan for the wave after 0.3.5; the contract is still
 [`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3 points here.
@@ -29,13 +30,14 @@ and a bounded evaluation. The milestones are N0–N6: N1 in 0.3.3, N2 in 0.3.4, 
 
 ### 1. The tree today
 
-Measured in this checkout on 2026-12-05:
+Measured in this checkout on 2026-12-06:
 
 | Fact | Evidence |
 | --- | --- |
-| `v0.3.5` is the version on `dev`; the 0.3.3, 0.3.4 and 0.3.5 tags follow the merges. | `git describe --tags`, `git log` |
+| `v0.3.5` is the released version; its tag points at the pre-squash `dev` tip, so `main` has the identical tree but `git describe` still reports `v0.3.2`. | `git describe --tags`, `git log`, `git diff` |
+| `dev` is even with `main` after the 0.3.5 reset. | `git rev-list --left-right --count origin/main...origin/dev` |
 | The gate is green. | `cargo xtask ci` → `ci: ok in 16.7s` (warm) |
-| 689 test results pass with `--workspace`, doctests included, in this checkout. | the gate's `test result:` lines, summed; the README badge is the Linux gate's own count, which includes a different platform-gated set |
+| 689 test results pass with `--workspace`, doctests included, in this checkout; the README badge carries the same count. | the gate's `test result:` lines, summed |
 | 12 crates and one reference application. | `crates/`, `apps/` |
 | The largest crates are the vocabulary and the machine: `vn-platform` (6 073 lines), `vn-core` (5 800), `vn-ui` (8 212 with the chart and the canvas), `vn-graph` (3 529). | `Get-ChildItem -Recurse -Filter *.rs` |
 | The pure crates are held to the layering audit; `vn-shell` is the only `eframe` dependency. | `cargo xtask audit` |

@@ -38,7 +38,9 @@ native builds.
 6. **Open the pull request into `main`**, wait for `Gate`, squash-merge, then align `dev`
    to `main`.
 7. **Tag the merge commit** — `git tag v<version> && git push origin v<version>`. The tag
-   is what publishes; never tag a branch tip that `main` does not point at.
+   is what publishes; never tag a branch tip that `main` does not point at. The release
+   workflow asks GitHub whether the tag is contained in `main` and refuses to create a
+   draft when it is not, so a tag placed on `dev` fails before anything is published.
 8. **Verify the release.** `gh release view v<version>` must list the archive and
    `SHA256SUMS.txt`, and `gh release download` plus a checksum check must match.
 9. **Ask the downstream repositories where they stand.**
