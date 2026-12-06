@@ -59,6 +59,12 @@ pub enum Command {
         /// Whether it is collapsed after.
         after: bool,
     },
+    /// Several edits that one gesture made, applied and reverted as a unit.
+    ///
+    /// A paste or a duplicate adds nodes and the wires between them; undoing it one node at
+    /// a time would leave half a copy behind. The batch is atomic: it is applied to a staging
+    /// copy and only replaces the graph when every step succeeded.
+    Batch(Vec<Command>),
 }
 
 impl Command {
@@ -87,6 +93,14 @@ impl Command {
                 None => graph.remove_param(*node, key).map(|_| ()),
             },
             Self::Collapsed { node, after, .. } => graph.set_collapsed(*node, *after),
+            Self::Batch(commands) => {
+                let mut staged = graph.clone();
+                for command in commands {
+                    command.apply(&mut staged)?;
+                }
+                *graph = staged;
+                Ok(())
+            }
         }
     }
 
@@ -127,6 +141,14 @@ impl Command {
                 None => graph.remove_param(*node, key).map(|_| ()),
             },
             Self::Collapsed { node, before, .. } => graph.set_collapsed(*node, *before),
+            Self::Batch(commands) => {
+                let mut staged = graph.clone();
+                for command in commands.iter().rev() {
+                    command.revert(&mut staged)?;
+                }
+                *graph = staged;
+                Ok(())
+            }
         }
     }
 
@@ -146,6 +168,7 @@ impl Command {
             Self::Labelled { .. } => "label",
             Self::Parameter { .. } => "parameter",
             Self::Collapsed { .. } => "collapse",
+            Self::Batch(_) => "batch",
         }
     }
 
@@ -161,6 +184,7 @@ impl Command {
             | Self::Parameter { node: id, .. }
             | Self::Collapsed { node: id, .. } => *id == node,
             Self::Connected(_) | Self::Disconnected(_) => false,
+            Self::Batch(commands) => commands.iter().any(|command| command.is_about(node)),
         }
     }
 
@@ -313,6 +337,12 @@ impl History {
         !self.undone.is_empty()
     }
 
+    /// Forget every command, as a document load or a reset does.
+    pub fn clear(&mut self) {
+        self.done.clear();
+        self.undone.clear();
+    }
+
     /// How many commands are waiting to be undone.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -323,12 +353,6 @@ impl History {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.done.is_empty()
-    }
-
-    /// Forget everything, as opening another document does.
-    pub fn clear(&mut self) {
-        self.done.clear();
-        self.undone.clear();
     }
 }
 

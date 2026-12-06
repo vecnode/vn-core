@@ -59,6 +59,22 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Check the tag is on main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          SHA=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha)
+          STATUS=$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${SHA}" --jq .status)
+          case "$STATUS" in
+            identical|behind) echo "release-check: ${TAG} is on main (${STATUS})" ;;
+            *)
+              echo "release-check: ${TAG} is not on main (${STATUS}); tag main's merge commit" >&2
+              exit 1
+              ;;
+          esac
+
       - name: Check the documentation
         env:
           RUSTDOCFLAGS: '-D warnings'

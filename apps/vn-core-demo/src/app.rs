@@ -4,9 +4,11 @@ use std::time::{Duration, Instant};
 
 use vn_core::job::{JobOutcome, Progress};
 use vn_core::notice::Notice;
+use vn_graph::{GraphFile, Limits};
 use vn_platform::instance::InstanceGuard;
 use vn_platform::log::LogHandle;
 use vn_platform::paths::Paths;
+use vn_platform::store::JsonFile;
 use vn_shell::chrome::{Chrome, FrameOutput, ShellEvent, View};
 use vn_shell::geometry::{GeometryLimits, GeometryPrefs, WindowState};
 use vn_shell::jobs::{JobEvent, Jobs};
@@ -37,6 +39,8 @@ pub struct DemoApp {
     notice: Option<Notice>,
     clicks: u64,
     graph: GraphSession,
+    /// The graph document, and the file it is saved to.
+    graph_file: JsonFile<GraphFile>,
     started: Instant,
     _guard: Option<InstanceGuard>,
 }
@@ -59,6 +63,7 @@ impl DemoApp {
             GeometryLimits::from_brand(&meta.brand.geometry),
         );
         let settings_read_only = paths.read_only;
+        let graph_file = JsonFile::new(paths.data_file("graph.json"));
         let mut app = Self {
             meta,
             chrome,
@@ -67,6 +72,7 @@ impl DemoApp {
             logs: Logs::new(log),
             clicks: 0,
             graph: GraphSession::new(),
+            graph_file,
             started: Instant::now(),
             prefs,
             geometry,
@@ -101,7 +107,124 @@ impl DemoApp {
             app.log_line("vn_core_demo", format!("log: {path}"));
         }
         app.log_line("vn_core_demo", format!("data: {}", app.paths.data_dir.display()));
+        app.load_graph();
         app
+    }
+
+    /// The largest graph document this application reads, in bytes.
+    const GRAPH_BYTES: u64 = 4 * 1024 * 1024;
+
+    /// Load the graph document, keeping the seed when there is none.
+    ///
+    /// A corrupt or oversized file is a sentence, not a refused window: the seed opens and
+    /// the notice says why the document was not used.
+    fn load_graph(&mut self) {
+        let loaded = self.graph_file.load_bounded(Self::GRAPH_BYTES);
+        if let Some(why) = loaded.warning() {
+            log::warn!(target: "vn_core_demo::graph", "graph not loaded: {why}");
+            if self.notice.is_none() {
+                self.notice = Some(Notice::warn(format!("The graph could not be loaded: {why}")));
+            }
+            return;
+        }
+        if !loaded.is_loaded() {
+            return;
+        }
+        match loaded.value.into_graph(&Limits::default()) {
+            Ok(graph) => {
+                let nodes = graph.node_count();
+                let links = graph.link_count();
+                self.graph.replace(graph);
+                self.graph.mark_saved();
+                log::info!(
+                    target: "vn_core_demo::graph",
+                    "loaded {nodes} nodes and {links} links"
+                );
+            }
+            Err(error) => {
+                log::warn!(target: "vn_core_demo::graph", "graph document refused: {error}");
+                if self.notice.is_none() {
+                    self.notice = Some(Notice::warn(format!("The graph could not be loaded: {error}")));
+                }
+            }
+        }
+    }
+
+    /// Write the graph document.
+    fn save_graph(&mut self) {
+        let document = self.graph.graph.to_file();
+        match self.graph_file.save(&document) {
+            Ok(()) => {
+                self.graph.mark_saved();
+                log::info!(
+                    target: "vn_core_demo::graph",
+                    "saved {} nodes and {} links",
+                    self.graph.graph.node_count(),
+                    self.graph.graph.link_count()
+                );
+            }
+            Err(error) if error.is_read_only() => {
+                log::warn!(target: "vn_core_demo::graph", "graph not saved: {error}");
+                self.notice = Some(Notice::warn(
+                    "The graph can't be saved: the data folder is not writable.",
+                ));
+            }
+            Err(error) => {
+                log::error!(target: "vn_core_demo::graph", "graph not saved: {error}");
+                self.notice = Some(Notice::error(format!("The graph was not saved: {error}")));
+            }
+        }
+    }
+
+    /// The shortcuts the whole window owns: save, undo and redo.
+    ///
+    /// Undo is the canvas' history, but the shortcut belongs to the window so it works on
+    /// either editing page. A focused text field keeps its own Ctrl+Z.
+    fn shortcuts(&mut self, ui: &egui::Ui) {
+        if ui
+            .ctx()
+            .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S))
+        {
+            self.save_graph();
+        }
+        let focused = ui.ctx().memory(|memory| memory.focused());
+        let canvas_focused = focused.is_some() && focused == self.graph.canvas.focus_id();
+        if ui.ctx().egui_wants_keyboard_input() && !canvas_focused {
+            return;
+        }
+        let shift = egui::Modifiers {
+            command: true,
+            shift: true,
+            ..Default::default()
+        };
+        let redo = ui.ctx().input_mut(|input| {
+            input.consume_key(shift, egui::Key::Z)
+                || input.consume_key(egui::Modifiers::COMMAND, egui::Key::Y)
+        });
+        let undo = !redo
+            && ui
+                .ctx()
+                .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z));
+        if undo {
+            match self.graph.canvas.undo(&mut self.graph.graph) {
+                Ok(true) => {
+                    self.graph.report = None;
+                    log::info!(target: "vn_core_demo::graph", "undo");
+                }
+                Ok(false) => {}
+                Err(error) => self.notice = Some(Notice::warn(error.to_string())),
+            }
+        }
+        if redo {
+            match self.graph.canvas.redo(&mut self.graph.graph) {
+                Ok(true) => {
+                    self.graph.report = None;
+                    log::info!(target: "vn_core_demo::graph", "redo");
+                }
+                Ok(false) => {}
+                Err(error) => self.notice = Some(Notice::warn(error.to_string())),
+            }
+        }
     }
 
     /// Write one record under a module target, so the Log page has more than one module
@@ -224,6 +347,7 @@ impl DemoApp {
             Action::ShowNotice => {
                 self.notice = Some(Notice::info("A notice is one sentence, one tone, one place."));
             }
+            Action::SaveGraph => self.save_graph(),
         }
     }
 
@@ -231,6 +355,7 @@ impl DemoApp {
         for event in self.jobs.pump() {
             self.record(event);
         }
+        self.shortcuts(ui);
 
         if let Some(guard) = &self._guard
             && guard.take_wake()

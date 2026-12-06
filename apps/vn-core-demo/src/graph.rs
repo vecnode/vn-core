@@ -10,7 +10,7 @@ use vn_graph::{
     Budget, DefaultValue, Env, EvalError, Evaluator, Graph, Layout2d, Node, NodeId, NodeRegistry, NodeSpec,
     ParamSpec, PinId, PinSpec, PinType, Plan, Report, Value, ValueSink, evaluate,
 };
-use vn_ui::nodes::CanvasState;
+use vn_ui::nodes::{CanvasState, Command};
 
 const NO_PINS: &[PinSpec] = &[];
 const NO_PARAMS: &[ParamSpec] = &[];
@@ -137,6 +137,8 @@ pub struct GraphSession {
     pub framed: bool,
     /// Which panel the narrow layout shows.
     pub panel: CanvasPanel,
+    /// The revisions of the last save or load, so a page can say "unsaved".
+    saved_revisions: Option<(u64, u64)>,
 }
 
 impl GraphSession {
@@ -156,11 +158,41 @@ impl GraphSession {
             last_eval: None,
             framed: false,
             panel: CanvasPanel::default(),
+            saved_revisions: None,
         };
+        // The window owns Ctrl+Z so it works on either editing page; the canvas keeps its
+        // toolbar and its history.
+        session.canvas.set_external_undo(true);
         if session.seed().is_none() {
             session.notice = Some("the seed graph could not be built".to_owned());
         }
         session
+    }
+
+    /// Record that the current graph is the one on disk.
+    pub fn mark_saved(&mut self) {
+        self.saved_revisions = Some(self.revisions());
+    }
+
+    /// Whether the graph has changed since the last save or load.
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        self.saved_revisions != Some(self.revisions())
+    }
+
+    /// Adopt a graph read from disk, dropping the view state that named the old nodes.
+    pub fn replace(&mut self, graph: Graph) {
+        self.graph = graph;
+        self.selected = None;
+        self.from = None;
+        self.to = None;
+        self.report = None;
+        self.notice = None;
+        self.last_eval = None;
+        self.framed = false;
+        self.canvas.clear_selection();
+        self.canvas.history.clear();
+        self.saved_revisions = None;
     }
 
     /// The graph a person meets first: two producers into a sum, a comparison that turns
@@ -263,6 +295,9 @@ impl GraphSession {
                 self.canvas.select_only(id);
                 self.report = None;
                 self.notice = None;
+                if let Some(node) = self.graph.node(id) {
+                    self.canvas.record(Command::Added(node.clone()));
+                }
                 log::info!(target: "vn_core_demo::graph", "added {} as node {}", spec.kind, id.get());
             }
             Err(error) => self.notice = Some(error.to_string()),
@@ -279,6 +314,7 @@ impl GraphSession {
                 self.selected = None;
                 self.report = None;
                 self.notice = None;
+                self.canvas.record(Command::Removed(removed.clone()));
                 log::info!(
                     target: "vn_core_demo::graph",
                     "removed node {} and {} links",
@@ -299,6 +335,7 @@ impl GraphSession {
         self.report = None;
         self.notice = None;
         self.canvas = CanvasState::new();
+        self.canvas.set_external_undo(true);
         self.last_eval = None;
         self.framed = false;
         if self.seed().is_none() {
@@ -315,12 +352,15 @@ impl GraphSession {
             return;
         };
         match self.graph.connect(from, to) {
-            Ok(link) => {
+            Ok(link_id) => {
                 self.from = None;
                 self.to = None;
                 self.report = None;
                 self.notice = None;
-                log::info!(target: "vn_core_demo::graph", "connected link {}", link.get());
+                if let Some(link) = self.graph.link(link_id) {
+                    self.canvas.record(Command::Connected(*link));
+                }
+                log::info!(target: "vn_core_demo::graph", "connected link {}", link_id.get());
             }
             Err(error) => self.notice = Some(error.to_string()),
         }
@@ -328,11 +368,15 @@ impl GraphSession {
 
     /// Remove one wire.
     pub fn disconnect(&mut self, link: vn_graph::LinkId) {
+        let existing = self.graph.link(link).copied();
         if let Err(error) = self.graph.disconnect_link(link) {
             self.notice = Some(error.to_string());
         } else {
             self.report = None;
             self.notice = None;
+            if let Some(existing) = existing {
+                self.canvas.record(Command::Disconnected(existing));
+            }
             log::info!(target: "vn_core_demo::graph", "disconnected link {}", link.get());
         }
     }
@@ -378,18 +422,37 @@ impl GraphSession {
 
     /// Rename a node.
     pub fn set_label(&mut self, id: NodeId, label: &str) {
+        let before = self.graph.node(id).map(|node| node.label().to_owned());
         if let Err(error) = self.graph.set_label(id, label) {
             self.notice = Some(error.to_string());
         } else {
+            if let Some(before) = before
+                && before != label
+            {
+                self.canvas.record(Command::Labelled {
+                    node: id,
+                    before,
+                    after: label.to_owned(),
+                });
+            }
             log::debug!(target: "vn_core_demo::graph", "node {} renamed", id.get());
         }
     }
 
     /// Set a parameter.
     pub fn set_param(&mut self, id: NodeId, key: &str, value: Value) {
-        if let Err(error) = self.graph.set_param(id, key, value) {
+        let before = self.graph.node(id).and_then(|node| node.param(key).cloned());
+        if let Err(error) = self.graph.set_param(id, key, value.clone()) {
             self.notice = Some(error.to_string());
         } else {
+            if before.as_ref() != Some(&value) {
+                self.canvas.record(Command::Parameter {
+                    node: id,
+                    key: key.to_owned(),
+                    before,
+                    after: Some(value),
+                });
+            }
             // Debug, not info: a drag reports a new value on every frame it moves.
             log::debug!(target: "vn_core_demo::graph", "node {} parameter {key} set", id.get());
             self.report = None;

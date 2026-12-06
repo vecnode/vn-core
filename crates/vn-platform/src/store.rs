@@ -235,6 +235,32 @@ where
         }
     }
 
+    /// Read the file only if it is no larger than `max_bytes`.
+    ///
+    /// A document may be edited by hand, so its size is checked before it is read: a
+    /// hundred-megabyte JSON file is refused with a sentence rather than parsed into memory.
+    /// The outcome otherwise matches [`JsonFile::load`].
+    #[must_use]
+    pub fn load_bounded(&self, max_bytes: u64) -> Load<T> {
+        match std::fs::metadata(&self.path) {
+            Ok(metadata) if metadata.len() > max_bytes => Load::invalid(
+                format!(
+                    "{} is {} bytes, above the {} byte limit",
+                    self.path.display(),
+                    metadata.len(),
+                    max_bytes
+                ),
+                T::default(),
+            ),
+            Ok(_) => self.load(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Load::missing(T::default()),
+            Err(error) => Load::invalid(
+                format!("{} could not be read: {error}", self.path.display()),
+                T::default(),
+            ),
+        }
+    }
+
     /// Write the value atomically.
     ///
     /// # Errors
@@ -256,6 +282,35 @@ mod tests {
     struct Prefs {
         dark: bool,
         page: String,
+    }
+
+    #[test]
+    fn a_file_above_the_limit_is_refused_before_it_is_parsed() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let path = directory.path().join("prefs.json");
+        std::fs::write(&path, br#"{"dark":true,"page":"a-long-page-name"}"#).expect("write");
+        let file = JsonFile::<Prefs>::new(&path);
+        let load = file.load_bounded(8);
+        assert!(load.is_invalid());
+        assert_eq!(load.value, Prefs::default());
+        assert!(
+            load.warning().is_some_and(|why| why.contains("byte limit")),
+            "{:?}",
+            load.warning()
+        );
+    }
+
+    #[test]
+    fn a_file_within_the_limit_is_read() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let file = JsonFile::<Prefs>::new(directory.path().join("prefs.json"));
+        let prefs = Prefs {
+            dark: true,
+            page: "ledger".to_owned(),
+        };
+        file.save(&prefs).expect("save");
+        assert!(file.load_bounded(4_096).is_loaded());
+        assert_eq!(file.load_bounded(4_096).value, prefs);
     }
 
     #[test]

@@ -9,7 +9,7 @@
 //! the screen. A collapsed node is its header, with every wire ending at the header's edge.
 
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
-use vn_graph::{Graph, Node, PinId, PinKind};
+use vn_graph::{Graph, Node, NodeId, PinId, PinKind};
 
 use super::style::Metrics;
 use super::transform::Transform;
@@ -20,6 +20,12 @@ pub const WIRE_SAMPLES: usize = 16;
 
 /// How close the pointer must be to a wire, in screen pixels, to select it.
 pub const WIRE_GRAB: f32 = 5.0;
+
+/// How close a released wire must be to an input, in screen pixels, to attach to it.
+///
+/// Deliberately small: releasing in the middle of a node's body must not guess an input
+/// halfway across it. A person who means it drops within a thumb's width of the pin.
+pub const DROP_RADIUS: f32 = 28.0;
 
 /// The size of a node's box in graph space.
 #[must_use]
@@ -47,10 +53,17 @@ pub fn node_size(node: &Node, metrics: &Metrics) -> Vec2 {
         .max()
         .unwrap_or(0);
     let label_chars = node.label().chars().count();
-    let width = (label_chars as f32 * metrics.char_width * 1.25 + metrics.padding * 2.0)
-        .max(pin_chars as f32 * metrics.char_width * 1.9 + metrics.padding * 3.0)
-        .max(metrics.min_width)
-        .min(metrics.max_width);
+    let label_width = label_chars as f32 * metrics.char_width * 1.25 + metrics.padding * 2.0;
+    // A collapsed node is its header, so its width is the header's: counting the pin labels
+    // would leave a wide empty box around one short word.
+    let width = if collapsed {
+        label_width
+    } else {
+        let pin_width = pin_chars as f32 * metrics.char_width * 1.9 + metrics.padding * 3.0;
+        label_width.max(pin_width)
+    }
+    .max(metrics.min_width)
+    .min(metrics.max_width);
     vec2(width, height)
 }
 
@@ -88,6 +101,35 @@ pub fn pin_pos(node: &Node, pin: PinId, metrics: &Metrics) -> Option<Pos2> {
         PinKind::Output => rect.right(),
     };
     Some(pos2(x, y))
+}
+
+/// The inputs of `node` within [`DROP_RADIUS`] of `screen`, nearest first.
+///
+/// A wire released inside a node's body attaches to the closest input the pointer is
+/// plausibly over; the caller tries them in order and stops at the first that connects.
+/// A release far from every pin is a release in the body, not a guess.
+#[must_use]
+pub fn nearby_inputs(
+    graph: &Graph,
+    transform: Transform,
+    metrics: &Metrics,
+    screen: Pos2,
+    node: NodeId,
+) -> Vec<PinId> {
+    let Some(node) = graph.node(node) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(f32, PinId)> = node
+        .inputs()
+        .iter()
+        .filter_map(|pin| {
+            let at = pin_pos(node, pin.id, metrics)?;
+            let distance = transform.to_screen(at).distance(screen);
+            (distance <= DROP_RADIUS).then_some((distance, pin.id))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|(_, id)| id).collect()
 }
 
 /// The graph-space rectangle of every node, which "frame all" fits into the viewport.
@@ -179,7 +221,9 @@ impl Hit {
 /// wire that passes over a node cannot steal a click meant for the node.
 #[must_use]
 pub fn hit_test(graph: &Graph, transform: Transform, metrics: &Metrics, screen: Pos2) -> Hit {
-    let radius = metrics.pin_radius * transform.scale() + 3.0;
+    // A pin is a small target on a node's edge; the grab radius is deliberately larger than
+    // the dot so a wire can be started and dropped without pixel hunting.
+    let radius = (metrics.pin_radius * transform.scale()).max(3.0) + 6.0;
     for node in graph.nodes().iter().rev() {
         let rect = transform.rect_to_screen(node_rect(node, metrics));
         if !rect.expand(radius + metrics.pin_pitch).contains(screen) {
@@ -225,7 +269,7 @@ pub fn hit_test(graph: &Graph, transform: Transform, metrics: &Metrics, screen: 
 mod tests {
     use super::*;
     use vn_graph::{Layout2d, PinType};
-    use vn_graph::{NodeId, PinKind};
+    use vn_graph::{NodeId, NodeSpec, ParamSpec, PinKind, PinSpec};
 
     fn metrics() -> Metrics {
         Metrics::SUITE
@@ -322,6 +366,46 @@ mod tests {
         assert!((rect.height() - metrics().header).abs() < 0.001);
         let pin = pin_pos(node, node.inputs()[1].id, &metrics()).expect("pin");
         assert!((pin.y - (rect.top() + metrics().header * 0.5)).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_collapsed_node_is_only_as_wide_as_its_header() {
+        const NONE: &[PinSpec] = &[];
+        const PINS: &[PinSpec] = &[PinSpec::new("a-very-long-pin-name", PinType::Float)];
+        const NO_PARAMS: &[ParamSpec] = &[];
+        let spec = NodeSpec::new("test.wide", "K", "Test", NONE, PINS, NO_PARAMS);
+        let mut graph = Graph::new();
+        let id = graph.add_spec(&spec, Layout2d::default()).expect("node");
+        let expanded = node_size(node(&graph, id), &metrics()).x;
+        graph.set_collapsed(id, true).expect("collapse");
+        let collapsed = node_size(node(&graph, id), &metrics()).x;
+        assert!(
+            collapsed < expanded,
+            "a header is narrower than the body: {collapsed} vs {expanded}"
+        );
+    }
+
+    #[test]
+    fn the_inputs_near_a_release_point_come_nearest_first() {
+        let graph = small_graph();
+        let add = NodeId::new(1).expect("id");
+        let node = node(&graph, add);
+        let first = pin_pos(node, node.inputs()[0].id, &metrics()).expect("first");
+        let second = pin_pos(node, node.inputs()[1].id, &metrics()).expect("second");
+        let found = nearby_inputs(
+            &graph,
+            Transform::identity(),
+            &metrics(),
+            second + vec2(2.0, 0.0),
+            add,
+        );
+        assert_eq!(found.first(), Some(&node.inputs()[1].id));
+        assert!(found.contains(&node.inputs()[0].id), "both are in reach");
+        let far = pos2(first.x - 200.0, first.y);
+        assert!(
+            nearby_inputs(&graph, Transform::identity(), &metrics(), far, add).is_empty(),
+            "a release in the body is not a guess"
+        );
     }
 
     #[test]

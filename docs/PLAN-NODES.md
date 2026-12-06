@@ -2,8 +2,11 @@
 
 **Status:** accepted, 2026-12-05. `vn_ui::chart`, `vn_shell::geometry` and `vn-graph` N1 are
 in 0.3.3; the node engine, its kinds and the Graph worksheet are in 0.3.4; the versioned file
-format, the canvas, the editor's gestures and the Canvas screen are in 0.3.5. The three tags
-follow the merges. What remains of N5 is save/load and `JsonFile::load_bounded`. The maintainer
+format, the canvas, the editor's gestures and the Canvas screen are in 0.3.5. The 0.3.3–0.3.5
+tags were placed on `dev` before the reset; **0.3.6 is the first tag on `main`'s merge commit**.
+N5 is delivered in 0.3.6: the bounded document load, save/load in the demo, copy, paste and
+duplicate, and a window-wide undo. Development on the core is paused; N6 is deferred and the
+next step is downstream adoption. The maintainer
 has admitted the module as a core crate ahead of a second downstream consumer; the exception and
 its cost are in §4. This is the working plan for the wave after 0.3.5; the contract is still
 [`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3 points here.
@@ -29,13 +32,14 @@ and a bounded evaluation. The milestones are N0–N6: N1 in 0.3.3, N2 in 0.3.4, 
 
 ### 1. The tree today
 
-Measured in this checkout on 2026-12-05:
+Measured in this checkout on 2026-12-06:
 
 | Fact | Evidence |
 | --- | --- |
-| `v0.3.5` is the version on `dev`; the 0.3.3, 0.3.4 and 0.3.5 tags follow the merges. | `git describe --tags`, `git log` |
+| `v0.3.5` is the released version; its tag points at the pre-squash `dev` tip, so `main` has the identical tree but `git describe` still reports `v0.3.2`. | `git describe --tags`, `git log`, `git diff` |
+| `dev` is even with `main` after the 0.3.5 reset. | `git rev-list --left-right --count origin/main...origin/dev` |
 | The gate is green. | `cargo xtask ci` → `ci: ok in 16.7s` (warm) |
-| 689 test results pass with `--workspace`, doctests included, in this checkout. | the gate's `test result:` lines, summed; the README badge is the Linux gate's own count, which includes a different platform-gated set |
+| 689 test results pass with `--workspace`, doctests included, in this checkout; the README badge carries the same count. | the gate's `test result:` lines, summed |
 | 12 crates and one reference application. | `crates/`, `apps/` |
 | The largest crates are the vocabulary and the machine: `vn-platform` (6 073 lines), `vn-core` (5 800), `vn-ui` (8 212 with the chart and the canvas), `vn-graph` (3 529). | `Get-ChildItem -Recurse -Filter *.rs` |
 | The pure crates are held to the layering audit; `vn-shell` is the only `eframe` dependency. | `cargo xtask audit` |
@@ -666,6 +670,31 @@ navigates with `Tab` and `Enter` through egui's own focus rather than a custom `
 and the inspector shows each **output's** last value because the report holds outputs, not a
 node's resolved inputs.
 
+#### 11.9 The N5 close-out: the document, the clipboard, the window's undo
+
+The work after 0.3.5 closes N5's editing half:
+
+- **The bounded load.** `JsonFile::load_bounded(max)` checks the file's metadata before parsing,
+  so a hand-edited graph cannot turn into an unbounded read. The demo caps `graph.json` at 4 MiB.
+- **Save and load in the demo.** The session owns `JsonFile<GraphFile>` at
+  `paths.data_file("graph.json")`; load at startup, save with Ctrl+S and a button on either
+  editing page. A corrupt or oversized document leaves the seed in place and shows the sentence.
+- **Copy, paste and duplicate.** Ctrl+C copies the selected nodes and the wires wholly inside
+  the selection, Ctrl+V pastes with an offset, Ctrl+D duplicates without touching the clipboard.
+  The copy is a value (kind, label, layout, parameters, collapse state), not ids, so it survives
+  an undo. A paste or duplicate is one `Command::Batch`, and one undo removes the whole copy.
+- **The window's undo.** A focused text field keeps its own Ctrl+Z; everywhere else the window
+  handles Ctrl+Z / Ctrl+Shift+Z against the same graph history, so an edit made on the Graph
+  worksheet is undone while the Canvas is elsewhere. The canvas' toolbar and API are unchanged;
+  `CanvasState::set_external_undo(true)` tells the canvas the window owns the shortcut.
+- **Remaining, deliberately.** Theme, settings and page changes are not undoable; the history is
+  session state and is not saved. Save is explicit: there is no autosave and no "recent files".
+  The context menu, palette drag and double-click focus above are still absent, as are a
+  type-mismatch preview while dragging, keyboard nudging, zoom controls, fit-selection, a
+  minimap, auto-layout, link labels, and replacing an occupied input by dropping on it (the
+  existing wire must be lifted first). Pins and wires remain pointer-only on the canvas; the
+  Graph worksheet's choose-by-name controls and the outline are the keyboard path.
+
 ### 12. Persistence
 
 The demo owns a `JsonFile<GraphFile>` at `paths.data_file("graph.json")`:
@@ -675,9 +704,9 @@ The demo owns a `JsonFile<GraphFile>` at `paths.data_file("graph.json")`:
   allowed to prevent the window from opening.
 - **Save** is explicit (`Ctrl+S` and a button): `Graph::to_file()` then `JsonFile::save`.
   A graph is a document; a hidden write on every drag is not what a person expects.
-- **Size.** N5 adds `JsonFile::load_bounded(max)` to `vn-platform`: a `metadata` check
-  before `read_to_string`, with the same `Load` outcomes, because a graph is a document and
-  the existing `load` is unbounded. The demo caps the file at 4 MiB; `Limits` caps the parsed
+- **Size.** `JsonFile::load_bounded(max)` in `vn-platform` checks the file's metadata before
+  `read_to_string`, with the same `Load` outcomes, because a graph is a document and the
+  existing `load` is unbounded. The demo caps the file at 4 MiB; `Limits` caps the parsed
   graph. A 4 MiB file can still hold a large string, but `label_chars`/`text_chars` are
   checked at `into_graph`, and the parse itself allocates no more than the file.
 - **Schema.** `schema: 1`. A future schema is a migration function plus a test with a
@@ -771,8 +800,8 @@ the status line's timing. Save/load and the "run as a job" demonstration are the
 | N2 | **The engine** | values, params, kinds, `Plan`, `Evaluator`, `Report`, budget, the worksheet | delivered in 0.3.4 | 0.3.4 |
 | N3 | **The canvas, read-only** | the versioned file DTO; `vn-ui::nodes`: transform, layout, hit test, paint, culling, theme, the headless paint test | delivered in 0.3.5 | 0.3.5 |
 | N4 | **The editor** | selection, drag, wires, palette, inspector, outline, undo/redo | delivered in 0.3.5 | 0.3.5 |
-| N5 | **The demo** | the Canvas screen, the seed, the nine kinds, Live evaluation — delivered in 0.3.5; save/load with the bounded load and the job demonstration remain | 3–4 days | 0.3.5 / 0.3.6 |
-| N6 | **The proof** | the 1 000-node bench, the dirty pass, accessibility, docs, the screenshot, the gate | 3–4 days | 0.3.7 |
+| N5 | **The demo** | the Canvas screen, the seed, the nine kinds, Live evaluation, save/load through `JsonFile::load_bounded`, copy/paste/duplicate, and the window-wide undo | delivered in 0.3.6 | 0.3.6 |
+| N6 | **The proof** | the 1 000-node bench, the dirty pass, accessibility, docs, the gate | deferred (core paused) | — |
 
 The dependencies are N0 → N1 → N2 → N3 → N4 → N5 → N6, except that N5's page shell can start
 beside N3 and N4's undo can follow the rest of the editing. N0 is done: the crate goes into
