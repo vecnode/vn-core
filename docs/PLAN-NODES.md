@@ -4,7 +4,8 @@
 in 0.3.3; the node engine, its kinds and the Graph worksheet are in 0.3.4; the versioned file
 format, the canvas, the editor's gestures and the Canvas screen are in 0.3.5. The 0.3.3–0.3.5
 tags were placed on `dev` before the reset; from 0.3.6 the tag goes on `main`'s merge commit.
-What remains of N5 is save/load and `JsonFile::load_bounded`. The maintainer
+N5 is delivered after 0.3.5: the bounded document load, save/load in the demo, copy, paste and
+duplicate, and a window-wide undo. N6 is the next wave. The maintainer
 has admitted the module as a core crate ahead of a second downstream consumer; the exception and
 its cost are in §4. This is the working plan for the wave after 0.3.5; the contract is still
 [`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3 points here.
@@ -668,6 +669,31 @@ navigates with `Tab` and `Enter` through egui's own focus rather than a custom `
 and the inspector shows each **output's** last value because the report holds outputs, not a
 node's resolved inputs.
 
+#### 11.9 The N5 close-out: the document, the clipboard, the window's undo
+
+The work after 0.3.5 closes N5's editing half:
+
+- **The bounded load.** `JsonFile::load_bounded(max)` checks the file's metadata before parsing,
+  so a hand-edited graph cannot turn into an unbounded read. The demo caps `graph.json` at 4 MiB.
+- **Save and load in the demo.** The session owns `JsonFile<GraphFile>` at
+  `paths.data_file("graph.json")`; load at startup, save with Ctrl+S and a button on either
+  editing page. A corrupt or oversized document leaves the seed in place and shows the sentence.
+- **Copy, paste and duplicate.** Ctrl+C copies the selected nodes and the wires wholly inside
+  the selection, Ctrl+V pastes with an offset, Ctrl+D duplicates without touching the clipboard.
+  The copy is a value (kind, label, layout, parameters, collapse state), not ids, so it survives
+  an undo. A paste or duplicate is one `Command::Batch`, and one undo removes the whole copy.
+- **The window's undo.** A focused text field keeps its own Ctrl+Z; everywhere else the window
+  handles Ctrl+Z / Ctrl+Shift+Z against the same graph history, so an edit made on the Graph
+  worksheet is undone while the Canvas is elsewhere. The canvas' toolbar and API are unchanged;
+  `CanvasState::set_external_undo(true)` tells the canvas the window owns the shortcut.
+- **Remaining, deliberately.** Theme, settings and page changes are not undoable; the history is
+  session state and is not saved. Save is explicit: there is no autosave and no "recent files".
+  The context menu, palette drag and double-click focus above are still absent, as are a
+  type-mismatch preview while dragging, keyboard nudging, zoom controls, fit-selection, a
+  minimap, auto-layout, link labels, and replacing an occupied input by dropping on it (the
+  existing wire must be lifted first). Pins and wires remain pointer-only on the canvas; the
+  Graph worksheet's choose-by-name controls and the outline are the keyboard path.
+
 ### 12. Persistence
 
 The demo owns a `JsonFile<GraphFile>` at `paths.data_file("graph.json")`:
@@ -677,9 +703,9 @@ The demo owns a `JsonFile<GraphFile>` at `paths.data_file("graph.json")`:
   allowed to prevent the window from opening.
 - **Save** is explicit (`Ctrl+S` and a button): `Graph::to_file()` then `JsonFile::save`.
   A graph is a document; a hidden write on every drag is not what a person expects.
-- **Size.** N5 adds `JsonFile::load_bounded(max)` to `vn-platform`: a `metadata` check
-  before `read_to_string`, with the same `Load` outcomes, because a graph is a document and
-  the existing `load` is unbounded. The demo caps the file at 4 MiB; `Limits` caps the parsed
+- **Size.** `JsonFile::load_bounded(max)` in `vn-platform` checks the file's metadata before
+  `read_to_string`, with the same `Load` outcomes, because a graph is a document and the
+  existing `load` is unbounded. The demo caps the file at 4 MiB; `Limits` caps the parsed
   graph. A 4 MiB file can still hold a large string, but `label_chars`/`text_chars` are
   checked at `into_graph`, and the parse itself allocates no more than the file.
 - **Schema.** `schema: 1`. A future schema is a migration function plus a test with a
@@ -773,7 +799,7 @@ the status line's timing. Save/load and the "run as a job" demonstration are the
 | N2 | **The engine** | values, params, kinds, `Plan`, `Evaluator`, `Report`, budget, the worksheet | delivered in 0.3.4 | 0.3.4 |
 | N3 | **The canvas, read-only** | the versioned file DTO; `vn-ui::nodes`: transform, layout, hit test, paint, culling, theme, the headless paint test | delivered in 0.3.5 | 0.3.5 |
 | N4 | **The editor** | selection, drag, wires, palette, inspector, outline, undo/redo | delivered in 0.3.5 | 0.3.5 |
-| N5 | **The demo** | the Canvas screen, the seed, the nine kinds, Live evaluation — delivered in 0.3.5; save/load with the bounded load and the job demonstration remain | 3–4 days | 0.3.5 / 0.3.6 |
+| N5 | **The demo** | the Canvas screen, the seed, the nine kinds, Live evaluation, save/load through `JsonFile::load_bounded`, copy/paste/duplicate, and the window-wide undo | delivered after 0.3.5 | 0.3.6 |
 | N6 | **The proof** | the 1 000-node bench, the dirty pass, accessibility, docs, the screenshot, the gate | 3–4 days | 0.3.7 |
 
 The dependencies are N0 → N1 → N2 → N3 → N4 → N5 → N6, except that N5's page shell can start

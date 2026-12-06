@@ -19,26 +19,6 @@ It is two things:
    exercises every shared capability and is the template a new `vn-*` application starts
    from.
 
-## Screenshots
-
-The reference application, running from this tree.
-
-| Overview | Settings |
-| --- | --- |
-| <img src="docs/screenshots/overview.png" width="460" alt="The Overview page: the version, the shared line, bar and sparkline charts, and the suite's promise."> | <img src="docs/screenshots/settings.png" width="460" alt="Settings: the data, log and cache folders, the five palette tokens, and the window geometry."> |
-
-<img src="docs/screenshots/graph.png" width="1000" alt="The Graph worksheet: nine nodes and nine links, the selected node's inputs, and the wire controls.">
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/canvas-page.png">
-  <img src="docs/screenshots/canvas-page-light.png" width="1000" alt="The Canvas tab: the palette, nine wired nodes, the inspector, the outline and the evaluation status line.">
-</picture>
-
-| The canvas at 1 020 px | The log while the canvas works |
-| --- | --- |
-| <img src="docs/screenshots/canvas-page-narrow.png" width="460" alt="The Canvas tab at 1 020 px: the canvas keeps the width and the palette, inspector and outline stack into one chip-selected panel."> | <img src="docs/screenshots/log-canvas.png" width="460" alt="The Log tab: the graph's seed line and one line per canvas gesture, filtered by module."> |
-
-<img src="docs/screenshots/tasks.png" width="1000" alt="The Tasks page: a sample job finished, with its phase and outcome.">
 
 ## The crates
 

@@ -75,6 +75,20 @@ pub struct GraphFile {
     pub links: Vec<LinkFile>,
 }
 
+impl Default for GraphFile {
+    /// An empty document at the current schema.
+    ///
+    /// This is what a reader that found no file starts from, and what [`vn_core::load::Load`]
+    /// carries when a file is refused; it is deliberately not "schema zero".
+    fn default() -> Self {
+        Self {
+            schema: SCHEMA,
+            nodes: Vec::new(),
+            links: Vec::new(),
+        }
+    }
+}
+
 /// One node in a document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NodeFile {

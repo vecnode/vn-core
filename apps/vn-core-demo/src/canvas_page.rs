@@ -34,13 +34,14 @@ const STATUS: f32 = 22.0;
 /// Draw the canvas page.
 pub fn show(ui: &mut Ui, session: &mut GraphSession) -> Vec<Action> {
     let style = CanvasStyle::from_context(ui.ctx());
+    let mut actions = Vec::new();
     if session.live && session.report.is_none() {
         // The seeded graph has never run: evaluate once so the canvas opens with values on
         // the wires and a timing in the status line.
         session.evaluate();
     }
     let before = session.revisions();
-    toolbar(ui, session, &style);
+    toolbar(ui, session, &style, &mut actions);
     ui.add_space(6.0);
     if ui.available_width() >= WIDE {
         wide(ui, session, &style);
@@ -50,10 +51,10 @@ pub fn show(ui: &mut Ui, session: &mut GraphSession) -> Vec<Action> {
     // One place notices every edit the page made, whether it came from the canvas, the
     // palette or the inspector: the revisions moved, so a live page evaluates once.
     session.evaluate_if_live(before);
-    Vec::new()
+    actions
 }
 
-fn toolbar(ui: &mut Ui, session: &mut GraphSession, style: &CanvasStyle) {
+fn toolbar(ui: &mut Ui, session: &mut GraphSession, style: &CanvasStyle, actions: &mut Vec<Action>) {
     ui.horizontal_wrapped(|ui| {
         if widgets::primary_button(ui, "Evaluate").clicked() {
             session.evaluate();
@@ -71,11 +72,21 @@ fn toolbar(ui: &mut Ui, session: &mut GraphSession, style: &CanvasStyle) {
         if widgets::button_enabled(ui, "Redo", session.canvas.history.can_redo()).clicked() {
             let _ = session.canvas.redo(&mut session.graph);
         }
+        if widgets::button(ui, if session.is_dirty() { "Save" } else { "Saved" }).clicked() {
+            actions.push(Action::SaveGraph);
+        }
+        if widgets::button(ui, "Duplicate").clicked()
+            && session
+                .canvas
+                .duplicate_selection(&mut session.graph, &session.registry, &style.metrics)
+        {
+            session.report = None;
+        }
         if widgets::button(ui, "Reset").clicked() {
             session.reset();
         }
         ui.add_space(4.0);
-        widgets::caption(ui, "drag · scroll to zoom · Del removes · Ctrl+Z");
+        widgets::caption(ui, "drag · scroll to zoom · Del removes · Ctrl+Z · Ctrl+C/V/D");
     });
 }
 
@@ -227,6 +238,9 @@ fn status_row(ui: &mut Ui, session: &GraphSession) {
     }
     if let Some(time) = session.last_eval {
         line.push_str(&format!(" · evaluated in {} µs", time.as_micros()));
+    }
+    if session.is_dirty() {
+        line.push_str(" · unsaved");
     }
     line.push_str(&format!(" · {errors} errors"));
     ui.horizontal_wrapped(|ui| {

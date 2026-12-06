@@ -61,6 +61,8 @@ pub enum Action {
     ClearFinished,
     /// Show a notice, to demonstrate the toast.
     ShowNotice,
+    /// Write the graph document.
+    SaveGraph,
 }
 
 /// Everything a page may read or change, handed in one value.
@@ -200,6 +202,7 @@ fn overview(ui: &mut Ui, state: &mut State<'_>) -> Vec<Action> {
 fn graph(ui: &mut Ui, state: &mut State<'_>) -> Vec<Action> {
     let palette = theme::palette(ui.ctx());
     let session = &mut *state.graph;
+    let mut actions = Vec::new();
 
     widgets::section(
         ui,
@@ -229,6 +232,21 @@ fn graph(ui: &mut Ui, state: &mut State<'_>) -> Vec<Action> {
                     .color(palette.danger),
             );
         }
+    });
+
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        if widgets::button_enabled(ui, "Undo", session.canvas.history.can_undo()).clicked() {
+            let _ = session.canvas.undo(&mut session.graph);
+        }
+        if widgets::button_enabled(ui, "Redo", session.canvas.history.can_redo()).clicked() {
+            let _ = session.canvas.redo(&mut session.graph);
+        }
+        if widgets::button(ui, if session.is_dirty() { "Save" } else { "Saved" }).clicked() {
+            actions.push(Action::SaveGraph);
+        }
+        ui.add_space(4.0);
+        widgets::caption(ui, "Ctrl+S saves · Ctrl+Z / Ctrl+Shift+Z undo and redo");
     });
 
     ui.add_space(8.0);
@@ -507,7 +525,7 @@ fn graph(ui: &mut Ui, state: &mut State<'_>) -> Vec<Action> {
         });
     });
 
-    Vec::new()
+    actions
 }
 
 fn tasks(ui: &mut Ui, state: &mut State<'_>) -> Vec<Action> {

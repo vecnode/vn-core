@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use egui::{Color32, Context, FontId, Galley, Pos2, Rect, Vec2};
-use vn_graph::{Graph, GraphError, Layout2d, LinkId, NodeId, PinId};
+use vn_graph::{Graph, GraphError, Layout2d, LinkId, Node, NodeId, NodeRegistry, PinId, PinKind, Value};
 
 use super::layout::{self, Hit};
 use super::style::Metrics;
@@ -168,6 +168,60 @@ struct TextStyle {
     colour: u32,
 }
 
+/// Collect the selected nodes and the wires wholly inside the selection.
+fn clipboard_from(graph: &Graph, selection: &BTreeSet<NodeId>) -> Option<Clipboard> {
+    let ids: Vec<NodeId> = selection
+        .iter()
+        .copied()
+        .filter(|id| graph.node(*id).is_some())
+        .collect();
+    if ids.is_empty() {
+        return None;
+    }
+    let index: BTreeMap<NodeId, usize> = ids.iter().enumerate().map(|(slot, id)| (*id, slot)).collect();
+    let nodes = ids
+        .iter()
+        .map(|id| {
+            let node = graph.node(*id)?;
+            Some(CopiedNode {
+                kind: node.kind().to_owned(),
+                label: node.label().to_owned(),
+                layout: node.layout(),
+                params: node
+                    .params()
+                    .iter()
+                    .map(|(key, value)| (key.to_owned(), value.clone()))
+                    .collect(),
+                collapsed: node.collapsed(),
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let links = graph
+        .links()
+        .iter()
+        .filter_map(|link| {
+            let from = *index.get(&link.from.node())?;
+            let to = *index.get(&link.to.node())?;
+            Some(CopiedLink {
+                from,
+                from_port: link.from.port(),
+                to,
+                to_port: link.to.port(),
+            })
+        })
+        .collect();
+    Some(Clipboard { nodes, links })
+}
+
+/// The pin at `port` on `node`'s chosen side.
+fn pin_at(node: &Node, kind: PinKind, port: u16) -> Option<PinId> {
+    let pins = match kind {
+        PinKind::Input => node.inputs(),
+        PinKind::Output => node.outputs(),
+    };
+    pins.get(usize::from(port)).map(|pin| pin.id)
+}
+
 /// Everything the canvas remembers between frames.
 #[derive(Debug)]
 pub struct CanvasState {
@@ -207,6 +261,38 @@ pub struct CanvasState {
     /// changed it has already laid text out against the old one; the first frame's galleys
     /// are therefore stale too, and are dropped on the frame that follows.
     theme_settling: bool,
+    /// The last copied selection, ready to paste.
+    clipboard: Option<Clipboard>,
+    /// The canvas widget's id while it has the keyboard, for a window that owns undo.
+    focus: Option<egui::Id>,
+    /// Whether the application handles undo and redo instead of the canvas.
+    pub(crate) external_undo: bool,
+}
+
+/// One node in a copied selection.
+#[derive(Clone, Debug)]
+struct CopiedNode {
+    kind: String,
+    label: String,
+    layout: Layout2d,
+    params: Vec<(String, Value)>,
+    collapsed: bool,
+}
+
+/// One wire between two nodes of a copied selection, by index and port.
+#[derive(Clone, Copy, Debug)]
+struct CopiedLink {
+    from: usize,
+    from_port: u16,
+    to: usize,
+    to_port: u16,
+}
+
+/// A subgraph copied from the canvas, by value rather than by id.
+#[derive(Clone, Debug)]
+struct Clipboard {
+    nodes: Vec<CopiedNode>,
+    links: Vec<CopiedLink>,
 }
 
 impl Default for CanvasState {
@@ -232,7 +318,29 @@ impl CanvasState {
             scratch: Scratch::default(),
             last_palette: None,
             theme_settling: false,
+            clipboard: None,
+            focus: None,
+            external_undo: false,
         }
+    }
+
+    /// Let the application own Ctrl+Z and Ctrl+Shift+Z.
+    ///
+    /// A window that keeps one history for every editor sets this, handles the shortcut
+    /// itself, and the canvas keeps its toolbar undo and its [`CanvasState::undo`] API.
+    pub fn set_external_undo(&mut self, external: bool) {
+        self.external_undo = external;
+    }
+
+    /// The canvas widget's id while it holds the keyboard.
+    #[must_use]
+    pub fn focus_id(&self) -> Option<egui::Id> {
+        self.focus
+    }
+
+    /// Record whether the canvas has the keyboard this frame.
+    pub(crate) fn note_focus(&mut self, focused: bool, id: egui::Id) {
+        self.focus = focused.then_some(id);
     }
 
     /// Adopt the palette in force, dropping the laid-out labels when it changed.
@@ -266,6 +374,111 @@ impl CanvasState {
         self.selected_link = None;
     }
 
+    /// Copy the selected nodes and the wires between them, replacing the clipboard.
+    ///
+    /// Returns whether anything was copied; a copy of nothing clears the clipboard rather
+    /// than leaving a stale subgraph to paste later.
+    pub fn copy_selection(&mut self, graph: &Graph) -> bool {
+        let Some(clipboard) = clipboard_from(graph, &self.selection) else {
+            self.clipboard = None;
+            return false;
+        };
+        self.clipboard = Some(clipboard);
+        true
+    }
+
+    /// Paste the clipboard, offset from where it was copied, as one undo step.
+    pub fn paste(&mut self, graph: &mut Graph, registry: &NodeRegistry, metrics: &Metrics) -> bool {
+        let Some(clipboard) = self.clipboard.clone() else {
+            return false;
+        };
+        self.insert_copies(graph, registry, metrics, &clipboard)
+    }
+
+    /// Duplicate the selection without touching the clipboard, as one undo step.
+    pub fn duplicate_selection(
+        &mut self,
+        graph: &mut Graph,
+        registry: &NodeRegistry,
+        metrics: &Metrics,
+    ) -> bool {
+        let Some(clipboard) = clipboard_from(graph, &self.selection) else {
+            return false;
+        };
+        self.insert_copies(graph, registry, metrics, &clipboard)
+    }
+
+    fn insert_copies(
+        &mut self,
+        graph: &mut Graph,
+        registry: &NodeRegistry,
+        metrics: &Metrics,
+        clipboard: &Clipboard,
+    ) -> bool {
+        let mut staged = graph.clone();
+        let mut ids = Vec::with_capacity(clipboard.nodes.len());
+        let mut commands = Vec::new();
+        for copied in &clipboard.nodes {
+            let Some(spec) = registry.get(&copied.kind) else {
+                self.notice = Some(format!("cannot copy {}: its kind is not registered", copied.kind));
+                return false;
+            };
+            let at = Layout2d::new(
+                metrics.snapped(copied.layout.x + 32.0),
+                metrics.snapped(copied.layout.y + 32.0),
+            );
+            let Ok(id) = staged.add_spec(spec, at) else {
+                self.notice = Some("the graph has no room for the copy".to_owned());
+                return false;
+            };
+            if let Err(error) = staged.set_label(id, &copied.label) {
+                self.notice = Some(error.to_string());
+                return false;
+            }
+            for (key, value) in &copied.params {
+                if let Err(error) = staged.set_param(id, key, value.clone()) {
+                    self.notice = Some(error.to_string());
+                    return false;
+                }
+            }
+            if copied.collapsed
+                && let Err(error) = staged.set_collapsed(id, true)
+            {
+                self.notice = Some(error.to_string());
+                return false;
+            }
+            let Some(node) = staged.node(id) else {
+                return false;
+            };
+            commands.push(Command::Added(node.clone()));
+            ids.push(id);
+        }
+        for link in &clipboard.links {
+            let (Some(from_node), Some(to_node)) = (staged.node(ids[link.from]), staged.node(ids[link.to]))
+            else {
+                return false;
+            };
+            let (Some(from), Some(to)) = (
+                pin_at(from_node, PinKind::Output, link.from_port),
+                pin_at(to_node, PinKind::Input, link.to_port),
+            ) else {
+                return false;
+            };
+            let Ok(link_id) = staged.connect(from, to) else {
+                self.notice = Some("a copied wire no longer fits".to_owned());
+                return false;
+            };
+            if let Some(link) = staged.link(link_id) {
+                commands.push(Command::Connected(*link));
+            }
+        }
+        *graph = staged;
+        self.selection = ids.iter().copied().collect();
+        self.selected_link = None;
+        self.record(Command::Batch(commands));
+        true
+    }
+
     /// Add `node` to the selection, or remove it if it is already there.
     pub fn toggle(&mut self, node: NodeId) {
         if !self.selection.remove(&node) {
@@ -286,6 +499,17 @@ impl CanvasState {
         self.selected_link = None;
     }
 
+    /// Drop selected ids the graph no longer holds.
+    ///
+    /// An undo can put back or take away what was selected; a selection that names a node
+    /// the graph does not have is an inspector showing nothing and a Delete doing nothing.
+    fn prune(&mut self, graph: &Graph) {
+        self.selection.retain(|id| graph.node(*id).is_some());
+        if self.selected_link.is_some_and(|link| graph.link(link).is_none()) {
+            self.selected_link = None;
+        }
+    }
+
     /// Record a command that has already been applied to the graph.
     pub fn record(&mut self, command: Command) {
         self.history.record(command);
@@ -301,6 +525,7 @@ impl CanvasState {
             Ok(done) => {
                 if done {
                     self.notice = None;
+                    self.prune(graph);
                 }
                 Ok(done)
             }
@@ -321,6 +546,7 @@ impl CanvasState {
             Ok(done) => {
                 if done {
                     self.notice = None;
+                    self.prune(graph);
                 }
                 Ok(done)
             }

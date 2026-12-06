@@ -2,6 +2,39 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased — the editor keeps its work
+
+### Added
+
+- **`JsonFile::load_bounded(max)`** — a document's size is checked before it is parsed, so a
+  hand-edited graph is refused with a sentence rather than read into memory. The demo caps
+  `graph.json` at 4 MiB.
+- **The demo's graph document** — `JsonFile<GraphFile>` at `paths.data_file("graph.json")`,
+  loaded at startup and saved with Ctrl+S or the Save button on either editing page. A missing
+  file keeps the seed; a corrupt or oversized one keeps the seed and shows the reason.
+- **Copy, paste and duplicate** — Ctrl+C copies the selected nodes and the wires wholly inside
+  the selection, Ctrl+V pastes with an offset, Ctrl+D duplicates. One undo removes the whole
+  copy: `Command::Batch` applies and reverts a group atomically.
+- **The window's undo** — Ctrl+Z / Ctrl+Shift+Z work on the Graph worksheet as well as the
+  Canvas. A focused text field keeps its own undo. `CanvasState::set_external_undo(true)` lets
+  an application own the shortcut while the canvas keeps its toolbar and API.
+
+### Fixed
+
+- **Charts** — title above the plot, wider label gutters, headroom at both ends, round ticks
+  (`2.5, 5, 7.5, 10`) and no trailing `.0`.
+- **Collapsed nodes** — sized by the header, and the pin names are no longer painted into it.
+- **Wire drags** — a drag starts at the press origin, not at the point where egui's threshold
+  was crossed; a release inside a node body attaches to the nearest input within 28 px.
+- **Theme switch** — the canvas drops its laid-out galleys when the palette changes and once
+  more on the frame after, when the font atlas has settled, so labels never vanish.
+
+### Upgrading
+
+`Command` gains `Batch(Vec<Command>)`: an application that matches it exhaustively must add the
+arm. `CanvasState` gains `set_external_undo` and `focus_id`; `GraphFile` implements `Default`.
+Everything else is additive.
+
 ## 0.3.5 — the canvas, and the document
 
 `vn-graph` learns to write and read itself; the kit learns to draw and edit a graph; and the

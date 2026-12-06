@@ -59,6 +59,7 @@ pub fn show_with_report(
     let size = canvas_size(ui);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     state.canvas = rect;
+    state.note_focus(response.has_focus(), response.id);
     // A theme switch changes the ink a label is laid out with; the cache is keyed by colour
     // but the atlas those galleys point into is rebuilt, so drop them once and once more on
     // the frame after, when the atlas has settled.
@@ -97,7 +98,7 @@ pub fn show_with_report(
     drag(ui, graph, state, style, hover, rect, &mut change);
     release(ui, graph, state, style, &response, rect, &mut change);
     click(ui, graph, state, style, &response, &mut change);
-    keys(ui, graph, state, style, &response, rect, &mut change);
+    keys(ui, graph, state, style, registry, &response, rect, &mut change);
     hover_cursor(ui, state, hover);
 
     paint::paint(ui, rect, graph, state, style, report, registry);
@@ -395,6 +396,7 @@ fn keys(
     graph: &mut Graph,
     state: &mut CanvasState,
     style: &CanvasStyle,
+    registry: &NodeRegistry,
     response: &Response,
     rect: Rect,
     change: &mut GraphChange,
@@ -407,7 +409,7 @@ fn keys(
     if !active {
         return;
     }
-    let (delete, undo, redo, select_all, frame, escape) = ui.input(|input| {
+    let (delete, undo, redo, select_all, frame, escape, copy, paste, duplicate) = ui.input(|input| {
         let modifiers = input.modifiers;
         (
             input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace),
@@ -416,17 +418,31 @@ fn keys(
             modifiers.command && input.key_pressed(Key::A),
             !modifiers.command && input.key_pressed(Key::F),
             input.key_pressed(Key::Escape),
+            modifiers.command && input.key_pressed(Key::C),
+            modifiers.command && input.key_pressed(Key::V),
+            modifiers.command && input.key_pressed(Key::D),
         )
     });
+    if copy {
+        state.copy_selection(graph);
+    }
+    if paste && state.paste(graph, registry, &style.metrics) {
+        change.topology = true;
+        change.selection = true;
+    }
+    if duplicate && state.duplicate_selection(graph, registry, &style.metrics) {
+        change.topology = true;
+        change.selection = true;
+    }
     if delete {
         delete_selection(graph, state, change);
     }
-    if undo && state.undo(graph).is_ok() {
+    if !state.external_undo && undo && state.undo(graph).is_ok() {
         prune_selection(graph, state);
         change.topology = true;
         change.payload = true;
     }
-    if redo && state.redo(graph).is_ok() {
+    if !state.external_undo && redo && state.redo(graph).is_ok() {
         prune_selection(graph, state);
         change.topology = true;
         change.payload = true;
@@ -936,6 +952,44 @@ mod tests {
             Some(light.text),
             "the label is repainted in the light ink: {painted:?}"
         );
+    }
+
+    #[test]
+    fn copy_and_paste_duplicates_the_selection_as_one_undo() {
+        let mut graph = graph();
+        let registry = registry();
+        let metrics = Metrics::SUITE;
+        let mut state = CanvasState::new();
+        state.select_all(&graph);
+        assert!(state.copy_selection(&graph));
+        assert!(state.paste(&mut graph, &registry, &metrics));
+        assert_eq!(graph.node_count(), 4, "two nodes became four");
+        assert_eq!(graph.link_count(), 2, "the internal wire was copied");
+        assert_eq!(state.selection.len(), 2, "the pasted nodes are selected");
+
+        assert!(state.undo(&mut graph).expect("undo"));
+        assert_eq!(graph.node_count(), 2, "one undo removes the whole paste");
+        assert_eq!(graph.link_count(), 1);
+        assert_eq!(state.history.len(), 0);
+    }
+
+    #[test]
+    fn duplicate_copies_the_selection_without_touching_the_clipboard() {
+        let mut graph = graph();
+        let registry = registry();
+        let metrics = Metrics::SUITE;
+        let mut state = CanvasState::new();
+        let first = graph.nodes()[0].id();
+        state.select_only(first);
+        assert!(state.copy_selection(&graph));
+        assert!(state.duplicate_selection(&mut graph, &registry, &metrics));
+        assert_eq!(graph.node_count(), 3);
+        assert!(state.undo(&mut graph).expect("undo"));
+        assert_eq!(graph.node_count(), 2);
+
+        // The clipboard still holds the first copy, so a paste adds it back.
+        assert!(state.paste(&mut graph, &registry, &metrics));
+        assert_eq!(graph.node_count(), 3);
     }
 
     #[test]
