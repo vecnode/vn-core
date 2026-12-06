@@ -47,10 +47,17 @@ pub fn node_size(node: &Node, metrics: &Metrics) -> Vec2 {
         .max()
         .unwrap_or(0);
     let label_chars = node.label().chars().count();
-    let width = (label_chars as f32 * metrics.char_width * 1.25 + metrics.padding * 2.0)
-        .max(pin_chars as f32 * metrics.char_width * 1.9 + metrics.padding * 3.0)
-        .max(metrics.min_width)
-        .min(metrics.max_width);
+    let label_width = label_chars as f32 * metrics.char_width * 1.25 + metrics.padding * 2.0;
+    // A collapsed node is its header, so its width is the header's: counting the pin labels
+    // would leave a wide empty box around one short word.
+    let width = if collapsed {
+        label_width
+    } else {
+        let pin_width = pin_chars as f32 * metrics.char_width * 1.9 + metrics.padding * 3.0;
+        label_width.max(pin_width)
+    }
+    .max(metrics.min_width)
+    .min(metrics.max_width);
     vec2(width, height)
 }
 
@@ -179,7 +186,9 @@ impl Hit {
 /// wire that passes over a node cannot steal a click meant for the node.
 #[must_use]
 pub fn hit_test(graph: &Graph, transform: Transform, metrics: &Metrics, screen: Pos2) -> Hit {
-    let radius = metrics.pin_radius * transform.scale() + 3.0;
+    // A pin is a small target on a node's edge; the grab radius is deliberately larger than
+    // the dot so a wire can be started and dropped without pixel hunting.
+    let radius = (metrics.pin_radius * transform.scale()).max(3.0) + 6.0;
     for node in graph.nodes().iter().rev() {
         let rect = transform.rect_to_screen(node_rect(node, metrics));
         if !rect.expand(radius + metrics.pin_pitch).contains(screen) {
@@ -225,7 +234,7 @@ pub fn hit_test(graph: &Graph, transform: Transform, metrics: &Metrics, screen: 
 mod tests {
     use super::*;
     use vn_graph::{Layout2d, PinType};
-    use vn_graph::{NodeId, PinKind};
+    use vn_graph::{NodeId, NodeSpec, ParamSpec, PinKind, PinSpec};
 
     fn metrics() -> Metrics {
         Metrics::SUITE
@@ -322,6 +331,23 @@ mod tests {
         assert!((rect.height() - metrics().header).abs() < 0.001);
         let pin = pin_pos(node, node.inputs()[1].id, &metrics()).expect("pin");
         assert!((pin.y - (rect.top() + metrics().header * 0.5)).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_collapsed_node_is_only_as_wide_as_its_header() {
+        const NONE: &[PinSpec] = &[];
+        const PINS: &[PinSpec] = &[PinSpec::new("a-very-long-pin-name", PinType::Float)];
+        const NO_PARAMS: &[ParamSpec] = &[];
+        let spec = NodeSpec::new("test.wide", "K", "Test", NONE, PINS, NO_PARAMS);
+        let mut graph = Graph::new();
+        let id = graph.add_spec(&spec, Layout2d::default()).expect("node");
+        let expanded = node_size(node(&graph, id), &metrics()).x;
+        graph.set_collapsed(id, true).expect("collapse");
+        let collapsed = node_size(node(&graph, id), &metrics()).x;
+        assert!(
+            collapsed < expanded,
+            "a header is narrower than the body: {collapsed} vs {expanded}"
+        );
     }
 
     #[test]

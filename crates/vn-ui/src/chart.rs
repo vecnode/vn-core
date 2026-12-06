@@ -250,7 +250,7 @@ impl<'a> LineChart<'a> {
             };
         };
         let painter = ui.painter().with_clip_rect(rect);
-        draw_title(&painter, rect, style, self.title);
+        draw_title(&painter, rect, Some(plot), style, self.title);
         if self.show_axes {
             draw_y_axis(&painter, plot, bounds, style);
             draw_x_axis(&painter, plot, style);
@@ -372,7 +372,7 @@ impl<'a> BarChart<'a> {
             };
         };
         let painter = ui.painter().with_clip_rect(rect);
-        draw_title(&painter, rect, style, self.title);
+        draw_title(&painter, rect, Some(plot), style, self.title);
         if self.show_axes {
             draw_y_axis(&painter, plot, bounds, style);
             draw_x_axis(&painter, plot, style);
@@ -405,7 +405,7 @@ impl<'a> BarChart<'a> {
                     && let Some(label) = labels.get(index * stride)
                 {
                     painter.text(
-                        pos2(x, plot.bottom() + 3.0),
+                        pos2(x, plot.bottom() + 6.0),
                         Align2::CENTER_TOP,
                         elide(label, 12).as_ref(),
                         FontId::proportional(style.font_size),
@@ -563,7 +563,22 @@ fn bar_bounds(values: &[f64], range: Option<(f64, f64)>) -> Option<Bounds> {
     }
     y_min = y_min.min(0.0);
     y_max = y_max.max(0.0);
-    let (y_min, y_max) = fixed_or_padded_y(range, y_min, y_max);
+    // Bars grow from zero, so zero stays on the baseline; only the far side gets headroom.
+    let (y_min, y_max) = if let Some((min, max)) = range
+        && min.is_finite()
+        && max.is_finite()
+        && max > min
+    {
+        (min, max)
+    } else {
+        let pad = if y_max > y_min {
+            (y_max - y_min) * 0.08
+        } else {
+            1.0
+        };
+        let low = if y_min < 0.0 { y_min - pad } else { y_min };
+        (low, y_max + pad)
+    };
     Some(Bounds {
         x_min: 0.0,
         x_max: values.len().max(1) as f64,
@@ -612,6 +627,13 @@ fn padded(min: f64, max: f64) -> (f64, f64) {
         return (0.0, 1.0);
     }
     if max > min {
+        // Headroom, so a line at the top of its data is not drawn on the frame itself.
+        let pad = (max - min) * 0.08;
+        let low = min - pad;
+        let high = max + pad;
+        if low.is_finite() && high.is_finite() && high > low {
+            return (low, high);
+        }
         return (min, max);
     }
     let pad = if min.abs() > f64::EPSILON {
@@ -629,21 +651,40 @@ fn padded(min: f64, max: f64) -> (f64, f64) {
 }
 
 fn plot_rect(rect: Rect, style: ChartStyle, axes: bool, title: bool) -> Option<Rect> {
-    let left = if axes { 44.0 } else { style.padding };
-    let bottom = if axes { 18.0 } else { style.padding };
-    let top = if title { 28.0 } else { style.padding };
+    // The gutter is part of the chart, not dead space: the y labels sit in it, the x labels
+    // below the plot, and the title above the plot rather than over the labels.
+    const AXIS_LEFT: f32 = 52.0;
+    const AXIS_BOTTOM: f32 = 26.0;
+    let left = if axes { AXIS_LEFT } else { style.padding };
+    let bottom = if axes { AXIS_BOTTOM } else { style.padding };
+    let top = if title {
+        style.font_size + 22.0
+    } else {
+        style.padding.max(12.0)
+    };
+    let right = style.padding + 4.0;
     let plot = Rect::from_min_max(
         pos2(rect.left() + left, rect.top() + top),
-        pos2(rect.right() - style.padding, rect.bottom() - bottom),
+        pos2(rect.right() - right, rect.bottom() - bottom),
     );
     (plot.width() > 2.0 && plot.height() > 2.0).then_some(plot)
 }
 
-fn draw_title(painter: &egui::Painter, rect: Rect, style: ChartStyle, title: Option<&str>) {
+fn draw_title(
+    painter: &egui::Painter,
+    rect: Rect,
+    plot: Option<Rect>,
+    style: ChartStyle,
+    title: Option<&str>,
+) {
     if let Some(title) = title {
+        let at = match plot {
+            Some(plot) => pos2(plot.left(), plot.top() - 8.0),
+            None => pos2(rect.left() + style.padding, rect.top() + 2.0),
+        };
         painter.text(
-            pos2(rect.left() + style.padding, rect.top() + 2.0),
-            Align2::LEFT_TOP,
+            at,
+            Align2::LEFT_BOTTOM,
             elide(title, 64).as_ref(),
             FontId::proportional(style.font_size),
             style.text,
@@ -653,7 +694,7 @@ fn draw_title(painter: &egui::Painter, rect: Rect, style: ChartStyle, title: Opt
 
 fn draw_no_data(ui: &mut Ui, rect: Rect, style: ChartStyle, title: Option<&str>) {
     let painter = ui.painter().with_clip_rect(rect);
-    draw_title(&painter, rect, style, title);
+    draw_title(&painter, rect, None, style, title);
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
@@ -664,31 +705,34 @@ fn draw_no_data(ui: &mut Ui, rect: Rect, style: ChartStyle, title: Option<&str>)
 }
 
 fn draw_y_axis(painter: &egui::Painter, plot: Rect, bounds: Bounds, style: ChartStyle) {
-    const TICKS: usize = 4;
-    for tick in 0..=TICKS {
-        let fraction = tick as f32 / TICKS as f32;
-        let y = plot.bottom() - fraction * plot.height();
+    let step = nice_step(bounds.y_max - bounds.y_min, 6);
+    let mut value = (bounds.y_min / step).ceil() * step;
+    let mut labels = 0;
+    while value <= bounds.y_max + step * 1e-9 && labels < 12 {
+        let y = project_y(value, bounds, plot);
         painter.line_segment(
             [pos2(plot.left(), y), pos2(plot.right(), y)],
             Stroke::new(1.0, style.grid),
         );
-        let value = bounds.y_min + (bounds.y_max - bounds.y_min) * f64::from(fraction);
         painter.text(
-            pos2(plot.left() - 5.0, y),
+            pos2(plot.left() - 9.0, y),
             Align2::RIGHT_CENTER,
             tick_text(value),
             FontId::proportional(style.font_size),
             style.text,
         );
+        value += step;
+        labels += 1;
     }
+    painter.line_segment(
+        [plot.left_top(), plot.left_bottom()],
+        Stroke::new(1.0, style.axis),
+    );
 }
 
 fn draw_x_axis(painter: &egui::Painter, plot: Rect, style: ChartStyle) {
     painter.line_segment(
-        [
-            pos2(plot.left(), plot.bottom()),
-            pos2(plot.right(), plot.bottom()),
-        ],
+        [plot.left_bottom(), plot.right_bottom()],
         Stroke::new(1.0, style.axis),
     );
 }
@@ -757,20 +801,56 @@ fn project_y(y: f64, bounds: Bounds, plot: Rect) -> f32 {
     (plot.bottom() - fy * plot.height()).clamp(plot.top(), plot.bottom())
 }
 
+/// The nearest round step (1, 2, 2.5 or 5 x 10^n) that gives about `target` ticks.
+fn nice_step(span: f64, target: usize) -> f64 {
+    if !span.is_finite() || span <= 0.0 {
+        return 1.0;
+    }
+    let raw = span / target.max(1) as f64;
+    let base = 10f64.powf(raw.log10().floor());
+    let fraction = raw / base;
+    let nice = if fraction <= 1.0 {
+        1.0
+    } else if fraction <= 2.0 {
+        2.0
+    } else if fraction <= 2.5 {
+        2.5
+    } else if fraction <= 5.0 {
+        5.0
+    } else {
+        10.0
+    };
+    (nice * base).max(f64::MIN_POSITIVE)
+}
+
+/// `value` at `decimals` places, without a tail of zeros ("5.0" reads as "5").
+fn trimmed(value: f64, decimals: usize) -> String {
+    let mut text = format!("{value:.decimals$}");
+    if text.contains('.') {
+        while text.ends_with('0') {
+            text.pop();
+        }
+        if text.ends_with('.') {
+            text.pop();
+        }
+    }
+    text
+}
+
 fn tick_text(value: f64) -> String {
     let magnitude = value.abs();
     if magnitude == 0.0 {
         "0".to_owned()
     } else if magnitude >= 1_000_000.0 {
-        format!("{:.1}M", value / 1_000_000.0)
+        format!("{}M", trimmed(value / 1_000_000.0, 1))
     } else if magnitude >= 1_000.0 {
-        format!("{:.1}k", value / 1_000.0)
+        format!("{}k", trimmed(value / 1_000.0, 1))
     } else if magnitude >= 10.0 {
-        format!("{value:.0}")
+        trimmed(value, 0)
     } else if magnitude >= 1.0 {
-        format!("{value:.1}")
+        trimmed(value, 1)
     } else {
-        format!("{value:.2}")
+        trimmed(value, 2)
     }
 }
 
@@ -931,6 +1011,23 @@ mod tests {
     }
 
     #[test]
+    fn a_line_gets_headroom_above_its_highest_point() {
+        let series = [Series::new("Rising", &POINTS)];
+        let bounds = line_bounds(&series, None).expect("bounds");
+        assert!(bounds.y_max > 5.0, "the top point is not on the frame");
+        assert!(bounds.y_min < 1.0, "the bottom point is not on the frame");
+    }
+
+    #[test]
+    fn nice_steps_read_as_round_numbers() {
+        assert_eq!(nice_step(11.0, 5), 2.5);
+        assert_eq!(nice_step(9.0, 5), 2.0);
+        assert_eq!(nice_step(0.0, 5), 1.0);
+        assert_eq!(tick_text(5.0), "5");
+        assert_eq!(tick_text(2.5), "2.5");
+    }
+
+    #[test]
     fn a_fixed_range_is_used_when_it_is_valid() {
         let (min, max) = fixed_or_padded_y(Some((0.0, 10.0)), 2.0, 3.0);
         assert_eq!((min, max), (0.0, 10.0));
@@ -939,7 +1036,10 @@ mod tests {
     #[test]
     fn an_invalid_range_is_ignored() {
         let (min, max) = fixed_or_padded_y(Some((10.0, 0.0)), 2.0, 3.0);
-        assert_eq!((min, max), (2.0, 3.0));
+        assert!(
+            min < 2.0 && max > 3.0,
+            "the data still gets headroom: {min}..{max}"
+        );
     }
 
     #[test]

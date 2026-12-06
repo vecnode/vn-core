@@ -148,7 +148,13 @@ fn begin(
         return;
     }
     response.request_focus();
-    let Some(at) = response.interact_pointer_pos() else {
+    // The drag starts once egui's movement threshold is crossed, and by then the pointer has
+    // left the pin it was pressed on. The gesture belongs to the press, so hit test where the
+    // button went down: a fast drag must still start a wire from the output it grabbed.
+    let Some(at) = ui
+        .input(|input| input.pointer.press_origin())
+        .or_else(|| response.interact_pointer_pos())
+    else {
         return;
     };
     let hit = layout::hit_test(graph, state.transform, &style.metrics, at);

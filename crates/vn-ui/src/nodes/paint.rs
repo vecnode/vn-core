@@ -267,7 +267,9 @@ impl Frame<'_> {
                 self.painter
                     .circle_stroke(centre, radius, Stroke::new(1.4, colour));
             }
-            if !legible {
+            if !legible || node.collapsed() {
+                // A collapsed node holds its label and nothing else: the pin names would be
+                // painted into the same header strip, one over the other.
                 continue;
             }
             let offset = radius + 4.0 * self.scale;
@@ -532,6 +534,11 @@ mod tests {
         assert!(
             !drawn.text.iter().any(|text| text == "Number"),
             "a collapsed header holds one text: {}",
+            drawn.transcript()
+        );
+        assert!(
+            !drawn.text.iter().any(|text| text.contains("value")),
+            "a collapsed header does not paint its pin names: {}",
             drawn.transcript()
         );
     }
