@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — the editor keeps its work
+## 0.3.6 — the editor keeps its work
 
 ### Added
 

@@ -3,9 +3,10 @@
 **Status:** accepted, 2026-12-05. `vn_ui::chart`, `vn_shell::geometry` and `vn-graph` N1 are
 in 0.3.3; the node engine, its kinds and the Graph worksheet are in 0.3.4; the versioned file
 format, the canvas, the editor's gestures and the Canvas screen are in 0.3.5. The 0.3.3–0.3.5
-tags were placed on `dev` before the reset; from 0.3.6 the tag goes on `main`'s merge commit.
-N5 is delivered after 0.3.5: the bounded document load, save/load in the demo, copy, paste and
-duplicate, and a window-wide undo. N6 is the next wave. The maintainer
+tags were placed on `dev` before the reset; **0.3.6 is the first tag on `main`'s merge commit**.
+N5 is delivered in 0.3.6: the bounded document load, save/load in the demo, copy, paste and
+duplicate, and a window-wide undo. Development on the core is paused; N6 is deferred and the
+next step is downstream adoption. The maintainer
 has admitted the module as a core crate ahead of a second downstream consumer; the exception and
 its cost are in §4. This is the working plan for the wave after 0.3.5; the contract is still
 [`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3 points here.
@@ -799,8 +800,8 @@ the status line's timing. Save/load and the "run as a job" demonstration are the
 | N2 | **The engine** | values, params, kinds, `Plan`, `Evaluator`, `Report`, budget, the worksheet | delivered in 0.3.4 | 0.3.4 |
 | N3 | **The canvas, read-only** | the versioned file DTO; `vn-ui::nodes`: transform, layout, hit test, paint, culling, theme, the headless paint test | delivered in 0.3.5 | 0.3.5 |
 | N4 | **The editor** | selection, drag, wires, palette, inspector, outline, undo/redo | delivered in 0.3.5 | 0.3.5 |
-| N5 | **The demo** | the Canvas screen, the seed, the nine kinds, Live evaluation, save/load through `JsonFile::load_bounded`, copy/paste/duplicate, and the window-wide undo | delivered after 0.3.5 | 0.3.6 |
-| N6 | **The proof** | the 1 000-node bench, the dirty pass, accessibility, docs, the screenshot, the gate | 3–4 days | 0.3.7 |
+| N5 | **The demo** | the Canvas screen, the seed, the nine kinds, Live evaluation, save/load through `JsonFile::load_bounded`, copy/paste/duplicate, and the window-wide undo | delivered in 0.3.6 | 0.3.6 |
+| N6 | **The proof** | the 1 000-node bench, the dirty pass, accessibility, docs, the gate | deferred (core paused) | — |
 
 The dependencies are N0 → N1 → N2 → N3 → N4 → N5 → N6, except that N5's page shell can start
 beside N3 and N4's undo can follow the rest of the editing. N0 is done: the crate goes into

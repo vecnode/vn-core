@@ -1,9 +1,9 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.3.5 is released; `main` carries its tree and `dev` is reset to `main` after every
-tag. The 0.2 plan and the 0.3.x line are executed, except C3's update spike; the node graph has
-delivered N5 (the document, the clipboard and the window-wide undo), and N6 is planned in
-[`PLAN-NODES.md`](PLAN-NODES.md).
+**Status:** 0.3.6 is released; `main` carries its tree and `dev` is aligned to it. The 0.2 plan
+and the 0.3.x line are executed, except C3's update spike; the node graph delivered N1–N5 in
+0.3.3–0.3.6. Development on the core is paused: N6 is deferred, and the next step is downstream
+adoption, recorded in [`PLAN-NODES.md`](PLAN-NODES.md).
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,

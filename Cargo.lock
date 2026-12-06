@@ -3406,7 +3406,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vn-binary"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "object",
  "sha2",
@@ -3415,11 +3415,11 @@ dependencies = [
 
 [[package]]
 name = "vn-core"
-version = "0.3.5"
+version = "0.3.6"
 
 [[package]]
 name = "vn-core-demo"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "eframe",
  "egui",
@@ -3433,14 +3433,14 @@ dependencies = [
 
 [[package]]
 name = "vn-docker"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "vn-graph"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -3449,7 +3449,7 @@ dependencies = [
 
 [[package]]
 name = "vn-net"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -3462,14 +3462,14 @@ dependencies = [
 
 [[package]]
 name = "vn-pdf"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "miniz_oxide",
 ]
 
 [[package]]
 name = "vn-platform"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "command-group",
  "fs4",
@@ -3485,7 +3485,7 @@ dependencies = [
 
 [[package]]
 name = "vn-shell"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "eframe",
  "egui",
@@ -3499,14 +3499,14 @@ dependencies = [
 
 [[package]]
 name = "vn-signature"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "vn-core",
 ]
 
 [[package]]
 name = "vn-sys"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "sysinfo",
  "vn-core",
@@ -3514,7 +3514,7 @@ dependencies = [
 
 [[package]]
 name = "vn-ui"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "egui",
  "vn-core",
@@ -3524,7 +3524,7 @@ dependencies = [
 
 [[package]]
 name = "vn-ui-test"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "egui",
 ]
@@ -4417,7 +4417,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.3.5"
+version = "0.3.6"
 
 [[package]]
 name = "zbus"
