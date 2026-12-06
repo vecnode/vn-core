@@ -59,6 +59,12 @@ pub fn show_with_report(
     let size = canvas_size(ui);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     state.canvas = rect;
+    // A theme switch changes the ink a label is laid out with; the cache is keyed by colour
+    // but the atlas those galleys point into is rebuilt, so drop them once and once more on
+    // the frame after, when the atlas has settled.
+    if state.adopt_palette(style.palette) {
+        ui.ctx().request_repaint();
+    }
     let mut change = GraphChange::NONE;
 
     // The canvas is one picture, so it says what it is: a screen reader announces the node and
@@ -321,18 +327,25 @@ fn release(
             change.selection = true;
         }
         Drag::Wire { from, .. } => {
-            let Hit::Pin(to) = layout::hit_test(graph, state.transform, &style.metrics, cursor) else {
-                return;
-            };
-            if to.kind() != PinKind::Input {
-                return;
-            }
-            match drop_wire(graph, state, from, to) {
-                Ok(()) => {
-                    state.notice = None;
-                    change.topology = true;
+            match layout::hit_test(graph, state.transform, &style.metrics, cursor) {
+                Hit::Pin(to) if to.kind() == PinKind::Input => match drop_wire(graph, state, from, to) {
+                    Ok(()) => {
+                        state.notice = None;
+                        change.topology = true;
+                    }
+                    Err(error) => state.notice = Some(error.to_string()),
+                },
+                // Released inside the body: attach to the closest input the pointer is
+                // plausibly over, and stay silent if none of them takes the wire.
+                Hit::Node(node) => {
+                    let transform = state.transform;
+                    let metrics = style.metrics;
+                    if drop_on_nearest(graph, state, from, node, cursor, transform, &metrics) {
+                        state.notice = None;
+                        change.topology = true;
+                    }
                 }
-                Err(error) => state.notice = Some(error.to_string()),
+                _ => {}
             }
         }
     }
@@ -459,6 +472,27 @@ fn drop_wire(graph: &mut Graph, state: &mut CanvasState, from: PinId, to: PinId)
     Ok(())
 }
 
+/// Try the inputs near `cursor` in order and connect to the first one that takes it.
+///
+/// Used when a wire is released inside a node's body: the nearest compatible, free input
+/// wins, and a release far from every pin does nothing rather than guessing.
+fn drop_on_nearest(
+    graph: &mut Graph,
+    state: &mut CanvasState,
+    from: PinId,
+    node: NodeId,
+    cursor: Pos2,
+    transform: super::transform::Transform,
+    metrics: &Metrics,
+) -> bool {
+    for to in layout::nearby_inputs(graph, transform, metrics, cursor, node) {
+        if drop_wire(graph, state, from, to).is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
 /// Record one move command for the nodes whose position actually changed.
 fn record_move(graph: &Graph, state: &mut CanvasState, nodes: &[(NodeId, Layout2d)]) {
     let mut moved = Vec::new();
@@ -524,6 +558,7 @@ fn delete_selection(graph: &mut Graph, state: &mut CanvasState, change: &mut Gra
 
 #[cfg(test)]
 mod tests {
+    use super::super::transform::Transform;
     use super::*;
     use vn_graph::{DefaultValue, NodeSpec, ParamSpec, PinSpec, PinType};
 
@@ -779,6 +814,128 @@ mod tests {
         let moved = move_nodes(&mut graph, &[(a, start)], Pos2::ZERO, Pos2::ZERO, &Metrics::SUITE);
         assert!(!moved);
         assert_eq!(graph.node(a).expect("a").layout(), start);
+    }
+
+    #[test]
+    fn a_wire_released_in_a_node_attaches_to_the_nearest_input_that_takes_it() {
+        let mut graph = graph();
+        let registry = registry();
+        let metrics = Metrics::SUITE;
+        let number = graph.nodes()[0].id();
+        let from = graph.node(number).expect("number").outputs()[0].id;
+        let add = graph
+            .add_spec(
+                registry.get("math.add").expect("spec"),
+                Layout2d::new(300.0, 320.0),
+            )
+            .expect("add");
+        let inputs: Vec<PinId> = graph
+            .node(add)
+            .expect("add")
+            .inputs()
+            .iter()
+            .map(|pin| pin.id)
+            .collect();
+        // The first input is already taken, so the nearest *usable* one is the second.
+        graph.connect(from, inputs[0]).expect("occupied");
+        let at = layout::pin_pos(graph.node(add).expect("add"), inputs[0], &metrics).expect("pin");
+        let mut state = CanvasState::new();
+        assert!(drop_on_nearest(
+            &mut graph,
+            &mut state,
+            from,
+            add,
+            at,
+            Transform::identity(),
+            &metrics
+        ));
+        assert!(
+            graph.input_source(inputs[1]).is_some(),
+            "the occupied pin was skipped for the free one"
+        );
+
+        // A release far from every pin does not guess.
+        let mut fresh = Graph::new();
+        let number2 = fresh
+            .add_spec(registry.get("value.number").expect("spec"), Layout2d::default())
+            .expect("number");
+        let from2 = fresh.node(number2).expect("number").outputs()[0].id;
+        let add2 = fresh
+            .add_spec(
+                registry.get("math.add").expect("spec"),
+                Layout2d::new(300.0, 480.0),
+            )
+            .expect("add");
+        let rect = layout::node_rect(fresh.node(add2).expect("add"), &metrics);
+        let far = Pos2::new(rect.right() - 8.0, rect.center().y);
+        let mut state = CanvasState::new();
+        assert!(!drop_on_nearest(
+            &mut fresh,
+            &mut state,
+            from2,
+            add2,
+            far,
+            Transform::identity(),
+            &metrics
+        ));
+    }
+
+    #[test]
+    fn a_theme_change_repaints_the_labels_in_the_new_ink() {
+        fn colours(shape: &egui::Shape, out: &mut Vec<(String, egui::Color32)>) {
+            match shape {
+                egui::Shape::Text(text) => {
+                    let colour = text
+                        .galley
+                        .job
+                        .sections
+                        .first()
+                        .map_or(text.fallback_color, |section| section.format.color);
+                    out.push((text.galley.text().to_owned(), colour));
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        colours(shape, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let context = egui::Context::default();
+        crate::theme::install(&context, crate::theme::Brand::CORE);
+        crate::theme::apply(&context, true);
+        let registry = registry();
+        let mut graph = graph();
+        let mut state = CanvasState::new();
+        let dark = CanvasStyle::from_context(&context);
+        let first = vn_ui_test::step(&context, 900.0, 600.0, |ui| {
+            let _ = show(ui, &mut graph, &mut state, &registry, &dark);
+        });
+        assert!(first.contains("Add"), "{}", first.transcript());
+
+        crate::theme::apply(&context, false);
+        let light = CanvasStyle::from_context(&context);
+        assert_ne!(light.text, dark.text);
+        // The frame that changes the palette, then the frame after, when the atlas has
+        // settled: the second is the one a person sees.
+        let _ = vn_ui_test::step(&context, 900.0, 600.0, |ui| {
+            let _ = show(ui, &mut graph, &mut state, &registry, &light);
+        });
+        let second = vn_ui_test::step(&context, 900.0, 600.0, |ui| {
+            let _ = show(ui, &mut graph, &mut state, &registry, &light);
+        });
+        assert!(second.contains("Add"), "{}", second.transcript());
+        let mut painted = Vec::new();
+        for clipped in &second.output.as_ref().expect("output").shapes {
+            colours(&clipped.shape, &mut painted);
+        }
+        let add = painted.iter().find(|(text, _)| text == "Add");
+        assert_eq!(
+            add.map(|(_, colour)| *colour),
+            Some(light.text),
+            "the label is repainted in the light ink: {painted:?}"
+        );
     }
 
     #[test]

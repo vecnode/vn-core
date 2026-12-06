@@ -15,6 +15,7 @@ use super::layout::{self, Hit};
 use super::style::Metrics;
 use super::transform::Transform;
 use super::undo::{Command, History};
+use crate::theme::Palette;
 
 /// The most galleys a canvas keeps before it starts the cache again.
 ///
@@ -194,6 +195,18 @@ pub struct CanvasState {
     pub(crate) drag: Option<Drag>,
     /// The galleys and buffers a paint pass reuses.
     pub scratch: Scratch,
+    /// The palette the last frame drew with.
+    ///
+    /// A galley is laid out into the font atlas with its colour baked in; when the palette
+    /// changes the cached galleys are stale, so the canvas drops them once rather than
+    /// drawing invisible text.
+    last_palette: Option<Palette>,
+    /// Whether the frame after a palette change still has to drop the galleys.
+    ///
+    /// The font atlas is rebuilt for the new theme at the next pass, after the frame that
+    /// changed it has already laid text out against the old one; the first frame's galleys
+    /// are therefore stale too, and are dropped on the frame that follows.
+    theme_settling: bool,
 }
 
 impl Default for CanvasState {
@@ -217,7 +230,27 @@ impl CanvasState {
             canvas: Rect::NOTHING,
             drag: None,
             scratch: Scratch::default(),
+            last_palette: None,
+            theme_settling: false,
         }
+    }
+
+    /// Adopt the palette in force, dropping the laid-out labels when it changed.
+    ///
+    /// Returns whether the palette changed this frame. A still frame with the same palette
+    /// keeps the cache; a theme switch pays the layout cost of one settled frame.
+    pub(crate) fn adopt_palette(&mut self, palette: Palette) -> bool {
+        if self.last_palette == Some(palette) {
+            if self.theme_settling {
+                self.theme_settling = false;
+                self.scratch.clear();
+            }
+            return false;
+        }
+        self.last_palette = Some(palette);
+        self.theme_settling = true;
+        self.scratch.clear();
+        true
     }
 
     /// Whether the pointer is dragging something.
@@ -438,5 +471,43 @@ mod tests {
         let rect = state.marquee().expect("marquee");
         assert_eq!(rect.min, Pos2::new(10.0, 10.0));
         assert_eq!(rect.max, Pos2::new(30.0, 40.0));
+    }
+
+    #[test]
+    fn a_palette_change_forgets_the_cached_labels() {
+        let context = egui::Context::default();
+        crate::theme::install(&context, crate::theme::Brand::CORE);
+        crate::theme::apply(&context, true);
+        // A context has no fonts until it has run one pass.
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(64.0, 64.0))),
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |_| {});
+        output.textures_delta.clear();
+        let font = FontId::proportional(12.0);
+        let mut state = CanvasState::new();
+        state.scratch.galley(&context, "label", &font, Color32::WHITE);
+        assert_eq!(state.scratch.layouts(), 1);
+
+        let dark = crate::theme::Theme::new(&crate::theme::Brand::CORE, true).palette;
+        let light = crate::theme::Theme::new(&crate::theme::Brand::CORE, false).palette;
+        assert_ne!(dark, light);
+        state.adopt_palette(dark);
+        assert_eq!(state.scratch.layouts(), 0, "a new palette drops the galleys");
+
+        state.scratch.galley(&context, "label", &font, Color32::WHITE);
+        state.adopt_palette(dark);
+        assert_eq!(
+            state.scratch.layouts(),
+            0,
+            "the frame after a theme change drops them again"
+        );
+
+        state.scratch.galley(&context, "label", &font, Color32::WHITE);
+        state.adopt_palette(dark);
+        assert_eq!(state.scratch.layouts(), 1, "a settled palette keeps them");
+        state.adopt_palette(light);
+        assert_eq!(state.scratch.layouts(), 0);
     }
 }
