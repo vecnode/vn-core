@@ -2,6 +2,27 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.10 - a switch, a slider, and a gate that documents
+
+### Added
+
+- **`widgets::switch` and `widgets::slider`** - the two controls a settings page is made of,
+  drawn from the palette instead of the platform's chrome. The caller owns the value; each
+  returns whether it changed.
+
+### Changed
+
+- **`cargo xtask ci` now documents the workspace**: `cargo doc --workspace --no-deps` with
+  `RUSTDOCFLAGS=-D warnings`, next to `fmt`, `clippy` and the tests. The release job was the
+  first thing to document a crate, so a link into a private module could only fail a release
+  and never a pull request. 0.3.9 shipped two of those.
+- **`AGENTS.md` writes the release procedure down**: merge the pull request with a squash,
+  tag `main`'s own commit, push the tag, reset `dev` to `main`. A tag cut on `dev` can never
+  be released, because the squash produces a new commit.
+
+### Upgrading
+
+Nothing changes in the API.
 ## 0.3.9 - the document engine, and a table that measures its cells
 
 ### Added
