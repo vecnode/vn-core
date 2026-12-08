@@ -21,7 +21,7 @@ members = [
 default-members = ["apps/vn-core-demo"]
 
 [workspace.package]
-version = "0.3.6"
+version = "0.3.7"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.95"
@@ -82,7 +82,13 @@ object = { version = "0.40.0", default-features = false, features = ["read", "st
 # The flate2 backend is `zlib-rs`, a pure-Rust zlib, so the whole graph stays Rust.
 zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 command-group = "5.0.1"
-sysinfo = "0.39.6"
+# Only the four questions `vn-sys` asks: the system, its disks and its networks. The
+# component and user tables would add Windows features no application in the suite reads.
+sysinfo = { version = "0.39.6", default-features = false, features = [
+  "system",
+  "disk",
+  "network",
+] }
 ureq = { version = "3.4.2", default-features = false, features = [
   "rustls-no-provider",
   "_ring",

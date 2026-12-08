@@ -104,6 +104,89 @@ pub fn cached() -> &'static Facts {
     FACTS.get_or_init(snapshot)
 }
 
+/// The disk space the machine's filesystems report.
+///
+/// Read on demand rather than in [`snapshot`]: a disk can be plugged in or unmounted
+/// while the window is open, and "how much room is left" is a page's question.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DiskSpace {
+    /// Total bytes across the machine's disks.
+    pub total: u64,
+    /// Bytes available to the user across them.
+    pub available: u64,
+}
+
+/// Read the disk totals.
+#[must_use]
+pub fn disks() -> DiskSpace {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let mut space = DiskSpace::default();
+    for disk in &disks {
+        space.total = space.total.saturating_add(disk.total_space());
+        space.available = space.available.saturating_add(disk.available_space());
+    }
+    space
+}
+
+/// One network interface.
+///
+/// The addresses are the raw set the platform holds; which of them a person would
+/// recognise is the page's policy, not a fact about the machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Interface {
+    /// The interface's name.
+    pub name: String,
+    /// Every address it holds, loopback included.
+    pub addresses: Vec<std::net::IpAddr>,
+    /// Whether the platform reports it as up.
+    pub up: bool,
+    /// Its maximum transmission unit.
+    pub mtu: u64,
+    /// Its hardware address, as the platform writes it.
+    pub mac: String,
+    /// Bytes received since it was brought up.
+    pub received: u64,
+    /// Bytes transmitted since it was brought up.
+    pub transmitted: u64,
+    /// Packets received.
+    pub packets_received: u64,
+    /// Packets transmitted.
+    pub packets_transmitted: u64,
+    /// Receive and transmit errors together.
+    pub errors: u64,
+}
+
+/// Read every network interface, sorted by name.
+#[must_use]
+pub fn networks() -> Vec<Interface> {
+    let networks = sysinfo::Networks::new_with_refreshed_list();
+    let mut interfaces: Vec<Interface> = networks
+        .iter()
+        .map(|(name, data)| Interface {
+            name: name.clone(),
+            addresses: data.ip_networks().iter().map(|network| network.addr).collect(),
+            up: matches!(data.operational_state(), sysinfo::InterfaceOperationalState::Up),
+            mtu: data.mtu(),
+            mac: data.mac_address().to_string(),
+            received: data.total_received(),
+            transmitted: data.total_transmitted(),
+            packets_received: data.total_packets_received(),
+            packets_transmitted: data.total_packets_transmitted(),
+            errors: data
+                .total_errors_on_received()
+                .saturating_add(data.total_errors_on_transmitted()),
+        })
+        .collect();
+    interfaces.sort_by(|left, right| left.name.cmp(&right.name));
+    interfaces
+}
+
+/// The kernel version the platform reports, when it reports one.
+#[must_use]
+pub fn kernel_version() -> Option<String> {
+    sysinfo::System::kernel_version()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,5 +224,33 @@ mod tests {
     #[test]
     fn the_cached_snapshot_is_the_same_value() {
         assert_eq!(cached(), cached());
+    }
+
+    #[test]
+    fn the_disks_have_at_least_as_much_room_as_they_report() {
+        let space = disks();
+        assert!(space.total >= space.available);
+    }
+
+    #[test]
+    fn every_interface_has_a_name_and_the_list_is_sorted() {
+        let interfaces = networks();
+        for interface in &interfaces {
+            assert!(!interface.name.is_empty());
+        }
+        let names: Vec<&str> = interfaces
+            .iter()
+            .map(|interface| interface.name.as_str())
+            .collect();
+        let mut sorted = names.clone();
+        sorted.sort_unstable();
+        assert_eq!(names, sorted, "the interfaces are sorted by name");
+    }
+
+    #[test]
+    fn a_kernel_version_is_a_string_when_it_is_known() {
+        if let Some(version) = kernel_version() {
+            assert!(!version.is_empty());
+        }
     }
 }

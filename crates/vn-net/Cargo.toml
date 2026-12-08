@@ -15,7 +15,9 @@ workspace = true
 
 [dependencies]
 vn-core = { workspace = true }
-vn-platform = { workspace = true }
+# The installer is the one place a release archive is unpacked, so this crate is where
+# `vn-platform/archive` is turned on; a window that never installs does not pay for it.
+vn-platform = { workspace = true, features = ["archive"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ureq = { workspace = true }

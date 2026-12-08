@@ -25,7 +25,13 @@ sha2 = { workspace = true }
 # job kills everything it spawned instead of orphaning a build.
 command-group = { workspace = true }
 # The archive half of an install: a zip is read with every path, entry and byte budgeted.
-zip = { workspace = true }
+# Optional, because reading a release archive is the installer's job, not every window's.
+zip = { workspace = true, optional = true }
+
+[features]
+# `vn-platform/archive` is what an installer enables; `vn-net` does. A window that only
+# needs a folder, a lock and an opener does not compile a zip reader for it.
+archive = ["dep:zip"]
 
 [dev-dependencies]
 tempfile = { workspace = true }
