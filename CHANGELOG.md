@@ -2,6 +2,37 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.4.0 — the writer, the faces, and the book
+
+### Added
+
+- **`vn_doc::pdf`** — the PDF writer, moved out of vn-personal's host: a laid-out document
+  becomes a linear PDF with one object table, selectable text through a `ToUnicode` map,
+  bookmarks from the headings, link annotations at the rectangles the layout placed, and
+  every stream compressed with `miniz_oxide`.
+- **`vn_doc::font`** — the three bundled faces, read from their own tables and measured
+  through `harfrust`. The bytes a line is measured with are the bytes the writer embeds, so
+  a preview cannot drift from the PDF.
+- **`vn_doc::outline`** — front matter, headings, chapter-and-section numbering, and the
+  split that leaves a malformed block in the document rather than failing it.
+- **`vn_doc::convert`** — the book: several prepared parts become one layout, with one cover,
+  one contents page whose numbers are the pages a reader turns to, and a page counter that
+  runs across the parts. It is pure: the caller reads and measures, the engine decides.
+
+### Changed
+
+- **`vn-doc` now embeds the bundled Inter and JetBrains Mono faces** and depends on
+  `harfrust` and `miniz_oxide`, both pure Rust. The crate is still in the purity audit: no
+  file, clock, thread or socket.
+- **`vn_doc::model::options()` is the one Markdown dialect.** The model, the outline and a
+  caller that scans for images all parse through it instead of keeping three copies.
+
+### Upgrading
+
+`vnp_core::docproc`'s re-exports are gone in vn-personal 0.4.0; a caller names
+`vn_doc::ConvertOptions`, `vn_doc::layout` and so on directly. The engine's own API moved
+without a behaviour change, which the corpus harness proves.
+
 ## 0.3.10 - a switch, a slider, and a gate that documents
 
 ### Added

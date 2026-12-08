@@ -1,16 +1,24 @@
-//! The suite's document engine: Markdown in, pages of placed words out.
+//! The suite's document engine: Markdown in, pages of placed words out, a PDF on request.
 //!
-//! Three layers, and only the last one knows what a page is:
+//! Four layers, and only the last two know what a page is:
 //!
 //! - [`model`] turns Markdown into blocks: paragraphs, headings, lists, tables;
 //! - [`layout`] places those blocks on pages, measuring through a [`layout::Metrics`] the
 //!   caller supplies, so the engine never needs a font file to break a line;
-//! - [`Spec`] and [`ConvertOptions`] are the choices a person makes, as data.
+//! - [`font`] is the three bundled faces, read from their own tables: the one [`Metrics`]
+//!   the suite ships, and the bytes the writer embeds;
+//! - [`pdf`] is the writer: a laid-out document becomes a linear PDF with one object table,
+//!   selectable text, bookmarks and clickable links.
 //!
-//! Nothing here reads a file, looks at a clock or opens a socket: the pure half of the
-//! engine is measurable in a test, and the preview in an application draws the same
-//! [`layout::Layout`] the writer will turn into bytes. The PDF writer and the bundled faces
-//! join this crate in 0.4.0.
+//! [`convert`] assembles the book — the cover, the contents page, the page numbers, the
+//! running header — from parts the caller has already read and measured. That split is the
+//! purity boundary: the disk work is an application's, the decisions are this crate's.
+//!
+//! Nothing here reads a file, looks at a clock or opens a socket, so the whole engine is
+//! measurable in a test, and the preview in an application draws the same [`layout::Layout`]
+//! the writer turns into bytes.
+//!
+//! [`Metrics`]: layout::Metrics
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
@@ -20,8 +28,12 @@
 mod options;
 mod template;
 
+pub mod convert;
+pub mod font;
 pub mod layout;
 pub mod model;
+pub mod outline;
+pub mod pdf;
 pub mod specimen;
 
 pub use options::{ConvertOptions, LinkColour, Paper, TextAlign};

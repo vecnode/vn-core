@@ -22,7 +22,7 @@ members = [
 default-members = ["apps/vn-core-demo"]
 
 [workspace.package]
-version = "0.3.10"
+version = "0.4.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.95"
@@ -76,6 +76,9 @@ tempfile = "3.27.0"
 # output limit. Pure Rust, so a document cannot pull a C decompressor into the binary.
 miniz_oxide = "0.8.9"
 pulldown-cmark = "0.13.0"
+# Shaping and the PDF writer's two needs joined the suite with vn-doc 0.4.0; both are
+# pure Rust and already compiled for the window through epaint and vn-pdf.
+harfrust = "0.12"
 # The only dependency of the binary reader: PE, ELF and Mach-O headers. Default features off,
 # so the crate does not pull in the compressed-debug-section decoders the suite never reads.
 object = { version = "0.40.0", default-features = false, features = ["read", "std"] }
