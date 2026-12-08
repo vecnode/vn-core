@@ -5,14 +5,12 @@ name: Release assets
 #
 # The source of every release is GitHub's own `Source code (zip)` / `(tar.gz)` export, which
 # exists for every tag and cannot be pruned. The assets are the convenience layer: a binary,
-# a checksum file, an archive. A person who wants an old version can still build it from the
-# tag; a person who wants the current one should not have to work out which of eight release
-# pages is the current one.
+# a checksum file, an archive. `keep` counts published releases, newest by version: 1 keeps
+# only the latest, 2 keeps the latest and the one before it. Older releases keep their notes
+# and their source, and can still be rebuilt from their tag.
 #
-# `keep` counts published releases, newest by version: 1 keeps only the latest, 2 keeps the
-# latest and the one before it. Drafts are ignored, and only assets are deleted — never a
-# release, a tag or a note. The workflow is idempotent and defaults to a dry run when it is
-# started by hand.
+# Drafts are ignored, and only assets are deleted — never a release, a tag or a note. The
+# workflow is idempotent and defaults to a dry run when it is started by hand.
 
 on:
   workflow_call:
@@ -51,6 +49,8 @@ jobs:
     steps:
       - name: Keep the newest releases' assets, delete the rest
         env:
+          # No checkout in this job: without GH_REPO, `gh` has no repository to ask about.
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           KEEP: ${{ inputs.keep }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -62,10 +62,8 @@ jobs:
           fi
           # Every published release, oldest version first. `sort -V` is the only ordering
           # that puts 0.1.10 after 0.1.9; release dates would put a backport last.
-          mapfile -t TAGS < <(
-            gh release list --exclude-drafts --limit 200 --json tagName \
-              --jq '.[].tagName' | sort -V
-          )
+          TAGS_RAW=$(gh release list --exclude-drafts --limit 200 --json tagName --jq '.[].tagName')
+          mapfile -t TAGS < <(printf '%s\n' "$TAGS_RAW" | sed '/^$/d' | sort -V)
           TOTAL=${#TAGS[@]}
           echo "release-assets: ${TOTAL} published release(s), keeping the newest ${KEEP}"
           if [ "$TOTAL" -le "$KEEP" ]; then
@@ -75,12 +73,12 @@ jobs:
           PRUNE=$((TOTAL - KEEP))
           for ((index = 0; index < PRUNE; index++)); do
             TAG="${TAGS[$index]}"
-            mapfile -t ASSETS < <(gh release view "$TAG" --json assets --jq '.assets[].name')
-            if [ "${#ASSETS[@]}" -eq 0 ]; then
+            ASSETS_RAW=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            if [ -z "$ASSETS_RAW" ]; then
               echo "release-assets: ${TAG} already has no assets"
               continue
             fi
-            for ASSET in "${ASSETS[@]}"; do
+            while IFS= read -r ASSET; do
               [ -z "$ASSET" ] && continue
               if [ "$DRY_RUN" = "true" ]; then
                 echo "release-assets: would delete ${TAG}/${ASSET}"
@@ -88,7 +86,7 @@ jobs:
                 echo "release-assets: deleting ${TAG}/${ASSET}"
                 gh release delete-asset "$TAG" "$ASSET" --yes
               fi
-            done
+            done <<< "$ASSETS_RAW"
           done
           if [ "$DRY_RUN" = "true" ]; then
             echo "release-assets: dry run, nothing was deleted"
