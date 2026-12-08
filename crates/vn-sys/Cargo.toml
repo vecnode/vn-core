@@ -15,4 +15,7 @@ workspace = true
 
 [dependencies]
 vn-core = { workspace = true }
+# The platform's own lister is run through the suite's one runner, so a device check cannot
+# grow a second process spawner.
+vn-platform = { workspace = true }
 sysinfo = { workspace = true }

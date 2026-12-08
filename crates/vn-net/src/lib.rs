@@ -14,7 +14,9 @@
 //! - [`github`] — releases as data, with the one asset that names a target;
 //! - [`ollama`] — a typed client for the local model server;
 //! - [`connectivity`] — whether a name resolves and whether a port answers, reported
-//!   separately because they fail independently.
+//!   separately because they fail independently;
+//! - [`scan`] — a bounded TCP port scan: a `/24` over the common ports, or one host over
+//!   every port, with a fixed number of workers and a cancel that stops the next connect.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -27,6 +29,7 @@ pub mod github;
 pub mod http;
 pub mod install;
 pub mod ollama;
+pub mod scan;
 
 #[cfg(test)]
 pub(crate) mod local_server;
@@ -37,3 +40,4 @@ pub use download::{DownloadError, Downloaded, Request, download};
 pub use github::{Asset, Release, Repo};
 pub use http::{Client, HttpError, Reply};
 pub use install::{InstallError, install_zip};
+pub use scan::{Found, Plan, ScanError, plan as scan_plan, scan};

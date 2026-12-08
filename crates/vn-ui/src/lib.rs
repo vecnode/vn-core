@@ -20,6 +20,7 @@
 
 pub mod brand;
 pub mod chart;
+pub mod document;
 pub mod fonts;
 pub mod icons;
 pub mod labels;
