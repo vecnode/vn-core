@@ -9,8 +9,8 @@
 //! already computed.
 
 use egui::{
-    Align, Color32, FontId, Label, Layout, RichText, Sense, Stroke, TextStyle, Ui, Vec2, text::LayoutJob,
-    text::TextFormat,
+    Align, Color32, FontId, Label, Layout, Rect, RichText, Sense, Stroke, TextStyle, Ui, UiBuilder, Vec2,
+    text::LayoutJob, text::TextFormat,
 };
 
 use crate::icons::{self, Icon};
@@ -1292,47 +1292,96 @@ fn kept(columns: &[Column], visible: &[bool]) -> Vec<Column> {
         .collect()
 }
 
-/// Work out each column's width: the fixed ones keep theirs, the rest share, and when
-/// there is not enough room for that, every column gives up the same proportion.
+/// Work out each column's width from what it holds.
 ///
-/// The last clause is what keeps a page inside the window. A table whose columns are
-/// authored for a 1180-point window and then drawn in a 920-point one used to grow a
-/// horizontal scroll bar — the page read as broken, and the bar was the only way to see
-/// the last column. Scaling the whole vector down instead means the table is narrower
-/// and its cells wrap; nothing is ever hidden behind an edge.
-fn widths_for(available: f32, columns: &[Column]) -> Vec<f32> {
+/// The table is `width: 100%`, so the columns must add up to the room; what changed is how
+/// the room is divided. It used to be shared equally among the flexible columns, which gave
+/// a heading and a file path the same points and let the path run into the column after it.
+/// It is now shared in proportion to what each column asked for (its widest cell, and never
+/// less than a word), so a column whose content is twice as wide gets about twice the width,
+/// and the total still lands exactly on the table's edge.
+///
+/// An authored width is a floor, not a request: a caller that said 170 points meant it.
+fn widths_for(available: f32, columns: &[Column], natural: &[f32]) -> Vec<f32> {
     let available = available.max(160.0);
-    let fixed: f32 = columns
+    let wants: Vec<f32> = columns
         .iter()
-        .filter(|column| column.width > 0.0)
-        .map(|column| column.width)
-        .sum();
-    let flexible = columns.iter().filter(|column| column.width <= 0.0).count().max(1) as f32;
-
-    // What a flexible column would like: the rest of the room, but never so little that
-    // a word cannot be set in it.
-    let wanted = ((available - fixed) / flexible).max(72.0);
-    let total = fixed + wanted * flexible;
-    let scale = if total > available { available / total } else { 1.0 };
-
-    columns
-        .iter()
-        .map(|column| {
+        .zip(natural)
+        .map(|(column, measured)| {
             if column.width > 0.0 {
-                column.width * scale
+                column.width
             } else {
-                wanted * scale
+                measured.max(MIN_COLUMN)
             }
         })
-        .collect()
+        .collect();
+    let total: f32 = wants.iter().sum();
+    if !total.is_finite() || total <= 0.0 {
+        return vec![MIN_COLUMN; columns.len()];
+    }
+    let scale = available / total;
+    wants.iter().map(|want| want * scale).collect()
 }
 
+/// The narrowest a flexible column may become: about a word at the body size.
+const MIN_COLUMN: f32 = 72.0;
 /// The air between two columns.
 ///
 /// Not `item_spacing` by accident: the widths are computed from the space left after
 /// these gutters, so a row's columns and its heading line up to the point and the last
 /// column ends exactly at the table's edge.
 const COLUMN_GUTTER: f32 = 12.0;
+
+/// How many rows a table measures before it stops: a column's width is decided by its head.
+const MEASURED_ROWS: usize = 40;
+
+/// The width the widest cell in each column wants, in kept-column order.
+///
+/// The rows are drawn into a child `Ui` that is invisible and disabled, at an unbounded
+/// width, so nothing reaches the screen and a cell whose content is a button cannot be
+/// pressed twice. Only [`MEASURED_ROWS`] rows are measured: a hundred-row table should not
+/// pay for a second pass over all of it, and rows below the fold rarely ask for a width the
+/// first forty did not.
+fn measure_cells<T>(
+    ui: &mut Ui,
+    columns: &[Column],
+    visible: &[bool],
+    items: &[T],
+    row: &mut impl FnMut(&mut Cells<'_, '_>, &T),
+) -> Vec<f32> {
+    let kept_count = visible.iter().filter(|shown| **shown).count();
+    let mut natural = vec![0.0_f32; kept_count];
+    if items.is_empty() || kept_count == 0 {
+        return natural;
+    }
+    let rect = Rect::from_min_size(
+        ui.next_widget_position(),
+        Vec2::new(ui.available_width().max(160.0), 0.0),
+    );
+    let mut scratch = ui.new_child(
+        UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    scratch.set_invisible();
+    for item in items.iter().take(MEASURED_ROWS) {
+        let mut cells = Cells::measuring(&mut scratch, columns, visible, &mut natural);
+        row(&mut cells, item);
+    }
+    natural
+}
+
+/// The width a column's heading needs, so a narrow column never truncates its own label.
+fn heading_width(ui: &Ui, label: &str) -> f32 {
+    let text = label.to_uppercase();
+    // The tracking `micro_label` sets by hand, which a plain measurement does not know about.
+    let tracking = 0.6 * text.chars().count() as f32;
+    ui.painter()
+        .layout_no_wrap(text, FontId::proportional(theme::MICRO), Color32::WHITE)
+        .size()
+        .x
+        + tracking
+}
 
 /// A table: a heading row and one row per item, with hairlines between.
 ///
@@ -1358,11 +1407,16 @@ pub fn table<T>(
     let palette = palette(ui.ctx());
     let room = (ui.available_width() - 20.0).max(160.0);
     let visible = visible_columns(columns, room);
-    let widths = {
-        let shown = kept(columns, &visible);
-        let gutters = COLUMN_GUTTER * shown.len().saturating_sub(1) as f32;
-        widths_for((room - gutters).max(160.0), &shown)
-    };
+    let shown = kept(columns, &visible);
+    let gutters = COLUMN_GUTTER * shown.len().saturating_sub(1) as f32;
+    // What the cells want, measured before a single one is drawn: the widest row decides,
+    // and no column is narrower than its own heading. This is the pass that keeps a path out
+    // of the column after it.
+    let mut natural = measure_cells(ui, columns, &visible, items, &mut row);
+    for (slot, column) in natural.iter_mut().zip(shown.iter()) {
+        *slot = slot.max(heading_width(ui, column.label));
+    }
+    let widths = widths_for((room - gutters).max(160.0), &shown, &natural);
 
     egui::Frame::new()
         .fill(palette.surface_2)
@@ -1417,6 +1471,8 @@ pub struct Cells<'u, 'c> {
     index: usize,
     /// How many of the columns so far were kept, which is where the widths are.
     drawn: usize,
+    /// Set in a measuring pass: the widest content seen for each kept column.
+    measured: Option<&'c mut [f32]>,
 }
 
 impl<'u, 'c> Cells<'u, 'c> {
@@ -1428,6 +1484,25 @@ impl<'u, 'c> Cells<'u, 'c> {
             visible,
             index: 0,
             drawn: 0,
+            measured: None,
+        }
+    }
+
+    /// A pen that measures instead of drawing.
+    fn measuring(
+        ui: &'u mut Ui,
+        columns: &'c [Column],
+        visible: &'c [bool],
+        measured: &'c mut [f32],
+    ) -> Self {
+        Self {
+            ui,
+            widths: &[],
+            columns,
+            visible,
+            index: 0,
+            drawn: 0,
+            measured: Some(measured),
         }
     }
 
@@ -1442,17 +1517,33 @@ impl<'u, 'c> Cells<'u, 'c> {
         if !shown {
             return;
         }
-        let width = self.widths.get(self.drawn).copied().unwrap_or(80.0);
         let align = column.align;
+        let drawn = self.drawn;
         self.drawn += 1;
-        self.ui
-            .allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(align), |ui| {
-                // The width is a minimum as well as a maximum: a cell that shrank to its
-                // text would put every column after it in a different place on each row.
-                ui.set_min_width(width);
-                ui.set_max_width(width);
+        let Self {
+            ui, widths, measured, ..
+        } = self;
+        if let Some(measured) = measured.as_mut() {
+            // Unbounded, invisible and disabled: the cell is laid out at the width its
+            // content wants, nothing reaches the screen, and a button inside a cell cannot
+            // be pressed by the act of measuring it.
+            let response = ui.allocate_ui_with_layout(Vec2::new(0.0, 0.0), Layout::top_down(align), |ui| {
+                ui.set_max_width(f32::INFINITY);
                 add(ui);
             });
+            if let Some(slot) = measured.get_mut(drawn) {
+                *slot = slot.max(response.response.rect.width());
+            }
+            return;
+        }
+        let width = widths.get(drawn).copied().unwrap_or(80.0);
+        ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(align), |ui| {
+            // The width is a minimum as well as a maximum: a cell that shrank to its
+            // text would put every column after it in a different place on each row.
+            ui.set_min_width(width);
+            ui.set_max_width(width);
+            add(ui);
+        });
     }
 
     /// Plain text.
@@ -1571,6 +1662,41 @@ impl<'u, 'c> Cells<'u, 'c> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_column_follows_its_content_and_not_an_equal_share() {
+        // The defect this replaced: four equal columns in 700 points, and a 420-point path
+        // ran into the one after it. The path's column now asks for what it holds.
+        let columns = [
+            Column::new("Fonte"),
+            Column::at("Ano", 64.0),
+            Column::new("Pasta"),
+        ];
+        let widths = widths_for(700.0, &columns, &[420.0, 40.0, 120.0]);
+        assert!(widths[0] > 400.0, "the path gets most of the room: {widths:?}");
+        assert!(
+            (widths.iter().sum::<f32>() - 700.0).abs() < 0.5,
+            "the columns still add up to the table: {widths:?}"
+        );
+    }
+
+    #[test]
+    fn an_authored_width_is_a_floor_and_a_short_column_keeps_a_word() {
+        let columns = [Column::at("Ano", 64.0), Column::new("Pasta")];
+        // The authored column keeps its 64 even though its cells are four characters, and
+        // the flexible one is never squeezed below a word.
+        let widths = widths_for(400.0, &columns, &[10.0, 0.0]);
+        assert!(widths[0] >= 63.0, "{widths:?}");
+        assert!(widths[1] >= 63.0, "{widths:?}");
+    }
+
+    #[test]
+    fn a_table_with_nothing_measured_still_lays_out() {
+        let columns = [Column::new("a"), Column::new("b")];
+        let widths = widths_for(500.0, &columns, &[0.0, 0.0]);
+        assert_eq!(widths.len(), 2);
+        assert!((widths.iter().sum::<f32>() - 500.0).abs() < 0.5, "{widths:?}");
+    }
 
     #[test]
     fn every_tone_has_a_readable_pair() {

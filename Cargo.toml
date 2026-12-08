@@ -21,7 +21,7 @@ members = [
 default-members = ["apps/vn-core-demo"]
 
 [workspace.package]
-version = "0.3.7"
+version = "0.3.8"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.95"

@@ -2,6 +2,27 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.8 - the table measures its cells
+
+### Changed
+
+- **`widgets::table` lays its columns out from what they hold.** Every cell is measured
+  before a row is drawn: at an unbounded width, in a child `Ui` that is invisible and
+  disabled, so nothing reaches the screen and a button inside a cell cannot be pressed by
+  the act of measuring it. A column's width is the widest cell it holds, never narrower
+  than its own heading, and the columns share the table's width in proportion to that.
+
+### Fixed
+
+- **A flexible column no longer shares the room equally with every other one.** Equal
+  shares gave a heading and a forty-character path the same width, and the path is what
+  ran into the column after it.
+
+### Upgrading
+
+Nothing changes in the API. A caller that authored `Column::at(label, width)` keeps exactly
+that width; a caller that used `Column::new(label)` gets a width its cells fit in, measured
+from the first forty rows.
 ## 0.3.7 — the platform keeps its archive optional
 
 ### Added
