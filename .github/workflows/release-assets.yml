@@ -9,8 +9,10 @@ name: Release assets
 # only the latest, 2 keeps the latest and the one before it. Older releases keep their notes
 # and their source, and can still be rebuilt from their tag.
 #
-# Drafts are ignored, and only assets are deleted — never a release, a tag or a note. The
-# workflow is idempotent and defaults to a dry run when it is started by hand.
+# Drafts are ignored, and only assets are deleted — never a release or a tag. The first time
+# a release is pruned, one line is appended to its notes saying the source is the tag, so a
+# page that used to offer a download does not silently stop offering one. The workflow is
+# idempotent and defaults to a dry run when it is started by hand.
 
 on:
   workflow_call:
@@ -73,6 +75,21 @@ jobs:
           PRUNE=$((TOTAL - KEEP))
           for ((index = 0; index < PRUNE; index++)); do
             TAG="${TAGS[$index]}"
+            # The page must not keep advertising a file that is about to disappear. One
+            # appended line, checked for, so running the workflow again does not stack them.
+            BODY=$(gh release view "$TAG" --json body --jq '.body // ""')
+            if ! printf '%s' "$BODY" | grep -qF "Built assets were removed"; then
+              if [ "$DRY_RUN" = "true" ]; then
+                echo "release-assets: would annotate ${TAG} as source-only"
+              else
+                {
+                  printf '%s\n\n---\n\n' "$BODY"
+                  printf 'Built assets were removed when a newer release superseded this one. The source is the tag `%s`; GitHub source archives remain.\n' "$TAG"
+                } > notes.md
+                gh release edit "$TAG" --notes-file notes.md
+                echo "release-assets: annotated ${TAG} as source-only"
+              fi
+            fi
             ASSETS_RAW=$(gh release view "$TAG" --json assets --jq '.assets[].name')
             if [ -z "$ASSETS_RAW" ]; then
               echo "release-assets: ${TAG} already has no assets"
