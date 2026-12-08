@@ -1,17 +1,14 @@
 name: Release
 
-# One archive, every operating system.
+# The suite's release rule: the newest tag gets the build, and older tags keep their source
+# and their notes but not their assets.
 #
-# The core is platform-independent Rust, so the release is one portable source folder with
-# a one-command launcher for each shell, not three binaries. That is a deliberate answer to
-# a hard fact: a native executable is linked by one operating system's linker and cannot
-# run on another, so "one zip that runs everywhere" can only be the source — the same tree
-# `cargo` builds on Windows, Linux and macOS.
-#
-# The consequence is stated in the README rather than hidden: the archive needs a Rust
-# toolchain and the platform's window libraries. `cargo xtask dist` still produces a native
-# archive for the machine it runs on, and a downstream application publishes native builds
-# of its own product.
+# A tag is still a release: GitHub's own `Source code (zip)` and `(tar.gz)` exist for every
+# one of them, so an old version can always be rebuilt. What the assets add is convenience —
+# the universal archive and its checksums — and that is only worth keeping for the release a
+# person is expected to download. The `resolve` job decides whether this run is for the
+# newest tag; a re-dispatch of an older tag stops after the gate unless `force` is set, and
+# the `release-assets` workflow prunes the assets of everything older than the newest.
 #
 # The release is created as a draft and only published once the archive and
 # `SHA256SUMS.txt` are attached, so a half-finished release cannot be downloaded.
@@ -24,6 +21,10 @@ on:
       tag:
         description: 'Existing tag to build and attach the archive to'
         required: true
+      force:
+        description: 'Build even when the tag is not the newest'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -49,9 +50,36 @@ jobs:
       contents: read
       checks: write
 
+  # Tags are the release candidates, so the newest tag is the newest version even before its
+  # release exists. `sort -V` orders 0.4.10 after 0.4.9; dates would not.
+  resolve:
+    name: Is this the newest tag?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      is_latest: ${{ steps.compare.outputs.is_latest }}
+    steps:
+      - name: Compare the tag with every tag
+        id: compare
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          NEWEST=$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/v" --paginate \
+            --jq '.[].ref' | grep -E '^refs/tags/v[0-9]' | sed 's#^refs/tags/##' | sort -V | tail -n 1)
+          if [ "$TAG" = "$NEWEST" ]; then
+            echo "is_latest=true" >> "$GITHUB_OUTPUT"
+            echo "release-assets: ${TAG} is the newest tag"
+          else
+            echo "is_latest=false" >> "$GITHUB_OUTPUT"
+            echo "release-assets: ${TAG} is not the newest tag (${NEWEST}); only the newest gets assets"
+          fi
+
   prepare:
     name: Prepare release
-    needs: [gate, quality]
+    needs: [gate, quality, resolve]
+    if: needs.resolve.outputs.is_latest == 'true' || inputs.force == true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -99,10 +127,16 @@ jobs:
             printf 'A native executable cannot be built once and run on three operating systems, so this release ships the portable core, and a downstream application ships its own native builds.\n\n'
             printf 'Verify the archive against `SHA256SUMS.txt`. The source is the tag `%s`, under the GNU AGPL v3.\n' "$TAG"
           } > notes.md
+          # A release created for an older tag must not take the "Latest" badge with it.
+          if [ "${{ needs.resolve.outputs.is_latest }}" = "true" ]; then
+            LATEST="--latest"
+          else
+            LATEST="--latest=false"
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --notes-file notes.md
           else
-            gh release create "$TAG" --draft --title "${STEM} ${VERSION}" --notes-file notes.md
+            gh release create "$TAG" --draft $LATEST --title "${STEM} ${VERSION}" --notes-file notes.md
           fi
 
   universal:
@@ -195,3 +229,17 @@ jobs:
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           gh release edit "$TAG" --draft=false
+
+  # The newest release is the only one a person is expected to download. The earlier ones
+  # keep their notes and their tag, and GitHub keeps their source archives; their built
+  # assets go. `release-assets.yml` defaults to a dry run when started by hand.
+  release-assets:
+    name: Keep only the newest release's assets
+    needs: publish
+    if: needs.publish.result == 'success'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-assets.yml
+    with:
+      keep: 1
+      dry_run: false
