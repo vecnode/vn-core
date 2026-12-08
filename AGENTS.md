@@ -15,7 +15,7 @@ and a `Brand`. Nothing domain-specific belongs here.
 | Command | Purpose |
 | --- | --- |
 | `cargo run` | Build and run the reference application |
-| `cargo xtask ci` | **The gate.** fmt check, clippy `-D warnings`, tests, audits |
+| `cargo xtask ci` | **The gate.** fmt check, clippy `-D warnings`, tests, docs, audits |
 | `cargo test --workspace` | The tests (the application is checked, not tested) |
 | `cargo xtask fmt` / `cargo xtask fmt-fix` | Check / apply formatting |
 | `cargo xtask lint` | Clippy with warnings denied |
@@ -83,6 +83,20 @@ xtask/            the repository's own commands
   here. Add a crate only when at least two of them need it, or when a deliberate exception
   is recorded in [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) §4 and the changelog; `vn-graph`
   is the first such exception.
+
+## Releases
+
+A tag is a release, and a release is only ever made from `main`:
+
+1. Merge the pull request into `main` - **squash**; the ruleset forbids merge commits.
+2. Tag `main`'s own commit: `git tag -a vX.Y.Z -m "..."`, then `git push origin vX.Y.Z`.
+3. The tag push runs `release.yml`. It refuses a tag that is not on `main`, builds the
+   universal archive, and publishes only once the archive and `SHA256SUMS.txt` are attached.
+4. Reset `dev` to `main` (`git reset --hard origin/main`, push with lease) so the two never
+   diverge.
+
+A tag cut on `dev` can never be released: the squash that lands the work produces a new
+commit, so the tagged one is not on `main`. That is how 0.3.8 was tagged and withdrawn.
 
 ## Definition of done
 

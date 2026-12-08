@@ -816,6 +816,102 @@ pub fn chip(ui: &mut Ui, selected: bool, text: &str) -> egui::Response {
     .inner
 }
 
+/// A switch: a track and a knob, with its label beside it. Returns whether it was clicked.
+///
+/// Drawn from the palette rather than from the platform's checkbox, so it follows the light
+/// and dark themes and reads as one control with the chip and the button beside it. The
+/// caller owns the state: this draws what it is told and reports the click.
+pub fn switch(ui: &mut Ui, on: bool, label: &str) -> bool {
+    let palette = palette(ui.ctx());
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        FontId::proportional(theme::CAPTION),
+        palette.text_2,
+    );
+    let track = Vec2::new(30.0, 18.0);
+    let width = track.x + 8.0 + galley.size().x;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click());
+    let track_rect = Rect::from_center_size(egui::pos2(rect.left() + track.x / 2.0, rect.center().y), track);
+    let fill = if on { palette.accent } else { palette.surface_3 };
+    ui.painter().rect_filled(track_rect, 9.0, fill);
+    ui.painter().rect_stroke(
+        track_rect,
+        9.0,
+        Stroke::new(1.0, if on { palette.accent } else { palette.border_2 }),
+        egui::StrokeKind::Inside,
+    );
+    let knob = if on {
+        track_rect.right() - 9.0
+    } else {
+        track_rect.left() + 9.0
+    };
+    ui.painter()
+        .circle_filled(egui::pos2(knob, track_rect.center().y), 7.0, Color32::WHITE);
+    ui.painter().galley(
+        egui::pos2(track_rect.right() + 8.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        palette.text_2,
+    );
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response.clicked()
+}
+
+/// A slider in the switch's language: an accent track, a white knob, the value in the
+/// accent. Returns whether the value changed.
+///
+/// Integer values only, because every setting it is used for is counted in whole points or
+/// millimetres; a fractional slider needs a formatter and a step, and neither belongs here.
+pub fn slider(ui: &mut Ui, value: &mut u16, min: u16, max: u16, suffix: &str) -> bool {
+    let palette = palette(ui.ctx());
+    let value_galley = ui.painter().layout_no_wrap(
+        format!("{value}{suffix}"),
+        FontId::proportional(theme::CAPTION),
+        palette.accent,
+    );
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width.max(90.0), 26.0), Sense::click_and_drag());
+    let centre = rect.center().y;
+    let value_width = value_galley.size().x.max(46.0);
+    let track_right = (rect.right() - value_width - 10.0).max(rect.left() + 40.0);
+    let track = Rect::from_min_max(
+        egui::pos2(rect.left(), centre - 2.0),
+        egui::pos2(track_right, centre + 2.0),
+    );
+    ui.painter().rect_filled(track, 2.0, palette.surface_3);
+    let span = f32::from(max.saturating_sub(min)).max(1.0);
+    let mut changed = false;
+    if (response.clicked() || response.dragged())
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        let fraction = ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0);
+        let next = min + (fraction * span).round() as u16;
+        if next != *value {
+            *value = next;
+            changed = true;
+        }
+    }
+    let fraction = (f32::from(value.saturating_sub(min)) / span).clamp(0.0, 1.0);
+    let knob = egui::pos2(track.left() + track.width() * fraction, centre);
+    let filled = Rect::from_min_max(track.min, egui::pos2(knob.x, track.max.y));
+    ui.painter().rect_filled(filled, 2.0, palette.accent);
+    ui.painter().circle_filled(knob, 8.0, Color32::WHITE);
+    ui.painter()
+        .circle_stroke(knob, 8.0, Stroke::new(2.0, palette.accent));
+    ui.painter().text(
+        egui::pos2(track_right + 8.0, centre),
+        egui::Align2::LEFT_CENTER,
+        format!("{value}{suffix}"),
+        FontId::proportional(theme::CAPTION),
+        palette.accent,
+    );
+    if response.hovered() || response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    changed
+}
+
 /// A secondary button, sized like the ones in the design.
 ///
 /// The fill lives in the widget's *visuals* rather than in a `Button::fill`, which is
@@ -1696,6 +1792,33 @@ mod tests {
         let widths = widths_for(500.0, &columns, &[0.0, 0.0]);
         assert_eq!(widths.len(), 2);
         assert!((widths.iter().sum::<f32>() - 500.0).abs() < 0.5, "{widths:?}");
+    }
+
+    #[test]
+    fn the_switch_and_the_slider_draw_and_keep_the_callers_state() {
+        // Both report a change and neither owns the value: the caller's `on` and `amount`
+        // must come out exactly as they went in when nothing is clicked.
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        theme::apply(&ctx, true);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(420.0, 240.0));
+        let mut amount: u16 = 22;
+        let mut switched = false;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                switched = switch(ui, true, "page numbers");
+                let changed = slider(ui, &mut amount, 15, 35, " mm");
+                assert!(!changed, "no pointer, no change");
+            },
+        );
+        output.textures_delta.clear();
+        assert!(!switched);
+        assert_eq!(amount, 22);
+        assert!(output.shapes.len() >= 4, "both painted: {}", output.shapes.len());
     }
 
     #[test]

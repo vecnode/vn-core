@@ -520,6 +520,9 @@ fn ci() -> ExitCode {
     if test() != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
+    if doc() != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
     if audit() != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
@@ -528,6 +531,20 @@ fn ci() -> ExitCode {
     }
     println!("\nci: ok in {:.1}s", start.elapsed().as_secs_f32());
     ExitCode::SUCCESS
+}
+
+/// The public documentation builds, with no link into something private.
+///
+/// This used to be checked only by the release job, which meant the first time a crate was
+/// documented was also the first time its links were tested - so a broken link failed a
+/// release instead of a pull request. 0.3.9 shipped two of them, both of which only resolved
+/// inside the application the code had been written in.
+fn doc() -> ExitCode {
+    step_with_env(
+        "doc",
+        &["doc", "--workspace", "--no-deps", "--profile", "ci"],
+        &[("RUSTDOCFLAGS", "-D warnings")],
+    )
 }
 
 fn lint() -> ExitCode {
