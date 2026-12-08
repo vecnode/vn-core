@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-description = "The suite's document engine: a Markdown model, a page layout, and the options a template is made of"
+description = "The suite's document engine: a Markdown model, a page layout, the bundled faces and the PDF writer"
 keywords.workspace = true
 categories.workspace = true
 publish = false
@@ -16,3 +16,10 @@ workspace = true
 [dependencies]
 serde = { workspace = true }
 pulldown-cmark = { workspace = true }
+# Shaping: the advance widths a line break is measured from, and the kern pairs the bundled
+# faces carry in GPOS. The same bytes the writer embeds, so a preview cannot measure a line
+# differently from the PDF that follows it.
+harfrust = { workspace = true }
+# `/FlateDecode` for the content streams and the embedded faces: pure Rust, the same
+# inflater `vn-pdf` reads with.
+miniz_oxide = { workspace = true }

@@ -219,6 +219,22 @@ impl fmt::Display for ModelError {
 
 impl std::error::Error for ModelError {}
 
+/// The Markdown extensions the engine accepts, in one place.
+///
+/// The model, the outline and an application that collects images all parse the same
+/// dialect; a second copy of this list is a document that reads differently depending on
+/// which module looked at it.
+#[must_use]
+pub fn options() -> Options {
+    let mut options = Options::empty();
+    options.insert(Options::ENABLE_TABLES);
+    options.insert(Options::ENABLE_STRIKETHROUGH);
+    options.insert(Options::ENABLE_TASKLISTS);
+    options.insert(Options::ENABLE_FOOTNOTES);
+    options.insert(Options::ENABLE_SMART_PUNCTUATION);
+    options
+}
+
 /// Read Markdown into the tree.
 ///
 /// `dimensions` is the measured pixel size of every image the caller could read, keyed by
@@ -232,14 +248,8 @@ pub fn from_markdown(
     markdown: &str,
     dimensions: &BTreeMap<String, (u32, u32)>,
 ) -> Result<Document, ModelError> {
-    let mut options = Options::empty();
-    options.insert(Options::ENABLE_TABLES);
-    options.insert(Options::ENABLE_STRIKETHROUGH);
-    options.insert(Options::ENABLE_TASKLISTS);
-    options.insert(Options::ENABLE_FOOTNOTES);
-    options.insert(Options::ENABLE_SMART_PUNCTUATION);
     let mut reader = Reader {
-        events: Parser::new_ext(markdown, options).peekable(),
+        events: Parser::new_ext(markdown, options()).peekable(),
         dimensions,
     };
     let blocks = reader.blocks(0, |_| false)?;

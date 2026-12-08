@@ -3457,6 +3457,8 @@ dependencies = [
 name = "vn-doc"
 version = "0.3.10"
 dependencies = [
+ "harfrust",
+ "miniz_oxide",
  "pulldown-cmark",
  "serde",
 ]
