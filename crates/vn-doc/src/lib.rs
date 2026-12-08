@@ -5,7 +5,7 @@
 //! - [`model`] turns Markdown into blocks: paragraphs, headings, lists, tables;
 //! - [`layout`] places those blocks on pages, measuring through a [`layout::Metrics`] the
 //!   caller supplies, so the engine never needs a font file to break a line;
-//! - [`template`] and [`options`](ConvertOptions) are the choices a person makes, as data.
+//! - [`Spec`] and [`ConvertOptions`] are the choices a person makes, as data.
 //!
 //! Nothing here reads a file, looks at a clock or opens a socket: the pure half of the
 //! engine is measurable in a test, and the preview in an application draws the same
