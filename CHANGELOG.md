@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## 0.3.9 - the document engine joins the suite
+## 0.3.9 - the document engine, and a table that measures its cells
 
 ### Added
 
@@ -10,14 +10,8 @@ The suite follows a single workspace version: every crate is released together.
   `model` (pulldown-cmark events into blocks), `layout` (blocks onto pages, measured through
   a caller-supplied `Metrics`), `template` (Folio and Relatorio as data), `specimen` (a small
   document a preview can draw) and `ConvertOptions` with the alignment, the three gaps and
-  the page furniture. Its 68 tests came with it.
-
-### Upgrading
-
-A new crate; nothing else moved. `vn-doc` is pure in the suite's sense - no clock, thread,
-socket or file - and the purity audit now covers it. The PDF writer and the bundled faces
-follow in 0.4.0, when the crate stops being pure-only.
-## 0.3.8 - the table measures its cells
+  the page furniture. Its 68 tests came with it. The crate is pure in the suite's sense - no
+  clock, thread, socket or file - and the purity audit covers it.
 
 ### Changed
 
@@ -35,9 +29,10 @@ follow in 0.4.0, when the crate stops being pure-only.
 
 ### Upgrading
 
-Nothing changes in the API. A caller that authored `Column::at(label, width)` keeps exactly
-that width; a caller that used `Column::new(label)` gets a width its cells fit in, measured
-from the first forty rows.
+`vn-doc` is a new crate, and `pulldown-cmark` arrives with it. Nothing changes in
+`vn-ui`'s API: a caller that authored `Column::at(label, width)` keeps exactly that width;
+a caller that used `Column::new(label)` gets a width its cells fit in, measured from the
+first forty rows. The PDF writer and the bundled faces follow in 0.4.0.
 ## 0.3.7 — the platform keeps its archive optional
 
 ### Added
