@@ -88,7 +88,8 @@ xtask/            the repository's own commands
 
 A tag is a release, and a release is only ever made from `main`:
 
-1. Merge the pull request into `main` - **squash**; the ruleset forbids merge commits.
+1. Merge the pull request into `main` - **squash or rebase**; the ruleset forbids merge
+   commits and requires linear history.
 2. Tag `main`'s own commit: `git tag -a vX.Y.Z -m "..."`, then `git push origin vX.Y.Z`.
 3. The tag push runs `release.yml`. It refuses a tag that is not on `main`, builds the
    universal archive, and publishes only once the archive and `SHA256SUMS.txt` are attached.
@@ -97,6 +98,16 @@ A tag is a release, and a release is only ever made from `main`:
 
 A tag cut on `dev` can never be released: the squash that lands the work produces a new
 commit, so the tagged one is not on `main`. That is how 0.3.8 was tagged and withdrawn.
+
+**Only the newest tag gets built assets.** Every tag keeps GitHub's own source archive and
+its release notes, so an old version can always be rebuilt; the binary/archive convenience
+belongs to the release a person is expected to download. `release.yml` first resolves
+whether the tag is the newest, and a re-dispatch of an older tag stops after the gate unless
+`force` is set; a release created that way is marked `--latest=false` so it cannot take the
+Latest badge. After a successful publish, `release-assets.yml` keeps the newest `keep`
+releases' assets (1 here) and deletes the assets of everything older. The workflow is
+reusable: a downstream application calls the same file in its own repository with
+`keep: 2`, which leaves the newest release and the one before it as a rollback window.
 
 ## Definition of done
 

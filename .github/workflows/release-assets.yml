@@ -1,0 +1,97 @@
+name: Release assets
+
+# Keep the published releases, their notes and their tags; drop the built assets from the
+# ones that are no longer current.
+#
+# The source of every release is GitHub's own `Source code (zip)` / `(tar.gz)` export, which
+# exists for every tag and cannot be pruned. The assets are the convenience layer: a binary,
+# a checksum file, an archive. A person who wants an old version can still build it from the
+# tag; a person who wants the current one should not have to work out which of eight release
+# pages is the current one.
+#
+# `keep` counts published releases, newest by version: 1 keeps only the latest, 2 keeps the
+# latest and the one before it. Drafts are ignored, and only assets are deleted — never a
+# release, a tag or a note. The workflow is idempotent and defaults to a dry run when it is
+# started by hand.
+
+on:
+  workflow_call:
+    inputs:
+      keep:
+        description: 'How many of the newest releases keep their assets'
+        type: number
+        required: false
+        default: 2
+      dry_run:
+        description: 'Report what would be deleted instead of deleting it'
+        type: boolean
+        required: false
+        default: false
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: 'How many of the newest releases keep their assets'
+        type: number
+        required: false
+        default: 2
+      dry_run:
+        description: 'Report what would be deleted instead of deleting it'
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  prune:
+    name: Prune old assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Keep the newest releases' assets, delete the rest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP: ${{ inputs.keep }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "$KEEP" -lt 1 ]; then
+            echo "release-assets: keep must be at least 1" >&2
+            exit 1
+          fi
+          # Every published release, oldest version first. `sort -V` is the only ordering
+          # that puts 0.1.10 after 0.1.9; release dates would put a backport last.
+          mapfile -t TAGS < <(
+            gh release list --exclude-drafts --limit 200 --json tagName \
+              --jq '.[].tagName' | sort -V
+          )
+          TOTAL=${#TAGS[@]}
+          echo "release-assets: ${TOTAL} published release(s), keeping the newest ${KEEP}"
+          if [ "$TOTAL" -le "$KEEP" ]; then
+            echo "release-assets: nothing to prune"
+            exit 0
+          fi
+          PRUNE=$((TOTAL - KEEP))
+          for ((index = 0; index < PRUNE; index++)); do
+            TAG="${TAGS[$index]}"
+            mapfile -t ASSETS < <(gh release view "$TAG" --json assets --jq '.assets[].name')
+            if [ "${#ASSETS[@]}" -eq 0 ]; then
+              echo "release-assets: ${TAG} already has no assets"
+              continue
+            fi
+            for ASSET in "${ASSETS[@]}"; do
+              [ -z "$ASSET" ] && continue
+              if [ "$DRY_RUN" = "true" ]; then
+                echo "release-assets: would delete ${TAG}/${ASSET}"
+              else
+                echo "release-assets: deleting ${TAG}/${ASSET}"
+                gh release delete-asset "$TAG" "$ASSET" --yes
+              fi
+            done
+          done
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "release-assets: dry run, nothing was deleted"
+          else
+            echo "release-assets: done"
+          fi
