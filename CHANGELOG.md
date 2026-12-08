@@ -2,6 +2,42 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.4.1 — the media reader, and a probe that does not download the film
+
+### Added
+
+- **`vn-media`** — the downloader's format knowledge, moved out of vn-personal and split
+  from its socket. `page` scans an HTML document for the address a player uses, in the
+  page's own order of trust, and says which refusal it is when there is none (no element,
+  a JavaScript player, an inline blob, DRM). `hls` reads master and media playlists: the
+  variants with bandwidth, resolution and codecs, the segments, the initialisation map, and
+  the two features a downloader must refuse (encryption and byte ranges). `naming` turns a
+  response into one safe path component and picks a free name instead of replacing a file.
+  `download` writes through a `.part` file beside the destination, caps every body while it
+  is read, and applies one running total to a concatenated HLS stream, which the old path
+  did not.
+- **`vn_media::probe`** — what a link contains before it is fetched: a `Range` of the first
+  window, the ISO-BMFF box walk (`ftyp`, `mvhd`, `trak`/`mdia`/`stsd`, `mehd`), and an HLS
+  variant list. A `moov` after a large `mdat` is reached by adding the `mdat`'s declared
+  size, not by reading it; a box that claims more than the file holds is refused; and a
+  size or duration the container did not state is `None`, never a guess. The probe counts
+  its requests and stops at a budget, reporting what it has.
+
+### Changed
+
+- **The transport is a seam, not a client.** `vn_media::Fetch` is one `GET` method, and the
+  caller implements it. That is deliberate: vn-personal refuses private addresses, connects
+  to the address it validated and rechecks every redirect, while a test server is loopback
+  by construction. One built-in client would weaken the first guarantee or forbid the
+  second. The format code is shared; the socket policy stays with the application that can
+  prove it.
+
+### Upgrading
+
+A downloader now calls `vn_media::download(&client, url, folder, &Settings::default(),
+cancel, &mut progress)`. `Settings` carries the whole-output cap, the segment cap, the
+document cap and an optional variant index.
+
 ## 0.4.0 — the writer, the faces, and the book
 
 ### Added

@@ -14,7 +14,7 @@ OSS cross-platform pure Rust application template.
 
 It is two things:
 
-1. **twelve crates** — the foundation an application in the suite builds on;
+1. **fourteen crates** — the foundation an application in the suite builds on;
 2. **one reference application** — `vn-core-demo`, a small but complete desktop app that
    exercises every shared capability and is the template a new `vn-*` application starts
    from.
@@ -27,6 +27,8 @@ It is two things:
 | **`vn-core`** | Pure, clock-free primitives: civil time, human sizes, `Load`, jobs, notices, log-line classification, debounce, schedule, target data, release tags. | none |
 | **`vn-platform`** | The only crate that touches the machine: folders, atomic JSON files, the single-instance lock, the process runner, the URL/path opener, hashing, a bounded folder walk, a zip unpack (behind the `archive` feature), autostart, PATH detection, a polling watch, a git client, elevation and battery probes, and logging — one writer thread, per-module directives, rotation, a panic hook and `tail`. | `vn-core` |
 | **`vn-net`** | The opt-in network half: a bounded HTTP `GET`/`POST`, a verified download and the install pipeline built on it, a TTL response cache, GitHub releases as data, a typed local Ollama client, and connectivity facts. Applications that promise "no socket" never depend on it. | `vn-platform` |
+| **`vn-doc`** | The document engine: Markdown into blocks, blocks onto pages measured through a caller-supplied `Metrics`, the two bundled Inter faces and JetBrains Mono read from their own tables, the book (cover, contents, numbering, running furniture) and a linear PDF writer with selectable text, bookmarks and link annotations. No file, clock, thread or socket. | `pulldown-cmark`, `harfrust`, `miniz_oxide` |
+| **`vn-media`** | The media reader: an HTML player scan that says why a page names nothing, HLS master and media playlists, safe naming and caps, the downloader that writes through a part file, and a bounded `Range` probe with an ISO-BMFF box walk. The socket is a `Fetch` seam the caller implements. | `url` |
 | **`vn-docker`** | Docker as data: validated container and image identifiers, one argv per allowed operation (`ps`, `inspect`, `logs`, `stats`, `start`, `stop`, `restart`, `rm`, `rmi`), and total parsers for the CLI's JSON. No `run`, `exec`, `prune` or shell. | `serde_json` |
 | **`vn-graph`** | The headless dataflow model and its engine: nodes, typed pins, links, kinds, values, parameters, a deterministic plan, a bounded evaluation and a report — plus a versioned document (`GraphFile`, schema 1) behind an optional `file` feature. One wire per input, fan-out from an output, cycles refused with their path, every budget and id exhaustion a typed error. No UI, no I/O, no clock. | `vn-core`, `serde` (optional) |
 | **`vn-pdf`** | A bounded PDF **text** reader: the object graph, object streams and xref streams, the page tree, bounded FlateDecode, `/ToUnicode` and the WinAnsi/MacRoman/Standard encodings with `/Differences`, positioned runs and rows. No renderer. One dependency (`miniz_oxide`), no I/O, no `unsafe`. | `miniz_oxide` |
@@ -46,6 +48,8 @@ vn-core  ←  vn-platform  ←  vn-shell  ←  application
    └── vn-sys
 
 vn-pdf  (bytes → pages; only miniz_oxide — no vn-* dependency)
+vn-doc  (Markdown → pages → bytes; only pulldown-cmark, harfrust and miniz_oxide)
+vn-media  (a link → a file; only url — the socket is a Fetch seam)
 vn-docker  (strings → an argv; only serde_json — no vn-* dependency)
 vn-graph  (a graph → values; only vn-core)
 vn-signature  (a database → signatures; only vn-core, for Problems)

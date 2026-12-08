@@ -1,0 +1,22 @@
+[package]
+name = "vn-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "The suite's media reader: an HTML player scan, HLS playlists, naming and caps, and a bounded ISO-BMFF probe"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# Resolving a relative address is `url`'s job, not a second parser's. It is the same crate
+# the applications already resolve redirects with, and it is pure Rust.
+url = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

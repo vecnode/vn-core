@@ -6,6 +6,7 @@ members = [
   "crates/vn-docker",
   "crates/vn-doc",
   "crates/vn-graph",
+  "crates/vn-media",
   "crates/vn-platform",
   "crates/vn-net",
   "crates/vn-pdf",
@@ -22,7 +23,7 @@ members = [
 default-members = ["apps/vn-core-demo"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.95"
@@ -57,6 +58,7 @@ vn-core = { path = "crates/vn-core" }
 vn-docker = { path = "crates/vn-docker" }
 vn-doc = { path = "crates/vn-doc" }
 vn-graph = { path = "crates/vn-graph" }
+vn-media = { path = "crates/vn-media" }
 vn-platform = { path = "crates/vn-platform" }
 vn-net = { path = "crates/vn-net" }
 vn-pdf = { path = "crates/vn-pdf" }
@@ -76,6 +78,7 @@ tempfile = "3.27.0"
 # output limit. Pure Rust, so a document cannot pull a C decompressor into the binary.
 miniz_oxide = "0.8.9"
 pulldown-cmark = "0.13.0"
+url = "2.5"
 # Shaping and the PDF writer's two needs joined the suite with vn-doc 0.4.0; both are
 # pure Rust and already compiled for the window through epaint and vn-pdf.
 harfrust = "0.12"
