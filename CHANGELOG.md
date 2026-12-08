@@ -2,6 +2,31 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.7 — the platform keeps its archive optional
+
+### Added
+
+- **`vn_sys::disks()`** — the machine's total and available disk space, read on demand
+  because a disk can be plugged in while the window is open.
+- **`vn_sys::networks()`** — every interface with its addresses, MTU, hardware address and
+  traffic counters, sorted by name, for the pages that show "which address is this
+  machine on".
+- **`vn_sys::kernel_version()`** — the kernel version, when the platform reports one.
+
+### Changed
+
+- **`vn-platform/archive` is a feature, off by default.** `vn-net` (the installer) enables
+  it, so an application that never unpacks a release archive no longer compiles `zip` or
+  its compression backends.
+- **`sysinfo` is built with only `system`, `disk` and `network`.** The component and user
+  tables are not read by any crate in the suite.
+
+### Upgrading
+
+Nothing changes for the rest of `vn-platform`'s API. An application that called
+`vn_platform::archive` (or `unpack_zip`) enables the `archive` feature on its
+`vn-platform` dependency; `vn-net` already does. `vn_sys::Facts` is unchanged.
+
 ## 0.3.6 — the editor keeps its work
 
 ### Added

@@ -12,6 +12,7 @@
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+#[cfg(feature = "archive")]
 pub mod archive;
 pub mod autostart;
 pub mod detect;
@@ -29,6 +30,7 @@ pub mod store;
 pub mod walk;
 pub mod watch;
 
+#[cfg(feature = "archive")]
 pub use archive::{ArchiveError, ArchiveLimits, Unpacked, unpack_zip};
 pub use instance::InstanceGuard;
 pub use paths::Paths;

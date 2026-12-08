@@ -2103,17 +2103,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "objc2-open-directory"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb82bed227edf5201dfedf072bba4015a33d3d4a98519837295a90f0a23f676d"
-dependencies = [
- "objc2 0.6.4",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
-]
-
-[[package]]
 name = "objc2-quartz-core"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2859,9 +2848,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "foldhash 0.2.0",
  "indexmap",
@@ -3095,7 +3084,6 @@ dependencies = [
  "ntapi",
  "objc2-core-foundation",
  "objc2-io-kit",
- "objc2-open-directory",
  "windows",
 ]
 
@@ -3406,7 +3394,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vn-binary"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "object",
  "sha2",
@@ -3415,11 +3403,11 @@ dependencies = [
 
 [[package]]
 name = "vn-core"
-version = "0.3.6"
+version = "0.3.7"
 
 [[package]]
 name = "vn-core-demo"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "eframe",
  "egui",
@@ -3433,14 +3421,14 @@ dependencies = [
 
 [[package]]
 name = "vn-docker"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "vn-graph"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -3449,7 +3437,7 @@ dependencies = [
 
 [[package]]
 name = "vn-net"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -3462,14 +3450,14 @@ dependencies = [
 
 [[package]]
 name = "vn-pdf"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "miniz_oxide",
 ]
 
 [[package]]
 name = "vn-platform"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "command-group",
  "fs4",
@@ -3485,7 +3473,7 @@ dependencies = [
 
 [[package]]
 name = "vn-shell"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "eframe",
  "egui",
@@ -3499,14 +3487,14 @@ dependencies = [
 
 [[package]]
 name = "vn-signature"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "vn-core",
 ]
 
 [[package]]
 name = "vn-sys"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "sysinfo",
  "vn-core",
@@ -3514,7 +3502,7 @@ dependencies = [
 
 [[package]]
 name = "vn-ui"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "egui",
  "vn-core",
@@ -3524,7 +3512,7 @@ dependencies = [
 
 [[package]]
 name = "vn-ui-test"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "egui",
 ]
@@ -4417,7 +4405,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.3.6"
+version = "0.3.7"
 
 [[package]]
 name = "zbus"

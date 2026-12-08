@@ -9,7 +9,7 @@ two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font Lic
 
 ## Totals
 
-437 third-party crates are resolved by `Cargo.lock`, for every platform the suite
+436 third-party crates are resolved by `Cargo.lock`, for every platform the suite
 builds for. This page is generated: `cargo xtask notices` rewrites it and
 `cargo xtask notices-check` fails the gate when it is stale.
 
@@ -20,7 +20,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `Apache-2.0 OR MIT` | 46 |
 | `MIT/Apache-2.0` | 18 |
 | `Apache-2.0` | 12 |
-| `Zlib OR Apache-2.0 OR MIT` | 12 |
+| `Zlib OR Apache-2.0 OR MIT` | 11 |
 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | 7 |
 | `MIT OR Apache-2.0 OR Zlib` | 6 |
 | `Unlicense OR MIT` | 4 |
@@ -253,7 +253,6 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `objc2-link-presentation` | 0.2.2 | MIT |
 | `objc2-metal` | 0.2.2 | MIT |
 | `objc2-metal` | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
-| `objc2-open-directory` | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | `objc2-quartz-core` | 0.2.2 | MIT |
 | `objc2-quartz-core` | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | `objc2-symbols` | 0.2.2 | MIT |
@@ -333,7 +332,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `serde` | 1.0.229 | MIT OR Apache-2.0 |
 | `serde_core` | 1.0.229 | MIT OR Apache-2.0 |
 | `serde_derive` | 1.0.229 | MIT OR Apache-2.0 |
-| `serde_json` | 1.0.154 | MIT OR Apache-2.0 |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 |
 | `serde_repr` | 0.1.21 | MIT OR Apache-2.0 |
 | `sha2` | 0.11.3 | MIT OR Apache-2.0 |
 | `shlex` | 2.0.1 | MIT OR Apache-2.0 |
