@@ -2,6 +2,21 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.9 - the document engine joins the suite
+
+### Added
+
+- **`vn-doc`** - the Markdown-to-pages engine, moved out of vn-personal intact:
+  `model` (pulldown-cmark events into blocks), `layout` (blocks onto pages, measured through
+  a caller-supplied `Metrics`), `template` (Folio and Relatorio as data), `specimen` (a small
+  document a preview can draw) and `ConvertOptions` with the alignment, the three gaps and
+  the page furniture. Its 68 tests came with it.
+
+### Upgrading
+
+A new crate; nothing else moved. `vn-doc` is pure in the suite's sense - no clock, thread,
+socket or file - and the purity audit now covers it. The PDF writer and the bundled faces
+follow in 0.4.0, when the crate stops being pure-only.
 ## 0.3.8 - the table measures its cells
 
 ### Changed

@@ -9,14 +9,14 @@ two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font Lic
 
 ## Totals
 
-436 third-party crates are resolved by `Cargo.lock`, for every platform the suite
+440 third-party crates are resolved by `Cargo.lock`, for every platform the suite
 builds for. This page is generated: `cargo xtask notices` rewrites it and
 `cargo xtask notices-check` fails the gate when it is stale.
 
 | Licence expression | Crates |
 |---|---:|
-| `MIT OR Apache-2.0` | 205 |
-| `MIT` | 94 |
+| `MIT OR Apache-2.0` | 207 |
+| `MIT` | 96 |
 | `Apache-2.0 OR MIT` | 46 |
 | `MIT/Apache-2.0` | 18 |
 | `Apache-2.0` | 12 |
@@ -169,6 +169,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `futures-task` | 0.3.34 | MIT OR Apache-2.0 |
 | `futures-util` | 0.3.34 | MIT OR Apache-2.0 |
 | `gethostname` | 1.1.0 | Apache-2.0 |
+| `getopts` | 0.2.24 | MIT OR Apache-2.0 |
 | `getrandom` | 0.2.17 | MIT OR Apache-2.0 |
 | `getrandom` | 0.3.4 | MIT OR Apache-2.0 |
 | `getrandom` | 0.4.3 | MIT OR Apache-2.0 |
@@ -293,6 +294,8 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `proc-macro-crate` | 3.5.0 | MIT OR Apache-2.0 |
 | `proc-macro2` | 1.0.107 | MIT OR Apache-2.0 |
 | `profiling` | 1.0.18 | MIT OR Apache-2.0 |
+| `pulldown-cmark` | 0.13.6 | MIT |
+| `pulldown-cmark-escape` | 0.11.0 | MIT |
 | `pxfm` | 0.1.30 | BSD-3-Clause OR Apache-2.0 |
 | `quick-error` | 2.0.1 | MIT/Apache-2.0 |
 | `quick-xml` | 0.41.0 | MIT |
@@ -374,6 +377,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `typed-path` | 0.12.4 | MIT OR Apache-2.0 |
 | `typenum` | 1.20.1 | MIT OR Apache-2.0 |
 | `uds_windows` | 1.2.1 | MIT |
+| `unicase` | 2.10.0 | MIT OR Apache-2.0 |
 | `unicode-general-category` | 1.1.0 | Apache-2.0 |
 | `unicode-ident` | 1.0.24 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | `unicode-properties` | 0.1.4 | MIT/Apache-2.0 |

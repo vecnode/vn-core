@@ -1225,6 +1225,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "getopts"
+version = "0.2.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cfe4fbac503b8d1f88e6676011885f34b7174f46e59956bba534ba83abded4df"
+dependencies = [
+ "unicode-width",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2495,6 +2504,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
+dependencies = [
+ "bitflags 2.13.1",
+ "getopts",
+ "memchr",
+ "pulldown-cmark-escape",
+ "unicase",
+]
+
+[[package]]
+name = "pulldown-cmark-escape"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "007d8adb5ddab6f8e3f491ac63566a7d5002cc7ed73901f72057943fa71ae1ae"
+
+[[package]]
 name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3278,6 +3306,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "unicase"
+version = "2.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
+
+[[package]]
 name = "unicode-general-category"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3394,7 +3428,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vn-binary"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "object",
  "sha2",
@@ -3403,11 +3437,11 @@ dependencies = [
 
 [[package]]
 name = "vn-core"
-version = "0.3.8"
+version = "0.3.9"
 
 [[package]]
 name = "vn-core-demo"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "eframe",
  "egui",
@@ -3420,15 +3454,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "vn-doc"
+version = "0.3.9"
+dependencies = [
+ "pulldown-cmark",
+ "serde",
+]
+
+[[package]]
 name = "vn-docker"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "vn-graph"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -3437,7 +3479,7 @@ dependencies = [
 
 [[package]]
 name = "vn-net"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -3450,14 +3492,14 @@ dependencies = [
 
 [[package]]
 name = "vn-pdf"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "miniz_oxide",
 ]
 
 [[package]]
 name = "vn-platform"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "command-group",
  "fs4",
@@ -3473,7 +3515,7 @@ dependencies = [
 
 [[package]]
 name = "vn-shell"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "eframe",
  "egui",
@@ -3487,14 +3529,14 @@ dependencies = [
 
 [[package]]
 name = "vn-signature"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "vn-core",
 ]
 
 [[package]]
 name = "vn-sys"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "sysinfo",
  "vn-core",
@@ -3502,7 +3544,7 @@ dependencies = [
 
 [[package]]
 name = "vn-ui"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "egui",
  "vn-core",
@@ -3512,7 +3554,7 @@ dependencies = [
 
 [[package]]
 name = "vn-ui-test"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "egui",
 ]
@@ -4405,7 +4447,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.3.8"
+version = "0.3.9"
 
 [[package]]
 name = "zbus"
