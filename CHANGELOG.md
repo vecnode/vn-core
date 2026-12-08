@@ -2,6 +2,37 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.3.9 - the document engine, and a table that measures its cells
+
+### Added
+
+- **`vn-doc`** - the Markdown-to-pages engine, moved out of vn-personal intact:
+  `model` (pulldown-cmark events into blocks), `layout` (blocks onto pages, measured through
+  a caller-supplied `Metrics`), `template` (Folio and Relatorio as data), `specimen` (a small
+  document a preview can draw) and `ConvertOptions` with the alignment, the three gaps and
+  the page furniture. Its 68 tests came with it. The crate is pure in the suite's sense - no
+  clock, thread, socket or file - and the purity audit covers it.
+
+### Changed
+
+- **`widgets::table` lays its columns out from what they hold.** Every cell is measured
+  before a row is drawn: at an unbounded width, in a child `Ui` that is invisible and
+  disabled, so nothing reaches the screen and a button inside a cell cannot be pressed by
+  the act of measuring it. A column's width is the widest cell it holds, never narrower
+  than its own heading, and the columns share the table's width in proportion to that.
+
+### Fixed
+
+- **A flexible column no longer shares the room equally with every other one.** Equal
+  shares gave a heading and a forty-character path the same width, and the path is what
+  ran into the column after it.
+
+### Upgrading
+
+`vn-doc` is a new crate, and `pulldown-cmark` arrives with it. Nothing changes in
+`vn-ui`'s API: a caller that authored `Column::at(label, width)` keeps exactly that width;
+a caller that used `Column::new(label)` gets a width its cells fit in, measured from the
+first forty rows. The PDF writer and the bundled faces follow in 0.4.0.
 ## 0.3.7 — the platform keeps its archive optional
 
 ### Added

@@ -20,11 +20,13 @@ use std::time::Instant;
 
 /// The crates that must not name a side effect.
 ///
-/// `vn-pdf` and `vn-docker` are pure in the same sense as `vn-core`: one takes bytes and
-/// returns pages, the other takes strings and returns an argv, and an application's file
-/// and process policy stays in the application.
-const PURE_CRATES: [&str; 7] = [
+/// `vn-pdf`, `vn-doc` and `vn-docker` are pure in the same sense as `vn-core`: one takes
+/// bytes and returns pages, another takes Markdown and returns pages, the last takes
+/// strings and returns an argv, and an application's file and process policy stays in
+/// the application.
+const PURE_CRATES: [&str; 8] = [
     "vn-core",
+    "vn-doc",
     "vn-ui",
     "vn-pdf",
     "vn-docker",
