@@ -54,7 +54,7 @@ pub enum LinkColour {
 /// How the body of a document is set on the page.
 ///
 /// The template supplies one of these and the person overrides it. It is deliberately not
-/// [`model::Align`]: that one is a table column's alignment and has three states, while a
+/// [`crate::model::Align`]: that one is a table column's alignment and has three states, while a
 /// document has four — the justified setting is what tells a reading document from a report,
 /// and dropping it would change every page the Fólio template ever printed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
