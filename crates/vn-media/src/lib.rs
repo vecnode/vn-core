@@ -8,9 +8,9 @@
 //!   features a downloader must refuse (encryption and byte ranges);
 //! - [`naming`] turns a response into a file name that cannot escape its folder, and picks a
 //!   free one instead of replacing a file that is already there;
-//! - [`download`] is the downloader: a direct file, a page, or an HLS stream, written through
+//! - [`download`](mod@download) is the downloader: a direct file, a page, or an HLS stream, written through
 //!   a part file beside the destination and capped at every step;
-//! - [`probe`] answers "what is in this link, before I spend 200 MB on it": a `Range` of the
+//! - [`probe`](mod@probe) answers "what is in this link, before I spend 200 MB on it": a `Range` of the
 //!   first and last kilobytes, and an ISO-BMFF box walk that jumps over `mdat` using its
 //!   declared size instead of reading it.
 //!

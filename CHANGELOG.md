@@ -2,6 +2,27 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.4.3 — the model server, streamed
+
+### Added
+
+- **`vn_net::ollama::Client::supports_tools`** — `/api/show`, read for the one capability a
+  model picker filters on, instead of asking a second client.
+- **`vn_net::ollama::Client::pull`** — `/api/pull` as NDJSON: every line becomes a
+  `PullProgress` with its status, bytes and total, and a caller that shows one message per
+  whole percent does the de-duplication because that is a presentation decision.
+- **`vn_net::http::Client::post_lines`** — a bounded line reader for an NDJSON answer, so
+  the pull and a streaming chat share one transport that stops at a cap and never holds the
+  whole stream.
+- **`vn_net::http::Client::patient`** — no whole-call deadline, with the connection and
+  response reads still timed out. A local model's first token can take longer than a web
+  request's total budget; a dead server is still reported.
+
+### Changed
+
+- **The Ollama client is patient by default.** The suite's four requests were on the same
+  twenty-five-second budget as a GitHub call, so a slow model was reported as unreachable.
+
 ## 0.4.2 — the page on screen, the ports, and the devices
 
 ### Added
@@ -25,6 +46,11 @@ The suite follows a single workspace version: every crate is released together.
 
 - **`vn-sys` depends on `vn-platform`** for the device lister, so a device check cannot
   grow a second process spawner. `vn-sys` remains the only crate that reads host facts.
+- **`ureq` is built with `rustls-no-provider` and the RustCrypto provider.** The suite used
+  to enable ureq's `_ring` feature, which put `ring` in every application that depended on
+  `vn-net`; that is the one thing the "no C" promise refuses. One provider now serves the
+  suite's HTTP client and the applications' own TLS, so `ring` and `aws-lc-sys` are gone
+  from the graph.
 
 ### Upgrading
 

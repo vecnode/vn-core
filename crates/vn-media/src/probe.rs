@@ -8,7 +8,7 @@
 //!
 //! The read is bounded twice. A [`Range`] request asks for a window, not a file, and the
 //! reader stops at the window even when the server ignored the header and started sending
-//! everything. Then the probe counts requests: [`Settings::max_requests`] of them, after
+//! everything. Then the probe counts requests: [`ProbeSettings::max_requests`] of them, after
 //! which it reports what it has and says it stopped. The ISO-BMFF walk is what makes that
 //! enough: each box header is a size and a four-character type, so a `moov` after a 4 GB
 //! `mdat` is reached by adding the size — one small request — rather than by reading the

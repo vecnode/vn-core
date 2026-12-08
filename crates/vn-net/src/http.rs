@@ -96,23 +96,26 @@ impl Client {
     /// [`MAX_BODY_BYTES`] of body.
     #[must_use]
     pub fn new(user_agent: impl Into<String>) -> Self {
-        // ureq is built with `rustls-no-provider`, so the cipher implementation is explicit:
-        // the RustCrypto provider, the same one the applications' own TLS clients use. That
-        // is what keeps `ring` and `aws-lc-sys` out of the graph.
-        let provider = std::sync::Arc::new(rustls_rustcrypto::provider());
-        let tls = ureq::tls::TlsConfig::builder()
-            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-            .unversioned_rustls_crypto_provider(provider)
-            .build();
-        let config = ureq::Agent::config_builder()
-            .timeout_connect(Some(Duration::from_secs(10)))
-            .timeout_global(Some(Duration::from_secs(25)))
-            .http_status_as_error(false)
-            .tls_config(tls)
-            .build();
+        let user_agent = user_agent.into();
         Self {
-            agent: ureq::Agent::new_with_config(config),
-            user_agent: user_agent.into(),
+            agent: agent(false),
+            user_agent,
+            max_bytes: MAX_BODY_BYTES,
+        }
+    }
+
+    /// A client with no whole-call deadline, for an endpoint that is allowed to think.
+    ///
+    /// A local model's first token can take longer than a web request's total budget, and a
+    /// model pull is minutes of a slow stream rather than one answer. The connection and
+    /// response reads still time out, so a dead server is still reported; only the total is
+    /// gone.
+    #[must_use]
+    pub fn patient(user_agent: impl Into<String>) -> Self {
+        let user_agent = user_agent.into();
+        Self {
+            agent: agent(true),
+            user_agent,
             max_bytes: MAX_BODY_BYTES,
         }
     }
@@ -212,6 +215,64 @@ impl Client {
         Ok(Reply { status, body })
     }
 
+    /// `POST` a JSON body and read the answer as NDJSON, one line at a time.
+    ///
+    /// `/api/pull` and a streaming `/api/chat` answer one JSON object per line, for as long
+    /// as the server has something to say. The line callback is called as each line
+    /// arrives, so a caller can report progress without holding the whole stream; the total
+    /// is still capped, and a line longer than the cap is an error rather than an
+    /// allocation.
+    ///
+    /// # Errors
+    ///
+    /// The request produced no reply, the status is outside 2xx, a line exceeded the cap,
+    /// or the body did.
+    pub fn post_lines(&self, url: &str, body: &str, mut on_line: impl FnMut(&str)) -> Result<(), HttpError> {
+        let mut response = self
+            .agent
+            .post(url)
+            .header("User-Agent", &self.user_agent)
+            .header("Content-Type", "application/json")
+            .send(body)
+            .map_err(|error| HttpError::Request {
+                url: url.to_owned(),
+                message: error.to_string(),
+            })?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(HttpError::Status {
+                url: url.to_owned(),
+                status,
+            });
+        }
+        let mut reader = std::io::BufReader::new(response.body_mut().as_reader());
+        let mut line = String::new();
+        let mut total = 0_u64;
+        loop {
+            line.clear();
+            let read =
+                std::io::BufRead::read_line(&mut reader, &mut line).map_err(|error| HttpError::Request {
+                    url: url.to_owned(),
+                    message: error.to_string(),
+                })?;
+            if read == 0 {
+                break;
+            }
+            total = total.saturating_add(read as u64);
+            if total > self.max_bytes || line.len() as u64 > self.max_bytes {
+                return Err(HttpError::TooLarge {
+                    url: url.to_owned(),
+                    limit: self.max_bytes,
+                });
+            }
+            let line = line.trim();
+            if !line.is_empty() {
+                on_line(line);
+            }
+        }
+        Ok(())
+    }
+
     /// Stream a body into `writer`, calling `progress` for every chunk.
     ///
     /// The cap is enforced while reading, and `cancel` is checked between chunks so a
@@ -282,6 +343,33 @@ impl Client {
         }
         Ok(written)
     }
+}
+
+/// Build one agent, impatient for a web request or patient for a model server.
+///
+/// ureq is compiled with `rustls-no-provider`, so the cipher implementation is explicit:
+/// the RustCrypto provider, the same one the applications' own TLS clients use. That is
+/// what keeps `ring` and `aws-lc-sys` out of the graph.
+fn agent(patient: bool) -> ureq::Agent {
+    let provider = std::sync::Arc::new(rustls_rustcrypto::provider());
+    let tls = ureq::tls::TlsConfig::builder()
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .unversioned_rustls_crypto_provider(provider)
+        .build();
+    let builder = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .http_status_as_error(false)
+        .tls_config(tls);
+    let builder = if patient {
+        builder
+            .timeout_global(None)
+            .timeout_per_call(None)
+            .timeout_recv_response(Some(Duration::from_secs(300)))
+            .timeout_recv_body(Some(Duration::from_secs(300)))
+    } else {
+        builder.timeout_global(Some(Duration::from_secs(25)))
+    };
+    ureq::Agent::new_with_config(builder.build())
 }
 
 #[cfg(test)]

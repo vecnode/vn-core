@@ -103,6 +103,33 @@ pub struct GenerateReply {
     pub done: bool,
 }
 
+/// One line of a model pull.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullProgress {
+    /// What the server says it is doing: `pulling manifest`, `downloading`, `success`.
+    pub status: String,
+    /// Bytes received, when the line is a progress line.
+    pub completed: Option<u64>,
+    /// The model's total size, when the line is a progress line.
+    pub total: Option<u64>,
+}
+
+impl PullProgress {
+    /// The whole percent, when both numbers are known and the total is not zero.
+    #[must_use]
+    pub fn percent(&self) -> Option<u32> {
+        let total = self.total.filter(|total| *total > 0)?;
+        let completed = self.completed?;
+        Some(u32::try_from(completed.saturating_mul(100) / total).unwrap_or(100))
+    }
+
+    /// Whether the server says the pull finished.
+    #[must_use]
+    pub fn is_done(&self) -> bool {
+        self.status.eq_ignore_ascii_case("success")
+    }
+}
+
 /// Why a request to the model server failed.
 #[derive(Debug)]
 pub enum OllamaError {
@@ -156,7 +183,7 @@ impl Client {
             base.pop();
         }
         Self {
-            http: Http::new(format!("vn-core/{}", env!("CARGO_PKG_VERSION"))),
+            http: Http::patient(format!("vn-core/{}", env!("CARGO_PKG_VERSION"))),
             base,
         }
     }
@@ -213,6 +240,70 @@ impl Client {
     #[must_use]
     pub fn is_up(&self) -> bool {
         self.version().is_ok()
+    }
+
+    /// Whether a model reports the tools capability.
+    ///
+    /// `/api/show` is the only endpoint that answers this, so it is asked once per model
+    /// when a picker is built rather than once per chat turn.
+    ///
+    /// # Errors
+    ///
+    /// The server is unreachable, answers with an error, or the answer is not readable.
+    pub fn supports_tools(&self, model: &str) -> Result<bool, OllamaError> {
+        let url = format!("{}/api/show", self.base);
+        let body = serde_json::json!({ "model": model }).to_string();
+        let reply = self.http.post_json(&url, &body).map_err(OllamaError::Http)?;
+        if !reply.is_success() {
+            return Err(OllamaError::Status {
+                endpoint: url,
+                status: reply.status,
+            });
+        }
+        let wire: WireShow =
+            serde_json::from_str(&reply.body).map_err(|error| OllamaError::Parse(error.to_string()))?;
+        Ok(wire.capabilities.iter().any(|capability| capability == "tools"))
+    }
+
+    /// Download a model, reporting one event per line the server sends.
+    ///
+    /// `/api/pull` answers NDJSON for as long as it has something to say: a status line, a
+    /// progress line with `completed` and `total`, and finally a success line. The callback
+    /// sees every line as a [`PullProgress`]; a caller that shows one message per whole
+    /// percent does the de-duplication, because that is a presentation decision.
+    ///
+    /// # Errors
+    ///
+    /// The server is unreachable, answers with an error, or reports a failed pull in its
+    /// stream.
+    pub fn pull(&self, model: &str, report: &mut dyn FnMut(PullProgress)) -> Result<(), OllamaError> {
+        let url = format!("{}/api/pull", self.base);
+        let body = serde_json::json!({ "model": model, "stream": true }).to_string();
+        let mut failure: Option<String> = None;
+        self.http
+            .post_lines(&url, &body, |line| {
+                if failure.is_some() {
+                    return;
+                }
+                let Ok(wire) = serde_json::from_str::<WirePull>(line) else {
+                    failure = Some(format!("a pull line is not readable: {line}"));
+                    return;
+                };
+                if let Some(error) = wire.error {
+                    failure = Some(error);
+                    return;
+                }
+                report(PullProgress {
+                    status: wire.status,
+                    completed: wire.completed,
+                    total: wire.total,
+                });
+            })
+            .map_err(OllamaError::Http)?;
+        match failure {
+            Some(message) => Err(OllamaError::Parse(message)),
+            None => Ok(()),
+        }
     }
 
     /// Ask a model to answer a conversation.
@@ -330,6 +421,24 @@ struct WireVersion {
     version: String,
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct WireShow {
+    #[serde(default)]
+    capabilities: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WirePull {
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    completed: Option<u64>,
+    #[serde(default)]
+    total: Option<u64>,
+    #[serde(default)]
+    error: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 struct WireChat {
     #[serde(default)]
@@ -389,5 +498,40 @@ mod tests {
     fn a_message_round_trips_through_json() {
         let json = serde_json::to_string(&Message::user("hello")).expect("serialisable");
         assert!(json.contains("\"role\":\"user\""));
+    }
+
+    #[test]
+    fn a_pull_line_reports_the_whole_percent_it_has() {
+        let line: WirePull =
+            serde_json::from_str(r#"{"status":"downloading","completed":25,"total":100}"#).expect("a line");
+        let progress = PullProgress {
+            status: line.status,
+            completed: line.completed,
+            total: line.total,
+        };
+        assert_eq!(progress.percent(), Some(25));
+        assert!(!progress.is_done());
+        let done = PullProgress {
+            status: "success".to_owned(),
+            completed: None,
+            total: None,
+        };
+        assert_eq!(done.percent(), None, "a phase line has no percentage");
+        assert!(done.is_done());
+    }
+
+    #[test]
+    fn a_show_line_names_the_tools_capability() {
+        let json = r#"{"capabilities":["completion","tools"]}"#;
+        let wire: WireShow = serde_json::from_str(json).expect("a show answer");
+        assert!(wire.capabilities.iter().any(|capability| capability == "tools"));
+        let without: WireShow =
+            serde_json::from_str(r#"{"capabilities":["completion"]}"#).expect("a show answer");
+        assert!(
+            !without
+                .capabilities
+                .iter()
+                .any(|capability| capability == "tools")
+        );
     }
 }
