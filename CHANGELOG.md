@@ -2,6 +2,35 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.4.2 — the page on screen, the ports, and the devices
+
+### Added
+
+- **`vn_ui::document`** — the painter for a laid-out page: `Paper` implements the engine's
+  `Metrics` through the fonts egui already has installed, and `draw` turns one page of
+  runs, fills, hairlines and pictures into pixels at whatever rectangle a card gives it.
+  The scale is the rectangle's width over the paper's, so a thumbnail and a full preview are
+  the same drawing at two factors. A picture is a labelled placeholder: its bytes are the
+  caller's and are not in a `Layout`.
+- **`vn_net::scan`** — the port scan: a plan (`/24` over the common ports, or one host over
+  every port), a fixed worker count over one shared work list, a connect timeout per kind
+  of scan, and a cancel checked before every connect. `Found` says which host answered on
+  which ports, sorted; "answered" is the claim, not "open service".
+- **`vn_sys::devices`** — the device inventory: the `pnputil /enum-devices /connected`
+  parser, the `lsusb` parser, `Kind`, `Device`, `grouped`, and `inventory()` through the
+  suite's one process runner. A class GUID is matched rather than a localised class name,
+  and a line the tool did not mean to print is skipped.
+
+### Changed
+
+- **`vn-sys` depends on `vn-platform`** for the device lister, so a device check cannot
+  grow a second process spawner. `vn-sys` remains the only crate that reads host facts.
+
+### Upgrading
+
+Nothing changes in an existing call. `vn_ui::document` needs the fonts installed by
+`vn_ui::fonts::install`, which the shell already does.
+
 ## 0.4.1 — the media reader, and a probe that does not download the film
 
 ### Added

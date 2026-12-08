@@ -21,6 +21,10 @@ vn-platform = { workspace = true, features = ["archive"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ureq = { workspace = true }
+# `ureq`'s TLS is compiled without a provider; this is the provider, so the suite links one
+# pure-Rust cryptography stack rather than `ring`.
+rustls = { workspace = true }
+rustls-rustcrypto = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

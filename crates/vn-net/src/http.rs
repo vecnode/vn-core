@@ -96,8 +96,13 @@ impl Client {
     /// [`MAX_BODY_BYTES`] of body.
     #[must_use]
     pub fn new(user_agent: impl Into<String>) -> Self {
+        // ureq is built with `rustls-no-provider`, so the cipher implementation is explicit:
+        // the RustCrypto provider, the same one the applications' own TLS clients use. That
+        // is what keeps `ring` and `aws-lc-sys` out of the graph.
+        let provider = std::sync::Arc::new(rustls_rustcrypto::provider());
         let tls = ureq::tls::TlsConfig::builder()
             .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+            .unversioned_rustls_crypto_provider(provider)
             .build();
         let config = ureq::Agent::config_builder()
             .timeout_connect(Some(Duration::from_secs(10)))

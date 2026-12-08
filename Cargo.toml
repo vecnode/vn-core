@@ -23,7 +23,7 @@ members = [
 default-members = ["apps/vn-core-demo"]
 
 [workspace.package]
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.95"
@@ -100,10 +100,14 @@ sysinfo = { version = "0.39.6", default-features = false, features = [
 ] }
 ureq = { version = "3.4.2", default-features = false, features = [
   "rustls-no-provider",
-  "_ring",
   "gzip",
   "platform-verifier",
 ] }
+# The suite's one cryptography provider. `rustls-no-provider` above means ureq compiles the
+# TLS state machine but no cipher implementation; this is the implementation, in pure Rust,
+# so the graph carries no `ring` and no `aws-lc-sys`.
+rustls = { version = "0.23", default-features = false }
+rustls-rustcrypto = "0.1.0-pre.0"
 
 # The interface, pinned suite-wide. Every `vn-*` draws with these versions: egui
 # types do not mix across releases, so a single application cannot be on 0.36 while

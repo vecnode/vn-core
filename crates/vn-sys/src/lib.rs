@@ -17,6 +17,8 @@
 
 use std::sync::OnceLock;
 
+pub mod devices;
+
 /// One reading of the machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
