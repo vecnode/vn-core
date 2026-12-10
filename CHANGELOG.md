@@ -51,6 +51,12 @@ The suite follows a single workspace version: every crate is released together.
   egui; `document` draws each block into the widget that fits it, at the page's measure and
   in the palette in force. An unclosed fence is read as a code block running to the end of
   the input, which is what a streaming answer needs. The kit gains `pulldown-cmark` for it.
+- **`vn_doc::specimen::preview_pages`** — the pages a conversion would produce for the
+  specimen document under a set of options: the body laid out once to learn which page each
+  heading lands on, then the whole document — front matter, contents and body — laid out
+  again so the contents names the pages a reader would turn to. The metrics are the caller's
+  (`font::Faces` for the writer, the installed fonts for a window), so a preview and the PDF
+  it previews are the same layout rather than two renderers that agree today.
 
 ### Changed
 
