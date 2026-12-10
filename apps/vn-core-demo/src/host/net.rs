@@ -14,9 +14,10 @@ use crate::domain::state::JobOutcome;
 
 /// How many connects run at once.
 ///
-/// Enough to sweep a `/24` in a few rounds, and low enough that a scan does not exhaust the
-/// ephemeral port range on a small machine.
-const WORKERS: usize = 128;
+/// A `/24` over the common ports is 8 382 connects, and the wall clock is that number times
+/// the timeout divided by this one: at 128 workers and 150 ms the worst case was ten seconds.
+/// 256 halves it, and stays below the ephemeral port range a small machine keeps.
+const WORKERS: usize = 256;
 
 /// Scan the local `/24`, a `/24` the caller named, or one host.
 ///
@@ -27,6 +28,7 @@ const WORKERS: usize = 128;
 pub fn scan(
     target: Option<String>,
     report: &mut dyn FnMut(LogEntry),
+    on_found: &(dyn Fn(&Found) + Sync),
     cancel: &AtomicBool,
 ) -> anyhow::Result<(Vec<Found>, JobOutcome)> {
     let plan = scan::plan(target.as_deref()).map_err(|error| anyhow::anyhow!("{error}"))?;
@@ -49,7 +51,7 @@ pub fn scan(
         return Ok((Vec::new(), JobOutcome::Cancelled));
     }
 
-    let found = scan::scan(&plan, WORKERS, plan.timeout(), cancel);
+    let found = scan::scan_streaming(&plan, WORKERS, plan.timeout(), cancel, on_found);
     for entry in &found {
         report_line(entry, report);
     }

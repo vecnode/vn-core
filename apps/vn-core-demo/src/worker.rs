@@ -115,6 +115,8 @@ pub enum Event {
     },
     /// One network line.
     NetLine(String),
+    /// One host answered, as it answered.
+    NetHost(vn_net::scan::Found),
     /// The internet check is running.
     NetChecking(bool),
     /// The internet check's answer.
@@ -979,12 +981,25 @@ impl State {
         let scan_target = (!target.is_empty()).then_some(target);
         self.spawn_job("Varrimento de portos".to_owned(), move |cancel, report| {
             let mut lines = Vec::new();
+            let found = events.clone();
             let result = net::scan(
                 scan_target,
                 &mut |entry| {
                     report(entry.clone());
                     lines.push(entry.text().to_owned());
                     let _ = events.send(Event::NetLine(entry.text().to_owned()));
+                },
+                &|host: &vn_net::scan::Found| {
+                    // A host that answered is known minutes before the last dead one times
+                    // out: the page gets it now, and the raw view gets its line with it.
+                    let _ = found.send(Event::NetHost(host.clone()));
+                    let list = host
+                        .ports
+                        .iter()
+                        .map(u16::to_string)
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    let _ = found.send(Event::NetLine(format!("{} -> [{list}]", host.host)));
                 },
                 cancel,
             );

@@ -2,6 +2,25 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.4.5 — the canvas, read closely
+
+### Changed
+
+- **`vn_ui::nodes`** — four things the canvas was getting wrong, all of them visible:
+  a node's header rule is laid down *before* its outline, so the border is no longer broken at
+  the two corners it crossed; the grid dot has a colour of its own (the page mixed with the
+  faintest text) instead of the hairline token, which at one pixel in the light palette sat
+  too close to the page to see; the inspector's number fields wear a text field's fill and
+  hairline rather than a button's grey slab; and the output values are no longer painted in
+  green beside the pins, outside the node they belong to — the inspector still lists them.
+- **`vn_net::scan::scan_streaming`** — the sweep reports each host as it answers, so a page
+  fills while it works instead of after it finishes; `scan` is the same call with a no-op
+  observer. `SUBNET_TIMEOUT` drops from 300 ms to 150 ms, which halves a `/24` sweep's worst
+  case — a local host refuses a closed port in under a millisecond, so the timeout only ever
+  pays for a filtered one.
+- **The demo's reader** no longer offers "Abrir no sistema": the button resolved a
+  `library/`-relative name against the folder rather than the file and did nothing.
+
 ## 0.4.4 — the stream that can be stopped
 
 ### Added

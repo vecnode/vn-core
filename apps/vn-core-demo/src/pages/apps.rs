@@ -185,12 +185,6 @@ fn reader(
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if let Some(folder) = &world.paths.library
-                    && widgets::button(ui, "Abrir no sistema").clicked()
-                {
-                    let path = Path::new(folder).join(&doc.rel);
-                    actions.push(Action::OpenPath(path.display().to_string()));
-                }
                 if widgets::button(ui, "−").clicked() {
                     actions.push(Action::ReaderZoom(((zoom - 0.25).max(0.5) * 100.0).round() as u16));
                 }

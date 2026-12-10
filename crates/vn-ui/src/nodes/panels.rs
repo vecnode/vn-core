@@ -164,6 +164,26 @@ pub fn inspector(
     }
 }
 
+/// A number field that looks like the suite's own text field rather than like a button.
+///
+/// `DragValue` paints `widgets.inactive.weak_bg_fill`, which the theme fills for a *button*:
+/// beside a text field, the same row came out with a grey slab behind the number that belongs
+/// to no other control on the page. The fill and the hairline are the text field's, so the two
+/// rows of one inspector read as one form, and the value is still draggable.
+fn number_field(ui: &mut Ui, number: &mut impl egui::emath::Numeric, speed: f64) -> egui::Response {
+    let visuals = ui.visuals();
+    let fill = visuals.extreme_bg_color;
+    let stroke = visuals.widgets.inactive.bg_stroke;
+    ui.scope(|ui| {
+        let widgets = &mut ui.visuals_mut().widgets;
+        for state in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active] {
+            state.weak_bg_fill = fill;
+            state.bg_stroke = stroke;
+        }
+        ui.add(egui::DragValue::new(number).speed(speed))
+    })
+    .inner
+}
 fn parameter_row(
     ui: &mut Ui,
     graph: &mut Graph,
@@ -176,13 +196,13 @@ fn parameter_row(
     match value {
         Value::Float(mut number) => {
             ui.label(key);
-            if ui.add(egui::DragValue::new(&mut number).speed(0.1)).changed() {
+            if number_field(ui, &mut number, 0.1).changed() {
                 edit(graph, state, id, key, before, Value::Float(number));
             }
         }
         Value::Int(mut number) => {
             ui.label(key);
-            if ui.add(egui::DragValue::new(&mut number)).changed() {
+            if number_field(ui, &mut number, 1.0).changed() {
                 edit(graph, state, id, key, before, Value::Int(number));
             }
         }

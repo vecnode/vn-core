@@ -423,6 +423,11 @@ impl App {
                 self.world.net.hosts = hosts;
                 self.world.net.running = running;
             }
+            Event::NetHost(host) => {
+                if !self.world.net.hosts.iter().any(|seen| seen.host == host.host) {
+                    self.world.net.hosts.push(host);
+                }
+            }
             Event::NetLine(line) => {
                 self.world.net.lines.push(line);
                 if self.world.net.lines.len() > 2_000 {
