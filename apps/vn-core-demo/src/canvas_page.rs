@@ -13,8 +13,8 @@ use egui::{Align, Layout, Ui, vec2};
 use vn_ui::nodes::{self, CanvasStyle};
 use vn_ui::{theme, widgets};
 
+use crate::action::Action;
 use crate::graph::{CanvasPanel, GraphSession};
-use crate::pages::Action;
 
 /// The width below which the page stacks instead of showing three columns.
 ///

@@ -154,6 +154,15 @@ impl Chrome {
         self.dark
     }
 
+    /// Switch the palette without rebuilding the chrome.
+    ///
+    /// The application decides when the theme changes — a settings page, a keyboard shortcut,
+    /// a configuration file — and the chrome applies it on the next frame it draws. Rebuilding
+    /// the chrome to change one flag loses the screen it was on and the scroll it was at.
+    pub fn set_dark(&mut self, dark: bool) {
+        self.dark = dark;
+    }
+
     /// The preferences to persist.
     #[must_use]
     pub fn prefs(&self) -> WindowPrefs {

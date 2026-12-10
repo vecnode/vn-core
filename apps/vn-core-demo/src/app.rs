@@ -1,10 +1,13 @@
-//! The reference application's state and frame loop.
+//! The application's state and frame loop.
+//!
+//! One window, two halves: the reference application's own state — the chrome, the job
+//! board, the live log, the graph worksheet — and the product's, which is a [`World`] built
+//! by the worker and drawn by [`crate::pages`]. The frame reduces both, hands the screen to
+//! the page that draws it, and carries out what the page asked for.
 
 use std::time::{Duration, Instant};
 
-use vn_core::job::{JobOutcome, Progress};
 use vn_core::notice::Notice;
-use vn_graph::{GraphFile, Limits};
 use vn_platform::instance::InstanceGuard;
 use vn_platform::log::LogHandle;
 use vn_platform::paths::Paths;
@@ -15,14 +18,16 @@ use vn_shell::jobs::{JobEvent, Jobs};
 use vn_shell::logs::Logs;
 use vn_shell::meta::AppMeta;
 use vn_shell::prefs::Prefs;
-use vn_shell::screen::Screen;
 
+use crate::action::{Action, Screen};
 use crate::graph::GraphSession;
-use crate::pages::{self, Action};
-use crate::screens::Demo;
+use crate::pages::{self, DemoState};
+use crate::window::Window as PageState;
+use crate::world::World;
+use vn_graph::{GraphFile, Limits};
 
-/// The application: chrome state, the job board, the preferences and the event list.
-pub struct DemoApp {
+/// The application: chrome state, the world, the job board, the preferences and the log.
+pub struct App {
     meta: AppMeta,
     chrome: Chrome,
     jobs: Jobs,
@@ -41,11 +46,15 @@ pub struct DemoApp {
     graph: GraphSession,
     /// The graph document, and the file it is saved to.
     graph_file: JsonFile<GraphFile>,
+    /// The facts the product's pages draw.
+    world: World,
+    /// The controls the product's pages hold: a filter, a composer, the conversion options.
+    pages: PageState,
     started: Instant,
     _guard: Option<InstanceGuard>,
 }
 
-impl DemoApp {
+impl App {
     /// Build the application after the brand has been installed.
     #[must_use]
     pub fn new(
@@ -57,13 +66,15 @@ impl DemoApp {
         guard: Option<InstanceGuard>,
         context: egui::Context,
     ) -> Self {
-        let chrome = Chrome::new(meta, Demo::Overview, prefs.value());
+        let chrome = Chrome::new(meta, Screen::Overview, prefs.value());
         let window = WindowState::new(
             *geometry.value(),
             GeometryLimits::from_brand(&meta.brand.geometry),
         );
         let settings_read_only = paths.read_only;
         let graph_file = JsonFile::new(paths.data_file("graph.json"));
+        let world = World::default();
+        let pages = PageState::new(&context, &world, Logs::new(None));
         let mut app = Self {
             meta,
             chrome,
@@ -80,6 +91,8 @@ impl DemoApp {
             geometry_changed: None,
             paths,
             settings_read_only,
+            world,
+            pages,
             _guard: guard,
         };
         if let Some(warning) = app.prefs.warning() {
@@ -115,9 +128,6 @@ impl DemoApp {
     const GRAPH_BYTES: u64 = 4 * 1024 * 1024;
 
     /// Load the graph document, keeping the seed when there is none.
-    ///
-    /// A corrupt or oversized file is a sentence, not a refused window: the seed opens and
-    /// the notice says why the document was not used.
     fn load_graph(&mut self) {
         let loaded = self.graph_file.load_bounded(Self::GRAPH_BYTES);
         if let Some(why) = loaded.warning() {
@@ -136,10 +146,7 @@ impl DemoApp {
                 let links = graph.link_count();
                 self.graph.replace(graph);
                 self.graph.mark_saved();
-                log::info!(
-                    target: "vn_core_demo::graph",
-                    "loaded {nodes} nodes and {links} links"
-                );
+                log::info!(target: "vn_core_demo::graph", "loaded {nodes} nodes and {links} links");
             }
             Err(error) => {
                 log::warn!(target: "vn_core_demo::graph", "graph document refused: {error}");
@@ -177,9 +184,6 @@ impl DemoApp {
     }
 
     /// The shortcuts the whole window owns: save, undo and redo.
-    ///
-    /// Undo is the canvas' history, but the shortcut belongs to the window so it works on
-    /// either editing page. A focused text field keeps its own Ctrl+Z.
     fn shortcuts(&mut self, ui: &egui::Ui) {
         if ui
             .ctx()
@@ -227,18 +231,13 @@ impl DemoApp {
         }
     }
 
-    /// Write one record under a module target, so the Log page has more than one module
-    /// to filter. The target is the same shape `log` gives a crate's own module.
+    /// Write one record under a module target, so the Log screen has more than one module
+    /// to filter.
     fn log_line(&mut self, target: &str, line: String) {
         log::info!(target: target, "{line}");
     }
 
     /// Say, once, that the settings folder refused a write.
-    ///
-    /// The technical detail goes to the log and a short sentence to the notice: the person
-    /// needs to know that settings will not persist, not which temporary file the store tried
-    /// to create. The flag stops the app from trying again on every change, which is what
-    /// turned one folder problem into a notice on every geometry change.
     fn settings_are_read_only(&mut self) {
         if self.settings_read_only {
             return;
@@ -253,16 +252,24 @@ impl DemoApp {
     }
 
     /// Replace the startup notice, for a launch problem `new` could not know about.
-    ///
-    /// The launch sequence builds the application after the window lock, so a lock failure
-    /// has to reach the window this way: the alternative is a process that exits with
-    /// nothing on screen and nothing in the log a person would find.
     #[must_use]
     pub fn notice(mut self, notice: Option<Notice>) -> Self {
         if let Some(notice) = notice {
             self.notice = Some(notice);
         }
         self
+    }
+
+    /// How many things a screen holds, for the rail badge.
+    fn count_for(&self, screen: Screen, running: usize, log_lines: usize) -> Option<usize> {
+        match screen {
+            Screen::Tasks => Some(running),
+            Screen::Log => Some(log_lines),
+            Screen::Activity => (self.world.output.unread > 0).then_some(self.world.output.unread),
+            Screen::Documents => self.world.library.ready().map(|library| library.docs.len()),
+            Screen::Ai => self.world.ai.status.is_up().then(|| self.world.models().len()),
+            _ => None,
+        }
     }
 
     fn record(&mut self, event: JobEvent) {
@@ -277,11 +284,13 @@ impl DemoApp {
                 self.log_line("vn_core_demo::jobs", format!("job {id}: {}", progress.label));
             }
             JobEvent::Finished(id, outcome) => match &outcome {
-                JobOutcome::Ok => self.log_line("vn_core_demo::jobs", format!("job {id} finished")),
-                JobOutcome::Cancelled => {
+                vn_core::job::JobOutcome::Ok => {
+                    self.log_line("vn_core_demo::jobs", format!("job {id} finished"));
+                }
+                vn_core::job::JobOutcome::Cancelled => {
                     self.log_line("vn_core_demo::jobs", format!("job {id} cancelled"));
                 }
-                JobOutcome::Failed(message) => {
+                vn_core::job::JobOutcome::Failed(message) => {
                     self.log_line("vn_core_demo::jobs", format!("job {id} failed: {message}"));
                 }
             },
@@ -297,7 +306,7 @@ impl DemoApp {
                         if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                             return Ok(());
                         }
-                        report(Progress::at("working", step as f32 / 10.0));
+                        report(vn_core::job::Progress::at("working", step as f32 / 10.0));
                         std::thread::sleep(Duration::from_millis(120));
                     }
                     Ok(())
@@ -305,7 +314,7 @@ impl DemoApp {
             }
             Action::Fail => {
                 self.jobs.spawn("Job that fails", now, |_cancel, report| {
-                    report(Progress::phase("about to fail"));
+                    report(vn_core::job::Progress::phase("about to fail"));
                     std::thread::sleep(Duration::from_millis(120));
                     Err("this failure was requested, to show the outcome".to_owned())
                 });
@@ -314,22 +323,19 @@ impl DemoApp {
                 let root = self.paths.data_dir.clone();
                 self.jobs
                     .spawn(format!("Scan {}", root.display()), now, move |cancel, report| {
-                        // A bounded walk, on a job thread, with the job's own cancel flag:
-                        // the window draws while this runs and stops it from the row.
                         let options = vn_platform::walk::WalkOptions::new();
                         let mut files = 0_u64;
-                        log::info!(target: "vn_core_demo::walk", "scanning {}", root.display());
-                        report(Progress::phase("walking"));
+                        report(vn_core::job::Progress::phase("walking"));
                         let outcome = vn_platform::walk::walk(&root, &options, cancel, &mut |entry| {
                             if entry.kind == vn_platform::walk::EntryKind::File {
                                 files += 1;
                                 if files.is_multiple_of(200) {
-                                    report(Progress::phase(format!("{files} files so far")));
+                                    report(vn_core::job::Progress::phase(format!("{files} files so far")));
                                 }
                             }
                             vn_platform::walk::Visit::Continue
                         });
-                        report(Progress::phase(format!(
+                        report(vn_core::job::Progress::phase(format!(
                             "{} files, {} folders, {} bytes, {} skipped{}",
                             outcome.files,
                             outcome.directories,
@@ -340,14 +346,30 @@ impl DemoApp {
                         Ok(())
                     });
             }
-            Action::Cancel(id) => {
-                self.jobs.cancel(id);
-            }
+            Action::CancelJob(job) => self.jobs.cancel(job),
             Action::ClearFinished => self.jobs.clear_finished(),
             Action::ShowNotice => {
                 self.notice = Some(Notice::info("A notice is one sentence, one tone, one place."));
             }
             Action::SaveGraph => self.save_graph(),
+            Action::SetPage(screen) => {
+                self.pages.set_page(screen);
+                self.chrome.set_screen(screen);
+            }
+            Action::SetTheme(theme) => {
+                self.chrome.set_dark(theme.is_dark());
+            }
+            Action::DismissNotice => self.notice = None,
+            Action::Quit => {
+                // The shell owns the viewport command; the app has nothing to save that the
+                // frame does not already save.
+            }
+            other => {
+                // Until the worker lands, an action the product's pages can ask for has
+                // nowhere to go. It is recorded rather than silently dropped: a page that
+                // looks alive and does nothing is the failure this repository writes about.
+                self.log_line("vn_core_demo::todo", format!("not wired yet: {other:?}"));
+            }
         }
     }
 
@@ -387,28 +409,42 @@ impl DemoApp {
         let log_lines = self.logs.len();
         let uptime = self.started.elapsed().as_secs();
         let notice = self.notice.clone();
-        let badges = move |screen: Demo| screen.badge(running, log_lines);
-        let status = move |ui: &mut egui::Ui| status(ui, uptime, running);
+        // The counts are read before the page callback, because the callback borrows the job
+        // board and the world mutably and a closure that reached into them would be a second
+        // borrow of the same field.
+        let counts: Vec<Option<usize>> = Screen::ALL
+            .iter()
+            .map(|screen| self.count_for(*screen, running, log_lines))
+            .collect();
+        let badges = move |screen: Screen| {
+            Screen::ALL
+                .iter()
+                .position(|candidate| *candidate == screen)
+                .and_then(|index| counts[index])
+        };
+        let ollama = self.world.ai.status.is_up();
+        let busy = running > 0 || self.world.busy();
+        let status = move |ui: &mut egui::Ui| status(ui, uptime, running, ollama);
         let view = View {
             badges: Some(&badges),
             status: Some(&status),
             header_tools: None,
-            busy: running > 0,
+            busy,
             notice,
         };
 
-        let output: FrameOutput<Demo, Action> = self.chrome.show(ui, &view, &mut |ui, screen| {
-            let mut state = pages::State {
+        let output: FrameOutput<Screen, Action> = self.chrome.show(ui, &view, &mut |ui, screen| {
+            let mut demo = DemoState {
                 jobs: &mut self.jobs,
                 logs: &mut self.logs,
-                clicks: &mut self.clicks,
-                notice: &mut self.notice,
                 graph: &mut self.graph,
-                paths: &self.paths,
-                meta: &self.meta,
-                window: &mut self.window,
             };
-            pages::show(ui, screen, &mut state)
+            if screen == Screen::Log {
+                self.logs.show(ui);
+                Vec::new()
+            } else {
+                pages::show(&mut self.pages, ui, &self.world, screen, &mut demo)
+            }
         });
 
         for event in output.events {
@@ -421,6 +457,7 @@ impl DemoApp {
                     );
                 }
                 ShellEvent::SetScreen(screen) => {
+                    self.pages.set_page(screen);
                     self.log_line("vn_core_demo::shell", format!("screen: {}", screen.slug()));
                 }
             }
@@ -446,7 +483,7 @@ impl DemoApp {
     }
 }
 
-impl eframe::App for DemoApp {
+impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.frame(ui);
     }
@@ -456,15 +493,24 @@ impl eframe::App for DemoApp {
     }
 }
 
-/// The two status facts the top bar shows: how long the window has been up, and whether
-/// anything is running.
-fn status(ui: &mut egui::Ui, uptime: u64, running: usize) {
+/// The status facts the top bar shows: how long the window has been up, what is running, and
+/// whether the model server answers.
+fn status(ui: &mut egui::Ui, uptime: u64, running: usize, ollama: bool) {
     let palette = vn_ui::theme::palette(ui.ctx());
     let colour = if running > 0 { palette.warn } else { palette.ok };
     let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(8.0), egui::Sense::hover());
     ui.painter().circle_filled(rect.center(), 3.5, colour);
     ui.label(
         egui::RichText::new(format!("up {uptime}s · {running} running"))
+            .size(10.5)
+            .color(palette.text_3),
+    );
+    ui.add_space(8.0);
+    let colour = if ollama { palette.ok } else { palette.text_4 };
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(8.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 3.5, colour);
+    ui.label(
+        egui::RichText::new(format!("Ollama {}", if ollama { "on" } else { "off" }))
             .size(10.5)
             .color(palette.text_3),
     );

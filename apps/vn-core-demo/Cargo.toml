@@ -22,3 +22,16 @@ vn-shell = { workspace = true }
 egui = { workspace = true }
 eframe = { workspace = true }
 log = { workspace = true }
+
+# The product half. `vn-personal` was four crates and an application; its pages, its world and
+# its worker live here now, and these are the shared crates they draw with and read through.
+# `vn-pdf`'s `render` feature is what turns a page's bytes into the picture the reader shows.
+vn-doc = { workspace = true }
+vn-media = { workspace = true }
+vn-net = { workspace = true }
+vn-pdf = { workspace = true, features = ["render"] }
+vn-sys = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+url = { workspace = true }

@@ -1,10 +1,15 @@
 //! The reference application of the `vn-*` suite.
 //!
-//! It is deliberately small and deliberately complete: it launches the way every
-//! application in the suite launches (data folder, single instance, log, preferences,
-//! brand), draws the shared chrome with six screens, runs background work through the
-//! job board, and writes a preferences file. What it does not have is a domain — the
-//! screens demonstrate the shared vocabulary rather than a product.
+//! It is deliberately complete: it launches the way every application in the suite launches
+//! (data folder, single instance, log, preferences, brand), draws the shared chrome with
+//! fifteen screens, runs background work through the job board, and keeps a graph document
+//! and a preferences file on disk.
+//!
+//! The thirteen product screens are the ported `vn-personal`: a window for documents,
+//! downloads, Markdown conversion, a local model, the bibliography, the network and the
+//! machine. The six of the reference application — the graph, the canvas, the job board, the
+//! log — stay, because they are the suite's own vocabulary running, and a foundation with no
+//! application is a foundation nobody has tested.
 //!
 //! Read `main.rs` first: the launch sequence is the one a downstream application copies.
 
@@ -13,11 +18,23 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(unreachable_pub)]
 
+mod action;
 mod app;
 mod canvas_page;
+mod chat;
+mod domain;
 mod graph;
+mod look;
 mod pages;
-mod screens;
+mod window;
+mod world;
+
+/// The kit's modules, under the names the pages were written against.
+///
+/// `vn-personal` re-exported these so a page could say `crate::widgets::card`; keeping the
+/// re-export is what let three and a half thousand lines of page code move without a single
+/// import rewritten.
+pub use vn_ui::{brand, fonts, icons, theme, widgets};
 
 use vn_core::notice::Notice;
 use vn_platform::instance::{self, InstanceGuard, LockError};
@@ -26,22 +43,10 @@ use vn_shell::geometry::{GeometryPrefs, WindowGeometry};
 use vn_shell::launch;
 use vn_shell::meta::AppMeta;
 use vn_shell::prefs::Prefs;
-use vn_ui::theme::{Accent, Brand, Geometry, Mark};
-
-/// The demo's whole visual identity: a name, a tagline, an accent and a mark.
-///
-/// A downstream application changes this constant and nothing else about the look.
-pub const BRAND: Brand = Brand {
-    name: "vn-core",
-    tagline: "The suite's shared core, running.",
-    accent: Accent::AZURE,
-    mark: Mark::AZURE,
-    geometry: Geometry::SPACIOUS,
-};
 
 fn main() -> eframe::Result<()> {
     let meta = AppMeta {
-        brand: BRAND,
+        brand: look::BRAND,
         app_id: "vn-core-demo",
         version: env!("CARGO_PKG_VERSION"),
     };
@@ -64,9 +69,7 @@ fn main() -> eframe::Result<()> {
     }
 
     // 3. One window per data folder. A lock that cannot be *taken* is not the same fact as
-    //    a lock that is *held*: the first must still open a window. Treating both as "another
-    //    copy is running" is how a folder permission problem, a redirected profile or a
-    //    sandbox became an application that exits with no window, no message and no log line.
+    //    a lock that is *held*: the first must still open a window.
     let mut lock_note = None;
     let guard = match InstanceGuard::acquire(&paths.data_dir) {
         Ok(guard) => Some(guard),
@@ -76,8 +79,6 @@ fn main() -> eframe::Result<()> {
         }
         Err(LockError::Io(error)) => {
             log::error!("the window lock could not be taken: {error}");
-            // One sentence for one launch problem: if the folder is read-only, the lock and
-            // the settings fail for the same reason, and the notice says both facts once.
             lock_note = Some(if paths.read_only {
                 Notice::warn(format!(
                     "This session can't use its data folder ({error}), so settings won't be \
@@ -96,7 +97,7 @@ fn main() -> eframe::Result<()> {
     let prefs = Prefs::load(paths.data_file("window.json"));
     let geometry = GeometryPrefs::load(
         paths.data_file("window-geometry.json"),
-        WindowGeometry::from_brand(&BRAND.geometry),
+        WindowGeometry::from_brand(&meta.brand.geometry),
     );
     let options = launch::native_options_with_geometry(&meta, Some(geometry.value()));
     let title = meta.title();
@@ -107,7 +108,7 @@ fn main() -> eframe::Result<()> {
         Box::new(move |context| {
             launch::install(&context.egui_ctx, &meta, prefs.value().dark);
             Ok(Box::new(
-                app::DemoApp::new(meta, prefs, geometry, paths, log, guard, context.egui_ctx.clone())
+                app::App::new(meta, prefs, geometry, paths, log, guard, context.egui_ctx.clone())
                     .notice(lock_note),
             ))
         }),

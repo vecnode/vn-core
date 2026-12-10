@@ -1,7 +1,19 @@
 # Porting vn-personal into vn-core
 
-**Status:** analysis and proposal only. No code has moved, and nothing in either repository has
-been edited.
+**Status:** Phase 0 and Phase 1 are done (0.4.4). Phases 2–6 are the move itself.
+
+**Phase 1, landed:**
+
+| Item | API | Commit |
+|---|---|---|
+| U1 | `vn_net::stream::{Abort, Endpoint, post_ndjson}` and `ollama::chat_stream` | `a243576` |
+| U2 | `vn_net::fetch::{Strict, is_public}` — the `vn_media::Fetch` seam | `7c4fbd5` |
+| U3 | `vn_net::connectivity::{survey, Connectivity, Verdict}` | `454f2d9` |
+| U4 | `vn_net::github::{OwnerKind, Repository, owner_url, parse_repositories}` | `db7ba33` |
+| U5 | `vn_pdf::render::{render, Raster}` behind the `render` feature | `67d2132` |
+| U6 | `vn_ui::markdown::{parse, document}` | `06793ff` |
+| U7 | `vn_doc::specimen::preview_pages` | `20837f9` |
+| U8 | `Chrome`'s rail scrolls; `Drawn::visible` in the harness | `23c3f32` |
 
 **Source:** `vn-personal` at `86a9804`, tag `port-source` — the tree with 126 tests green and the
 Markdown half of the chat crate committed. Every module reference below is to that commit.

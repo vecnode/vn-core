@@ -1,0 +1,307 @@
+//! The window's own state: what is on screen, not what is true about the machine.
+//!
+//! Every field here is a control's value — a filter, a composer, the conversion options, the
+//! page the reader has open. The facts a page draws live in [`crate::world::World`], and the
+//! two are separate on purpose: a render test builds a `World` from a fixture and this struct
+//! from `Default`, and neither has to know how the other was made.
+
+// The caller of this module is the worker, which lands next; the allowance comes out with
+// `worker.rs` rather than being left behind.
+#![allow(dead_code)]
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
+use vn_doc::layout::Page as DocumentPage;
+use vn_doc::{ConvertOptions, LinkColour, Paper, Template, TextAlign};
+use vn_shell::logs::Logs;
+use vn_ui::{fonts, theme};
+
+use crate::action::Page;
+use crate::domain::settings::AppConfig;
+use crate::look::BRAND;
+use crate::world::World;
+/// The window's own state: what is on screen, not what is true about the machine.
+pub struct Window {
+    /// Which page is showing.
+    pub page: Page,
+    /// The palette the settings file asked for.
+    pub dark: bool,
+    /// The application's own log, drawn on [`Page::Log`].
+    logs: Logs,
+    /// The activity filter.
+    pub output_filter: String,
+    /// The library filter.
+    pub library_filter: String,
+    /// The chat composer.
+    pub chat_input: String,
+    /// Whether the Ollama panel is open on a window too narrow to show it inline.
+    pub ollama_open: bool,
+    /// The composer's height as measured last frame, so the transcript leaves room for it.
+    pub ai_composer: f32,
+    /// The model-download field.
+    pub pull_input: String,
+    /// The network target field.
+    pub net_target: String,
+    /// Whether the network page shows the raw scan output.
+    pub net_raw: bool,
+    /// The accounts the GitHub backup asks for.
+    pub github_owners: String,
+    /// Whether the activity page follows new lines.
+    pub follow: bool,
+    /// The configuration being edited on the settings page.
+    pub settings: AppConfig,
+    settings_loaded: bool,
+    /// The reader's last uploaded page.
+    pub reader_texture: Option<egui::TextureHandle>,
+    /// The document, page and zoom the texture belongs to.
+    pub reader_texture_key: Option<(String, usize, u32)>,
+    /// Whether the reader shows the page's text beside the image.
+    pub reader_text: bool,
+    /// The Markdown file or folder to convert.
+    pub docproc_input: String,
+    /// The Markdown files the last drop brought in, in the order they arrived.
+    pub docproc_dropped: Vec<String>,
+    /// What the last drop refused, in one sentence.
+    pub docproc_drop_note: Option<String>,
+    /// The folder typed into the prompt Windows opens when it refuses the output folder.
+    pub docproc_output: String,
+    /// Which refused folder the prompt's field was filled for.
+    pub docproc_prompt_for: Option<String>,
+    /// The folder the git repositories are read from.
+    pub git_root: String,
+    /// The page template the converter uses.
+    pub docproc_template: Template,
+    /// The title the book opens on.
+    pub docproc_title: String,
+    /// The author the cover names.
+    pub docproc_author: String,
+    /// The paper size the converter uses.
+    pub docproc_paper: Paper,
+    /// The body size, in points.
+    pub docproc_font: u8,
+    /// The line height, as a percentage of the body size.
+    pub docproc_leading: u16,
+    /// The margin, in millimetres.
+    pub docproc_margin: u16,
+    /// How the body is set on the page.
+    pub docproc_align: TextAlign,
+    /// The space between two list items, in points.
+    pub docproc_item_gap: u16,
+    /// The space after a paragraph, in points.
+    pub docproc_paragraph_gap: u16,
+    /// The space before a heading, in points.
+    pub docproc_heading_before: u16,
+    /// Whether links print black.
+    pub docproc_black_links: bool,
+    /// Whether the PDF draws a page number in the footer.
+    pub docproc_page_numbers: bool,
+    /// Whether the footer reads «3 de 12».
+    pub docproc_page_total: bool,
+    /// Whether every body page carries the running header.
+    pub docproc_header: bool,
+    /// Whether a link in the Markdown is clickable in the PDF.
+    pub docproc_clickable_links: bool,
+    /// Whether the cover is drawn.
+    pub docproc_cover: bool,
+    /// Whether the contents page is drawn.
+    pub docproc_contents: bool,
+    /// Whether sections are numbered.
+    pub docproc_numbered: bool,
+    /// Whether every section starts on a new page.
+    pub docproc_section_break: bool,
+    /// The folder the PDFs go in; empty is `output/` beside the executable.
+    pub docproc_output_dir: String,
+    /// Open the output folder when the conversion finishes.
+    pub docproc_open_after: bool,
+    /// Whether the PDF preview modal is open.
+    pub docproc_preview: bool,
+    /// Whether the template's own knobs are showing.
+    pub docproc_editor: bool,
+    /// Which page of the preview is showing.
+    pub docproc_preview_page: usize,
+    /// The preview's pages, and a fingerprint of the options they were laid out from.
+    docproc_pages: Option<(u64, Vec<vn_doc::layout::Page>)>,
+    /// The link the downloader will fetch.
+    pub download_url: String,
+    /// Which HLS variant the inspector's list has selected.
+    pub download_variant: Option<usize>,
+    /// Open the finished download with the system handler.
+    pub download_open_after: bool,
+    /// Whether the downloader's rules are open in a modal.
+    pub download_info: bool,
+}
+
+impl Window {
+    /// Build the window, install the suite's typefaces and keep the log view it was given.
+    ///
+    /// `logs` is built by the shell from the logger `main` installed: the view reads what the
+    /// writer has already written, so a window left on the Log page costs two frames a second
+    /// and never opens a file on a paint pass.
+    #[must_use]
+    pub fn new(ctx: &egui::Context, world: &World, logs: Logs) -> Self {
+        fonts::install(ctx);
+        let dark = world.settings.ui.theme.is_dark();
+        theme::install(ctx, BRAND);
+        theme::apply(ctx, dark);
+        let page = Page::from_slug(&world.settings.ui.last_page).unwrap_or_default();
+        let doc = world.settings.doc.to_options();
+        Self {
+            page,
+            dark,
+            logs,
+            output_filter: String::new(),
+            library_filter: String::new(),
+            chat_input: String::new(),
+            ollama_open: false,
+            ai_composer: 0.0,
+            pull_input: String::new(),
+            net_target: String::new(),
+            net_raw: false,
+            github_owners: String::new(),
+            follow: true,
+            settings: world.settings.clone(),
+            settings_loaded: true,
+            reader_texture: None,
+            reader_texture_key: None,
+            reader_text: false,
+            docproc_input: String::new(),
+            docproc_dropped: Vec::new(),
+            docproc_drop_note: None,
+            docproc_output: String::new(),
+            docproc_prompt_for: None,
+            git_root: world.settings.git.root.clone(),
+            docproc_template: doc.template,
+            docproc_title: doc.title.clone(),
+            docproc_author: doc.author.clone(),
+            docproc_paper: doc.paper,
+            docproc_font: doc.font_size,
+            docproc_leading: doc.leading_percent,
+            docproc_margin: doc.margin_mm,
+            docproc_align: doc.align,
+            docproc_item_gap: doc.item_gap_pt,
+            docproc_paragraph_gap: doc.paragraph_gap_pt,
+            docproc_heading_before: doc.heading_before_pt,
+            docproc_black_links: doc.link_colour == LinkColour::Black,
+            docproc_page_numbers: doc.page_numbers,
+            docproc_page_total: doc.page_number_total,
+            docproc_header: doc.running_header,
+            docproc_clickable_links: doc.clickable_links,
+            docproc_cover: doc.flow.cover,
+            docproc_contents: doc.flow.contents,
+            docproc_numbered: doc.flow.numbered_sections,
+            docproc_section_break: doc.flow.section_break,
+            docproc_output_dir: String::new(),
+            docproc_open_after: doc.open_after,
+            docproc_preview: false,
+            docproc_editor: true,
+            docproc_preview_page: 0,
+            docproc_pages: None,
+            download_url: String::new(),
+            download_variant: None,
+            download_open_after: false,
+            download_info: false,
+        }
+    }
+
+    /// Show a page without waiting for a click.
+    pub fn set_page(&mut self, page: Page) {
+        self.page = page;
+    }
+
+    /// Take the configuration the shell just read or saved.
+    pub fn apply_config(&mut self, config: &AppConfig) {
+        // The git folder is typed on the System page. A save from anywhere else (a theme
+        // switch, say) must not overwrite a path that is half-written there, so the field
+        // follows the file only while it is empty or still holding the saved value.
+        let previous_git = self.settings.git.root.clone();
+        if self.git_root.trim().is_empty() || self.git_root == previous_git {
+            self.git_root = config.git.root.clone();
+        }
+        self.settings = config.clone();
+        self.settings_loaded = true;
+        // A conversion saves what it used, and the save reaches the window as the
+        // configuration it wrote: the chips follow it so the next conversion starts where
+        // this one ended instead of on the values the window opened with.
+        let doc = config.doc.to_options();
+        self.docproc_template = doc.template;
+        self.docproc_title = doc.title.clone();
+        self.docproc_author = doc.author.clone();
+        self.docproc_paper = doc.paper;
+        self.docproc_font = doc.font_size;
+        self.docproc_leading = doc.leading_percent;
+        self.docproc_margin = doc.margin_mm;
+        self.docproc_align = doc.align;
+        self.docproc_item_gap = doc.item_gap_pt;
+        self.docproc_paragraph_gap = doc.paragraph_gap_pt;
+        self.docproc_heading_before = doc.heading_before_pt;
+        self.docproc_black_links = doc.link_colour == LinkColour::Black;
+        self.docproc_page_numbers = doc.page_numbers;
+        self.docproc_page_total = doc.page_number_total;
+        self.docproc_header = doc.running_header;
+        self.docproc_clickable_links = doc.clickable_links;
+        self.docproc_cover = doc.flow.cover;
+        self.docproc_contents = doc.flow.contents;
+        self.docproc_numbered = doc.flow.numbered_sections;
+        self.docproc_section_break = doc.flow.section_break;
+        self.docproc_open_after = doc.open_after;
+        // The theme reaches the chrome on the frame it hears a change; the window only
+        // records which palette it is drawing.
+        self.dark = config.ui.theme.is_dark();
+    }
+
+    /// Keep one record for the Log page.
+    pub fn log(&mut self, record: vn_core::log::Record) {
+        self.logs.push(record);
+    }
+
+    /// The conversion the page currently describes.
+    #[must_use]
+    pub fn docproc_options(&self) -> ConvertOptions {
+        let mut options = ConvertOptions::for_template(self.docproc_template);
+        options.flow.cover = self.docproc_cover;
+        options.flow.contents = self.docproc_contents;
+        options.flow.numbered_sections = self.docproc_numbered;
+        options.flow.section_break = self.docproc_section_break;
+        options.paper = self.docproc_paper;
+        options.font_size = self.docproc_font;
+        options.leading_percent = self.docproc_leading;
+        options.margin_mm = self.docproc_margin;
+        options.align = self.docproc_align;
+        options.item_gap_pt = self.docproc_item_gap;
+        options.paragraph_gap_pt = self.docproc_paragraph_gap;
+        options.heading_before_pt = self.docproc_heading_before;
+        options.link_colour = if self.docproc_black_links {
+            LinkColour::Black
+        } else {
+            LinkColour::Blue
+        };
+        options.page_numbers = self.docproc_page_numbers;
+        options.page_number_total = self.docproc_page_total;
+        options.running_header = self.docproc_header;
+        options.clickable_links = self.docproc_clickable_links;
+        options.title = self.docproc_title.clone();
+        options.author = self.docproc_author.clone();
+        options.open_after = self.docproc_open_after;
+        options
+    }
+
+    /// The pages the preview draws.
+    ///
+    /// Laid out once per change of the conversion rather than once per frame: the options
+    /// hash is the key, so every control on the page invalidates it by existing, and no field
+    /// can be forgotten here when another one is added. The measure is the fonts the window
+    /// has installed, which is what makes the preview and the PDF the same layout.
+    pub fn preview_pages(&mut self, ctx: &egui::Context) -> &[DocumentPage] {
+        let options = self.docproc_options();
+        let mut hasher = DefaultHasher::new();
+        options.hash(&mut hasher);
+        let key = hasher.finish();
+        if self.docproc_pages.as_ref().map(|(cached, _)| *cached) != Some(key) {
+            let faces = vn_ui::document::Paper::new(ctx);
+            self.docproc_pages = Some((key, vn_doc::specimen::preview_pages(&options, &faces)));
+        }
+        self.docproc_pages
+            .as_ref()
+            .map_or(&[], |(_, pages)| pages.as_slice())
+    }
+}
