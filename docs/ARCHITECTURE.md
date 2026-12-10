@@ -117,7 +117,8 @@ Above it, the modules the applications already needed:
   `chat_stream`, which hands over the answer as it is written and returns the counts the
   last line carries;
 - `connectivity` — DNS and TCP reported separately, because they fail separately and "no
-  internet" hides which one it is;
+  internet" hides which one it is; `survey` is the whole report a Network page draws, with the
+  interfaces pushed in by the caller so this crate carries no system-information dependency;
 - `cache::ResponseCache` — a TTL cache written through `JsonFile`.
 
 It writes exactly three kinds of file, all its own: the part file of a download, the archive

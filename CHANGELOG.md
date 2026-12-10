@@ -29,6 +29,12 @@ The suite follows a single workspace version: every crate is released together.
 - **`vn_net::fetch::Strict::allowing_loopback`** — the same policy with loopback admitted,
   for a test server. It exists because the test that proves a redirect is followed needs a
   server it can host; an application must not offer it an address a person pasted.
+- **`vn_net::connectivity::survey`** — the whole picture a Network page draws: the name
+  lookup with how long it took, three public endpoints whether they answered or not, and one
+  `Verdict` from the two signals (offline, DNS only, reachable only, online). The interfaces
+  stay the caller's — `vn_sys` reads them, and an application adds them with
+  `Connectivity::push_adapter`, which keeps the traffic totals — so this crate does not pull
+  a system-information dependency into every application that fetches a file.
 
 ### Changed
 

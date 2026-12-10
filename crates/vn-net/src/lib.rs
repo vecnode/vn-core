@@ -17,7 +17,8 @@
 //! - [`ollama`] — a typed client for the local model server;
 //! - [`stream`] — one request whose answer arrives a line at a time and can be abandoned;
 //! - [`connectivity`] — whether a name resolves and whether a port answers, reported
-//!   separately because they fail independently;
+//!   separately because they fail independently, and [`connectivity::survey`] as the whole
+//!   picture a Network page draws;
 //! - [`mod@scan`] — a bounded TCP port scan: a `/24` over the common ports, or one host over
 //!   every port, with a fixed number of workers and a cancel that stops the next connect.
 
@@ -40,7 +41,7 @@ pub mod stream;
 pub(crate) mod local_server;
 
 pub use cache::ResponseCache;
-pub use connectivity::Reachability;
+pub use connectivity::{Adapter, Connectivity, DnsAnswer, Probe, Reachability, Verdict, survey};
 pub use download::{DownloadError, Downloaded, Request, download};
 pub use fetch::{MAX_REDIRECTS, Strict, is_public};
 pub use github::{Asset, Release, Repo};
