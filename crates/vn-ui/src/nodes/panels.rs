@@ -152,18 +152,93 @@ pub fn inspector(
         widgets::notes(ui, Tone::Danger, &[error.to_string()]);
     }
     ui.add_space(6.0);
-    if widgets::button(ui, "Collapse").clicked() {
-        let collapsed = graph.node(id).is_some_and(|node| node.collapsed());
-        if graph.set_collapsed(id, !collapsed).is_ok() {
-            state.record(Command::Collapsed {
-                node: id,
-                before: collapsed,
-                after: !collapsed,
+    collapse_button(ui, graph, state);
+}
+
+/// Fold or unfold the whole selection, as one undo step.
+///
+/// The inspector describes one node — the first of the selection — but the button beside it
+/// speaks for all of them: a person who selected six nodes to move them together means
+/// "these" when they press Collapse, not the one whose fields happen to be showing. The
+/// direction comes from the selection as a whole: all folded means the click unfolds.
+fn collapse_button(ui: &mut Ui, graph: &mut Graph, state: &mut CanvasState) {
+    let selected: Vec<NodeId> = state.selection.iter().copied().collect();
+    let Some(plan) = collapse_plan(graph, &selected) else {
+        return;
+    };
+    let label = match (selected.len(), plan.fold) {
+        (1, true) => "Collapse".to_owned(),
+        (1, false) => "Expand".to_owned(),
+        (count, true) => format!("Collapse {count}"),
+        (count, false) => format!("Expand {count}"),
+    };
+    if !widgets::button(ui, &label).clicked() {
+        return;
+    }
+    let mut edits = Vec::new();
+    for (node, before) in plan.changes {
+        if graph.set_collapsed(node, plan.fold).is_ok() {
+            edits.push(Command::Collapsed {
+                node,
+                before,
+                after: plan.fold,
             });
         }
     }
+    match edits.len() {
+        0 => {}
+        1 => state.record(edits.remove(0)),
+        _ => state.record(Command::Batch(edits)),
+    }
 }
 
+/// What pressing the button would do, worked out before anything is touched.
+struct CollapsePlan {
+    /// The state every node in the selection should end in.
+    fold: bool,
+    /// The nodes not already in it, with the state each is in now.
+    changes: Vec<(NodeId, bool)>,
+}
+
+/// Whether the selection folds or unfolds, and which nodes that touches.
+///
+/// Nothing to do is `None`: a selection that is already all folded is a click that should do
+/// nothing, and recording an empty batch would put a step in the undo log that changes no
+/// pixels.
+fn collapse_plan(graph: &Graph, selected: &[NodeId]) -> Option<CollapsePlan> {
+    if selected.is_empty() {
+        return None;
+    }
+    let folded = |id: NodeId| graph.node(id).is_some_and(|node| node.collapsed());
+    let fold = !selected.iter().all(|id| folded(*id));
+    let changes: Vec<(NodeId, bool)> = selected
+        .iter()
+        .map(|id| (*id, folded(*id)))
+        .filter(|(_, before)| *before != fold)
+        .collect();
+    (!changes.is_empty()).then_some(CollapsePlan { fold, changes })
+}
+
+/// A number field that looks like the suite's own text field rather than like a button.
+///
+/// `DragValue` paints `widgets.inactive.weak_bg_fill`, which the theme fills for a *button*:
+/// beside a text field, the same row came out with a grey slab behind the number that belongs
+/// to no other control on the page. The fill and the hairline are the text field's, so the two
+/// rows of one inspector read as one form, and the value is still draggable.
+fn number_field(ui: &mut Ui, number: &mut impl egui::emath::Numeric, speed: f64) -> egui::Response {
+    let visuals = ui.visuals();
+    let fill = visuals.extreme_bg_color;
+    let stroke = visuals.widgets.inactive.bg_stroke;
+    ui.scope(|ui| {
+        let widgets = &mut ui.visuals_mut().widgets;
+        for state in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active] {
+            state.weak_bg_fill = fill;
+            state.bg_stroke = stroke;
+        }
+        ui.add(egui::DragValue::new(number).speed(speed))
+    })
+    .inner
+}
 fn parameter_row(
     ui: &mut Ui,
     graph: &mut Graph,
@@ -176,13 +251,13 @@ fn parameter_row(
     match value {
         Value::Float(mut number) => {
             ui.label(key);
-            if ui.add(egui::DragValue::new(&mut number).speed(0.1)).changed() {
+            if number_field(ui, &mut number, 0.1).changed() {
                 edit(graph, state, id, key, before, Value::Float(number));
             }
         }
         Value::Int(mut number) => {
             ui.label(key);
-            if ui.add(egui::DragValue::new(&mut number)).changed() {
+            if number_field(ui, &mut number, 1.0).changed() {
                 edit(graph, state, id, key, before, Value::Int(number));
             }
         }
@@ -484,6 +559,46 @@ mod tests {
         );
     }
 
+    #[test]
+    fn collapsing_a_selection_folds_every_node_that_is_open() {
+        let graph = seeded();
+        let ids: Vec<NodeId> = graph.nodes().iter().map(|node| node.id()).collect();
+        let plan = collapse_plan(&graph, &ids).expect("a plan");
+        assert!(plan.fold, "a selection of open nodes folds");
+        assert_eq!(plan.changes.len(), ids.len(), "every one of them");
+    }
+
+    #[test]
+    fn a_fully_folded_selection_unfolds_instead() {
+        let mut graph = seeded();
+        let ids: Vec<NodeId> = graph.nodes().iter().map(|node| node.id()).collect();
+        for id in &ids {
+            graph.set_collapsed(*id, true).expect("collapsed");
+        }
+        let plan = collapse_plan(&graph, &ids).expect("a plan");
+        assert!(!plan.fold, "all folded means the click unfolds");
+        assert_eq!(plan.changes.len(), ids.len());
+    }
+
+    #[test]
+    fn a_node_already_in_the_target_state_is_not_touched() {
+        let mut graph = seeded();
+        let ids: Vec<NodeId> = graph.nodes().iter().map(|node| node.id()).collect();
+        graph.set_collapsed(ids[0], true).expect("collapsed");
+        let plan = collapse_plan(&graph, &ids).expect("a plan");
+        assert!(plan.fold);
+        assert_eq!(
+            plan.changes.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            vec![ids[1]],
+            "the one already folded is left alone"
+        );
+    }
+
+    #[test]
+    fn an_empty_selection_has_nothing_to_do() {
+        let graph = seeded();
+        assert!(collapse_plan(&graph, &[]).is_none());
+    }
     #[test]
     fn the_outline_is_in_the_accessibility_tree() {
         // The canvas is a picture; the outline is the accessible path to the same graph.

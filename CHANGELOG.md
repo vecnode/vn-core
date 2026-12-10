@@ -2,6 +2,138 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.4.5 — the canvas, and the product screens read again (2026-12-10)
+
+### Added
+
+- **`vn_ui::code`** — a snippet's own surface: `view` draws code with a line-number gutter and
+  never wraps, `editor` highlights as it is typed, and `highlight` turns a language's comments,
+  strings, numbers and keywords into coloured runs. The tokenizer is a lexer, not a parser, so
+  half a program still colours; it is tested with no window, and a fence this crate has no keywords
+  for is drawn as code with one colour rather than refused.
+- **`vn_ui::markdown::document_with`** — the same block-by-block paint, with each code block
+  reporting the language and text of the one a reader asked to open. `document` is the same call
+  with no receiver, so the `abrir` action appears only on a page that can do something with it.
+- **`vn_doc::bib`** — a dependency-free BibTeX reader: entries in any order, nested braces,
+  quoted values, `@comment` skipped, a malformed entry dropped without losing the ones after it,
+  and `author = {A and B}` split into two names. The window reads the file; the parser does not.
+- **`vn_net::services`** — the conventional service for a TCP port: `service`, `describe` and a
+  table of 43 names with one sentence each, covering every port `scan::COMMON_PORTS` probes. It
+  is a table, not a banner grab: a completed connect still says "answered", and the page says
+  which service usually asks for that socket.
+- **`vn_doc::preview`** — the page the converter is about to draw, before it draws it: cover,
+  title, headings and body composed by the same code as the PDF, with a page count and the
+  blocks the page shows. Processar's preview is this document, not a specimen standing in for it.
+- **`vn_ui::markdown::links`** — every link in a parsed answer, from paragraphs, lists, quotes and
+  tables. It exists because the chat can open one; the parser also stopped dropping a tight list
+  item's link style, which had made `- [a](url)` plain text.
+- **`vn_net::ollama::ToolDef`** — the `tools` array `/api/chat` accepts, as a value the caller
+  supplies: `chat_stream` takes the offered tools and reports each `tool_calls` entry as it
+  arrives, so a model can propose one without the window pretending it has already run.
+- **`vn_net::ollama::ModelShow`** — what `/api/show` says about a model: its capabilities, the
+  context window its metadata names, and its parameter size, quantization and family. `show`
+  returns it once per model, and `chat_stream` can carry the window into the request as
+  `num_ctx`, so the budget a caller trims against is the budget the server is given.
+- **`ChatStats::eval_nanos`** — the server's own generation time, beside the token counts. It is
+  what a tokens-per-second figure divides by; a server that does not report it yields zero and
+  the page shows no rate rather than a made-up one.
+
+### Changed
+
+- **`vn_ui::nodes`** — four things the canvas was getting wrong, all of them visible:
+  a node's header rule is laid down *before* its outline, so the border is no longer broken at
+  the two corners it crossed; the grid dot has a colour of its own (the page mixed with the
+  faintest text) instead of the hairline token, which at one pixel in the light palette sat
+  too close to the page to see; the inspector's number fields wear a text field's fill and
+  hairline rather than a button's grey slab; and the output values are no longer painted in
+  green beside the pins, outside the node they belong to — the inspector still lists them.
+- **The inspector's Collapse acts on the whole selection.** The fields describe one node, but
+  the button speaks for every selected one: it folds them together as a single undo step, says
+  how many, and turns into Expand when they are all already folded.
+- **The canvas frames the graph in the rectangle the window keeps.** The view's last pan is
+  clamped to the space the inspector and the page leave it, so a node at the edge cannot be
+  dragged under a panel and become unreachable.
+- **`vn_net::scan::scan_streaming`** — the sweep reports each host as it answers, so a page
+  fills while it works instead of after it finishes; `scan` is the same call with a no-op
+  observer. `SUBNET_TIMEOUT` drops from 300 ms to 150 ms, which halves a `/24` sweep's worst
+  case — a local host refuses a closed port in under a millisecond, so the timeout only ever
+  pays for a filtered one.
+- **The demo's reader** no longer offers "Abrir no sistema": the button resolved a
+  `library/`-relative name against the folder rather than the file and did nothing.
+- **Processar reads as four steps, and the preview is the document.** The converter used to be
+  three columns of controls with the one action at the bottom. It is now the source queue, the
+  document, the PDF and its output, in that order, with the convert button in the strip the eye
+  lands on first. The queue has a numbered row per file and a drop zone; the composition is two
+  even columns of labelled sliders (margin, body, leading, title scale, and the code face's own
+  scale) with an orientation and an alignment; the preview beside them is laid out by the same
+  code as the PDF, and a Markdown file that is dropped anywhere on the page joins the queue.
+- **The sliders are a control, not a grey line.** Each one is a 52-point row: its name, the value
+  in an accent badge, a full-width track with a visible minimum and maximum, click-to-place and
+  drag, and arrow, Page Up/Down, Home and End from the keyboard. The value is read out to the
+  accessibility tree, so a screen reader hears the number the drag is changing.
+- **The assistant owns the page, and the Ollama panel docks to its right.** The page has no
+  heading: the conversation starts at the top and takes the width and the height the window
+  has. `Ollama` and `Código` are a right-hand column at the chat's own height — not a floating
+  window — with the `Ollama e código` toggle at the chat's top right and the panel's chevron as
+  the way back. The column keeps at least 420 points for the chat, shrinks when the window does,
+  and closes rather than drawing a sliver when there is no room for both. The send and stop
+  circles, the toggle and every painted button report their role and name to the accessibility
+  tree.
+- **`Screen` gained `shows_header` and `fills_width`.** A page that is its own surface — the
+  conversation, a canvas, a full-window editor — says no to the heading and to the reading
+  measure, and the shell gives it the content width without wrapping it in a second scroll area.
+  Both default to the prose page, so no existing screen changed.
+- **The line under the composer says what the conversation has cost.** It reads
+  `2 turnos · 325 tokens · 122 tok/s`: the questions asked, the tokens the model wrote, and the
+  rate it wrote them at, summed over the whole conversation including a tool continuation. The
+  hover text gives the total prompt-plus-reply count, and the rate is omitted when the server
+  did not report its generation time.
+- **A proposed tool is a card with a decision.** `/api/chat` now carries the six read-only tools
+  this window offers (`system_info`, `disk_usage`, `list_directory`, `read_text_file`,
+  `bibliography_search`, `port_lookup`), and a `tool_calls` entry arrives as a pending card with
+  the arguments it asked for and `Executar` / `Recusar`. Nothing runs before the click; a run
+  reports `concluída`, `falhou` or `recusada`, the result is folded behind `resultado`, and the
+  worker continues the conversation with it. A second click cannot run the same call twice.
+- **The conversation is one history, answers included.** The worker kept only the person's
+  turns, so the model was asked to continue a conversation it had never answered. User and
+  assistant turns now go into the same `Arc<Mutex<Vec<ChatTurn>>>` the page is rendered from, and
+  the model is sent that history with each tool result appended after the turn that asked.
+- **Conversations survive the window.** They are written to
+  `data/sessions/conversations.json` after every turn: the current one opens on launch, the panel
+  lists them newest first with their turn count and date, `nova` starts another, a click opens
+  one, and a two-step trash asks before deleting. The file is atomic and tolerant: a missing or
+  damaged one starts an empty book and leaves the old file where it was.
+- **The prompt is kept inside the model's window.** `/api/show` now gives the context a model
+  declares, the panel shows the window in use and what the last prompt took, and every request
+  asks Ollama for that window (`num_ctx`) instead of accepting its smaller default. The working
+  window is capped at 32 768 tokens — a model that advertises 200k does not get a 200k KV cache
+  on a desktop — and the oldest messages that do not fit are left out, with the count shown under
+  the meter. When the model declares nothing the window is 8 192 and the panel says it is assumed.
+- **A tool no longer blocks the worker.** `Executar` starts the tool on its own thread, the card
+  becomes `em curso` with `Cancelar`, and the action loop keeps answering Stop and the other
+  pages. A supervisor gives the call 30 seconds, a timeout is a visible failure, and a cancel
+  sets the flag the executor checks between its bounded steps; a late result from a cancelled run
+  is ignored by its run identifier.
+- **An answer can be quoted and its links opened.** A turn has `copiar`, the composer's note has
+  `copiar conversa` (the whole transcript as Markdown), and every link in an answer is a button
+  that hands its address to the browser — including the links inside lists and tables.
+- **The Bibliography screen reads the `.bib` without Zotero, and finds the managers.** It was an
+  error card whenever `zotero.sqlite` was absent, even with a readable file next to it. The file
+  is now parsed and listed (key, title, authors, year), `ver texto` shows the source, and the
+  Zotero library is a presence badge rather than a precondition. The dead `Abrir .bib` button is
+  gone; `Procurar bibliotecas` scans the Zotero, Mendeley and EndNote folders and the `.bib` and
+  `.ris` files under Documents and the Desktop (bounded in depth, entries and bytes), lists what
+  it found with a filter, and can point the window at a `.bib` it found.
+- **The Tasks page has a job board again.** Running and finished jobs are listed with their phase
+  and a `cancelar` button; `limpar concluídos` forgets the finished rows. Cancelling is the one
+  control a running job needs and the one the page had stopped offering.
+- **The Network page says what each open port usually is.** The bare `135, 139, 445` row became one
+  card per host with a port, its conventional name and one sentence on what answers there and why
+  it matters, in the page's own language. A port with no name is still listed and says so.
+- **`--theme` wins for the launch it was given on.** The flag was applied and then overwritten by
+  the saved configuration, which is why a screenshot of the light palette could come out dark.
+  The override now reaches the window as a starting value and is still not written back.
+
 ## 0.4.4 — the stream that can be stopped
 
 ### Added

@@ -38,6 +38,24 @@ pub trait Screen: Copy + Eq + 'static {
         Icon::Dashboard
     }
 
+    /// Whether the shell draws the page heading above this screen.
+    ///
+    /// A screen that is its own surface — a conversation, a canvas, a full-window editor —
+    /// says `false` and starts at the top of the page instead of under a title that repeats
+    /// what the rail already says.
+    fn shows_header(self) -> bool {
+        true
+    }
+
+    /// Whether this screen may use the whole content width rather than the reading measure.
+    ///
+    /// The measure is right for prose. A conversation, a table and a canvas are not prose,
+    /// and a page that is centred at eight hundred points on a wide screen looks like a
+    /// document someone forgot to finish.
+    fn fills_width(self) -> bool {
+        false
+    }
+
     /// The screen a saved slug names, when it still exists.
     ///
     /// A slug that no longer matches any screen is not an error: a page was removed and

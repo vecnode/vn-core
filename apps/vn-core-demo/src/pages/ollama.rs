@@ -1,25 +1,25 @@
-//! IA: the conversation, the model, and the Ollama endpoint beside it.
+//! IA: the conversation, the model, and the panel beside it.
 //!
-//! The page is two columns. On the left the transcript takes the height, the composer is
-//! pinned under it and the turns grow upwards from there; on the right the Ollama facts —
-//! the endpoint, the model list and the download field — sit in one column, so the page is
-//! a place to talk rather than a form with a chat box at the bottom.
+//! The conversation owns the page: no heading, the transcript takes the height, the composer
+//! is pinned under it and the turns grow upwards from there, at whatever width the window has.
+//! The Ollama facts and the code editor are a right-hand panel at the chat's own height,
+//! opened from `Ollama e código` at the chat's top right and closed by its chevron; the column
+//! takes its width from the chat and gives it back.
 //!
-//! Under [`PANEL_MIN_CONTENT`] the right column would squeeze the transcript below a
-//! readable measure, so it folds into a button in the page header and the same panel opens
-//! as a window. The composer keeps the model picker either way, so nothing about the
-//! conversation becomes unreachable on a small window.
+//! The panel has one tab to begin with, `Ollama`; opening a code block from an answer adds
+//! `Código`, a [`vn_ui::code`] editor over the snippet. Closing the panel is one click and
+//! the conversation keeps the whole page.
 //!
-//! A tool call is drawn as a row inside the turn that asked for it. The runner does not
-//! call tools yet — [`crate::domain::state::ChatTurn::tools`] is filled by the worker when it
-//! does — so the rows appear only once there is something to show, and the page never
-//! invents one.
+//! A tool call is drawn as a card inside the turn that asked for it. The model proposes,
+//! the person presses `Executar` or `Recusar`, and only then does the worker run anything:
+//! the page draws the outcome the worker reports, and never invents one. The model pills
+//! say what a model *declares*, not that a tool has run.
 //!
 //! An answer is Markdown, and it is drawn as blocks rather than as the bytes the model
 //! typed: [`vn_ui::markdown`] owns the block-by-block paint, so a fenced command gets a
-//! code block with its language and a copy button instead of three backticks. The parse
-//! happens on every frame while a turn is writing, which is what lets an open fence appear
-//! as the code block it is becoming.
+//! code block with its language, a copy button and a way into the editor instead of three
+//! backticks. The parse happens on every frame while a turn is writing, which is what lets
+//! an open fence appear as the code block it is becoming.
 
 use egui::text::LayoutJob;
 use egui::{
@@ -28,33 +28,38 @@ use egui::{
 };
 
 use crate::chat::Stream;
-use crate::domain::state::{AiStatus, ChatRole, ChatTurn, ModelInfo};
+use crate::domain::state::{AiStatus, ChatRole, ChatTurn, ModelInfo, ToolCallView, ToolOutcome};
 
 use crate::action::Action;
 use crate::fonts;
 use crate::icons::{self, Icon};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, Tone};
-use crate::window::Window;
+use crate::window::{AiTab, Window};
 use crate::world::World;
 
-/// The widest the transcript gets: about eighty-five characters at [`theme::BODY`].
-const TRANSCRIPT_MAX: f32 = 660.0;
-
-/// The Ollama column's width.
-pub const PANEL_WIDTH: f32 = 360.0;
-
-/// The gap between the transcript and the panel.
-const COLUMN_GAP: f32 = 20.0;
-
-/// The narrowest page content that holds a readable transcript beside the panel.
+/// The narrowest the conversation may get while the panel is open.
 ///
-/// Below this the panel folds into the page header. The page and the header both ask
-/// [`panel_inline`], so they cannot disagree about which of the two is showing.
-pub const PANEL_MIN_CONTENT: f32 = 940.0;
+/// Below this the panel would be a sliver and the chat a column of three words a line, so
+/// the panel closes instead of squeezing the page; the button opens it again when the
+/// window has room for both.
+const CHAT_MIN: f32 = 420.0;
+
+/// The dock's width when it is showing beside the conversation.
+pub const PANEL_WIDTH: f32 = 380.0;
+
+/// The two tabs' height.
+const DOCK_HEADER: f32 = 44.0;
 
 /// The floor under the space the composer is given, so the bar cannot be squeezed away.
 const COMPOSER_FLOOR: f32 = 116.0;
+
+/// The strip above the transcript: the one control the conversation itself needs.
+///
+/// It is a row rather than a floating circle because a circle at the top right sat on top of
+/// the first message of every conversation; a row gives the button a place of its own and
+/// still leaves the chat the page's whole width.
+const CHAT_BAR: f32 = 34.0;
 
 /// The id the composer's field is focused under, so an opener can hand it the cursor.
 const COMPOSER_ID: &str = "vn-ai-composer";
@@ -62,93 +67,80 @@ const COMPOSER_ID: &str = "vn-ai-composer";
 /// The three questions the page exists for. Clicking one writes it into the composer.
 const OPENERS: [(&str, &str, &str); 3] = [
     (
-        "O que está a correr?",
-        "processos, portas e há quanto tempo",
-        "O que está a correr agora?",
+        "Um script para listar processos",
+        "PowerShell, pronto a adaptar nesta máquina",
+        "Escreve um script PowerShell que liste os processos por memória, do maior para o menor.",
     ),
     (
-        "O que ocupa espaço?",
-        "as pastas maiores em downloads/ e na biblioteca",
-        "O que ocupa mais espaço em downloads/ e na biblioteca?",
+        "Explicar um erro",
+        "cola a mensagem e o contexto",
+        "Explica este erro e o que devo verificar primeiro:",
     ),
     (
-        "O que diz este log?",
-        "o registo da aplicação, filtrado pelo módulo",
-        "O que diz o registo da aplicação nas últimas horas?",
+        "Rever um trecho",
+        "traz código e pede uma revisão",
+        "Revê este trecho e aponta o que pode falhar:",
     ),
 ];
 
-/// Whether a page this wide can show the panel beside the transcript.
-#[must_use]
-pub fn panel_inline(content: f32) -> bool {
-    content >= PANEL_MIN_CONTENT
-}
-
-/// Ollama, the models and the conversation.
+/// Ollama, the models and the conversation, over the whole page.
+///
+/// The conversation is the page: it takes the width and the height it is given, minus the
+/// panel when the panel is open. The panel is docked to the right edge at the chat's own
+/// height — not a floating window — and the round button at the chat's top right opens it;
+/// the panel's chevron closes it and gives the width back.
 pub fn ai(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
-    let width = ui.available_width();
-    let inline = panel_inline(width);
     // The page takes the rest of the viewport: the chrome's scroll area then has nothing
     // left to scroll, and the composer cannot drift off the bottom of the page.
-    let height = ui.available_height().max(420.0);
-    let chat_width = if inline {
-        (width - PANEL_WIDTH - COLUMN_GAP).max(320.0)
+    let height = ui.available_height().max(320.0);
+    let width = ui.available_width();
+    let mut panel_width = if window.ai_dock_open {
+        PANEL_WIDTH.min((width - CHAT_MIN).max(0.0))
     } else {
-        width
+        0.0
     };
-
+    if window.ai_dock_open && panel_width <= 0.0 {
+        window.ai_dock_open = false;
+        panel_width = 0.0;
+    }
+    let chat_width = (width - panel_width).max(0.0);
     ui.spacing_mut().item_spacing.x = 0.0;
     ui.horizontal_top(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(chat_width, height), Sense::hover());
-        ui.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(rect)
-                .layout(Layout::top_down(Align::Min)),
-            |ui| {
-                chat(window, ui, world, &mut actions);
-            },
+        ui.allocate_ui_with_layout(
+            Vec2::new(chat_width, height),
+            Layout::top_down(Align::Min),
+            |ui| chat(window, ui, world, &mut actions),
         );
-        if inline {
-            ui.add_space(COLUMN_GAP);
+        if panel_width > 0.0 {
             ui.allocate_ui_with_layout(
-                Vec2::new(PANEL_WIDTH, height),
+                Vec2::new(panel_width, height),
                 Layout::top_down(Align::Min),
-                |ui| panel(window, ui, world, &mut actions),
+                |ui| dock(window, ui, world, &mut actions, height),
             );
         }
     });
-
-    // A window too narrow for the column still has a door to it. The panel is the same
-    // function in both places, so the two cannot drift.
-    if !inline && window.ollama_open {
-        let mut open = true;
-        let ctx = ui.ctx().clone();
-        egui::Window::new("Ollama")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .default_width(PANEL_WIDTH + 24.0)
-            .anchor(Align2::RIGHT_TOP, Vec2::new(-24.0, 96.0))
-            .show(&ctx, |ui| {
-                ui.set_width(PANEL_WIDTH);
-                panel(window, ui, world, &mut actions);
-            });
-        window.ollama_open = open;
-    }
-
     actions
 }
-
-/// The transcript, the thinking line, the composer and its note — one column.
+/// The transcript, the thinking line, the composer and its note: the whole column.
 fn chat(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
     ui.spacing_mut().item_spacing.y = 0.0;
-    let total = ui.available_height();
+    let total_height = ui.available_height();
     let note_h = 20.0;
     let reserved = window.ai_composer.max(COMPOSER_FLOOR);
-    // Two gaps surround the composer, and a point of slack keeps the page's own scroll
-    // area from growing a bar for a rounding error.
-    let transcript_h = (total - reserved - note_h - 24.0).max(96.0);
+    // The bar, two gaps around the composer, and a point of slack for a rounding error.
+    let transcript_h = (total_height - reserved - note_h - CHAT_BAR - 44.0).max(96.0);
+
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Spark), "Ollama e código", true)
+                .clicked()
+            {
+                window.ai_dock_open = !window.ai_dock_open;
+            }
+        });
+    });
+    ui.add_space(2.0);
 
     // A scroll area is the one container that *claims* the height it is given instead of
     // shrinking to its content: `auto_shrink([false, false])` with `max_height` fills the
@@ -163,18 +155,16 @@ fn chat(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Actio
     }
     area.show(ui, |ui| transcript(window, ui, world, actions));
 
-    ui.add_space(8.0);
+    ui.add_space(10.0);
     let measured = ui.scope(|ui| composer(window, ui, world, actions)).inner;
     window.ai_composer = measured;
 
-    ui.add_space(8.0);
+    ui.add_space(10.0);
     note(ui, world);
 }
-
 /// The turns, or the welcome when there are none.
 fn transcript(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
-    let width = ui.available_width().min(TRANSCRIPT_MAX);
-    ui.set_max_width(width);
+    ui.set_max_width(ui.available_width());
 
     if world.ai.chat.is_empty() {
         let height = ui.available_height();
@@ -204,18 +194,18 @@ fn transcript(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec
         ui.add_space(14.0);
     }
     for (index, turn) in world.ai.chat.turns().iter().enumerate() {
-        draw_turn(ui, turn, world, index);
+        draw_turn(window, ui, turn, world, index, actions);
         ui.add_space(20.0);
     }
     if let Some(stream) = world.ai.chat.stream() {
-        draw_stream(ui, stream, world);
+        draw_stream(ui, stream, world, actions);
     }
     ui.add_space(4.0);
 }
 
 /// The turn being written: what the model is thinking, what it asked for, and what it has
 /// said so far.
-fn draw_stream(ui: &mut Ui, stream: &Stream, world: &World) {
+fn draw_stream(ui: &mut Ui, stream: &Stream, world: &World, actions: &mut Vec<Action>) {
     let model = if stream.model.is_empty() {
         world.active_model().unwrap_or("modelo")
     } else {
@@ -229,10 +219,10 @@ fn draw_stream(ui: &mut Ui, stream: &Stream, world: &World) {
     }
     for tool in &stream.tools {
         ui.add_space(8.0);
-        tool_row(ui, tool);
+        tool_card(ui, tool, None, actions, false);
     }
     ui.add_space(8.0);
-    if stream.text.is_empty() && stream.tools.is_empty() && stream.thinking.trim().is_empty() {
+    if stream.is_empty() {
         ui.horizontal(|ui| {
             ui.spinner();
             widgets::caption(ui, "O modelo está a pensar…");
@@ -307,8 +297,9 @@ fn welcome(window: &mut Window, ui: &mut Ui) {
     ui.add(
         Label::new(
             RichText::new(
-                "O modelo responde a partir das ferramentas desta janela — os processos, o \
-                 disco, o registo — e não de memória.",
+                "O modelo corre no Ollama desta máquina e pode pedir ferramentas para ver o \
+                 sistema, os ficheiros e a bibliografia. Cada chamada é uma proposta: só corre \
+                 quando carregares em Executar. Um bloco de código pode abrir no editor ao lado.",
             )
             .size(theme::BODY)
             .color(palette.text_3),
@@ -373,10 +364,19 @@ fn opener(ui: &mut Ui, title: &str, detail: &str, prompt: &str, window: &mut Win
 }
 
 /// One turn: a bubble on the right for the person, prose and its tools for the model.
-fn draw_turn(ui: &mut Ui, turn: &ChatTurn, world: &World, index: usize) {
+fn draw_turn(
+    window: &mut Window,
+    ui: &mut Ui,
+    turn: &ChatTurn,
+    world: &World,
+    index: usize,
+    actions: &mut Vec<Action>,
+) {
     match turn.role {
         ChatRole::User => user_turn(ui, turn),
-        ChatRole::Assistant | ChatRole::System => assistant_turn(ui, turn, world, index),
+        ChatRole::Assistant | ChatRole::System => {
+            assistant_turn(window, ui, turn, world, index, actions);
+        }
     }
 }
 
@@ -402,7 +402,14 @@ fn user_turn(ui: &mut Ui, turn: &ChatTurn) {
     });
 }
 
-fn assistant_turn(ui: &mut Ui, turn: &ChatTurn, world: &World, index: usize) {
+fn assistant_turn(
+    window: &mut Window,
+    ui: &mut Ui,
+    turn: &ChatTurn,
+    world: &World,
+    index: usize,
+    actions: &mut Vec<Action>,
+) {
     let palette = theme::palette(ui.ctx());
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
@@ -428,6 +435,13 @@ fn assistant_turn(ui: &mut Ui, turn: &ChatTurn, world: &World, index: usize) {
             ui.label(RichText::new("·").size(theme::MICRO).color(palette.text_4));
             ui.label(RichText::new(clock).size(theme::MICRO).color(palette.text_4));
         }
+        if !turn.text.trim().is_empty() {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if widgets::button_with(ui, ButtonKind::Ghost, None, "copiar", true).clicked() {
+                    ui.ctx().copy_text(turn.text.clone());
+                }
+            });
+        }
     });
     ui.add_space(5.0);
     if let Some(reasoning) = turn.thinking.as_deref().filter(|text| !text.trim().is_empty()) {
@@ -449,11 +463,35 @@ fn assistant_turn(ui: &mut Ui, turn: &ChatTurn, world: &World, index: usize) {
     }
     if !turn.text.is_empty() {
         let blocks = vn_ui::markdown::parse(&turn.text);
-        vn_ui::markdown::document(ui, &blocks);
+        // `abrir` is reported through the closure rather than drawn by the page: a code
+        // block already knows its language and its own text, and the dock needs exactly
+        // those two things. A second block opened in the same frame wins, which is what a
+        // single click can produce.
+        let mut opened: Option<(Option<String>, String)> = None;
+        vn_ui::markdown::document_with(ui, &blocks, &mut |language, text| {
+            opened = Some((language.map(str::to_owned), text.to_owned()));
+        });
+        if let Some((language, text)) = opened {
+            window.open_snippet(language.as_deref(), &text);
+        }
+        let links = vn_ui::markdown::links(&blocks);
+        if !links.is_empty() {
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                for (text, url) in links.iter().take(8) {
+                    if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::External), text, true)
+                        .on_hover_text(url)
+                        .clicked()
+                    {
+                        actions.push(Action::OpenUrl(url.clone()));
+                    }
+                }
+            });
+        }
     }
-    for line in &turn.tools {
+    for call in &turn.tools {
         ui.add_space(8.0);
-        tool_row(ui, line);
+        tool_card(ui, call, Some(index), actions, !world.ai.busy);
     }
 }
 
@@ -463,18 +501,41 @@ fn clock(at: &str) -> Option<&str> {
     time.contains(':').then_some(time)
 }
 
-/// A tool the turn called, as one line inside that turn.
-fn tool_row(ui: &mut Ui, line: &str) {
+/// One tool call: what the model asked for, and what the person did about it.
+///
+/// A pending call is the only place the page can start work, so it is the one card with
+/// buttons: `Executar` sends the call to the worker and `Recusar` records that it will not
+/// run. Once decided, the card keeps the arguments and folds the result away, because the
+/// transcript is a record and not a control panel.
+fn tool_card(
+    ui: &mut Ui,
+    call: &ToolCallView,
+    turn: Option<usize>,
+    actions: &mut Vec<Action>,
+    can_run: bool,
+) {
     let palette = theme::palette(ui.ctx());
+    let pending = call.is_pending();
+    let running = call.running;
+    let (state, state_tone) = match &call.outcome {
+        None if running => ("em curso", Tone::Accent),
+        None if !can_run && turn.is_some() => ("em curso", Tone::Accent),
+        None => ("à espera", Tone::Warn),
+        Some(ToolOutcome::Done(_)) => ("concluída", Tone::Ok),
+        Some(ToolOutcome::Failed(_)) => ("falhou", Tone::Danger),
+        Some(ToolOutcome::Denied) => ("recusada", Tone::Slate),
+        Some(ToolOutcome::Cancelled) => ("cancelada", Tone::Slate),
+    };
+    let (_, _, border) = widgets::colours(state_tone, &palette);
     egui::Frame::new()
-        .fill(palette.surface)
-        .stroke(Stroke::new(1.0, palette.border))
+        .fill(if pending { palette.warn_bg } else { palette.surface })
+        .stroke(Stroke::new(1.0, if pending { border } else { palette.border }))
         .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(11, 7))
+        .inner_margin(Margin::symmetric(13, 11))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
                 ui.painter().rect(
                     rect,
                     CornerRadius::same(5),
@@ -483,17 +544,104 @@ fn tool_row(ui: &mut Ui, line: &str) {
                     egui::StrokeKind::Inside,
                 );
                 icons::draw(ui.painter(), rect.shrink(4.0), palette.tool, Icon::Plug);
-                ui.add_space(2.0);
-                ui.add(
-                    Label::new(
-                        RichText::new(line)
-                            .size(theme::MONO)
+                ui.add_space(4.0);
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(&call.name)
+                            .size(theme::BODY_SMALL)
                             .monospace()
-                            .color(palette.text_2),
-                    )
-                    .wrap(),
-                );
+                            .strong()
+                            .color(palette.text),
+                    );
+                    widgets::caption(
+                        ui,
+                        if pending {
+                            "O modelo quer executar esta ferramenta."
+                        } else {
+                            "Ferramenta pedida pelo modelo."
+                        },
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if running {
+                        if widgets::button(ui, "Cancelar").clicked() {
+                            actions.push(Action::CancelTool);
+                        }
+                    } else if pending && turn.is_some() && can_run {
+                        if widgets::primary_button(ui, "Executar").clicked() {
+                            actions.push(Action::RunTool {
+                                name: call.name.clone(),
+                                arguments: call.arguments.clone(),
+                            });
+                        }
+                        if widgets::button(ui, "Recusar").clicked() {
+                            actions.push(Action::DenyTool {
+                                name: call.name.clone(),
+                                arguments: call.arguments.clone(),
+                            });
+                        }
+                    } else {
+                        widgets::pill(ui, state, state_tone);
+                    }
+                });
             });
+            ui.add_space(8.0);
+            egui::Frame::new()
+                .fill(palette.surface_2)
+                .stroke(Stroke::new(1.0, palette.border))
+                .corner_radius(theme::radius_small())
+                .inner_margin(Margin::symmetric(9, 6))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.add(
+                        Label::new(
+                            RichText::new(&call.arguments)
+                                .size(theme::MONO)
+                                .monospace()
+                                .color(palette.text_2),
+                        )
+                        .wrap()
+                        .selectable(true),
+                    );
+                });
+            if let Some(outcome) = &call.outcome {
+                ui.add_space(6.0);
+                match outcome {
+                    ToolOutcome::Done(result) => {
+                        egui::CollapsingHeader::new(
+                            RichText::new("resultado")
+                                .size(theme::MICRO)
+                                .color(palette.text_4),
+                        )
+                        .id_salt(("vn-tool-result", turn, &call.name, &call.arguments))
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            ui.add(
+                                Label::new(
+                                    RichText::new(result)
+                                        .size(theme::CAPTION)
+                                        .monospace()
+                                        .color(palette.text_2),
+                                )
+                                .wrap()
+                                .selectable(true),
+                            );
+                            if widgets::button_with(ui, ButtonKind::Ghost, None, "copiar", true).clicked() {
+                                ui.ctx().copy_text(result.clone());
+                            }
+                        });
+                    }
+                    ToolOutcome::Failed(reason) => {
+                        widgets::caption(ui, reason);
+                    }
+                    ToolOutcome::Denied => {
+                        widgets::caption(ui, "Não foi executada.");
+                    }
+                    ToolOutcome::Cancelled => {
+                        widgets::caption(ui, "Foi cancelada a meio.");
+                    }
+                }
+            }
         });
 }
 
@@ -521,13 +669,13 @@ fn offline(ui: &mut Ui, reason: &str, actions: &mut Vec<Action>) {
 /// The composer: the field, what the model can do, the model, and send.
 fn composer(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>) -> f32 {
     let palette = theme::palette(ui.ctx());
-    let width = ui.available_width().min(TRANSCRIPT_MAX);
+    let width = ui.available_width();
     let model = world.active_model();
     let enabled = world.ai.status.is_up() && model.is_some() && !world.ai.busy;
     let hint = if world.ai.busy {
         "Aguarda a resposta…"
     } else if enabled {
-        "Pergunta o que está a correr, o que ocupa espaço, ou o que diz um log…"
+        "Pergunta, cola um trecho de código, ou pede um script…"
     } else {
         "Sem modelo — o Ollama não está a responder"
     };
@@ -564,9 +712,9 @@ fn composer(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<A
                 ui.spacing_mut().item_spacing.x = 10.0;
                 capability(ui, world);
                 if !world.ai.chat.turns().is_empty()
-                    && widgets::button_with(ui, ButtonKind::Ghost, None, "limpar conversa", true).clicked()
+                    && widgets::button_with(ui, ButtonKind::Ghost, None, "nova conversa", true).clicked()
                 {
-                    actions.push(Action::AiReset);
+                    actions.push(Action::SessionNew);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if world.ai.busy {
@@ -595,14 +743,24 @@ fn send(window: &mut Window, world: &World, actions: &mut Vec<Action>) {
     let Some(model) = world.active_model() else {
         return;
     };
+    let model = model.to_owned();
+    let context = world
+        .models()
+        .iter()
+        .find(|candidate| candidate.name == model)
+        .and_then(|candidate| candidate.context);
     actions.push(Action::AiChat {
-        model: model.to_owned(),
+        model,
         message: text,
+        context,
     });
     window.chat_input.clear();
 }
 
-/// What the chosen model can do, in the tool's colour rather than the accent's.
+/// What the chosen model declares it can do, in the tool's colour rather than the accent's.
+///
+/// `tools` is Ollama's own capability flag: the model can be given tools, and the page shows
+/// a call with a decision. The pill never claims that a tool has already run.
 fn capability(ui: &mut Ui, world: &World) {
     let palette = theme::palette(ui.ctx());
     let (label, foreground, fill, border) = match world.active_model() {
@@ -614,18 +772,13 @@ fn capability(ui: &mut Ui, world: &World) {
                 .any(|candidate| candidate.name == name && candidate.tools);
             if tools {
                 (
-                    "com ferramentas",
+                    "declara tools",
                     palette.tool,
                     palette.tool_bg,
                     palette.tool_border,
                 )
             } else {
-                (
-                    "sem ferramentas",
-                    palette.warn,
-                    palette.warn_bg,
-                    palette.warn_border,
-                )
+                ("sem tools", palette.warn, palette.warn_bg, palette.warn_border)
             }
         }
     };
@@ -711,6 +864,7 @@ fn model_picker(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
 fn stop_button(ui: &mut Ui) -> egui::Response {
     let palette = theme::palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Parar a resposta"));
     ui.painter().circle_filled(rect.center(), 15.0, palette.accent);
     ui.painter().rect_filled(
         Rect::from_center_size(rect.center(), Vec2::splat(9.0)),
@@ -756,6 +910,7 @@ fn send_button(ui: &mut Ui, enabled: bool) -> egui::Response {
         [centre + Vec2::new(4.0, -0.5), centre + Vec2::new(0.0, -4.5)],
         stroke,
     );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, "Enviar a mensagem"));
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -770,34 +925,94 @@ fn note(ui: &mut Ui, world: &World) {
         AiStatus::Ready { host, .. } => host.as_str(),
         _ => world.settings.ollama.host.as_str(),
     };
-    // The counts sit where the question was typed: how much conversation there is, and
-    // what it has cost. Both are Ollama's own numbers, not an estimate.
+    // The counts sit where the question was typed: how much conversation there is, what the
+    // model wrote, and how fast it wrote it. All of them are Ollama's own numbers.
     let questions = world.ai.chat.questions();
+    let generated = world.ai.chat.generated();
+    let total = world.ai.chat.tokens();
+    let rate = world.ai.chat.tokens_per_second();
     let right = if questions == 0 {
         host.to_owned()
     } else {
         let noun = if questions == 1 { "turno" } else { "turnos" };
-        format!(
-            "{questions} {noun} · {} tokens",
-            thousands(world.ai.chat.tokens())
-        )
+        let mut text = format!("{questions} {noun} · {} tokens", thousands(generated));
+        if let Some(rate) = rate {
+            // A whole number for the usual desktop rate, one decimal for a slow one that
+            // would otherwise round to a misleading "0 tok/s".
+            let rate = if rate >= 10.0 {
+                format!("{rate:.0}")
+            } else {
+                format!("{rate:.1}")
+            };
+            text.push_str(&format!(" · {rate} tok/s"));
+        }
+        text
     };
-    ui.set_max_width(ui.available_width().min(TRANSCRIPT_MAX));
+    let detail = (questions > 0).then(|| {
+        format!(
+            "{} tokens gerados · {} no total (prompt + resposta)",
+            thousands(generated),
+            thousands(total)
+        )
+    });
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Enter envia · Shift+Enter muda de linha")
                 .size(theme::MICRO)
                 .color(palette.text_4),
         );
+        if questions > 0
+            && widgets::button_with(ui, ButtonKind::Ghost, None, "copiar conversa", true).clicked()
+        {
+            ui.ctx().copy_text(export(&world.ai.chat));
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(
+            let response = ui.label(
                 RichText::new(right)
                     .size(theme::MICRO)
                     .monospace()
                     .color(palette.text_4),
             );
+            if let Some(detail) = detail {
+                response.on_hover_text(detail);
+            }
         });
     });
+}
+
+/// The conversation as Markdown, for the clipboard.
+///
+/// A chat that cannot leave the window is a chat that cannot be quoted, filed or handed to
+/// someone else, so copying is a first-class action rather than a screenshot of the page.
+fn export(chat: &crate::chat::Chat) -> String {
+    let mut out = String::from("# Conversa\n\n");
+    for turn in chat.turns() {
+        let who = match turn.role {
+            ChatRole::User => "Pessoa".to_owned(),
+            ChatRole::Assistant => turn.model.clone().unwrap_or_else(|| "Modelo".to_owned()),
+            ChatRole::System => "Sistema".to_owned(),
+        };
+        out.push_str(&format!("## {who}\n\n"));
+        if !turn.text.trim().is_empty() {
+            out.push_str(turn.text.trim());
+            out.push_str("\n\n");
+        }
+        for call in &turn.tools {
+            let state = match &call.outcome {
+                None if call.running => "em curso",
+                None => "à espera",
+                Some(ToolOutcome::Done(_)) => "concluída",
+                Some(ToolOutcome::Failed(_)) => "falhou",
+                Some(ToolOutcome::Denied) => "recusada",
+                Some(ToolOutcome::Cancelled) => "cancelada",
+            };
+            out.push_str(&format!(
+                "> Ferramenta `{}` ({state}): `{}`\n\n",
+                call.name, call.arguments
+            ));
+        }
+    }
+    out
 }
 
 /// A count with the thin thousands a Portuguese page reads by: `1 284`, not `1284`.
@@ -814,24 +1029,340 @@ fn thousands(value: u64) -> String {
     out
 }
 
-/// The Ollama column: the endpoint, the models, and the download field.
-fn panel(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
+/// The dock: the tab strip, the collapse, and whichever tab is showing.
+fn dock(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>, height: f32) {
     let palette = theme::palette(ui.ctx());
     egui::Frame::new()
         .fill(palette.surface)
         .stroke(Stroke::new(1.0, palette.border))
-        .corner_radius(theme::radius())
-        .inner_margin(Margin::symmetric(18, 16))
+        .corner_radius(CornerRadius::ZERO)
+        .inner_margin(Margin::ZERO)
         .show(ui, |ui| {
-            ui.set_width(PANEL_WIDTH - 36.0);
-            ui.spacing_mut().item_spacing.y = 8.0;
-            endpoint(ui, world, actions);
-            divider(ui);
-            models(ui, world, actions);
-            divider(ui);
-            download(window, ui, world, actions);
-            privacy(ui);
+            ui.set_width(ui.available_width());
+            ui.set_height(height);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.horizontal(|ui| {
+                ui.add_space(2.0);
+                if tab_button(ui, window.ai_tab == AiTab::Ollama, Icon::Spark, "Ollama").clicked() {
+                    window.ai_tab = AiTab::Ollama;
+                }
+                if !window.ai_snippets.is_empty()
+                    && tab_button(ui, window.ai_tab == AiTab::Code, Icon::Code, "Código").clicked()
+                {
+                    window.ai_tab = AiTab::Code;
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(4.0);
+                    if widgets::icon_button(ui, Icon::ChevronRight, "Recolher o painel", true).clicked() {
+                        window.ai_dock_open = false;
+                    }
+                });
+            });
+            let (rule, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+            ui.painter().rect_filled(rule, CornerRadius::ZERO, palette.border);
+            // The strip packs its tabs with no gap; the tab's own content does not.
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let body = (height - DOCK_HEADER).max(160.0);
+            match window.ai_tab {
+                AiTab::Ollama => ollama_tab(window, ui, world, actions, body),
+                AiTab::Code => code_tab(window, ui, body),
+            }
         });
+}
+
+/// One tab: an icon, a label, and an accent rule under the one that is showing.
+fn tab_button(ui: &mut Ui, selected: bool, icon: Icon, label: &str) -> egui::Response {
+    let palette = theme::palette(ui.ctx());
+    let colour = if selected { palette.text } else { palette.text_3 };
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), FontId::proportional(theme::BODY_SMALL), colour);
+    let width = galley.size().x + 48.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, DOCK_HEADER), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, label));
+    if ui.is_rect_visible(rect) {
+        if response.hovered() && !selected {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::ZERO, palette.surface_2);
+        }
+        let mark = Rect::from_min_size(
+            egui::pos2(rect.left() + 13.0, rect.center().y - 7.0),
+            Vec2::splat(14.0),
+        );
+        icons::draw(
+            ui.painter(),
+            mark,
+            if selected { palette.accent } else { palette.text_3 },
+            icon,
+        );
+        ui.painter().galley(
+            egui::pos2(mark.right() + 8.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            colour,
+        );
+        if selected {
+            let underline = Rect::from_min_max(
+                egui::pos2(rect.left() + 9.0, rect.bottom() - 2.0),
+                egui::pos2(rect.right() - 9.0, rect.bottom()),
+            );
+            ui.painter()
+                .rect_filled(underline, CornerRadius::same(1), palette.accent);
+        }
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The Ollama tab: the endpoint, the models, and the download field.
+/// The conversations kept in `data/conversations.json`.
+fn sessions(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
+    let palette = theme::palette(ui.ctx());
+    ui.horizontal(|ui| {
+        widgets::micro_label(ui, "Conversas", palette.text_4);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Plus), "nova", !world.ai.busy).clicked()
+            {
+                actions.push(Action::SessionNew);
+            }
+        });
+    });
+    if world.ai.sessions.is_empty() {
+        widgets::caption(ui, "Esta conversa fica guardada quando a janela fechar.");
+        return;
+    }
+    egui::ScrollArea::vertical()
+        .id_salt("vn-ai-sessions")
+        .max_height(170.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for session in &world.ai.sessions {
+                let selected = world.ai.current_session.as_deref() == Some(session.id.as_str());
+                ui.horizontal(|ui| {
+                    let title = short_title(&session.title);
+                    let response = ui
+                        .add_enabled_ui(!world.ai.busy, |ui| {
+                            ui.selectable_label(
+                                selected,
+                                RichText::new(&title).size(theme::BODY_SMALL).color(if selected {
+                                    palette.accent
+                                } else {
+                                    palette.text
+                                }),
+                            )
+                        })
+                        .inner;
+                    if response.on_hover_text(&session.title).clicked() {
+                        actions.push(Action::SessionOpen(session.id.clone()));
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::icon_button(ui, Icon::Trash, "Apagar a conversa", !world.ai.busy)
+                            .clicked()
+                        {
+                            window.session_delete = Some(session.id.clone());
+                        }
+                    });
+                });
+                let noun = if session.turns == 1 { "turno" } else { "turnos" };
+                let meta = format!("{} {noun} · {}", session.turns, short_date(&session.updated));
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
+                    widgets::caption(ui, &meta);
+                });
+                if window.session_delete.as_deref() == Some(session.id.as_str()) {
+                    ui.horizontal(|ui| {
+                        widgets::caption(ui, "Apagar esta conversa?");
+                        if widgets::button(ui, "sim").clicked() {
+                            actions.push(Action::SessionDelete(session.id.clone()));
+                            window.session_delete = None;
+                        }
+                        if widgets::button(ui, "não").clicked() {
+                            window.session_delete = None;
+                        }
+                    });
+                }
+                ui.add_space(4.0);
+            }
+        });
+}
+
+/// The model's window and how much of it the last prompt used.
+fn context(ui: &mut Ui, world: &World) {
+    let palette = theme::palette(ui.ctx());
+    widgets::micro_label(ui, "Contexto", palette.text_4);
+    let Some(name) = world.active_model() else {
+        widgets::caption(ui, "Sem modelo escolhido.");
+        return;
+    };
+    let model = world.models().iter().find(|candidate| candidate.name == name);
+    let declared = model.and_then(|model| model.context);
+    let window = crate::domain::context::budget(declared);
+    let used = world.ai.chat.last_prompt();
+    let fraction = (used as f32 / window as f32).clamp(0.0, 1.0);
+    widgets::meter(
+        ui,
+        fraction,
+        "no último pedido",
+        &format!("{} / {}", thousands(used), thousands(window)),
+    );
+    if let Some(declared) = declared
+        && declared > window
+    {
+        widgets::caption(
+            ui,
+            &format!(
+                "O modelo declara {}; a janela usada é {}.",
+                thousands(declared),
+                thousands(window)
+            ),
+        );
+    } else if declared.is_none() {
+        widgets::caption(ui, "O modelo não declara a janela; usamos 8 192 tokens.");
+    }
+    if world.ai.trimmed > 0 {
+        widgets::caption(
+            ui,
+            &format!(
+                "{} mensagem(ns) antiga(s) ficaram fora para caber.",
+                world.ai.trimmed
+            ),
+        );
+    }
+}
+
+/// A session title that fits the panel row.
+fn short_title(title: &str) -> String {
+    let mut out: String = title.chars().take(38).collect();
+    if title.chars().count() > 38 {
+        out.push('…');
+    }
+    out
+}
+
+/// The date part of an ISO stamp, with the `T` read as a space.
+fn short_date(at: &str) -> String {
+    at.get(0..16).unwrap_or(at).replace('T', " ")
+}
+
+/// The Ollama tab: conversations, the endpoint, its models, the context and a download.
+fn ollama_tab(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>, body: f32) {
+    egui::ScrollArea::vertical()
+        .id_salt("vn-ai-dock-ollama")
+        .max_height(body)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            egui::Frame::new()
+                .inner_margin(Margin::symmetric(16, 14))
+                .show(ui, |ui| {
+                    ui.set_width((PANEL_WIDTH - 34.0).max(220.0));
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    sessions(window, ui, world, actions);
+                    divider(ui);
+                    endpoint(ui, world, actions);
+                    divider(ui);
+                    models(ui, world, actions);
+                    divider(ui);
+                    context(ui, world);
+                    divider(ui);
+                    download(window, ui, world, actions);
+                    privacy(ui);
+                });
+        });
+}
+
+/// The Code tab: the snippet the person opened, in an editor.
+///
+/// The text is editable. It is not a file and it is not saved: a snippet from an answer is
+/// something to try, and the header says how many lines it has instead of pretending to be
+/// a document.
+fn code_tab(window: &mut Window, ui: &mut Ui, body: f32) {
+    let palette = theme::palette(ui.ctx());
+    if window.ai_snippets.is_empty() {
+        ui.add_space(24.0);
+        ui.horizontal(|ui| {
+            ui.add_space(18.0);
+            ui.vertical(|ui| {
+                widgets::empty(
+                    ui,
+                    "Nenhum trecho aberto",
+                    "Usa «abrir» num bloco de código da conversa para o trazer para aqui.",
+                );
+            });
+        });
+        return;
+    }
+    if window.ai_snippet >= window.ai_snippets.len() {
+        window.ai_snippet = window.ai_snippets.len() - 1;
+    }
+    let index = window.ai_snippet;
+    let count = window.ai_snippets.len();
+    let mut close: Option<usize> = None;
+    let mut selected: Option<usize> = None;
+    let mut copy: Option<String> = None;
+    egui::Frame::new()
+        .inner_margin(Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width((PANEL_WIDTH - 28.0).max(220.0));
+            let snippet = &window.ai_snippets[index];
+            let lines = vn_ui::code::line_count(&snippet.code);
+            ui.horizontal(|ui| {
+                widgets::micro_label(ui, "Trecho", palette.text_4);
+                let noun = if lines == 1 { "linha" } else { "linhas" };
+                widgets::caption(
+                    ui,
+                    &format!(
+                        "{} · {lines} {noun}",
+                        vn_ui::code::Language::from_tag(&snippet.language).label()
+                    ),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Close), "fechar", true)
+                        .clicked()
+                    {
+                        close = Some(index);
+                    }
+                    if widgets::button_with(ui, ButtonKind::Ghost, None, "copiar", true).clicked() {
+                        copy = Some(snippet.code.clone());
+                    }
+                });
+            });
+            ui.add_space(4.0);
+            if count > 1 {
+                ui.horizontal_wrapped(|ui| {
+                    for (position, snippet) in window.ai_snippets.iter().enumerate() {
+                        let label = format!(
+                            "{} · {}",
+                            position + 1,
+                            vn_ui::code::Language::from_tag(&snippet.language).label()
+                        );
+                        if widgets::chip(ui, position == index, &label).clicked() {
+                            selected = Some(position);
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+            }
+        });
+    if let Some(position) = selected {
+        window.ai_snippet = position;
+    }
+    if let Some(text) = copy {
+        ui.ctx().copy_text(text);
+    }
+    if let Some(position) = close {
+        window.close_snippet(position);
+        return;
+    }
+    let Some(snippet) = window.ai_snippets.get_mut(index) else {
+        return;
+    };
+    let language = vn_ui::code::Language::from_tag(&snippet.language);
+    let editor_height = (body - 74.0).max(120.0);
+    ui.allocate_ui_with_layout(
+        Vec2::new((PANEL_WIDTH - 20.0).max(220.0), editor_height),
+        Layout::top_down(Align::Min),
+        |ui| {
+            vn_ui::code::editor(ui, &mut snippet.code, language);
+        },
+    );
 }
 
 /// A hairline between two sections, with the air the panel needs around it.
@@ -899,7 +1430,7 @@ fn endpoint(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
 fn models(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
     let palette = theme::palette(ui.ctx());
     widgets::micro_label(ui, "Modelo", palette.text_4);
-    widgets::caption(ui, "Só os modelos com ferramentas conseguem chamar o sistema.");
+    widgets::caption(ui, "O ícone marca os modelos que declaram a capacidade de tools.");
     ui.add_space(2.0);
 
     if world.models().is_empty() {
@@ -961,7 +1492,7 @@ fn model_row(ui: &mut Ui, model: &ModelInfo, selected: bool) -> bool {
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(if model.tools {
-            format!("{} · pode chamar ferramentas", model.name)
+            format!("{} · declara a capacidade de tools", model.name)
         } else {
             model.name.clone()
         })
@@ -1033,12 +1564,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_panel_folds_exactly_below_the_measure_it_needs() {
-        assert!(!panel_inline(PANEL_MIN_CONTENT - 1.0));
-        assert!(panel_inline(PANEL_MIN_CONTENT));
-    }
-
-    #[test]
     fn a_count_reads_in_thousands() {
         assert_eq!(thousands(0), "0");
         assert_eq!(thousands(999), "999");
@@ -1065,10 +1590,11 @@ mod tests {
             models: vec![ModelInfo {
                 name: "glm-4.7-flash:latest".to_owned(),
                 tools: true,
+                context: Some(32_768),
             }],
         };
         let context = egui::Context::default();
-        let mut window = Window::new(&context, &world, vn_shell::logs::Logs::new(None));
+        let mut window = Window::new(&context, &world);
         window.chat_input = "  O que está a correr?  ".to_owned();
         let mut actions = Vec::new();
         send(&mut window, &world, &mut actions);
@@ -1077,6 +1603,7 @@ mod tests {
             vec![Action::AiChat {
                 model: "glm-4.7-flash:latest".to_owned(),
                 message: "O que está a correr?".to_owned(),
+                context: Some(32_768),
             }]
         );
         assert!(window.chat_input.is_empty(), "the composer kept the sent text");
@@ -1087,5 +1614,63 @@ mod tests {
         let mut actions = Vec::new();
         send(&mut window, &empty, &mut actions);
         assert!(actions.is_empty());
+    }
+
+    #[test]
+    fn a_pending_tool_is_drawn_with_both_decisions() {
+        use crate::chat::Delta;
+        use crate::domain::state::{ChatRole, ChatTurn, ToolCallView};
+
+        let mut world = World::default();
+        world.ai.chat.push(ChatTurn {
+            role: ChatRole::User,
+            model: None,
+            thinking: None,
+            text: "Que memória tem este computador?".to_owned(),
+            tools: Vec::new(),
+            at: "2026-12-09T17:21:00Z".to_owned(),
+        });
+        world.ai.chat.apply(Delta::Started("m".to_owned()));
+        world
+            .ai
+            .chat
+            .apply(Delta::Tool("system_info".to_owned(), "{}".to_owned()));
+        world.ai.chat.apply(Delta::Finished(ChatTurn {
+            role: ChatRole::Assistant,
+            model: Some("m".to_owned()),
+            thinking: None,
+            text: String::new(),
+            tools: vec![ToolCallView::pending("system_info".to_owned(), "{}".to_owned())],
+            at: "2026-12-09T17:21:01Z".to_owned(),
+        }));
+
+        let context = egui::Context::default();
+        crate::fonts::install(&context);
+        let mut window = Window::new(&context, &world);
+        let mut painted = Vec::new();
+        for _ in 0..2 {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 700.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    let _ = ai(&mut window, ui, &world);
+                },
+            );
+            for clipped in &output.shapes {
+                if let egui::Shape::Text(text) = &clipped.shape {
+                    painted.push(text.galley.text().to_owned());
+                }
+            }
+            output.textures_delta.clear();
+        }
+        let all = painted.join(" | ");
+        assert!(all.contains("system_info"), "{all}");
+        assert!(all.contains("Executar"), "{all}");
+        assert!(all.contains("Recusar"), "{all}");
     }
 }

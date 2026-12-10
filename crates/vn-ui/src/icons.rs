@@ -88,11 +88,13 @@ pub enum Icon {
     Rows,
     /// A status: a filled circle.
     Dot,
+    /// Code: the two angle brackets and the slash between them.
+    Code,
 }
 
 impl Icon {
     /// Every icon, for a test that draws each one.
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 40] = [
         Self::Dashboard,
         Self::Calendar,
         Self::Invoice,
@@ -132,6 +134,7 @@ impl Icon {
         Self::Grid,
         Self::Rows,
         Self::Dot,
+        Self::Code,
     ];
 }
 
@@ -513,6 +516,14 @@ pub fn draw(painter: &Painter, rect: Rect, colour: Color32, icon: Icon) {
         }
         Icon::Dot => {
             painter.circle_filled(point(8.0, 8.0), 3.52 * scale, colour);
+        }
+        Icon::Code => {
+            // `</>`: two brackets around a slash, the mark a code block and a snippet
+            // both open with. Drawn at the same stroke as the rest so it sits in a tab
+            // strip without pulling the eye.
+            line(&[(5.8, 3.2), (2.4, 8.0), (5.8, 12.8)]);
+            line(&[(10.2, 3.2), (13.6, 8.0), (10.2, 12.8)]);
+            line(&[(9.4, 2.4), (6.6, 13.6)]);
         }
     }
 }

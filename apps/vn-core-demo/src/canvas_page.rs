@@ -208,9 +208,16 @@ fn canvas(ui: &mut Ui, session: &mut GraphSession, style: &CanvasStyle) {
     // layout settled: a scroll area's available rectangle is not the widget's rectangle, and
     // fitting the graph into the wrong one is a graph drawn in the corner.
     let rect = response.response.rect;
-    if !session.framed && rect.width() > 64.0 && rect.height() > 64.0 {
-        frame_initial(session, rect, &style.metrics);
-        session.framed = true;
+    if !session.framed {
+        // The first frame a window draws is not the size it will keep: a restored geometry is
+        // applied after the first layout, and fitting the graph into that rectangle zoomed it
+        // into a corner. Framing waits for one frame that agrees with the one before it.
+        let settled = session.framed_rect == Some(rect);
+        if settled && rect.width() > 64.0 && rect.height() > 64.0 {
+            frame_initial(session, rect, &style.metrics);
+            session.framed = true;
+        }
+        session.framed_rect = Some(rect);
     }
 }
 

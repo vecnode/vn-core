@@ -287,7 +287,11 @@ for action in output.actions { /* the application's own enum */ }
 `Chrome` owns: the top bar (mark, name, tagline, theme switch, spinner, status slot), the
 rail (groups from `Screen::group`, labels, icons, badge counts from a closure, order from
 `Screen::ALL`), the page header (label, subtitle, tools slot), the scroll reset on a screen
-change, the notice toast, and `Ctrl/Cmd+1..9`. Its words come from `vn_ui::labels::Labels`
+change, the notice toast, and `Ctrl/Cmd+1..9`. A screen that is its own surface says
+`shows_header` false — a conversation, a canvas — and the shell draws no heading and no
+outer scroll around it; `fills_width` drops the reading measure and gives the page the whole
+content width. Both default to the prose page, so existing screens do not change. Its words
+come from `vn_ui::labels::Labels`
 (`Chrome::new` is English; `Chrome::with_labels` is any language), and `set_screen` moves
 without rebuilding it. Each rail row is a labelled button in the accessibility tree,
 focusable with Tab and activated by Enter or Space — the row is painted, but it is not a

@@ -170,6 +170,14 @@ impl Frame<'_> {
             let failed = report.is_some_and(|report| report.error(node.id()).is_some());
             self.painter
                 .rect_filled(screen, metrics.corner * self.scale, self.style.card);
+            // The header's rule goes down before the node's own outline, so the outline stays
+            // unbroken at the two corners it would otherwise cross. A border a separator cuts
+            // through reads as a node drawn slightly wrong, which is what it was.
+            let header = screen.top() + metrics.header * self.scale;
+            self.painter.line_segment(
+                [pos2(screen.left(), header), pos2(screen.right(), header)],
+                Stroke::new(1.0, self.style.border),
+            );
             let (outline, width) = if selected {
                 (self.style.selection, 2.0)
             } else if failed {
@@ -183,11 +191,6 @@ impl Frame<'_> {
                 Stroke::new(width, outline),
                 StrokeKind::Inside,
             );
-            let header = screen.top() + metrics.header * self.scale;
-            self.painter.line_segment(
-                [pos2(screen.left(), header), pos2(screen.right(), header)],
-                Stroke::new(1.0, self.style.border),
-            );
             if legible {
                 self.header_text(state, node, screen);
                 if !node.collapsed() {
@@ -195,9 +198,6 @@ impl Frame<'_> {
                 }
             }
             self.pins(graph, node, legible);
-            if let Some(report) = report {
-                self.values(state, node, report);
-            }
         }
     }
 
@@ -311,35 +311,6 @@ impl Frame<'_> {
             );
             state.scratch.text = text;
             y += metrics.line_height * self.scale;
-        }
-    }
-
-    fn values(&self, state: &mut CanvasState, node: &Node, report: &Report) {
-        let metrics = &self.style.metrics;
-        if self.scale < 0.5 {
-            return;
-        }
-        for pin in node.outputs() {
-            let Some(value) = report.value(pin.id) else {
-                continue;
-            };
-            let Some(at) = pin_pos(node, pin.id, metrics) else {
-                continue;
-            };
-            state.scratch.text.clear();
-            value.write_display(&mut state.scratch.text);
-            let text = std::mem::take(&mut state.scratch.text);
-            let galley = {
-                let scratch = &mut state.scratch;
-                scratch.galley(self.painter.ctx(), &text, &self.small, self.style.value)
-            };
-            let height = galley.size().y;
-            self.painter.galley(
-                self.transform.to_screen(at) + vec2(8.0 * self.scale, -height * 0.5),
-                galley,
-                self.style.value,
-            );
-            state.scratch.text = text;
         }
     }
 

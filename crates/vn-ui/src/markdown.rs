@@ -145,6 +145,52 @@ pub fn plain_text(blocks: &[Block]) -> String {
     out.trim_end().to_owned()
 }
 
+/// Every link in the blocks, as `(text, address)`, in reading order.
+///
+/// A page that can open a link uses this rather than reaching into the block tree: an answer
+/// is Markdown, so a link may live in a paragraph, a list, a quote or a table cell, and a
+/// caller that only looked at paragraphs would miss most of them. Duplicates are kept
+/// because the same address can carry different text, and the caller decides how to show it.
+#[must_use]
+pub fn links(blocks: &[Block]) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    collect_links(blocks, &mut found);
+    found
+}
+
+fn collect_links(blocks: &[Block], found: &mut Vec<(String, String)>) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(spans) | Block::Heading { spans, .. } => spans_links(spans, found),
+            Block::Quote(inner) => collect_links(inner, found),
+            Block::List { items, .. } => {
+                for item in items {
+                    collect_links(&item.blocks, found);
+                }
+            }
+            Block::Table { head, rows, .. } => {
+                for cell in head {
+                    spans_links(cell, found);
+                }
+                for row in rows {
+                    for cell in row {
+                        spans_links(cell, found);
+                    }
+                }
+            }
+            Block::Code { .. } | Block::Rule => {}
+        }
+    }
+}
+
+fn spans_links(spans: &[Span], found: &mut Vec<(String, String)>) {
+    for span in spans {
+        if let Some(url) = &span.style.link {
+            found.push((span.text.clone(), url.clone()));
+        }
+    }
+}
+
 fn write_blocks(blocks: &[Block], out: &mut String) {
     for block in blocks {
         match block {
@@ -204,21 +250,7 @@ fn parse_block<'a>(events: &mut Parser<'a>, event: Event<'a>) -> Option<Block> {
                 spans,
             })
         }
-        Event::Start(Tag::CodeBlock(kind)) => {
-            let language = code_language(kind);
-            let mut text = String::new();
-            for event in events.by_ref() {
-                match event {
-                    Event::End(TagEnd::CodeBlock) => break,
-                    Event::Text(piece) | Event::Html(piece) => text.push_str(&piece),
-                    _ => {}
-                }
-            }
-            Some(Block::Code {
-                language,
-                text: text.trim_end_matches('\n').to_owned(),
-            })
-        }
+        Event::Start(Tag::CodeBlock(kind)) => Some(code_block(events, kind)),
         Event::Start(Tag::HtmlBlock) => {
             // An answer is not a program: HTML is shown as the source it is, in the face
             // that makes that obvious, rather than interpreted by the page.
@@ -264,7 +296,7 @@ fn list<'a>(events: &mut Parser<'a>, start: Option<u64>) -> Block {
         match event {
             Event::End(TagEnd::List(_)) => break,
             Event::Start(Tag::Item) => {
-                let blocks = blocks_until(events, |event| matches!(event, Event::End(TagEnd::Item)));
+                let blocks = item_blocks(events);
                 items.push(ListItem { blocks });
             }
             _ => {}
@@ -325,53 +357,152 @@ fn blocks_until<'a>(events: &mut Parser<'a>, stop: impl Fn(&Event<'a>) -> bool) 
     blocks
 }
 
+/// The inline state a run of events is read with.
+///
+/// A tight list item arrives as inline events with no `Paragraph` around them, so the same
+/// style stack is needed both there and inside a paragraph. Keeping it in one value is what
+/// stops a link in a list from being flattened into plain text.
+#[derive(Default)]
+struct SpanBuilder {
+    spans: Vec<Span>,
+    strong: u32,
+    emphasis: u32,
+    strikethrough: u32,
+    link: Option<String>,
+}
+
+impl SpanBuilder {
+    fn style(&self, code: bool) -> Style {
+        Style {
+            strong: self.strong > 0,
+            emphasis: self.emphasis > 0,
+            code,
+            strikethrough: self.strikethrough > 0,
+            link: self.link.clone(),
+        }
+    }
+
+    fn handle(&mut self, event: Event<'_>) {
+        match event {
+            Event::Start(Tag::Strong) => self.strong = self.strong.saturating_add(1),
+            Event::End(TagEnd::Strong) => self.strong = self.strong.saturating_sub(1),
+            Event::Start(Tag::Emphasis) => self.emphasis = self.emphasis.saturating_add(1),
+            Event::End(TagEnd::Emphasis) => self.emphasis = self.emphasis.saturating_sub(1),
+            Event::Start(Tag::Strikethrough) => {
+                self.strikethrough = self.strikethrough.saturating_add(1);
+            }
+            Event::End(TagEnd::Strikethrough) => {
+                self.strikethrough = self.strikethrough.saturating_sub(1);
+            }
+            Event::Start(Tag::Link { dest_url, .. }) => self.link = Some(dest_url.into_string()),
+            Event::End(TagEnd::Link) => self.link = None,
+            // An image's alt text is the only part a text conversation can show; the
+            // address is kept so the page can say where it pointed.
+            Event::Start(Tag::Image { dest_url, .. }) => self.link = Some(dest_url.into_string()),
+            Event::End(TagEnd::Image) => self.link = None,
+            Event::Text(piece) => {
+                let style = self.style(false);
+                push(&mut self.spans, &piece, style);
+            }
+            Event::Code(piece) => {
+                let style = self.style(true);
+                push(&mut self.spans, &piece, style);
+            }
+            Event::InlineMath(piece) | Event::DisplayMath(piece) => {
+                let style = self.style(true);
+                push(&mut self.spans, &piece, style);
+            }
+            // A soft break is a line break in a conversation even though CommonMark reads
+            // it as a space: an answer written line by line is meant to be read that way.
+            Event::SoftBreak | Event::HardBreak => {
+                let style = self.style(false);
+                push(&mut self.spans, "\n", style);
+            }
+            Event::TaskListMarker(checked) => {
+                let style = self.style(false);
+                push(&mut self.spans, if checked { "☑ " } else { "☐ " }, style);
+            }
+            Event::InlineHtml(piece) | Event::Html(piece) => {
+                let style = self.style(false);
+                push(&mut self.spans, &piece, style);
+            }
+            _ => {}
+        }
+    }
+
+    fn flush(&mut self, blocks: &mut Vec<Block>) {
+        if !self.spans.is_empty() {
+            blocks.push(Block::Paragraph(std::mem::take(&mut self.spans)));
+        }
+    }
+}
+
 /// Every inline run until `stop` is seen, which is consumed.
 fn spans_until<'a>(events: &mut Parser<'a>, stop: impl Fn(&Event<'a>) -> bool) -> Vec<Span> {
-    let mut spans = Vec::new();
-    let mut strong = 0_u32;
-    let mut emphasis = 0_u32;
-    let mut strikethrough = 0_u32;
-    let mut link: Option<String> = None;
+    let mut builder = SpanBuilder::default();
     for event in events.by_ref() {
         if stop(&event) {
             break;
         }
-        let style = |code: bool| Style {
-            strong: strong > 0,
-            emphasis: emphasis > 0,
-            code,
-            strikethrough: strikethrough > 0,
-            link: link.clone(),
-        };
+        builder.handle(event);
+    }
+    builder.spans
+}
+
+/// One list item's blocks, whether the list is tight (inline events, no paragraph) or loose.
+fn item_blocks(events: &mut Parser<'_>) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    let mut inline = SpanBuilder::default();
+    while let Some(event) = events.next() {
         match event {
-            Event::Start(Tag::Strong) => strong = strong.saturating_add(1),
-            Event::End(TagEnd::Strong) => strong = strong.saturating_sub(1),
-            Event::Start(Tag::Emphasis) => emphasis = emphasis.saturating_add(1),
-            Event::End(TagEnd::Emphasis) => emphasis = emphasis.saturating_sub(1),
-            Event::Start(Tag::Strikethrough) => strikethrough = strikethrough.saturating_add(1),
-            Event::End(TagEnd::Strikethrough) => strikethrough = strikethrough.saturating_sub(1),
-            Event::Start(Tag::Link { dest_url, .. }) => link = Some(dest_url.into_string()),
-            Event::End(TagEnd::Link) => link = None,
-            // An image's alt text is the only part a text conversation can show; the
-            // address is kept so the page can say where it pointed.
-            Event::Start(Tag::Image { dest_url, .. }) => link = Some(dest_url.into_string()),
-            Event::End(TagEnd::Image) => link = None,
-            Event::Text(piece) => push(&mut spans, &piece, style(false)),
-            Event::Code(piece) => push(&mut spans, &piece, style(true)),
-            Event::InlineMath(piece) | Event::DisplayMath(piece) => {
-                push(&mut spans, &piece, style(true));
+            Event::End(TagEnd::Item) => break,
+            Event::Start(Tag::Paragraph) => {
+                inline.flush(&mut blocks);
+                let spans = spans_until(events, |event| matches!(event, Event::End(TagEnd::Paragraph)));
+                if !spans.is_empty() {
+                    blocks.push(Block::Paragraph(spans));
+                }
             }
-            // A soft break is a line break in a conversation even though CommonMark reads
-            // it as a space: an answer written line by line is meant to be read that way.
-            Event::SoftBreak | Event::HardBreak => push(&mut spans, "\n", style(false)),
-            Event::TaskListMarker(checked) => {
-                push(&mut spans, if checked { "☑ " } else { "☐ " }, style(false));
+            Event::Start(Tag::List(start)) => {
+                inline.flush(&mut blocks);
+                blocks.push(list(events, start));
             }
-            Event::InlineHtml(piece) | Event::Html(piece) => push(&mut spans, &piece, style(false)),
+            Event::Start(Tag::CodeBlock(kind)) => {
+                inline.flush(&mut blocks);
+                blocks.push(code_block(events, kind));
+            }
+            Event::Start(Tag::BlockQuote(_)) => {
+                inline.flush(&mut blocks);
+                blocks.push(Block::Quote(blocks_until(events, |event| {
+                    matches!(event, Event::End(TagEnd::BlockQuote(_)))
+                })));
+            }
+            Event::Rule => {
+                inline.flush(&mut blocks);
+                blocks.push(Block::Rule);
+            }
+            other => inline.handle(other),
+        }
+    }
+    inline.flush(&mut blocks);
+    blocks
+}
+
+/// A fenced or indented code block, whose opening event has been consumed.
+fn code_block<'a>(events: &mut Parser<'a>, kind: CodeBlockKind<'a>) -> Block {
+    let language = code_language(kind);
+    let mut text = String::new();
+    for event in events.by_ref() {
+        match event {
+            Event::End(TagEnd::CodeBlock) => break,
+            Event::Text(piece) | Event::Html(piece) => text.push_str(&piece),
             _ => {}
         }
     }
-    spans
+    Block::Code {
+        language,
+        text: text.trim_end_matches('\n').to_owned(),
+    }
 }
 
 /// Append a run, merging it with the previous one when the style is unchanged.
@@ -460,35 +591,63 @@ fn gap_before(block: &Block) -> f32 {
 }
 
 /// Draw a parsed answer: the entry point every page uses.
+///
+/// A code block is drawn with its language and a copy button. A page that can do something
+/// more with a snippet, such as opening it in an editor, uses [`document_with`].
 pub fn document(ui: &mut Ui, blocks: &[Block]) {
     let palette = theme::palette(ui.ctx());
-    draw_blocks(ui, blocks, palette.text);
+    draw_blocks(ui, blocks, palette.text, &mut |_, _| {}, false);
+}
+
+/// Draw a parsed answer and report each code block the person asks to open.
+///
+/// `on_code` is handed the fence's language (when it had one) and the block's text. The
+/// block gains a second header action beside `copiar`; a page that only wants to show the
+/// answer keeps calling [`document`], so the button never appears where it would do nothing.
+pub fn document_with(ui: &mut Ui, blocks: &[Block], on_code: &mut dyn FnMut(Option<&str>, &str)) {
+    let palette = theme::palette(ui.ctx());
+    draw_blocks(ui, blocks, palette.text, on_code, true);
 }
 
 /// Draw the blocks, one under another, in one text colour.
-fn draw_blocks(ui: &mut Ui, blocks: &[Block], colour: Color32) {
+fn draw_blocks(
+    ui: &mut Ui,
+    blocks: &[Block],
+    colour: Color32,
+    open: &mut dyn FnMut(Option<&str>, &str),
+    can_open: bool,
+) {
     let palette = theme::palette(ui.ctx());
     for (index, block) in blocks.iter().enumerate() {
         if index > 0 {
             ui.add_space(gap_before(block));
         }
-        draw_block(ui, block, colour, &palette);
+        draw_block(ui, block, colour, &palette, open, can_open);
     }
 }
 
-fn draw_block(ui: &mut Ui, block: &Block, colour: Color32, palette: &theme::Palette) {
+fn draw_block(
+    ui: &mut Ui,
+    block: &Block,
+    colour: Color32,
+    palette: &theme::Palette,
+    open: &mut dyn FnMut(Option<&str>, &str),
+    can_open: bool,
+) {
     match block {
         Block::Paragraph(spans) => paragraph(ui, spans, theme::BODY, colour, false, palette),
         Block::Heading { level, spans } => {
             paragraph(ui, spans, heading_size(*level), palette.text, true, palette);
         }
-        Block::Code { language, text } => code(ui, language.as_deref(), text, palette),
-        Block::Quote(inner) => quote(ui, inner, palette),
+        Block::Code { language, text } => {
+            code(ui, language.as_deref(), text, palette, open, can_open);
+        }
+        Block::Quote(inner) => quote(ui, inner, palette, open, can_open),
         Block::List {
             ordered,
             start,
             items,
-        } => draw_list(ui, *ordered, *start, items, colour, palette),
+        } => draw_list(ui, *ordered, *start, items, colour, palette, open, can_open),
         Block::Table { align, head, rows } => draw_table(ui, align, head, rows, palette),
         Block::Rule => {
             let (rect, _) =
@@ -514,8 +673,17 @@ fn paragraph(
     ui.add(Label::new(job).selectable(true).wrap());
 }
 
-/// A code block: its language, a copy button, and the code in the monospaced face.
-fn code(ui: &mut Ui, language: Option<&str>, text: &str, palette: &theme::Palette) {
+/// A code block: its language, a copy button, an optional way into an editor, and the code
+/// in the monospaced face.
+fn code(
+    ui: &mut Ui,
+    language: Option<&str>,
+    text: &str,
+    palette: &theme::Palette,
+    open: &mut dyn FnMut(Option<&str>, &str),
+    can_open: bool,
+) {
+    let mut requested = false;
     egui::Frame::new()
         .fill(palette.surface_2)
         .stroke(Stroke::new(1.0, palette.border))
@@ -534,6 +702,13 @@ fn code(ui: &mut Ui, language: Option<&str>, text: &str, palette: &theme::Palett
                 );
                 ui.with_layout(Layout::right_to_left(LayoutAlign::Center), |ui| {
                     copy_button(ui, text);
+                    if can_open
+                        && widgets::button_with(ui, ButtonKind::Ghost, None, "abrir", true)
+                            .on_hover_text("Abrir este bloco no editor")
+                            .clicked()
+                    {
+                        requested = true;
+                    }
                 });
             });
             ui.add_space(4.0);
@@ -549,6 +724,9 @@ fn code(ui: &mut Ui, language: Option<&str>, text: &str, palette: &theme::Palett
             job.wrap.max_width = ui.available_width().max(120.0);
             ui.add(Label::new(job).selectable(true));
         });
+    if requested {
+        open(language, text);
+    }
 }
 
 /// `copiar` for a moment after the click, so the person knows the code left the page.
@@ -569,12 +747,18 @@ fn copy_button(ui: &mut Ui, text: &str) {
 }
 
 /// A block quote: an indent and a rule, with the quoted blocks a step quieter.
-fn quote(ui: &mut Ui, blocks: &[Block], palette: &theme::Palette) {
+fn quote(
+    ui: &mut Ui,
+    blocks: &[Block],
+    palette: &theme::Palette,
+    open: &mut dyn FnMut(Option<&str>, &str),
+    can_open: bool,
+) {
     let inner = ui
         .scope(|ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.indent("vn-quote", |ui| {
-                draw_blocks(ui, blocks, palette.text_3);
+                draw_blocks(ui, blocks, palette.text_3, open, can_open);
             });
         })
         .response
@@ -598,6 +782,8 @@ fn draw_list(
     items: &[ListItem],
     colour: Color32,
     palette: &theme::Palette,
+    open: &mut dyn FnMut(Option<&str>, &str),
+    can_open: bool,
 ) {
     for (index, item) in items.iter().enumerate() {
         if index > 0 {
@@ -621,7 +807,7 @@ fn draw_list(
             ui.add_space(2.0);
             ui.vertical(|ui| {
                 ui.set_max_width(ui.available_width().max(80.0));
-                draw_blocks(ui, &item.blocks, colour);
+                draw_blocks(ui, &item.blocks, colour, open, can_open);
             });
         });
     }
@@ -826,6 +1012,20 @@ mod tests {
             .find(|span| span.text == "the manual")
             .expect("the link");
         assert_eq!(link.style.link.as_deref(), Some("https://example.com/manual"));
+    }
+
+    #[test]
+    fn links_are_collected_from_every_block_that_can_hold_one() {
+        // A link in a list or a table is still a link; a page that only looked at paragraphs
+        // would silently lose most of an answer's addresses.
+        let blocks = parse(
+            "A [site](https://a.example/).\n\n- [um](https://b.example/)\n\n| x |\n| - |\n| [dois](https://c.example/) |\n",
+        );
+        let found = links(&blocks);
+        let addresses: Vec<&str> = found.iter().map(|(_, url)| url.as_str()).collect();
+        assert!(addresses.contains(&"https://a.example/"), "{addresses:?}");
+        assert!(addresses.contains(&"https://b.example/"), "{addresses:?}");
+        assert!(addresses.contains(&"https://c.example/"), "{addresses:?}");
     }
 
     #[test]

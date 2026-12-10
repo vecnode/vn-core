@@ -12,7 +12,7 @@
 use super::Flow;
 use super::model::{Block, Inline, Item, Style};
 use crate::ConvertOptions;
-use crate::layout::{Furniture, Metrics, Page, furnish, layout as lay_out};
+use crate::layout::{Metrics, Page};
 
 /// The date the specimen's front matter carries.
 ///
@@ -131,69 +131,9 @@ fn item(value: &str) -> Item {
 /// the PDF it previews the same layout. Nothing here knows what a screen is.
 #[must_use]
 pub fn preview_pages(options: &ConvertOptions, metrics: &dyn Metrics) -> Vec<Page> {
-    let frame = options.layout_frame();
-    let scale = options.layout_scale();
-    let palette = options.layout_palette();
     let specimen = Specimen::of(&options.title, &options.author, &options.flow);
-    let body = lay_out(&specimen.body, &frame, &scale, &palette, metrics);
-
-    let mut front = specimen.front;
-    let rows = body.contents(options.flow.contents_depth.max(1));
-    let wants_contents = options.flow.contents && !rows.is_empty();
-    if wants_contents {
-        front.push(Block::Contents {
-            rows: rows
-                .iter()
-                .map(|(title, page)| (title.clone(), Some(*page)))
-                .collect(),
-        });
-    }
-    // A title block shares the first page with the prose; a cover and a contents own pages.
-    let front_pages = if front.is_empty() {
-        0
-    } else {
-        match front.last() {
-            Some(Block::Title { .. }) => 0,
-            _ => lay_out(&front, &frame, &scale, &palette, metrics).len(),
-        }
-    };
-    // The contents prints the pages a reader turns to, which is the body's own number plus
-    // whatever the front matter took — unless the body is numbered from one.
-    if front_pages > 0
-        && !options.flow.body_starts_at_one
-        && let Some(Block::Contents { rows }) = front.last_mut()
-    {
-        for (_, page) in rows.iter_mut() {
-            if let Some(page) = page {
-                *page += front_pages;
-            }
-        }
-    }
-
-    let mut document = front;
-    if front_pages > 0 {
-        document.push(Block::PageBreak);
-    }
-    document.extend(specimen.body);
-    let mut laid = lay_out(&document, &frame, &scale, &palette, metrics);
-    if options.page_numbers || options.running_header {
-        let furniture = Furniture {
-            first: front_pages,
-            restarts: options.flow.body_starts_at_one,
-            header: options.running_header.then_some(specimen.title.as_str()),
-            numbers: options.page_numbers,
-            total: options.page_number_total,
-        };
-        furnish(&mut laid, &frame, &scale, &palette, metrics, &furniture);
-    }
-    if !options.clickable_links {
-        for page in &mut laid.pages {
-            page.links.clear();
-        }
-    }
-    laid.pages
+    crate::preview::compose(specimen.front, specimen.body, &specimen.title, options, metrics)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

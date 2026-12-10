@@ -135,6 +135,10 @@ pub struct GraphSession {
     pub last_eval: Option<Duration>,
     /// Whether the canvas has been framed into the viewport once.
     pub framed: bool,
+    /// The rectangle the canvas had on the last frame, so the first framing waits for it to
+    /// stop moving. A window that restores its geometry resizes on its first frame, and
+    /// fitting the graph into the preview-size rectangle leaves it zoomed into a corner.
+    pub framed_rect: Option<egui::Rect>,
     /// Which panel the narrow layout shows.
     pub panel: CanvasPanel,
     /// The revisions of the last save or load, so a page can say "unsaved".
@@ -157,6 +161,7 @@ impl GraphSession {
             live: true,
             last_eval: None,
             framed: false,
+            framed_rect: None,
             panel: CanvasPanel::default(),
             saved_revisions: None,
         };

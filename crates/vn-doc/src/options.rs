@@ -40,6 +40,41 @@ impl Paper {
     }
 }
 
+/// Which way a page is turned.
+///
+/// A4 and Letter are both described portrait, and a wide table is the reason to turn one.
+/// The writer reads the frame and not this value, so a landscape page is exactly the same
+/// layout code with its width and height exchanged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Orientation {
+    /// Taller than wide.
+    #[default]
+    Portrait,
+    /// Wider than tall.
+    Landscape,
+}
+
+impl Orientation {
+    /// The word the page shows.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Portrait => "Retrato",
+            Self::Landscape => "Paisagem",
+        }
+    }
+
+    /// The paper's width and height, after the turn.
+    #[must_use]
+    pub fn turn(self, (width, height): (f32, f32)) -> (f32, f32) {
+        match self {
+            Self::Portrait => (width, height),
+            Self::Landscape => (height, width),
+        }
+    }
+}
+
 /// The colour links are printed in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -113,6 +148,8 @@ pub struct ConvertOptions {
     pub flow: Flow,
     /// The page size.
     pub paper: Paper,
+    /// Whether the page is tall or wide.
+    pub orientation: Orientation,
     /// The body size, in points.
     pub font_size: u8,
     /// The line height, as a percentage of the body size (`145` is 1.45).
@@ -129,6 +166,10 @@ pub struct ConvertOptions {
     pub paragraph_gap_pt: u16,
     /// The space before a heading, in points.
     pub heading_before_pt: u16,
+    /// The headings' scale, as a percentage of the template's own (`100` is the template).
+    pub heading_scale_percent: u16,
+    /// The code's scale, as a percentage of the body size's own ratio (`100` is the template).
+    pub mono_scale_percent: u16,
     /// The link colour.
     pub link_colour: LinkColour,
     /// Draw a page number in the footer of every body page.
@@ -162,6 +203,7 @@ impl ConvertOptions {
             template,
             flow: spec.flow,
             paper: Paper::A4,
+            orientation: Orientation::Portrait,
             font_size: spec.typeface.body_pt,
             leading_percent: (spec.typeface.leading * 100.0).round() as u16,
             margin_mm: spec.frame.margin_mm,
@@ -173,6 +215,8 @@ impl ConvertOptions {
             item_gap_pt: spec.typeface.item_pt.round() as u16,
             paragraph_gap_pt: spec.typeface.para_pt.round() as u16,
             heading_before_pt: spec.typeface.h2_before.round() as u16,
+            heading_scale_percent: 100,
+            mono_scale_percent: 100,
             link_colour: LinkColour::Black,
             page_numbers: true,
             page_number_total: false,
@@ -187,7 +231,7 @@ impl ConvertOptions {
     /// The page, in points, as the layout measures it.
     #[must_use]
     pub fn layout_frame(&self) -> layout::Frame {
-        let (width, height) = self.paper.millimetres();
+        let (width, height) = self.orientation.turn(self.paper.millimetres());
         let per_millimetre = 72.0 / 25.4;
         layout::Frame {
             width: width * per_millimetre,
@@ -205,13 +249,15 @@ impl ConvertOptions {
     pub fn layout_scale(&self) -> layout::Scale {
         let spec = self.template.spec();
         let body = f32::from(self.font_size);
+        let headings = f32::from(self.heading_scale_percent) / 100.0;
+        let code = f32::from(self.mono_scale_percent) / 100.0;
         layout::Scale {
             body,
             leading: body * f32::from(self.leading_percent) / 100.0,
-            h1: body * spec.typeface.h1,
-            h2: body * spec.typeface.h2,
-            h3: body * spec.typeface.h3,
-            mono: body * spec.typeface.mono,
+            h1: body * spec.typeface.h1 * headings,
+            h2: body * spec.typeface.h2 * headings,
+            h3: body * spec.typeface.h3 * headings,
+            mono: body * spec.typeface.mono * code,
             title: body * spec.typeface.title,
             subtitle: body * spec.typeface.subtitle,
             byline: body * spec.typeface.byline,
@@ -354,5 +400,29 @@ mod tests {
         assert_eq!(report.item_gap_pt, 3);
         assert_eq!(report.paragraph_gap_pt, 5);
         assert_eq!(report.heading_before_pt, 15);
+    }
+
+    #[test]
+    fn landscape_turns_the_paper_and_leaves_the_margin_alone() {
+        let mut options = ConvertOptions::default();
+        let portrait = options.layout_frame();
+        options.orientation = Orientation::Landscape;
+        let landscape = options.layout_frame();
+        assert!((landscape.width - portrait.height).abs() < 0.001);
+        assert!((landscape.height - portrait.width).abs() < 0.001);
+        assert!((landscape.margin - portrait.margin).abs() < 0.001);
+    }
+
+    #[test]
+    fn the_two_scales_multiply_what_the_template_chose() {
+        let mut options = ConvertOptions::for_template(Template::Folio);
+        let base = options.layout_scale();
+        options.heading_scale_percent = 120;
+        options.mono_scale_percent = 80;
+        let scaled = options.layout_scale();
+        assert!((scaled.h1 - base.h1 * 1.2).abs() < 0.001);
+        assert!((scaled.h2 - base.h2 * 1.2).abs() < 0.001);
+        assert!((scaled.mono - base.mono * 0.8).abs() < 0.001);
+        assert!((scaled.body - base.body).abs() < 0.001, "the body is untouched");
     }
 }

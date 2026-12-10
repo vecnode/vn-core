@@ -5,18 +5,20 @@
 //! "now" takes it as a parameter. The requests and the native tasks live here as data, so
 //! the interface can name an operation without ever seeing a path or a shell string.
 
-// The caller of this module is the worker, which lands next; the allowance comes out with
-// `worker.rs` rather than being left behind.
+// The domain is a library for the worker and for the tests: a value that only a test reads is
+// still part of the contract, and the compiler cannot see that reader in a non-test build.
 #![allow(dead_code)]
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 #![allow(unreachable_pub)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod context;
 pub mod dependencies;
 pub mod docproc;
 pub mod downloads;
 pub mod library;
+pub mod session;
 pub mod settings;
 pub mod state;
 pub mod tag;

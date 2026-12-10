@@ -91,7 +91,12 @@ pub fn settings(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> 
                 Def {
                     label: "dados",
                     value: world.paths.data.as_str(),
-                    small: Some("sessões, logs e o lock da janela"),
+                    small: Some("logs e o lock da janela"),
+                },
+                Def {
+                    label: "sessões",
+                    value: world.paths.sessions.as_str(),
+                    small: Some("conversas guardadas entre arranques"),
                 },
                 Def {
                     label: "repositório",

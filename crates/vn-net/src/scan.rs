@@ -26,7 +26,13 @@ pub const COMMON_PORTS: &[u16] = &[
 ];
 
 /// The default connect timeout for a subnet sweep.
-pub const SUBNET_TIMEOUT: Duration = Duration::from_millis(300);
+///
+/// The sweep is 254 hosts times the common ports, and every port that says nothing costs the
+/// whole timeout: at 300 ms and 128 workers the worst case was twenty seconds of a page saying
+/// "scanning". On a local network a host that is up refuses a closed port in under a
+/// millisecond, so 150 ms is generous for the one case that waits — a filtered port — and it
+/// halves the wall clock.
+pub const SUBNET_TIMEOUT: Duration = Duration::from_millis(150);
 
 /// The default connect timeout for one named host.
 pub const HOST_TIMEOUT: Duration = Duration::from_millis(400);
@@ -206,6 +212,21 @@ pub fn local_ipv4() -> Result<[u8; 4], ScanError> {
 /// found when it was set.
 #[must_use]
 pub fn scan(plan: &Plan, workers: usize, timeout: Duration, cancel: &AtomicBool) -> Vec<Found> {
+    scan_streaming(plan, workers, timeout, cancel, &|_found| {})
+}
+
+/// The same scan, telling the caller about every host as it answers.
+///
+/// A sweep is thousands of connects: the hosts that answer are known long before the last dead
+/// one times out, and a page that shows them as they arrive is a page that is working.
+#[must_use]
+pub fn scan_streaming(
+    plan: &Plan,
+    workers: usize,
+    timeout: Duration,
+    cancel: &AtomicBool,
+    on_found: &(dyn Fn(&Found) + Sync),
+) -> Vec<Found> {
     let hosts = plan.hosts();
     let ports = plan.ports();
     if hosts.is_empty() || ports.is_empty() || cancel.load(Ordering::Relaxed) {
@@ -240,10 +261,12 @@ pub fn scan(plan: &Plan, workers: usize, timeout: Duration, cancel: &AtomicBool)
                     let address = hosts[host];
                     let answered = probe(address, &ports[start..end], timeout, cancel);
                     if !answered.is_empty() {
-                        mine.push(Found {
+                        let entry = Found {
                             host: address,
                             ports: answered,
-                        });
+                        };
+                        mine.push(entry.clone());
+                        on_found(&entry);
                     }
                 }
                 if let Ok(mut all) = found.lock() {
@@ -279,6 +302,19 @@ fn probe(address: IpAddr, ports: &[u16], timeout: Duration, cancel: &AtomicBool)
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn a_scan_stopped_before_it_starts_reports_nothing() {
+        use std::sync::atomic::AtomicUsize;
+        let plan = plan(Some("127.0.0.1")).expect("a plan");
+        let cancel = AtomicBool::new(true);
+        let seen = AtomicUsize::new(0);
+        let found = scan_streaming(&plan, 8, Duration::from_millis(10), &cancel, &|_| {
+            seen.fetch_add(1, Ordering::Relaxed);
+        });
+        assert!(found.is_empty());
+        assert_eq!(seen.load(Ordering::Relaxed), 0, "a stopped scan answers nothing");
+    }
 
     #[test]
     fn the_common_ports_are_sorted_and_unique() {

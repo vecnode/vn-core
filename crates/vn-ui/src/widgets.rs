@@ -43,7 +43,7 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         .fill(palette.surface)
         .stroke(Stroke::new(1.0, palette.border))
         .corner_radius(theme::radius())
-        .inner_margin(egui::Margin::symmetric(16, 14))
+        .inner_margin(egui::Margin::symmetric(18, 16))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui)
@@ -102,17 +102,17 @@ pub fn section(ui: &mut Ui, title: &str, hint: Option<&str>, lead: Option<&str>)
             });
         }
     }
-    ui.add_space(4.0);
+    ui.add_space(6.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
     ui.painter()
         .hline(rect.x_range(), rect.center().y, Stroke::new(1.0, palette.border));
     if let Some(lead) = lead {
-        ui.add_space(8.0);
+        ui.add_space(10.0);
         capped(ui, 760.0, |ui| {
             ui.label(RichText::new(lead).size(theme::BODY).color(palette.text_2));
         });
     }
-    ui.add_space(12.0);
+    ui.add_space(14.0);
 }
 
 /// Draw something in a column of at most `wanted` points — and never wider than what is
@@ -852,36 +852,96 @@ pub fn switch(ui: &mut Ui, on: bool, label: &str) -> bool {
         galley,
         palette.text_2,
     );
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     response.clicked()
 }
 
-/// A slider in the switch's language: an accent track, a white knob, the value in the
-/// accent. Returns whether the value changed.
+/// A slider in the switch's language: a label, the value in the accent, and a track wide
+/// enough to place a value on.
 ///
-/// Integer values only, because every setting it is used for is counted in whole points or
-/// millimetres; a fractional slider needs a formatter and a step, and neither belongs here.
-pub fn slider(ui: &mut Ui, value: &mut u16, min: u16, max: u16, suffix: &str) -> bool {
+/// The label is part of the control rather than a cell beside it: a row of sliders whose
+/// names live in a fixed column puts the number a person is changing far from the word that
+/// says what it changes. The track is the full width, the value is a badge at the right, and
+/// the minimum and maximum are printed under the ends so a drag has a scale.
+///
+/// Keyboard: arrows by one, Page Up/Down by five, Home and End for the ends. Returns whether
+/// the value changed.
+pub fn slider(ui: &mut Ui, label: &str, value: &mut u16, min: u16, max: u16, suffix: &str) -> bool {
     let palette = palette(ui.ctx());
-    let value_galley = ui.painter().layout_no_wrap(
-        format!("{value}{suffix}"),
-        FontId::proportional(theme::CAPTION),
-        palette.accent,
-    );
-    let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width.max(90.0), 26.0), Sense::click_and_drag());
-    let centre = rect.center().y;
-    let value_width = value_galley.size().x.max(46.0);
-    let track_right = (rect.right() - value_width - 10.0).max(rect.left() + 40.0);
-    let track = Rect::from_min_max(
-        egui::pos2(rect.left(), centre - 2.0),
-        egui::pos2(track_right, centre + 2.0),
-    );
-    ui.painter().rect_filled(track, 2.0, palette.surface_3);
+    let width = ui.available_width().max(120.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 52.0), Sense::click_and_drag());
     let span = f32::from(max.saturating_sub(min)).max(1.0);
     let mut changed = false;
+
+    // The name, and the value as the accent badge a person reads before dragging.
+    ui.painter().text(
+        egui::pos2(rect.left(), rect.top() + 1.0),
+        egui::Align2::LEFT_TOP,
+        label,
+        FontId::proportional(theme::BODY_SMALL),
+        palette.text_2,
+    );
+    let value_text = format!("{value}{suffix}");
+    let value_galley = ui.painter().layout_no_wrap(
+        value_text.clone(),
+        FontId::new(theme::CAPTION, egui::FontFamily::Monospace),
+        palette.accent,
+    );
+    let badge_width = value_galley.size().x + 18.0;
+    let badge = Rect::from_min_size(
+        egui::pos2(rect.right() - badge_width, rect.top() - 1.0),
+        Vec2::new(badge_width, 21.0),
+    );
+    ui.painter()
+        .rect_filled(badge, theme::radius_small(), palette.accent_bg);
+    ui.painter().galley(
+        egui::pos2(
+            badge.center().x - value_galley.size().x / 2.0,
+            badge.center().y - value_galley.size().y / 2.0,
+        ),
+        value_galley,
+        palette.accent,
+    );
+
+    // The track, its filled part, and the knob.
+    let track_y = rect.top() + 33.0;
+    let track = Rect::from_min_max(
+        egui::pos2(rect.left() + 2.0, track_y - 3.0),
+        egui::pos2(rect.right() - 2.0, track_y + 3.0),
+    );
+    let fraction = (f32::from(value.saturating_sub(min)) / span).clamp(0.0, 1.0);
+    ui.painter().rect_filled(track, 3.0, palette.surface_3);
+    let knob_x = track.left() + track.width() * fraction;
+    let filled = Rect::from_min_max(track.min, egui::pos2(knob_x, track.max.y));
+    ui.painter().rect_filled(filled, 3.0, palette.accent);
+    let hot = response.hovered() || response.dragged();
+    let radius = if hot { 9.0 } else { 7.5 };
+    ui.painter()
+        .circle_filled(egui::pos2(knob_x, track_y), radius, Color32::WHITE);
+    ui.painter().circle_stroke(
+        egui::pos2(knob_x, track_y),
+        radius,
+        Stroke::new(2.0, palette.accent),
+    );
+    ui.painter().text(
+        egui::pos2(track.left(), rect.bottom() - 1.0),
+        egui::Align2::LEFT_BOTTOM,
+        min.to_string(),
+        FontId::proportional(theme::MICRO),
+        palette.text_4,
+    );
+    ui.painter().text(
+        egui::pos2(track.right(), rect.bottom() - 1.0),
+        egui::Align2::RIGHT_BOTTOM,
+        max.to_string(),
+        FontId::proportional(theme::MICRO),
+        palette.text_4,
+    );
+
+    // A click or a drag sets the value from the pointer's place on the track.
     if (response.clicked() || response.dragged())
         && let Some(pointer) = response.interact_pointer_pos()
     {
@@ -892,21 +952,50 @@ pub fn slider(ui: &mut Ui, value: &mut u16, min: u16, max: u16, suffix: &str) ->
             changed = true;
         }
     }
-    let fraction = (f32::from(value.saturating_sub(min)) / span).clamp(0.0, 1.0);
-    let knob = egui::pos2(track.left() + track.width() * fraction, centre);
-    let filled = Rect::from_min_max(track.min, egui::pos2(knob.x, track.max.y));
-    ui.painter().rect_filled(filled, 2.0, palette.accent);
-    ui.painter().circle_filled(knob, 8.0, Color32::WHITE);
-    ui.painter()
-        .circle_stroke(knob, 8.0, Stroke::new(2.0, palette.accent));
-    ui.painter().text(
-        egui::pos2(track_right + 8.0, centre),
-        egui::Align2::LEFT_CENTER,
-        format!("{value}{suffix}"),
-        FontId::proportional(theme::CAPTION),
-        palette.accent,
-    );
-    if response.hovered() || response.dragged() {
+    if response.clicked() {
+        response.request_focus();
+    }
+    if response.has_focus() {
+        let mut step = 0_i32;
+        ui.input(|input| {
+            if input.key_pressed(egui::Key::ArrowLeft) || input.key_pressed(egui::Key::ArrowDown) {
+                step -= 1;
+            }
+            if input.key_pressed(egui::Key::ArrowRight) || input.key_pressed(egui::Key::ArrowUp) {
+                step += 1;
+            }
+            if input.key_pressed(egui::Key::PageDown) {
+                step -= 5;
+            }
+            if input.key_pressed(egui::Key::PageUp) {
+                step += 5;
+            }
+            if input.key_pressed(egui::Key::Home) {
+                step = i32::from(min) - i32::from(*value);
+            }
+            if input.key_pressed(egui::Key::End) {
+                step = i32::from(max) - i32::from(*value);
+            }
+        });
+        if step != 0 {
+            let next = (i32::from(*value) + step).clamp(i32::from(min), i32::from(max)) as u16;
+            if next != *value {
+                *value = next;
+                changed = true;
+            }
+        }
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            theme::radius_small(),
+            Stroke::new(1.0, palette.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response
+        .widget_info(|| egui::WidgetInfo::slider(true, f64::from(*value), format!("{label}: {value_text}")));
+    if hot || response.has_focus() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     changed
@@ -1112,6 +1201,10 @@ fn button_with_width(
         );
     }
 
+    // A painted button is still a button: without this the accessibility tree has the
+    // label but no role, so a screen reader reads a word where a control should be and an
+    // automation client cannot press it.
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -1174,6 +1267,8 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool) -> egu
         icons::draw(ui.painter(), rect.shrink(8.0), colour, icon);
     }
 
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tooltip));
+
     let response = if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -1222,6 +1317,8 @@ pub fn icon_toggle(ui: &mut Ui, icon: Icon, selected: bool, tooltip: &str, enabl
         };
         icons::draw(ui.painter(), rect.shrink(8.0), colour, icon);
     }
+
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, tooltip));
 
     let response = if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1282,6 +1379,7 @@ pub fn field(ui: &mut Ui, label: &str, hint: &str, value: &mut String) {
             .strong()
             .color(palette.text_2),
     );
+    ui.add_space(6.0);
     ui.add(
         egui::TextEdit::singleline(value)
             .hint_text(hint)
@@ -1289,7 +1387,7 @@ pub fn field(ui: &mut Ui, label: &str, hint: &str, value: &mut String) {
             .font(TextStyle::Body)
             .margin(egui::Margin::symmetric(10, 7)),
     );
-    ui.add_space(4.0);
+    ui.add_space(8.0);
 }
 
 /// A number, big, in the place a page states its total.
@@ -1811,7 +1909,7 @@ mod tests {
             },
             |ui| {
                 switched = switch(ui, true, "page numbers");
-                let changed = slider(ui, &mut amount, 15, 35, " mm");
+                let changed = slider(ui, "margin", &mut amount, 15, 35, " mm");
                 assert!(!changed, "no pointer, no change");
             },
         );

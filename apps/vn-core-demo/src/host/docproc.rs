@@ -22,7 +22,7 @@ use vn_doc::convert::{Part, compose};
 use vn_doc::outline::{Heading, outline, split_frontmatter};
 use vn_doc::pdf::{Image, render};
 
-use crate::domain::docproc::{ConvertReport, ConvertedFile};
+use crate::domain::docproc::{ConvertReport, ConvertedFile, SourcePreview};
 use crate::host::paths::Paths;
 use crate::host::store;
 
@@ -31,6 +31,118 @@ const MAX_MARKDOWN_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The largest image that will be handed to the layout engine.
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+
+/// How much of one Markdown file the preview reads.
+const PREVIEW_PER_FILE: usize = 256 * 1024;
+
+/// How much Markdown the preview reads in total.
+const PREVIEW_TOTAL: usize = 512 * 1024;
+
+/// Read the Markdown a preview is laid out from.
+///
+/// The same files the conversion would read, in the same order: a folder is walked (and
+/// sorted) like a conversion, several named files keep the order given, and a file that is
+/// not Markdown is refused rather than silently skipped. The text is capped, because a
+/// preview of an eight-megabyte document would spend a frame on a page nobody scrolls to;
+/// the note says the cap was reached, and the conversion still reads the whole file.
+///
+/// # Errors
+///
+/// An input does not exist, is not Markdown, or cannot be read; or nothing Markdown was
+/// found under a folder.
+pub fn read_sources(inputs: &[String]) -> anyhow::Result<SourcePreview> {
+    if inputs.is_empty() {
+        bail!("nothing was handed to the preview");
+    }
+    let mut sources: Vec<PathBuf> = Vec::new();
+    let mut seen = BTreeSet::new();
+    for input in inputs {
+        let root = std::fs::canonicalize(input).with_context(|| format!("could not find {input}"))?;
+        if root.is_dir() {
+            for source in collect_markdown(&root)? {
+                if seen.insert(source.clone()) {
+                    sources.push(source);
+                }
+            }
+        } else if root.is_file() && is_markdown(&root) {
+            if seen.insert(root.clone()) {
+                sources.push(root);
+            }
+        } else {
+            bail!("{} is not a Markdown file or a folder", root.display());
+        }
+    }
+    if sources.is_empty() {
+        bail!("no .md or .markdown file was found in the sequence");
+    }
+
+    let mut text = String::new();
+    let mut truncated = false;
+    let mut note = None;
+    for source in &sources {
+        let (piece, cut) = read_capped(source, PREVIEW_PER_FILE)
+            .with_context(|| format!("could not read {}", source.display()))?;
+        truncated |= cut;
+        let piece = piece.strip_prefix('\u{feff}').unwrap_or(&piece);
+        let separator = if text.is_empty() { "" } else { "\n\n" };
+        let room = PREVIEW_TOTAL.saturating_sub(text.len() + separator.len());
+        if room == 0 {
+            truncated = true;
+            break;
+        }
+        text.push_str(separator);
+        if piece.len() > room {
+            text.push_str(&piece[..floor_boundary(piece, room)]);
+            truncated = true;
+            break;
+        }
+        text.push_str(piece);
+    }
+    if truncated {
+        note = Some(format!(
+            "A pré-visualização mostra o início do documento (até {} KiB). A conversão lê-o todo.",
+            PREVIEW_TOTAL / 1024
+        ));
+    }
+    Ok(SourcePreview {
+        text,
+        name: sources
+            .first()
+            .and_then(|source| source.file_stem())
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Documento".to_owned()),
+        files: sources.len(),
+        truncated,
+        note,
+    })
+}
+
+/// Read at most `max` bytes of a file as UTF-8, and whether there was more.
+fn read_capped(path: &Path, max: usize) -> std::io::Result<(String, bool)> {
+    use std::io::Read;
+
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::with_capacity(max.min(64 * 1024));
+    file.take(max as u64 + 1).read_to_end(&mut bytes)?;
+    let truncated = bytes.len() > max;
+    bytes.truncate(max);
+    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    // A cut in the middle of a multi-byte character becomes a replacement character; it is
+    // the last one, and dropping it keeps the preview from ending in an invented glyph.
+    while text.ends_with('\u{fffd}') {
+        text.pop();
+    }
+    Ok((text, truncated))
+}
+
+/// The largest index at or below `max` that is a UTF-8 boundary.
+fn floor_boundary(text: &str, max: usize) -> usize {
+    let mut end = max.min(text.len());
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
+}
 
 /// Convert the Markdown the person named.
 ///
@@ -616,5 +728,53 @@ mod tests {
         )
         .expect_err("a cancelled run does not produce a book");
         assert_eq!(error.to_string(), "cancelled");
+    }
+
+    #[test]
+    fn the_preview_reads_the_sequence_in_the_order_it_was_given() {
+        let directory = a_folder();
+        let first = directory.path().join("um.md");
+        let second = directory.path().join("dois.md");
+        std::fs::write(&first, "# Primeiro\n").expect("the first file");
+        std::fs::write(&second, "# Segundo\n").expect("the second file");
+        let preview = read_sources(&[first.display().to_string(), second.display().to_string()])
+            .expect("a readable sequence");
+        assert_eq!(preview.files, 2);
+        assert!(!preview.truncated);
+        let first_at = preview.text.find("Primeiro").expect("the first document");
+        let second_at = preview.text.find("Segundo").expect("the second document");
+        assert!(first_at < second_at, "the order is the person's");
+    }
+
+    #[test]
+    fn a_folder_in_the_preview_is_walked_and_sorted() {
+        let directory = a_folder();
+        std::fs::write(directory.path().join("b.md"), "# B\n").expect("b");
+        std::fs::write(directory.path().join("a.md"), "# A\n").expect("a");
+        let preview = read_sources(&[directory.path().display().to_string()]).expect("a readable folder");
+        assert_eq!(preview.files, 2);
+        let a_at = preview.text.find("# A").expect("a.md");
+        let b_at = preview.text.find("# B").expect("b.md");
+        assert!(a_at < b_at, "a folder reads in name order");
+    }
+
+    #[test]
+    fn a_preview_this_large_is_cut_and_says_so() {
+        let directory = a_folder();
+        let big = directory.path().join("grande.md");
+        let body = "a".repeat(PREVIEW_PER_FILE + 1024);
+        std::fs::write(&big, body).expect("the big file");
+        let preview = read_sources(&[big.display().to_string()]).expect("a readable file");
+        assert!(preview.truncated);
+        assert!(preview.note.is_some());
+        assert!(preview.text.len() <= PREVIEW_PER_FILE);
+    }
+
+    #[test]
+    fn something_that_is_not_markdown_is_refused_by_the_preview() {
+        let directory = a_folder();
+        let other = directory.path().join("nota.txt");
+        std::fs::write(&other, "texto").expect("the file");
+        assert!(read_sources(&[other.display().to_string()]).is_err());
     }
 }

@@ -10,12 +10,9 @@
 //! a window draws is a value a test can build in three lines, and the runner's events are
 //! the same values the page already understands.
 
-// The caller of this module is the worker, which lands next; the allowance comes out with
-// `worker.rs` rather than being left behind.
-#![allow(dead_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
-use crate::domain::state::{ChatRole, ChatTurn};
+use crate::domain::state::{ChatRole, ChatTurn, ChatUsage, ToolCallView, ToolOutcome};
 
 /// One step of a conversation, as the runner reports it.
 ///
@@ -29,17 +26,15 @@ pub enum Delta {
     Thinking(String),
     /// A piece of the answer.
     Content(String),
-    /// A tool the model asked for, written as `name(arguments)`.
-    Tool(String),
-    /// What the finished turn cost, in tokens.
-    Tokens(u32),
+    /// A tool the model asked for, as its name and its JSON arguments.
+    Tool(String, String),
+    /// What the finished turn cost, as tokens, generated tokens and their time.
+    Stats(ChatUsage),
     /// The answer is complete.
     Finished(ChatTurn),
     /// The turn being written stopped without a completed turn: what arrived is kept as a
     /// turn only when the runner says so, and the stream itself is over.
     Aborted,
-    /// The conversation was forgotten.
-    Cleared,
 }
 
 /// The turn being written.
@@ -52,7 +47,7 @@ pub struct Stream {
     /// What it has thought so far.
     pub thinking: String,
     /// The tools it has asked for so far.
-    pub tools: Vec<String>,
+    pub tools: Vec<ToolCallView>,
 }
 
 impl Stream {
@@ -70,10 +65,14 @@ pub struct Chat {
     turns: Vec<ChatTurn>,
     stream: Option<Stream>,
     tokens: u64,
+    generated: u64,
+    eval_nanos: u64,
+    last_prompt: u64,
 }
 
 impl Chat {
     /// An empty conversation.
+    #[cfg(test)]
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -81,6 +80,7 @@ impl Chat {
 
     /// Record a turn that is already complete — a question, or an answer that arrived in
     /// one piece.
+    #[cfg(test)]
     pub fn push(&mut self, turn: ChatTurn) {
         self.turns.push(turn);
     }
@@ -104,13 +104,18 @@ impl Chat {
                     stream.text.push_str(&piece);
                 }
             }
-            Delta::Tool(line) => {
+            Delta::Tool(name, arguments) => {
                 if let Some(stream) = self.stream.as_mut() {
-                    stream.tools.push(line);
+                    stream.tools.push(ToolCallView::pending(name, arguments));
                 }
             }
-            Delta::Tokens(tokens) => {
-                self.tokens = self.tokens.saturating_add(u64::from(tokens));
+            Delta::Stats(usage) => {
+                self.tokens = self.tokens.saturating_add(usage.tokens);
+                self.generated = self.generated.saturating_add(usage.generated);
+                self.eval_nanos = self.eval_nanos.saturating_add(usage.eval_nanos);
+                if usage.prompt > 0 {
+                    self.last_prompt = usage.prompt;
+                }
             }
             Delta::Finished(turn) => {
                 self.turns.push(turn);
@@ -118,11 +123,6 @@ impl Chat {
             }
             Delta::Aborted => {
                 self.stream = None;
-            }
-            Delta::Cleared => {
-                self.turns.clear();
-                self.stream = None;
-                self.tokens = 0;
             }
         }
     }
@@ -145,6 +145,44 @@ impl Chat {
         self.tokens
     }
 
+    /// The tokens the last prompt held, which is what the context meter shows.
+    ///
+    /// It is the server's own `prompt_eval_count`, not the estimate: zero until an answer
+    /// has measured one.
+    #[must_use]
+    pub fn last_prompt(&self) -> u64 {
+        self.last_prompt
+    }
+
+    /// Replace the conversation with a stored one, as opening a session does.
+    pub fn restore(&mut self, turns: Vec<ChatTurn>, usage: ChatUsage) {
+        self.turns = turns;
+        self.stream = None;
+        self.tokens = usage.tokens;
+        self.generated = usage.generated;
+        self.eval_nanos = usage.eval_nanos;
+        self.last_prompt = usage.prompt;
+    }
+
+    /// The tokens the model wrote, which is what a generation rate divides by.
+    #[must_use]
+    pub fn generated(&self) -> u64 {
+        self.generated
+    }
+
+    /// The conversation's generation rate, in tokens per second.
+    ///
+    /// It is cumulative over every answer, so a tool loop's second turn counts too, and it is
+    /// `None` rather than zero when the server did not report how long generation took: a
+    /// measured zero and an unmeasured value are different claims.
+    #[must_use]
+    pub fn tokens_per_second(&self) -> Option<f64> {
+        if self.generated == 0 || self.eval_nanos == 0 {
+            return None;
+        }
+        Some(self.generated as f64 / (self.eval_nanos as f64 / 1_000_000_000.0))
+    }
+
     /// How many questions were asked.
     #[must_use]
     pub fn questions(&self) -> usize {
@@ -164,6 +202,53 @@ impl Chat {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.turns.is_empty() && self.stream.is_none()
+    }
+
+    /// Mark the newest open call with this name and arguments as running.
+    ///
+    /// It is the state between the person's click and the executor's answer: the card keeps
+    /// its arguments and loses its buttons.
+    pub fn mark_tool_running(&mut self, name: &str, arguments: &str) -> bool {
+        let matching =
+            |call: &ToolCallView| call.name == name && call.arguments == arguments && call.is_open();
+        if let Some(stream) = self.stream.as_mut()
+            && let Some(call) = stream.tools.iter_mut().rev().find(|call| matching(call))
+        {
+            call.running = true;
+            return true;
+        }
+        for turn in self.turns.iter_mut().rev() {
+            if let Some(call) = turn.tools.iter_mut().rev().find(|call| matching(call)) {
+                call.running = true;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Record what became of a tool the model asked for.
+    ///
+    /// The newest open call with the same name and arguments is the one resolved: a model
+    /// that asks twice for the same thing gets two cards, and the first answer belongs to the
+    /// first card. Returns whether an open call was found.
+    pub fn resolve_tool(&mut self, name: &str, arguments: &str, outcome: ToolOutcome) -> bool {
+        let matching =
+            |call: &ToolCallView| call.name == name && call.arguments == arguments && call.is_open();
+        if let Some(stream) = self.stream.as_mut()
+            && let Some(call) = stream.tools.iter_mut().rev().find(|call| matching(call))
+        {
+            call.outcome = Some(outcome);
+            call.running = false;
+            return true;
+        }
+        for turn in self.turns.iter_mut().rev() {
+            if let Some(call) = turn.tools.iter_mut().rev().find(|call| matching(call)) {
+                call.outcome = Some(outcome);
+                call.running = false;
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -200,7 +285,7 @@ mod tests {
         chat.apply(Delta::Started("glm-4.7-flash:latest".to_owned()));
         chat.apply(Delta::Thinking("Vejo ".to_owned()));
         chat.apply(Delta::Thinking("os processos.".to_owned()));
-        chat.apply(Delta::Tool("sistema.processos({})".to_owned()));
+        chat.apply(Delta::Tool("sistema.processos".to_owned(), "{}".to_owned()));
         chat.apply(Delta::Content("São ".to_owned()));
         chat.apply(Delta::Content("três.".to_owned()));
 
@@ -208,7 +293,9 @@ mod tests {
         assert_eq!(stream.model, "glm-4.7-flash:latest");
         assert_eq!(stream.thinking, "Vejo os processos.");
         assert_eq!(stream.text, "São três.");
-        assert_eq!(stream.tools, ["sistema.processos({})"]);
+        assert_eq!(stream.tools.len(), 1);
+        assert_eq!(stream.tools[0].name, "sistema.processos");
+        assert!(stream.tools[0].is_pending());
         assert!(chat.is_writing());
 
         chat.apply(Delta::Finished(an_answer("São três.")));
@@ -224,7 +311,7 @@ mod tests {
         let mut chat = Chat::new();
         chat.apply(Delta::Content("tarde".to_owned()));
         chat.apply(Delta::Thinking("tarde".to_owned()));
-        chat.apply(Delta::Tool("tarde".to_owned()));
+        chat.apply(Delta::Tool("tarde".to_owned(), "{}".to_owned()));
         assert!(chat.stream().is_none());
         assert!(chat.is_empty());
     }
@@ -232,14 +319,21 @@ mod tests {
     #[test]
     fn the_counts_add_up_and_clearing_forgets_everything() {
         let mut chat = Chat::new();
-        chat.apply(Delta::Tokens(120));
-        chat.apply(Delta::Tokens(80));
+        chat.apply(Delta::Stats(ChatUsage {
+            tokens: 120,
+            ..ChatUsage::default()
+        }));
+        chat.apply(Delta::Stats(ChatUsage {
+            tokens: 80,
+            ..ChatUsage::default()
+        }));
         assert_eq!(chat.tokens(), 200);
+        assert!(chat.tokens_per_second().is_none(), "no time, no rate");
         chat.push(a_question("Olá"));
         chat.apply(Delta::Started("m".to_owned()));
         chat.apply(Delta::Content("Olá.".to_owned()));
 
-        chat.apply(Delta::Cleared);
+        chat.restore(Vec::new(), ChatUsage::default());
         assert!(chat.is_empty());
         assert_eq!(chat.tokens(), 0);
         assert_eq!(chat.questions(), 0);
@@ -252,5 +346,99 @@ mod tests {
         assert!(chat.stream().expect("a stream").is_empty());
         chat.apply(Delta::Content("x".to_owned()));
         assert!(!chat.stream().expect("a stream").is_empty());
+    }
+
+    #[test]
+    fn a_rate_is_cumulative_and_absent_when_the_server_gave_no_time() {
+        let mut chat = Chat::new();
+        chat.apply(Delta::Stats(ChatUsage {
+            tokens: 120,
+            generated: 60,
+            eval_nanos: 1_000_000_000,
+            prompt: 90,
+        }));
+        chat.apply(Delta::Stats(ChatUsage {
+            tokens: 80,
+            generated: 40,
+            eval_nanos: 1_000_000_000,
+            prompt: 110,
+        }));
+        let rate = chat.tokens_per_second().expect("a measured rate");
+        assert!((rate - 50.0).abs() < 0.001, "{rate}");
+        assert_eq!(chat.tokens(), 200);
+        assert_eq!(chat.last_prompt(), 110);
+
+        chat.restore(Vec::new(), ChatUsage::default());
+        assert_eq!(chat.tokens(), 0);
+        assert!(chat.tokens_per_second().is_none());
+    }
+
+    #[test]
+    fn a_running_tool_has_no_buttons_and_can_still_be_resolved() {
+        let mut chat = Chat::new();
+        chat.push(a_question("Que ficheiros?"));
+        chat.apply(Delta::Started("m".to_owned()));
+        chat.apply(Delta::Tool("listar".to_owned(), "{}".to_owned()));
+        chat.apply(Delta::Finished(ChatTurn {
+            role: ChatRole::Assistant,
+            model: Some("m".to_owned()),
+            thinking: None,
+            text: String::new(),
+            tools: vec![ToolCallView::pending("listar".to_owned(), "{}".to_owned())],
+            at: "2026-12-09T17:21:40Z".to_owned(),
+        }));
+
+        assert!(chat.mark_tool_running("listar", "{}"));
+        let call = &chat.turns()[1].tools[0];
+        assert!(call.running);
+        assert!(!call.is_pending(), "a running call is not waiting for approval");
+        assert!(chat.resolve_tool("listar", "{}", ToolOutcome::Cancelled));
+        assert_eq!(chat.turns()[1].tools[0].outcome, Some(ToolOutcome::Cancelled));
+        assert!(!chat.turns()[1].tools[0].running);
+    }
+
+    #[test]
+    fn a_restored_conversation_carries_its_turns_and_counts() {
+        let mut chat = Chat::new();
+        chat.restore(
+            vec![a_question("Olá")],
+            ChatUsage {
+                tokens: 42,
+                generated: 20,
+                eval_nanos: 1_000_000,
+                prompt: 30,
+            },
+        );
+        assert_eq!(chat.turns().len(), 1);
+        assert_eq!(chat.tokens(), 42);
+        assert_eq!(chat.last_prompt(), 30);
+        assert!(chat.tokens_per_second().is_some());
+        assert!(!chat.is_writing());
+    }
+
+    #[test]
+    fn a_tool_outcome_is_written_to_the_call_that_asked_for_it() {
+        let mut chat = Chat::new();
+        chat.push(a_question("Que ficheiros?"));
+        chat.apply(Delta::Started("m".to_owned()));
+        chat.apply(Delta::Tool("listar".to_owned(), "{\"path\":\".\"}".to_owned()));
+        chat.apply(Delta::Finished(ChatTurn {
+            role: ChatRole::Assistant,
+            model: Some("m".to_owned()),
+            thinking: None,
+            text: String::new(),
+            tools: vec![ToolCallView::pending(
+                "listar".to_owned(),
+                "{\"path\":\".\"}".to_owned(),
+            )],
+            at: "2026-12-09T17:21:40Z".to_owned(),
+        }));
+
+        assert!(chat.resolve_tool("listar", "{\"path\":\".\"}", ToolOutcome::Done("a.md".to_owned())));
+        let call = &chat.turns()[1].tools[0];
+        assert!(matches!(&call.outcome, Some(ToolOutcome::Done(text)) if text == "a.md"));
+        // A resolved call is not resolved twice, and another call is untouched.
+        assert!(!chat.resolve_tool("listar", "{\"path\":\".\"}", ToolOutcome::Denied));
+        assert!(!chat.resolve_tool("outra", "{}", ToolOutcome::Denied));
     }
 }

@@ -29,6 +29,25 @@ pub struct ConvertReport {
     pub warnings: usize,
 }
 
+/// The Markdown a preview is laid out from.
+///
+/// The worker reads it and the window lays it out: the text is the queued files in the order
+/// the conversion would read them, so the preview and the PDF cannot disagree about which
+/// document is being looked at.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SourcePreview {
+    /// The Markdown itself, with the files joined by a blank line.
+    pub text: String,
+    /// The first file's name, which a document with no front matter falls back on.
+    pub name: String,
+    /// How many files were read.
+    pub files: usize,
+    /// Whether a file or the whole sequence was cut at the preview's cap.
+    pub truncated: bool,
+    /// Anything the reader had to say about what it could not include.
+    pub note: Option<String>,
+}
+
 /// A conversion the operating system refused to start.
 ///
 /// The output folder — or the one the person chose — would not take the PDFs, so the page

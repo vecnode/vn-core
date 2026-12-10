@@ -116,6 +116,17 @@ pub struct CanvasStyle {
     pub error: Color32,
 }
 
+/// A colour `t` of the way from `a` to `b`.
+fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let channel = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
+    Color32::from_rgb(
+        channel(a.r(), b.r()),
+        channel(a.g(), b.g()),
+        channel(a.b(), b.b()),
+    )
+}
+
 impl CanvasStyle {
     /// The suite's canvas look for a theme.
     #[must_use]
@@ -127,7 +138,11 @@ impl CanvasStyle {
             font: FontId::proportional(theme.size(TextRole::Caption)),
             small: FontId::proportional(theme.size(TextRole::Micro)),
             background: palette.bg,
-            grid: palette.border,
+            // A grid dot is a step away from the page, not a boundary: `border` is the hairline
+            // token, and at one pixel in the light palette it sits too close to the page to see.
+            // Mixing the page with the faintest text colour makes the dot the same distance from
+            // the background in both modes, instead of two accidents that happen to differ.
+            grid: mix(palette.bg, palette.text_4, 0.32),
             card: palette.surface,
             border: palette.border_2,
             text: palette.text,
@@ -192,6 +207,25 @@ mod tests {
             style.palette.text_3,
             "Any is the quiet type"
         );
+    }
+
+    #[test]
+    fn the_grid_reads_against_the_page_in_both_modes() {
+        use vn_core::color::Rgb;
+        let against =
+            |a: Color32, b: Color32| Rgb::new(a.r(), a.g(), a.b()).contrast(Rgb::new(b.r(), b.g(), b.b()));
+        for dark in [false, true] {
+            let style = CanvasStyle::from_theme(&Theme::new(&crate::theme::Brand::CORE, dark));
+            let ratio = against(style.grid, style.background);
+            assert!(
+                ratio >= 1.15,
+                "a grid dot must be visible against the page, dark={dark}: {ratio}"
+            );
+            assert!(
+                ratio <= 2.4,
+                "and stay decoration, not a second drawing, dark={dark}: {ratio}"
+            );
+        }
     }
 
     #[test]

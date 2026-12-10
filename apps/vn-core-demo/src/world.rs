@@ -4,10 +4,11 @@
 //! reads it and returns an [`crate::action::Action`]. A render test can build one by hand.
 
 use crate::domain::docproc::ConvertReport;
+use crate::domain::docproc::SourcePreview;
 use crate::domain::settings::AppConfig;
 use crate::domain::state::{
-    AiStatus, BibState, DownloadsState, GitReport, JobRow, LibraryState, Load, Notice, ReaderDocument,
-    RenderedPage, SysFacts,
+    AiStatus, BibLibrary, BibState, DownloadsState, GitReport, JobRow, LibraryState, Load, Notice,
+    ReaderDocument, RenderedPage, SysFacts,
 };
 use vn_core::output::LogEntry;
 
@@ -18,6 +19,8 @@ pub struct PathsView {
     pub config: String,
     /// The data folder.
     pub data: String,
+    /// The folder conversations are kept in.
+    pub sessions: String,
     /// The repository, when one was found.
     pub repo: Option<String>,
     /// `library/`.
@@ -42,10 +45,16 @@ pub struct AiView {
     pub selected: Option<String>,
     /// The conversation: the finished turns, the turn being written, and the counts.
     pub chat: crate::chat::Chat,
-    /// Whether a turn is in flight.
+    /// Whether a turn or a tool is in flight.
     pub busy: bool,
     /// The model being downloaded, when one is.
     pub pulling: Option<String>,
+    /// The conversations on disk, newest first.
+    pub sessions: Vec<crate::domain::session::SessionSummary>,
+    /// The identifier of the conversation on screen.
+    pub current_session: Option<String>,
+    /// How many old messages the last prompt left out to fit the context.
+    pub trimmed: usize,
 }
 
 /// The activity log.
@@ -162,6 +171,8 @@ pub struct World {
     pub ai: AiView,
     /// The bibliography.
     pub bib: BibState,
+    /// The bibliography managers the last scan found.
+    pub bib_libraries: Load<Vec<BibLibrary>>,
     /// The machine.
     pub system: Load<SysFacts>,
     /// The git repositories.
@@ -176,6 +187,8 @@ pub struct World {
     pub downloads: Load<DownloadsState>,
     /// The last Markdown-to-PDF run.
     pub docproc: Load<ConvertReport>,
+    /// The Markdown the preview is laid out from, as the worker read it.
+    pub docproc_source: Load<SourcePreview>,
     /// A conversion that needs a folder the operating system will accept.
     pub docproc_prompt: Option<crate::domain::docproc::FolderPrompt>,
     /// The media downloader.
@@ -208,6 +221,7 @@ impl Default for World {
             },
             ai: AiView::default(),
             bib: BibState::default(),
+            bib_libraries: Load::Unknown,
             system: Load::Unknown,
             git: Load::Unknown,
             net: NetView::default(),
@@ -215,6 +229,7 @@ impl Default for World {
             reader: ReaderView::default(),
             downloads: Load::Unknown,
             docproc: Load::Unknown,
+            docproc_source: Load::Unknown,
             docproc_prompt: None,
             download: DownloadView::default(),
             probe: Load::Unknown,

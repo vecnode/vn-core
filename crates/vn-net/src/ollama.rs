@@ -248,15 +248,16 @@ impl Client {
         self.version().is_ok()
     }
 
-    /// Whether a model reports the tools capability.
+    /// What a model declares about itself.
     ///
-    /// `/api/show` is the only endpoint that answers this, so it is asked once per model
-    /// when a picker is built rather than once per chat turn.
+    /// `/api/show` is the only endpoint that answers a model's capabilities and its context
+    /// window, so it is asked once per model when a picker is built rather than once per
+    /// chat turn. The context is what the application needs to keep a conversation inside it.
     ///
     /// # Errors
     ///
     /// The server is unreachable, answers with an error, or the answer is not readable.
-    pub fn supports_tools(&self, model: &str) -> Result<bool, OllamaError> {
+    pub fn show(&self, model: &str) -> Result<ModelShow, OllamaError> {
         let url = format!("{}/api/show", self.base);
         let body = serde_json::json!({ "model": model }).to_string();
         let reply = self.http.post_json(&url, &body).map_err(OllamaError::Http)?;
@@ -268,7 +269,20 @@ impl Client {
         }
         let wire: WireShow =
             serde_json::from_str(&reply.body).map_err(|error| OllamaError::Parse(error.to_string()))?;
-        Ok(wire.capabilities.iter().any(|capability| capability == "tools"))
+        Ok(wire.into_show())
+    }
+
+    /// Whether a model reports the tools capability.
+    ///
+    /// # Errors
+    ///
+    /// The server is unreachable, answers with an error, or the answer is not readable.
+    pub fn supports_tools(&self, model: &str) -> Result<bool, OllamaError> {
+        Ok(self
+            .show(model)?
+            .capabilities
+            .iter()
+            .any(|capability| capability == "tools"))
     }
 
     /// Download a model, reporting one event per line the server sends.
@@ -361,16 +375,13 @@ impl Client {
         &self,
         model: &str,
         messages: &[Message],
+        tools: &[ToolDef],
+        num_ctx: Option<u64>,
         abort: &Abort,
         on_delta: &mut dyn FnMut(ChatDelta),
     ) -> Result<ChatStats, OllamaError> {
         let endpoint = Endpoint::parse(&self.base).map_err(OllamaError::Stream)?;
-        let body = serde_json::json!({
-            "model": model,
-            "messages": messages,
-            "stream": true,
-        })
-        .to_string();
+        let body = request_body(model, messages, tools, true, num_ctx);
         let mut stats = ChatStats::default();
         let mut failure: Option<String> = None;
         {
@@ -430,6 +441,47 @@ impl Client {
     }
 }
 
+/// The JSON body one chat request is made of.
+///
+/// A separate function because the request's shape is what the server reads: a tool list
+/// that is present when empty, or nested one level too deep, is a request the daemon ignores
+/// or rejects, and no socket is needed to prove the shape.
+fn request_body(
+    model: &str,
+    messages: &[Message],
+    tools: &[ToolDef],
+    stream: bool,
+    num_ctx: Option<u64>,
+) -> String {
+    let mut body = serde_json::json!({
+        "model": model,
+        "messages": messages,
+        "stream": stream,
+    });
+    // Ollama's default window is smaller than most models declare. Asking for the window
+    // the caller budgeted against is what makes that budget true instead of aspirational.
+    if let Some(context) = num_ctx {
+        body["options"] = serde_json::json!({ "num_ctx": context });
+    }
+    if !tools.is_empty() {
+        let offered: Vec<serde_json::Value> = tools
+            .iter()
+            .map(|tool| {
+                serde_json::json!({
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": tool.parameters,
+                    }
+                })
+            })
+            .collect();
+        body["tools"] = serde_json::Value::Array(offered);
+    }
+    body.to_string()
+}
+
 /// How much work one streamed turn was, as the server counted it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ChatStats {
@@ -437,6 +489,41 @@ pub struct ChatStats {
     pub prompt_tokens: u32,
     /// The tokens the model wrote.
     pub reply_tokens: u32,
+    /// How long the model spent writing them, in nanoseconds; zero when the server did not say.
+    ///
+    /// It is the server's `eval_duration`, which covers generation and not the prompt or the
+    /// model load — the only one of the three that a tokens-per-second figure may divide by.
+    pub eval_nanos: u64,
+}
+
+/// What a model declares about itself through `/api/show`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ModelShow {
+    /// The capabilities the server lists, e.g. `completion` and `tools`.
+    pub capabilities: Vec<String>,
+    /// The context window, when the model's metadata names one.
+    pub context_length: Option<u64>,
+    /// The parameter count as the model card states it, e.g. `8.0B`.
+    pub parameter_size: String,
+    /// The quantization, e.g. `Q4_K_M`.
+    pub quantization: String,
+    /// The model family, e.g. `llama`.
+    pub family: String,
+}
+
+/// A tool a caller offers the model.
+///
+/// The schema is the JSON Schema `/api/chat` documents under `function.parameters`; this
+/// type carries it without interpreting it, so the suite's client stays a transport and the
+/// application decides which tools exist and what they may do.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ToolDef {
+    /// The name the model calls.
+    pub name: String,
+    /// One sentence saying what the tool does, which is what the model reads when choosing.
+    pub description: String,
+    /// The JSON Schema of the arguments object.
+    pub parameters: serde_json::Value,
 }
 
 /// A tool the model asked to call, as it named it.
@@ -487,6 +574,7 @@ pub fn parse_counts(line: &str) -> Option<ChatStats> {
     Some(ChatStats {
         prompt_tokens: u32::try_from(wire.prompt_eval_count?).ok()?,
         reply_tokens: u32::try_from(wire.eval_count?).ok()?,
+        eval_nanos: wire.eval_duration.unwrap_or(0),
     })
 }
 
@@ -501,6 +589,7 @@ fn consume(line: &str, stats: &mut ChatStats, on_delta: &mut dyn FnMut(ChatDelta
         *stats = ChatStats {
             prompt_tokens: u32::try_from(prompt).unwrap_or(u32::MAX),
             reply_tokens: u32::try_from(reply).unwrap_or(u32::MAX),
+            eval_nanos: wire.eval_duration.unwrap_or(0),
         };
     }
     for delta in deltas(wire.message) {
@@ -590,6 +679,43 @@ struct WireVersion {
 struct WireShow {
     #[serde(default)]
     capabilities: Vec<String>,
+    #[serde(default)]
+    model_info: serde_json::Map<String, serde_json::Value>,
+    #[serde(default)]
+    details: WireShowDetails,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct WireShowDetails {
+    #[serde(default)]
+    parameter_size: String,
+    #[serde(default)]
+    quantization_level: String,
+    #[serde(default)]
+    family: String,
+}
+
+impl WireShow {
+    fn into_show(self) -> ModelShow {
+        ModelShow {
+            capabilities: self.capabilities,
+            context_length: context_length(&self.model_info),
+            parameter_size: self.details.parameter_size,
+            quantization: self.details.quantization_level,
+            family: self.details.family,
+        }
+    }
+}
+
+/// The context window inside a model's `model_info` map.
+///
+/// Ollama keys the window by architecture — `llama.context_length`, `qwen2.context_length` —
+/// so the suffix, not one fixed key, is what names it. A value that is not a number is not a
+/// window, and an absent one means the model did not declare it.
+fn context_length(info: &serde_json::Map<String, serde_json::Value>) -> Option<u64> {
+    info.iter()
+        .find(|(key, _)| key.ends_with(".context_length"))
+        .and_then(|(_, value)| value.as_u64())
 }
 
 #[derive(Debug, Deserialize)]
@@ -629,6 +755,8 @@ struct WireStream {
     prompt_eval_count: Option<u64>,
     #[serde(default)]
     eval_count: Option<u64>,
+    #[serde(default)]
+    eval_duration: Option<u64>,
     #[serde(default)]
     error: Option<String>,
 }
@@ -723,6 +851,28 @@ mod tests {
     }
 
     #[test]
+    fn a_show_answer_carries_the_context_window_and_the_card_details() {
+        let wire: WireShow = serde_json::from_str(
+            r#"{
+                "capabilities":["completion","tools"],
+                "model_info":{"llama.context_length":32768,"llama.embedding_length":4096},
+                "details":{"family":"llama","parameter_size":"8.0B","quantization_level":"Q4_K_M"}
+            }"#,
+        )
+        .expect("a show answer");
+        let show = wire.into_show();
+        assert_eq!(show.context_length, Some(32_768));
+        assert_eq!(show.parameter_size, "8.0B");
+        assert_eq!(show.quantization, "Q4_K_M");
+        assert_eq!(show.family, "llama");
+        assert!(show.capabilities.iter().any(|capability| capability == "tools"));
+        // A model that says nothing is not given a made-up window.
+        let without: WireShow =
+            serde_json::from_str(r#"{"capabilities":["completion"]}"#).expect("a show answer");
+        assert_eq!(without.into_show().context_length, None);
+    }
+
+    #[test]
     fn a_show_line_names_the_tools_capability() {
         let json = r#"{"capabilities":["completion","tools"]}"#;
         let wire: WireShow = serde_json::from_str(json).expect("a show answer");
@@ -735,6 +885,31 @@ mod tests {
                 .iter()
                 .any(|capability| capability == "tools")
         );
+    }
+
+    #[test]
+    fn a_request_offers_tools_only_when_there_are_any() {
+        let messages = [Message::user("hi")];
+        let body: serde_json::Value =
+            serde_json::from_str(&request_body("m", &messages, &[], true, None)).expect("json");
+        assert!(body.get("tools").is_none(), "no empty tool list");
+        assert_eq!(body["stream"], true);
+        assert!(body.get("options").is_none(), "no window asked for, none sent");
+
+        // A caller that budgeted against a window asks the server for that window.
+        let sized: serde_json::Value =
+            serde_json::from_str(&request_body("m", &messages, &[], true, Some(32_768))).expect("json");
+        assert_eq!(sized["options"]["num_ctx"], 32_768);
+
+        let tools = [ToolDef {
+            name: "read".to_owned(),
+            description: "read a file".to_owned(),
+            parameters: serde_json::json!({"type": "object", "properties": {}}),
+        }];
+        let body: serde_json::Value =
+            serde_json::from_str(&request_body("m", &messages, &tools, true, None)).expect("json");
+        assert_eq!(body["tools"][0]["type"], "function");
+        assert_eq!(body["tools"][0]["function"]["name"], "read");
     }
 
     #[test]
@@ -787,10 +962,21 @@ mod tests {
     fn the_counts_arrive_only_on_the_frame_that_has_them() {
         assert_eq!(parse_counts(r#"{"message":{"content":"x"}}"#), None);
         assert_eq!(
+            parse_counts(r#"{"done":true,"prompt_eval_count":7,"eval_count":3,"eval_duration":1500000000}"#),
+            Some(ChatStats {
+                prompt_tokens: 7,
+                reply_tokens: 3,
+                eval_nanos: 1_500_000_000,
+            })
+        );
+        // An older or quieter server that reports the tokens but not the time still parses;
+        // zero is the difference between "no rate" and "a rate of zero".
+        assert_eq!(
             parse_counts(r#"{"done":true,"prompt_eval_count":7,"eval_count":3}"#),
             Some(ChatStats {
                 prompt_tokens: 7,
                 reply_tokens: 3,
+                eval_nanos: 0,
             })
         );
     }
@@ -807,6 +993,8 @@ mod tests {
             .chat_stream(
                 "qwen2.5:7b",
                 &[Message::user("hi")],
+                &[],
+                None,
                 &Abort::new(),
                 &mut |delta| {
                     if let ChatDelta::Content(piece) = delta {
@@ -822,6 +1010,7 @@ mod tests {
             ChatStats {
                 prompt_tokens: 7,
                 reply_tokens: 3,
+                eval_nanos: 0,
             }
         );
     }

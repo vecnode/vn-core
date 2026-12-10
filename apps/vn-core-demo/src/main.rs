@@ -46,6 +46,7 @@ mod world;
 pub use vn_ui::{brand, fonts, icons, theme, widgets};
 
 use action::Screen;
+use domain::settings::Theme;
 use host::paths::Paths;
 use host::store;
 use vn_core::notice::Notice;
@@ -142,6 +143,13 @@ fn main() -> eframe::Result<()> {
     // 5. The preferences, and the brand installed before the first frame.
     let prefs = Prefs::load(paths.data_file("window.json"));
     let dark = theme.unwrap_or(prefs.value().dark);
+    // `--theme` is the starting palette, not a preference: it wins over the saved theme for
+    // this launch, and the window writes nothing back, so a screenshot of the light palette
+    // is the light palette even on a profile that chose dark.
+    let mut config = loaded.config.clone();
+    if let Some(dark) = theme {
+        config.ui.theme = if dark { Theme::Dark } else { Theme::Light };
+    }
     let geometry = GeometryPrefs::load(
         paths.data_file("window-geometry.json"),
         WindowGeometry::from_brand(&meta.brand.geometry),
@@ -163,7 +171,7 @@ fn main() -> eframe::Result<()> {
                     log,
                     guard,
                     context.egui_ctx.clone(),
-                    loaded.config.clone(),
+                    config.clone(),
                     loaded.note.clone(),
                     page,
                     dark,

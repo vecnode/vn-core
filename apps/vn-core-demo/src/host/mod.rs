@@ -11,6 +11,7 @@
 //! pasted link may reach, which folder the converted PDFs go in.
 
 pub mod bib;
+pub mod bibscan;
 pub mod browser;
 pub mod connectivity;
 pub mod dependencies;
@@ -26,5 +27,7 @@ pub mod paths;
 pub mod peripherals;
 pub mod reader;
 pub mod runner;
+pub mod sessions;
 pub mod store;
 pub mod sys;
+pub mod tools;

@@ -11,6 +11,8 @@
 pub use vn_core::job::{JobId, JobOutcome, JobRow};
 pub use vn_core::notice::{Notice, Tone};
 
+use serde::{Deserialize, Serialize};
+
 /// A value that may not have been fetched yet.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Load<T> {
@@ -95,6 +97,8 @@ pub struct ModelInfo {
     pub name: String,
     /// Whether it reports the tools capability.
     pub tools: bool,
+    /// The context window it declares, when it declares one.
+    pub context: Option<u64>,
 }
 
 /// The Ollama endpoint.
@@ -126,7 +130,8 @@ impl AiStatus {
 }
 
 /// Who wrote a chat turn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ChatRole {
     /// The person.
     User,
@@ -136,21 +141,186 @@ pub enum ChatRole {
     System,
 }
 
+/// What became of a tool the model asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolOutcome {
+    /// It ran, and this is what it returned.
+    Done(String),
+    /// It could not run, and this is why.
+    Failed(String),
+    /// The person said no.
+    Denied,
+    /// The person stopped it while it was running.
+    Cancelled,
+}
+
+/// A tool the model asked to call, and what the person did about it.
+///
+/// The arguments stay JSON text: they are what the model wrote, the page shows them as the
+/// model wrote them, and only the executor parses them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolCallView {
+    /// The function's name.
+    pub name: String,
+    /// Its arguments, as JSON text.
+    pub arguments: String,
+    /// `None` while the call waits for the person; the outcome after they decide.
+    #[serde(default)]
+    pub outcome: Option<ToolOutcome>,
+    /// Whether the executor is working on it right now.
+    #[serde(default)]
+    pub running: bool,
+}
+
+impl ToolCallView {
+    /// A call that has not been answered.
+    #[must_use]
+    pub fn pending(name: String, arguments: String) -> Self {
+        Self {
+            name,
+            arguments,
+            outcome: None,
+            running: false,
+        }
+    }
+
+    /// Whether the call is still waiting for a person.
+    #[must_use]
+    pub fn is_pending(&self) -> bool {
+        self.outcome.is_none() && !self.running
+    }
+
+    /// Whether the call has no final outcome yet, whether it waits or runs.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.outcome.is_none()
+    }
+}
+
 /// One chat turn.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatTurn {
     /// Who wrote it.
     pub role: ChatRole,
     /// The model that answered, when the turn has one.
+    #[serde(default)]
     pub model: Option<String>,
     /// The model's reasoning, when it reported one.
+    #[serde(default)]
     pub thinking: Option<String>,
     /// The text.
+    #[serde(default)]
     pub text: String,
-    /// Tool activity that belongs to this turn.
-    pub tools: Vec<String>,
+    /// Tool calls that belong to this turn.
+    #[serde(default)]
+    pub tools: Vec<ToolCallView>,
     /// When it arrived.
+    #[serde(default)]
     pub at: String,
+}
+
+/// One citation, as the bibliography page draws it.
+///
+/// Every field is display-ready: an absent title, year or venue is the empty string, so the
+/// page draws the table without deciding again what "missing" means.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BibEntryView {
+    /// The citation key, e.g. `arandas2026notas`.
+    pub key: String,
+    /// The entry type, lowercased: `article`, `book`, …
+    pub kind: String,
+    /// The title, empty when the entry has none.
+    pub title: String,
+    /// The authors, joined with `; `.
+    pub authors: String,
+    /// The year, empty when the entry has none.
+    pub year: String,
+    /// The venue, empty when the entry has none.
+    pub venue: String,
+}
+
+/// Which bibliography manager a library belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BibManager {
+    /// Zotero.
+    Zotero,
+    /// Mendeley.
+    Mendeley,
+    /// EndNote.
+    EndNote,
+    /// JabRef and other `.bib` editors.
+    JabRef,
+    /// A `.bib` or `.ris` file that is not inside a manager's folder.
+    Loose,
+}
+
+impl BibManager {
+    /// The name the page shows.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Zotero => "Zotero",
+            Self::Mendeley => "Mendeley",
+            Self::EndNote => "EndNote",
+            Self::JabRef => "JabRef",
+            Self::Loose => "Ficheiro",
+        }
+    }
+}
+
+/// What kind of file a library is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BibLibraryKind {
+    /// A manager's own database, which this window does not read.
+    Database,
+    /// A `.bib` file, which it does.
+    Bib,
+    /// A `.ris` export, counted but not parsed into entries.
+    Ris,
+    /// An EndNote `.enl` library.
+    EndNote,
+}
+
+impl BibLibraryKind {
+    /// The word the page shows.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Database => "base de dados",
+            Self::Bib => ".bib",
+            Self::Ris => ".ris",
+            Self::EndNote => ".enl",
+        }
+    }
+}
+
+/// One bibliography library found on the machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BibLibrary {
+    /// The manager that owns it, or [`BibManager::Loose`] for a file.
+    pub manager: BibManager,
+    /// The path, as the scan saw it.
+    pub path: String,
+    /// What kind of file it is.
+    pub kind: BibLibraryKind,
+    /// The entries the window could count, when it can read the file.
+    pub entries: Option<usize>,
+    /// One sentence about what the window will and will not do with it.
+    pub note: String,
+}
+
+/// What one streamed turn cost, as the model server counted it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ChatUsage {
+    /// The tokens the prompt and the conversation took.
+    pub tokens: u64,
+    /// The tokens the model wrote.
+    pub generated: u64,
+    /// How long it spent writing them, in nanoseconds; zero when the server did not say.
+    pub eval_nanos: u64,
+    /// The tokens the last prompt held, which is what the context meter shows.
+    pub prompt: u64,
 }
 
 /// The bibliography's last report.
@@ -164,8 +334,14 @@ pub struct BibReport {
     pub citekeys: usize,
     /// Where the `.bib` is.
     pub path: Option<String>,
-    /// What changed in the last sync.
+    /// What the last reading found.
     pub note: String,
+    /// The entries, one display row each.
+    pub citations: Vec<BibEntryView>,
+    /// Whether `zotero.sqlite` exists on this machine.
+    pub has_library: bool,
+    /// The raw `.bib` text, capped, for the page's «ver texto» toggle.
+    pub source: String,
 }
 
 /// The bibliography's state.
@@ -174,7 +350,7 @@ pub enum BibState {
     /// Not asked.
     #[default]
     Unknown,
-    /// No Zotero database was found.
+    /// Neither a readable `.bib` nor a Zotero database was found.
     NoLibrary(String),
     /// A report.
     Ready(BibReport),
