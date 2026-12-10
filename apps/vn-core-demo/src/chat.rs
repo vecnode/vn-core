@@ -12,7 +12,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
-use crate::domain::state::{ChatRole, ChatTurn, ToolCallView, ToolOutcome};
+use crate::domain::state::{ChatRole, ChatTurn, ChatUsage, ToolCallView, ToolOutcome};
 
 /// One step of a conversation, as the runner reports it.
 ///
@@ -28,8 +28,8 @@ pub enum Delta {
     Content(String),
     /// A tool the model asked for, as its name and its JSON arguments.
     Tool(String, String),
-    /// What the finished turn cost, in tokens.
-    Tokens(u32),
+    /// What the finished turn cost, as tokens, generated tokens and their time.
+    Stats(ChatUsage),
     /// The answer is complete.
     Finished(ChatTurn),
     /// The turn being written stopped without a completed turn: what arrived is kept as a
@@ -67,6 +67,8 @@ pub struct Chat {
     turns: Vec<ChatTurn>,
     stream: Option<Stream>,
     tokens: u64,
+    generated: u64,
+    eval_nanos: u64,
 }
 
 impl Chat {
@@ -108,8 +110,10 @@ impl Chat {
                     stream.tools.push(ToolCallView::pending(name, arguments));
                 }
             }
-            Delta::Tokens(tokens) => {
-                self.tokens = self.tokens.saturating_add(u64::from(tokens));
+            Delta::Stats(usage) => {
+                self.tokens = self.tokens.saturating_add(usage.tokens);
+                self.generated = self.generated.saturating_add(usage.generated);
+                self.eval_nanos = self.eval_nanos.saturating_add(usage.eval_nanos);
             }
             Delta::Finished(turn) => {
                 self.turns.push(turn);
@@ -122,6 +126,8 @@ impl Chat {
                 self.turns.clear();
                 self.stream = None;
                 self.tokens = 0;
+                self.generated = 0;
+                self.eval_nanos = 0;
             }
         }
     }
@@ -142,6 +148,25 @@ impl Chat {
     #[must_use]
     pub fn tokens(&self) -> u64 {
         self.tokens
+    }
+
+    /// The tokens the model wrote, which is what a generation rate divides by.
+    #[must_use]
+    pub fn generated(&self) -> u64 {
+        self.generated
+    }
+
+    /// The conversation's generation rate, in tokens per second.
+    ///
+    /// It is cumulative over every answer, so a tool loop's second turn counts too, and it is
+    /// `None` rather than zero when the server did not report how long generation took: a
+    /// measured zero and an unmeasured value are different claims.
+    #[must_use]
+    pub fn tokens_per_second(&self) -> Option<f64> {
+        if self.generated == 0 || self.eval_nanos == 0 {
+            return None;
+        }
+        Some(self.generated as f64 / (self.eval_nanos as f64 / 1_000_000_000.0))
     }
 
     /// How many questions were asked.
@@ -256,9 +281,16 @@ mod tests {
     #[test]
     fn the_counts_add_up_and_clearing_forgets_everything() {
         let mut chat = Chat::new();
-        chat.apply(Delta::Tokens(120));
-        chat.apply(Delta::Tokens(80));
+        chat.apply(Delta::Stats(ChatUsage {
+            tokens: 120,
+            ..ChatUsage::default()
+        }));
+        chat.apply(Delta::Stats(ChatUsage {
+            tokens: 80,
+            ..ChatUsage::default()
+        }));
         assert_eq!(chat.tokens(), 200);
+        assert!(chat.tokens_per_second().is_none(), "no time, no rate");
         chat.push(a_question("Olá"));
         chat.apply(Delta::Started("m".to_owned()));
         chat.apply(Delta::Content("Olá.".to_owned()));
@@ -276,6 +308,28 @@ mod tests {
         assert!(chat.stream().expect("a stream").is_empty());
         chat.apply(Delta::Content("x".to_owned()));
         assert!(!chat.stream().expect("a stream").is_empty());
+    }
+
+    #[test]
+    fn a_rate_is_cumulative_and_absent_when_the_server_gave_no_time() {
+        let mut chat = Chat::new();
+        chat.apply(Delta::Stats(ChatUsage {
+            tokens: 120,
+            generated: 60,
+            eval_nanos: 1_000_000_000,
+        }));
+        chat.apply(Delta::Stats(ChatUsage {
+            tokens: 80,
+            generated: 40,
+            eval_nanos: 1_000_000_000,
+        }));
+        let rate = chat.tokens_per_second().expect("a measured rate");
+        assert!((rate - 50.0).abs() < 0.001, "{rate}");
+        assert_eq!(chat.tokens(), 200);
+
+        chat.apply(Delta::Cleared);
+        assert_eq!(chat.tokens(), 0);
+        assert!(chat.tokens_per_second().is_none());
     }
 
     #[test]

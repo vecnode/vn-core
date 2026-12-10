@@ -379,8 +379,8 @@ impl App {
             } => {
                 self.world.ai.chat.resolve_tool(&name, &arguments, outcome);
             }
-            Event::ChatStats(tokens) => {
-                self.world.ai.chat.apply(crate::chat::Delta::Tokens(tokens));
+            Event::ChatStats(usage) => {
+                self.world.ai.chat.apply(crate::chat::Delta::Stats(usage));
             }
             Event::ChatAppend(turn) => {
                 self.world.ai.chat.apply(crate::chat::Delta::Finished(turn));

@@ -12,8 +12,9 @@ use std::thread;
 use crate::domain::docproc::{ConvertReport, FolderPrompt, SourcePreview};
 use crate::domain::settings::{AppConfig, DocConfig};
 use crate::domain::state::{
-    AiStatus, BibLibrary, BibState, ChatRole, ChatTurn, DownloadsState, GitReport, JobId, JobOutcome, JobRow,
-    LibraryState, Load, MediaReport, ReaderDocument, RenderedPage, SysFacts, Tone, ToolCallView, ToolOutcome,
+    AiStatus, BibLibrary, BibState, ChatRole, ChatTurn, ChatUsage, DownloadsState, GitReport, JobId,
+    JobOutcome, JobRow, LibraryState, Load, MediaReport, ReaderDocument, RenderedPage, SysFacts, Tone,
+    ToolCallView, ToolOutcome,
 };
 use vn_core::output::LogEntry;
 use vn_doc::ConvertOptions;
@@ -107,7 +108,7 @@ pub enum Event {
         outcome: ToolOutcome,
     },
     /// What the finished turn cost, in tokens.
-    ChatStats(u32),
+    ChatStats(ChatUsage),
     /// The conversation was cleared.
     ChatClear,
     /// A turn is in flight.
@@ -806,7 +807,11 @@ impl State {
                 },
             );
             let stats = result.as_ref().copied().unwrap_or_default();
-            let tokens = stats.prompt_tokens.saturating_add(stats.reply_tokens);
+            let usage = ChatUsage {
+                tokens: u64::from(stats.prompt_tokens) + u64::from(stats.reply_tokens),
+                generated: u64::from(stats.reply_tokens),
+                eval_nanos: stats.eval_nanos,
+            };
             // Some models write the whole answer into the reasoning channel and leave
             // `content` empty; an answer that turned out to be empty is shown as the text,
             // because a turn nobody can read is not a turn.
@@ -834,7 +839,7 @@ impl State {
                 }
                 let _ = events.send(Event::ChatAppend(turn));
             }
-            let _ = events.send(Event::ChatStats(tokens));
+            let _ = events.send(Event::ChatStats(usage));
             let _ = events.send(Event::ChatBusy(false));
             if let Err(error) = result {
                 if ollama::is_stopped(&error) {

@@ -908,18 +908,36 @@ fn note(ui: &mut Ui, world: &World) {
         AiStatus::Ready { host, .. } => host.as_str(),
         _ => world.settings.ollama.host.as_str(),
     };
-    // The counts sit where the question was typed: how much conversation there is, and
-    // what it has cost. Both are Ollama's own numbers, not an estimate.
+    // The counts sit where the question was typed: how much conversation there is, what the
+    // model wrote, and how fast it wrote it. All of them are Ollama's own numbers.
     let questions = world.ai.chat.questions();
+    let generated = world.ai.chat.generated();
+    let total = world.ai.chat.tokens();
+    let rate = world.ai.chat.tokens_per_second();
     let right = if questions == 0 {
         host.to_owned()
     } else {
         let noun = if questions == 1 { "turno" } else { "turnos" };
-        format!(
-            "{questions} {noun} · {} tokens",
-            thousands(world.ai.chat.tokens())
-        )
+        let mut text = format!("{questions} {noun} · {} tokens", thousands(generated));
+        if let Some(rate) = rate {
+            // A whole number for the usual desktop rate, one decimal for a slow one that
+            // would otherwise round to a misleading "0 tok/s".
+            let rate = if rate >= 10.0 {
+                format!("{rate:.0}")
+            } else {
+                format!("{rate:.1}")
+            };
+            text.push_str(&format!(" · {rate} tok/s"));
+        }
+        text
     };
+    let detail = (questions > 0).then(|| {
+        format!(
+            "{} tokens gerados · {} no total (prompt + resposta)",
+            thousands(generated),
+            thousands(total)
+        )
+    });
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Enter envia · Shift+Enter muda de linha")
@@ -932,12 +950,15 @@ fn note(ui: &mut Ui, world: &World) {
             ui.ctx().copy_text(export(&world.ai.chat));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(
+            let response = ui.label(
                 RichText::new(right)
                     .size(theme::MICRO)
                     .monospace()
                     .color(palette.text_4),
             );
+            if let Some(detail) = detail {
+                response.on_hover_text(detail);
+            }
         });
     });
 }

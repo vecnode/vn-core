@@ -30,6 +30,9 @@ The suite follows a single workspace version: every crate is released together.
 - **`vn_net::ollama::ToolDef`** — the `tools` array `/api/chat` accepts, as a value the caller
   supplies: `chat_stream` takes the offered tools and reports each `tool_calls` entry as it
   arrives, so a model can propose one without the window pretending it has already run.
+- **`ChatStats::eval_nanos`** — the server's own generation time, beside the token counts. It is
+  what a tokens-per-second figure divides by; a server that does not report it yields zero and
+  the page shows no rate rather than a made-up one.
 
 ### Changed
 
@@ -75,7 +78,12 @@ The suite follows a single workspace version: every crate is released together.
 - **`Screen` gained `shows_header` and `fills_width`.** A page that is its own surface — the
   conversation, a canvas, a full-window editor — says no to the heading and to the reading
   measure, and the shell gives it the content width without wrapping it in a second scroll area.
-  Both default to the prose page, so no existing screen changed.- **A proposed tool is a card with a decision.** `/api/chat` now carries the six read-only tools
+  Both default to the prose page, so no existing screen changed.- **The line under the composer says what the conversation has cost.** It reads
+  `2 turnos · 325 tokens · 122 tok/s`: the questions asked, the tokens the model wrote, and the
+  rate it wrote them at, summed over the whole conversation including a tool continuation. The
+  hover text gives the total prompt-plus-reply count, and the rate is omitted when the server
+  did not report its generation time.
+- **A proposed tool is a card with a decision.** `/api/chat` now carries the six read-only tools
   this window offers (`system_info`, `disk_usage`, `list_directory`, `read_text_file`,
   `bibliography_search`, `port_lookup`), and a `tool_calls` entry arrives as a pending card with
   the arguments it asked for and `Executar` / `Recusar`. Nothing runs before the click; a run

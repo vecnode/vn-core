@@ -73,7 +73,7 @@ interface is clear and at least two applications need it; not yet built), **down
 | HTTP with the OS trust store | `vnl-native/http.rs`, `vnp-host/ollama.rs` | `http`: bounded `GET`/`POST`, platform verifier | `vn-net` |
 | API response cache | `vnl-native/cache.rs` | `cache`: TTL JSON cache | `vn-net` |
 | GitHub releases | `vnl-native/feed.rs`, `vnp-host/github.rs` | `github`: releases, assets, the one asset for a target | `vn-net` |
-| Local model server | `vnp-host/ollama.rs` | `ollama`: tags, version, chat, generate, and the `tools` a chat offers, with each proposed call reported as it arrives | `vn-net` |
+| Local model server | `vnp-host/ollama.rs` | `ollama`: tags, version, chat, generate, the `tools` a chat offers with each proposed call reported as it arrives, and the token counts with their generation time | `vn-net` |
 | Is it reachable? | `vnp-host/connectivity.rs` | `connectivity`: DNS and TCP reported separately | `vn-net` |
 | Machine facts | `vnp-host/sys.rs`, `vnr-native/collect/host.rs` | `sys`: one snapshot, formatted | `vn-sys` |
 | Theme and widgets | four copies of `theme.rs` / `widgets.rs` | `theme`, `widgets` | `vn-ui` |

@@ -286,6 +286,17 @@ pub struct BibLibrary {
     pub note: String,
 }
 
+/// What one streamed turn cost, as the model server counted it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ChatUsage {
+    /// The tokens the prompt and the conversation took.
+    pub tokens: u64,
+    /// The tokens the model wrote.
+    pub generated: u64,
+    /// How long it spent writing them, in nanoseconds; zero when the server did not say.
+    pub eval_nanos: u64,
+}
+
 /// The bibliography's last report.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BibReport {

@@ -463,6 +463,11 @@ pub struct ChatStats {
     pub prompt_tokens: u32,
     /// The tokens the model wrote.
     pub reply_tokens: u32,
+    /// How long the model spent writing them, in nanoseconds; zero when the server did not say.
+    ///
+    /// It is the server's `eval_duration`, which covers generation and not the prompt or the
+    /// model load — the only one of the three that a tokens-per-second figure may divide by.
+    pub eval_nanos: u64,
 }
 
 /// A tool a caller offers the model.
@@ -528,6 +533,7 @@ pub fn parse_counts(line: &str) -> Option<ChatStats> {
     Some(ChatStats {
         prompt_tokens: u32::try_from(wire.prompt_eval_count?).ok()?,
         reply_tokens: u32::try_from(wire.eval_count?).ok()?,
+        eval_nanos: wire.eval_duration.unwrap_or(0),
     })
 }
 
@@ -542,6 +548,7 @@ fn consume(line: &str, stats: &mut ChatStats, on_delta: &mut dyn FnMut(ChatDelta
         *stats = ChatStats {
             prompt_tokens: u32::try_from(prompt).unwrap_or(u32::MAX),
             reply_tokens: u32::try_from(reply).unwrap_or(u32::MAX),
+            eval_nanos: wire.eval_duration.unwrap_or(0),
         };
     }
     for delta in deltas(wire.message) {
@@ -670,6 +677,8 @@ struct WireStream {
     prompt_eval_count: Option<u64>,
     #[serde(default)]
     eval_count: Option<u64>,
+    #[serde(default)]
+    eval_duration: Option<u64>,
     #[serde(default)]
     error: Option<String>,
 }
@@ -847,10 +856,21 @@ mod tests {
     fn the_counts_arrive_only_on_the_frame_that_has_them() {
         assert_eq!(parse_counts(r#"{"message":{"content":"x"}}"#), None);
         assert_eq!(
+            parse_counts(r#"{"done":true,"prompt_eval_count":7,"eval_count":3,"eval_duration":1500000000}"#),
+            Some(ChatStats {
+                prompt_tokens: 7,
+                reply_tokens: 3,
+                eval_nanos: 1_500_000_000,
+            })
+        );
+        // An older or quieter server that reports the tokens but not the time still parses;
+        // zero is the difference between "no rate" and "a rate of zero".
+        assert_eq!(
             parse_counts(r#"{"done":true,"prompt_eval_count":7,"eval_count":3}"#),
             Some(ChatStats {
                 prompt_tokens: 7,
                 reply_tokens: 3,
+                eval_nanos: 0,
             })
         );
     }
@@ -883,6 +903,7 @@ mod tests {
             ChatStats {
                 prompt_tokens: 7,
                 reply_tokens: 3,
+                eval_nanos: 0,
             }
         );
     }
