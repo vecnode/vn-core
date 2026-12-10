@@ -4577,6 +4577,7 @@ name = "vn-ui"
 version = "0.4.3"
 dependencies = [
  "egui",
+ "pulldown-cmark",
  "vn-core",
  "vn-doc",
  "vn-graph",

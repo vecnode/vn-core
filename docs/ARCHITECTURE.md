@@ -256,6 +256,7 @@ that gives its kinds meaning, and the canvas draws what the model holds.
 | `chart` | `LineChart` over borrowed `Series` of `Point`s, `BarChart` with optional labels, and `Sparkline`; `ChartStyle` from the theme. Bounded points/bars, non-finite values skipped, no state and no I/O. |
 | `nodes` | The graph canvas: `Transform` (pan/zoom, clamped), `Metrics`/`CanvasStyle` from the theme, `node_rect`/`pin_pos`/`hit_test` as pure geometry, a bounded paint pass with a galley cache, the gestures (`show`), the `Command`/`History` undo log, and the palette, inspector and outline panels. It owns no graph — it borrows one — and does no I/O. |
 | `labels` | The chrome's words as a `Copy` value (`Labels::ENGLISH`), so a window in another language supplies its own. |
+| `markdown` | An answer or a note as blocks: `parse` reads the Markdown an answer uses into `Block`/`Span`/`Style` without knowing what a font is, and `document` draws each block at the page's measure in the palette in force. An unclosed fence runs to the end of the input, which is what a streaming answer needs. |
 | `icons` | 39 painter-drawn line icons on a 16-unit grid. No SVG, no glyph font. |
 | `fonts` | Inter (regular and semibold) and JetBrains Mono, embedded; egui's own families remain as fallback. |
 | `modal` | One modal surface: dimmed backdrop, title row, size limits. `show_with` takes the application's labels; `show` is the deprecated Portuguese default. |

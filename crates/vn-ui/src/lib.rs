@@ -24,6 +24,7 @@ pub mod document;
 pub mod fonts;
 pub mod icons;
 pub mod labels;
+pub mod markdown;
 pub mod modal;
 pub mod nodes;
 pub mod screen;

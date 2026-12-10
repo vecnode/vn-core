@@ -46,6 +46,11 @@ The suite follows a single workspace version: every crate is released together.
   before the allocation, which is the discipline `load` already keeps. Off by default: a
   consumer that only reads text does not link a rasteriser.
   `Raster::has_ink` exists so a caller can tell a blank page from a renderer that broke.
+- **`vn_ui::markdown`** — the text a model writes, as blocks, and the blocks as widgets. The
+  parser (`Block`, `Span`, `Style`, `parse`, `plain_text`) is pure and knows nothing about
+  egui; `document` draws each block into the widget that fits it, at the page's measure and
+  in the palette in force. An unclosed fence is read as a code block running to the end of
+  the input, which is what a streaming answer needs. The kit gains `pulldown-cmark` for it.
 
 ### Changed
 
