@@ -81,10 +81,11 @@ impl Client {
         })
     }
 
-    /// The installed models, with the tools capability where it is cheap to ask.
+    /// The installed models, with the tools capability and the context window.
     ///
-    /// `/api/tags` does not say whether a model can call tools; `/api/show` does, and it is
-    /// asked once per model here rather than once per chat turn.
+    /// `/api/tags` says neither; `/api/show` says both, and it is asked once per model here
+    /// rather than once per chat turn. A model that does not answer costs its row a `None`,
+    /// not the whole list.
     ///
     /// # Errors
     ///
@@ -93,9 +94,15 @@ impl Client {
         let models = self.inner.models().map_err(|error| anyhow::anyhow!("{error}"))?;
         let mut models: Vec<ModelInfo> = models
             .into_iter()
-            .map(|model| ModelInfo {
-                tools: self.inner.supports_tools(&model.name).unwrap_or(false),
-                name: model.name,
+            .map(|model| {
+                let shown = self.inner.show(&model.name).ok();
+                ModelInfo {
+                    tools: shown
+                        .as_ref()
+                        .is_some_and(|show| show.capabilities.iter().any(|cap| cap == "tools")),
+                    context: shown.and_then(|show| show.context_length),
+                    name: model.name,
+                }
             })
             .collect();
         models.sort_by(|left, right| left.name.cmp(&right.name));
@@ -143,12 +150,13 @@ impl Client {
         history: &[(String, String)],
         message: &str,
         tools: &[vn_net::ollama::ToolDef],
+        num_ctx: Option<u64>,
         stop: &Stop,
         on_delta: &mut dyn FnMut(ChatDelta),
     ) -> anyhow::Result<ChatStats> {
         let messages = messages(system, history, message);
         self.inner
-            .chat_stream(model, &messages, tools, stop, on_delta)
+            .chat_stream(model, &messages, tools, num_ctx, stop, on_delta)
             .map_err(|error| anyhow::anyhow!("{error}"))
     }
 }

@@ -50,6 +50,8 @@ pub struct Window {
     pub bib_filter: String,
     /// The chat composer.
     pub chat_input: String,
+    /// The conversation a delete button is asking about, before it deletes it.
+    pub session_delete: Option<String>,
     /// Whether the assistant's right dock is showing rather than its rail.
     pub ai_dock_open: bool,
     /// Which tab of the dock is showing.
@@ -183,6 +185,7 @@ impl Window {
             library_filter: String::new(),
             bib_filter: String::new(),
             chat_input: String::new(),
+            session_delete: None,
             ai_dock_open: false,
             ai_tab: AiTab::default(),
             ai_snippets: Vec::new(),

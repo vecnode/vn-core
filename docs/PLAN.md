@@ -2,8 +2,9 @@
 
 **Status:** 0.4.4 is released; `dev` carries 0.4.5, which finishes the canvas' reading and
 re-reads the product screens: Processar previews the file it is converting and reads as four
-steps, the assistant owns the page while its Ollama panel slides over it and its tools run only
-when a person approves the call, the bibliography finds the managers on disk, and the network
+steps, the assistant owns the page while its Ollama panel docks beside it, keeps its
+conversations in `data/sessions`, trims the prompt to the model's window and runs an approved
+tool off the worker with a timeout, the bibliography finds the managers on disk, and the network
 page names the service behind each open port. The 0.2 plan and the 0.3.x line are executed,
 except C3's update spike; the node graph delivered N1–N5 in 0.3.3–0.3.6, and the port (M12) is
 delivered in 0.4.4. N6 stays deferred; the work is on the reference product, recorded in

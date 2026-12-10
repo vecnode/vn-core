@@ -11,6 +11,8 @@
 pub use vn_core::job::{JobId, JobOutcome, JobRow};
 pub use vn_core::notice::{Notice, Tone};
 
+use serde::{Deserialize, Serialize};
+
 /// A value that may not have been fetched yet.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Load<T> {
@@ -95,6 +97,8 @@ pub struct ModelInfo {
     pub name: String,
     /// Whether it reports the tools capability.
     pub tools: bool,
+    /// The context window it declares, when it declares one.
+    pub context: Option<u64>,
 }
 
 /// The Ollama endpoint.
@@ -126,7 +130,8 @@ impl AiStatus {
 }
 
 /// Who wrote a chat turn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ChatRole {
     /// The person.
     User,
@@ -137,7 +142,8 @@ pub enum ChatRole {
 }
 
 /// What became of a tool the model asked for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ToolOutcome {
     /// It ran, and this is what it returned.
     Done(String),
@@ -145,20 +151,26 @@ pub enum ToolOutcome {
     Failed(String),
     /// The person said no.
     Denied,
+    /// The person stopped it while it was running.
+    Cancelled,
 }
 
 /// A tool the model asked to call, and what the person did about it.
 ///
 /// The arguments stay JSON text: they are what the model wrote, the page shows them as the
 /// model wrote them, and only the executor parses them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolCallView {
     /// The function's name.
     pub name: String,
     /// Its arguments, as JSON text.
     pub arguments: String,
     /// `None` while the call waits for the person; the outcome after they decide.
+    #[serde(default)]
     pub outcome: Option<ToolOutcome>,
+    /// Whether the executor is working on it right now.
+    #[serde(default)]
+    pub running: bool,
 }
 
 impl ToolCallView {
@@ -169,30 +181,42 @@ impl ToolCallView {
             name,
             arguments,
             outcome: None,
+            running: false,
         }
     }
 
     /// Whether the call is still waiting for a person.
     #[must_use]
     pub fn is_pending(&self) -> bool {
+        self.outcome.is_none() && !self.running
+    }
+
+    /// Whether the call has no final outcome yet, whether it waits or runs.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
         self.outcome.is_none()
     }
 }
 
 /// One chat turn.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatTurn {
     /// Who wrote it.
     pub role: ChatRole,
     /// The model that answered, when the turn has one.
+    #[serde(default)]
     pub model: Option<String>,
     /// The model's reasoning, when it reported one.
+    #[serde(default)]
     pub thinking: Option<String>,
     /// The text.
+    #[serde(default)]
     pub text: String,
     /// Tool calls that belong to this turn.
+    #[serde(default)]
     pub tools: Vec<ToolCallView>,
     /// When it arrived.
+    #[serde(default)]
     pub at: String,
 }
 
@@ -295,6 +319,8 @@ pub struct ChatUsage {
     pub generated: u64,
     /// How long it spent writing them, in nanoseconds; zero when the server did not say.
     pub eval_nanos: u64,
+    /// The tokens the last prompt held, which is what the context meter shows.
+    pub prompt: u64,
 }
 
 /// The bibliography's last report.

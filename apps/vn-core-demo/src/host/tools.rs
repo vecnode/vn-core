@@ -10,6 +10,7 @@
 //! gets a refusal it cannot see, and the person gets a call that does nothing.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::Value;
 
@@ -24,6 +25,9 @@ const MAX_ENTRIES: usize = 200;
 
 /// How many bytes a file tool reads.
 const MAX_FILE_BYTES: usize = 256 * 1024;
+
+/// How much of a bibliography the search reads.
+const MAX_BIB_BYTES: u64 = 4 * 1024 * 1024;
 
 /// How many lines a file tool writes back.
 const MAX_LINES: usize = 400;
@@ -131,12 +135,31 @@ pub fn is_known(name: &str) -> bool {
     )
 }
 
+/// Why a tool did not return a result.
+enum Failure {
+    /// The person asked it to stop.
+    Cancelled,
+    /// It could not do the work, and this is the sentence for the card.
+    Message(String),
+}
+
 /// Run one approved call.
 ///
 /// Every failure is an outcome the page shows, not a panic: a bad path, a file that is not
-/// text and an argument the schema did not promise all become a sentence in the card.
+/// text and an argument the schema did not promise all become a sentence in the card. The
+/// cancel flag is checked between bounded steps, so a folder listing stops before it has
+/// walked the whole share.
 #[must_use]
-pub fn run(name: &str, arguments: &str, paths: &Paths, config: &AppConfig) -> ToolOutcome {
+pub fn run(
+    name: &str,
+    arguments: &str,
+    paths: &Paths,
+    config: &AppConfig,
+    cancel: &AtomicBool,
+) -> ToolOutcome {
+    if cancel.load(Ordering::Relaxed) {
+        return ToolOutcome::Cancelled;
+    }
     let parsed: Value = match serde_json::from_str(arguments) {
         Ok(value) => value,
         Err(error) => return ToolOutcome::Failed(format!("os argumentos não são JSON: {error}")),
@@ -145,21 +168,15 @@ pub fn run(name: &str, arguments: &str, paths: &Paths, config: &AppConfig) -> To
         "system_info" => ToolOutcome::Done(system_info()),
         "disk_usage" => ToolOutcome::Done(disk_usage()),
         "list_directory" => match string_arg(&parsed, "path") {
-            Ok(path) => match list_directory(&expand(&path, paths)) {
-                Ok(text) => ToolOutcome::Done(text),
-                Err(reason) => ToolOutcome::Failed(reason),
-            },
+            Ok(path) => outcome(list_directory(&expand(&path, paths), cancel)),
             Err(reason) => ToolOutcome::Failed(reason),
         },
         "read_text_file" => match string_arg(&parsed, "path") {
-            Ok(path) => match read_text_file(&expand(&path, paths)) {
-                Ok(text) => ToolOutcome::Done(text),
-                Err(reason) => ToolOutcome::Failed(reason),
-            },
+            Ok(path) => outcome(read_text_file(&expand(&path, paths), cancel)),
             Err(reason) => ToolOutcome::Failed(reason),
         },
         "bibliography_search" => match string_arg(&parsed, "query") {
-            Ok(query) => bibliography_search(&query, paths, config),
+            Ok(query) => bibliography_search(&query, paths, config, cancel),
             Err(reason) => ToolOutcome::Failed(reason),
         },
         "port_lookup" => match parsed.get("port").and_then(Value::as_u64) {
@@ -178,6 +195,20 @@ pub fn run(name: &str, arguments: &str, paths: &Paths, config: &AppConfig) -> To
         },
         _ => ToolOutcome::Failed(format!("a ferramenta `{name}` não existe nesta janela.")),
     }
+}
+
+/// Turn a bounded helper's result into the card's outcome.
+fn outcome(result: Result<String, Failure>) -> ToolOutcome {
+    match result {
+        Ok(text) => ToolOutcome::Done(text),
+        Err(Failure::Cancelled) => ToolOutcome::Cancelled,
+        Err(Failure::Message(reason)) => ToolOutcome::Failed(reason),
+    }
+}
+
+/// Whether the person has asked the running tool to stop.
+fn stopped(cancel: &AtomicBool) -> bool {
+    cancel.load(Ordering::Relaxed)
 }
 
 /// One required string argument.
@@ -231,11 +262,17 @@ fn disk_usage() -> String {
 }
 
 /// A folder's entries, capped and sorted.
-fn list_directory(path: &Path) -> Result<String, String> {
+fn list_directory(path: &Path, cancel: &AtomicBool) -> Result<String, Failure> {
+    if stopped(cancel) {
+        return Err(Failure::Cancelled);
+    }
     let entries = std::fs::read_dir(path)
-        .map_err(|error| format!("não consegui listar {}: {error}", path.display()))?;
+        .map_err(|error| Failure::Message(format!("não consegui listar {}: {error}", path.display())))?;
     let mut rows = Vec::new();
     for entry in entries.flatten() {
+        if stopped(cancel) {
+            return Err(Failure::Cancelled);
+        }
         let name = entry.file_name().to_string_lossy().to_string();
         if name.starts_with('.') {
             continue;
@@ -269,18 +306,32 @@ fn list_directory(path: &Path) -> Result<String, String> {
 }
 
 /// A text file's first lines, capped in bytes and lines.
-fn read_text_file(path: &Path) -> Result<String, String> {
+fn read_text_file(path: &Path, cancel: &AtomicBool) -> Result<String, Failure> {
     use std::io::Read;
 
-    let file = std::fs::File::open(path)
-        .map_err(|error| format!("não consegui abrir {}: {error}", path.display()))?;
+    let mut file = std::fs::File::open(path)
+        .map_err(|error| Failure::Message(format!("não consegui abrir {}: {error}", path.display())))?;
     let mut bytes = Vec::new();
-    file.take(MAX_FILE_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| format!("não consegui ler {}: {error}", path.display()))?;
+    let mut chunk = [0_u8; 8 * 1024];
+    loop {
+        if stopped(cancel) {
+            return Err(Failure::Cancelled);
+        }
+        let read = file
+            .read(&mut chunk)
+            .map_err(|error| Failure::Message(format!("não consegui ler {}: {error}", path.display())))?;
+        if read == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&chunk[..read]);
+        if bytes.len() > MAX_FILE_BYTES {
+            break;
+        }
+    }
     let truncated = bytes.len() > MAX_FILE_BYTES;
     bytes.truncate(MAX_FILE_BYTES);
-    let mut text = String::from_utf8(bytes).map_err(|_| format!("{} não é texto UTF-8.", path.display()))?;
+    let mut text = String::from_utf8(bytes)
+        .map_err(|_| Failure::Message(format!("{} não é texto UTF-8.", path.display())))?;
     while text.ends_with('\u{fffd}') {
         text.pop();
     }
@@ -296,18 +347,23 @@ fn read_text_file(path: &Path) -> Result<String, String> {
 }
 
 /// Rows of the configured `.bib` whose key, title or authors contain `query`.
-fn bibliography_search(query: &str, paths: &Paths, config: &AppConfig) -> ToolOutcome {
+fn bibliography_search(query: &str, paths: &Paths, config: &AppConfig, cancel: &AtomicBool) -> ToolOutcome {
+    if stopped(cancel) {
+        return ToolOutcome::Cancelled;
+    }
     let path = crate::host::bib::bib_path(config, paths);
-    let text = match std::fs::read_to_string(&path) {
+    let text = match read_capped(&path) {
         Ok(text) => text,
-        Err(error) => {
-            return ToolOutcome::Failed(format!("não consegui ler {}: {error}", path.display()));
-        }
+        Err(Failure::Cancelled) => return ToolOutcome::Cancelled,
+        Err(Failure::Message(reason)) => return ToolOutcome::Failed(reason),
     };
     let needle = query.to_lowercase();
     let entries = vn_doc::bib::parse(&text);
     let mut hits = Vec::new();
-    for entry in &entries {
+    for (index, entry) in entries.iter().enumerate() {
+        if index % 64 == 0 && stopped(cancel) {
+            return ToolOutcome::Cancelled;
+        }
         let haystack = format!(
             "{} {} {}",
             entry.key,
@@ -343,6 +399,18 @@ fn bibliography_search(query: &str, paths: &Paths, config: &AppConfig) -> ToolOu
     }
 }
 
+/// Read a text file up to a bibliography's cap, checking the cancel flag as it goes.
+fn read_capped(path: &Path) -> Result<String, Failure> {
+    use std::io::Read;
+
+    let file = std::fs::File::open(path)
+        .map_err(|error| Failure::Message(format!("não consegui ler {}: {error}", path.display())))?;
+    let mut bytes = Vec::new();
+    file.take(MAX_BIB_BYTES)
+        .read_to_end(&mut bytes)
+        .map_err(|error| Failure::Message(format!("não consegui ler {}: {error}", path.display())))?;
+    String::from_utf8(bytes).map_err(|_| Failure::Message(format!("{} não é texto UTF-8.", path.display())))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -380,6 +448,7 @@ mod tests {
             "{}",
             &Paths::resolve(None, None),
             &AppConfig::default(),
+            &AtomicBool::new(false),
         );
         assert!(matches!(outcome, ToolOutcome::Failed(reason) if reason.contains("não existe")));
     }
@@ -391,11 +460,25 @@ mod tests {
             "{\"port\":445}",
             &Paths::resolve(None, None),
             &AppConfig::default(),
+            &AtomicBool::new(false),
         );
         match outcome {
             ToolOutcome::Done(text) => assert!(text.contains("microsoft-ds"), "{text}"),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_cancelled_tool_does_not_run() {
+        let cancel = AtomicBool::new(true);
+        let outcome = run(
+            "system_info",
+            "{}",
+            &Paths::resolve(None, None),
+            &AppConfig::default(),
+            &cancel,
+        );
+        assert_eq!(outcome, ToolOutcome::Cancelled);
     }
 
     #[test]
@@ -405,6 +488,7 @@ mod tests {
             "{}",
             &Paths::resolve(None, None),
             &AppConfig::default(),
+            &AtomicBool::new(false),
         );
         assert!(matches!(outcome, ToolOutcome::Failed(reason) if reason.contains("path")));
     }
@@ -426,6 +510,7 @@ mod tests {
             &arguments,
             &Paths::resolve(None, None),
             &AppConfig::default(),
+            &AtomicBool::new(false),
         );
         match outcome {
             ToolOutcome::Done(text) => {

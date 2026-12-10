@@ -27,6 +27,7 @@ pub mod paths;
 pub mod peripherals;
 pub mod reader;
 pub mod runner;
+pub mod sessions;
 pub mod store;
 pub mod sys;
 pub mod tools;

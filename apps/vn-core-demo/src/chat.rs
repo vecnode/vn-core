@@ -35,8 +35,6 @@ pub enum Delta {
     /// The turn being written stopped without a completed turn: what arrived is kept as a
     /// turn only when the runner says so, and the stream itself is over.
     Aborted,
-    /// The conversation was forgotten.
-    Cleared,
 }
 
 /// The turn being written.
@@ -69,6 +67,7 @@ pub struct Chat {
     tokens: u64,
     generated: u64,
     eval_nanos: u64,
+    last_prompt: u64,
 }
 
 impl Chat {
@@ -114,6 +113,9 @@ impl Chat {
                 self.tokens = self.tokens.saturating_add(usage.tokens);
                 self.generated = self.generated.saturating_add(usage.generated);
                 self.eval_nanos = self.eval_nanos.saturating_add(usage.eval_nanos);
+                if usage.prompt > 0 {
+                    self.last_prompt = usage.prompt;
+                }
             }
             Delta::Finished(turn) => {
                 self.turns.push(turn);
@@ -121,13 +123,6 @@ impl Chat {
             }
             Delta::Aborted => {
                 self.stream = None;
-            }
-            Delta::Cleared => {
-                self.turns.clear();
-                self.stream = None;
-                self.tokens = 0;
-                self.generated = 0;
-                self.eval_nanos = 0;
             }
         }
     }
@@ -148,6 +143,25 @@ impl Chat {
     #[must_use]
     pub fn tokens(&self) -> u64 {
         self.tokens
+    }
+
+    /// The tokens the last prompt held, which is what the context meter shows.
+    ///
+    /// It is the server's own `prompt_eval_count`, not the estimate: zero until an answer
+    /// has measured one.
+    #[must_use]
+    pub fn last_prompt(&self) -> u64 {
+        self.last_prompt
+    }
+
+    /// Replace the conversation with a stored one, as opening a session does.
+    pub fn restore(&mut self, turns: Vec<ChatTurn>, usage: ChatUsage) {
+        self.turns = turns;
+        self.stream = None;
+        self.tokens = usage.tokens;
+        self.generated = usage.generated;
+        self.eval_nanos = usage.eval_nanos;
+        self.last_prompt = usage.prompt;
     }
 
     /// The tokens the model wrote, which is what a generation rate divides by.
@@ -190,23 +204,47 @@ impl Chat {
         self.turns.is_empty() && self.stream.is_none()
     }
 
+    /// Mark the newest open call with this name and arguments as running.
+    ///
+    /// It is the state between the person's click and the executor's answer: the card keeps
+    /// its arguments and loses its buttons.
+    pub fn mark_tool_running(&mut self, name: &str, arguments: &str) -> bool {
+        let matching =
+            |call: &ToolCallView| call.name == name && call.arguments == arguments && call.is_open();
+        if let Some(stream) = self.stream.as_mut()
+            && let Some(call) = stream.tools.iter_mut().rev().find(|call| matching(call))
+        {
+            call.running = true;
+            return true;
+        }
+        for turn in self.turns.iter_mut().rev() {
+            if let Some(call) = turn.tools.iter_mut().rev().find(|call| matching(call)) {
+                call.running = true;
+                return true;
+            }
+        }
+        false
+    }
+
     /// Record what became of a tool the model asked for.
     ///
-    /// The newest pending call with the same name and arguments is the one resolved: a model
+    /// The newest open call with the same name and arguments is the one resolved: a model
     /// that asks twice for the same thing gets two cards, and the first answer belongs to the
-    /// first card. Returns whether a pending call was found.
+    /// first card. Returns whether an open call was found.
     pub fn resolve_tool(&mut self, name: &str, arguments: &str, outcome: ToolOutcome) -> bool {
         let matching =
-            |call: &ToolCallView| call.name == name && call.arguments == arguments && call.is_pending();
+            |call: &ToolCallView| call.name == name && call.arguments == arguments && call.is_open();
         if let Some(stream) = self.stream.as_mut()
             && let Some(call) = stream.tools.iter_mut().rev().find(|call| matching(call))
         {
             call.outcome = Some(outcome);
+            call.running = false;
             return true;
         }
         for turn in self.turns.iter_mut().rev() {
             if let Some(call) = turn.tools.iter_mut().rev().find(|call| matching(call)) {
                 call.outcome = Some(outcome);
+                call.running = false;
                 return true;
             }
         }
@@ -295,7 +333,7 @@ mod tests {
         chat.apply(Delta::Started("m".to_owned()));
         chat.apply(Delta::Content("Olá.".to_owned()));
 
-        chat.apply(Delta::Cleared);
+        chat.restore(Vec::new(), ChatUsage::default());
         assert!(chat.is_empty());
         assert_eq!(chat.tokens(), 0);
         assert_eq!(chat.questions(), 0);
@@ -317,19 +355,65 @@ mod tests {
             tokens: 120,
             generated: 60,
             eval_nanos: 1_000_000_000,
+            prompt: 90,
         }));
         chat.apply(Delta::Stats(ChatUsage {
             tokens: 80,
             generated: 40,
             eval_nanos: 1_000_000_000,
+            prompt: 110,
         }));
         let rate = chat.tokens_per_second().expect("a measured rate");
         assert!((rate - 50.0).abs() < 0.001, "{rate}");
         assert_eq!(chat.tokens(), 200);
+        assert_eq!(chat.last_prompt(), 110);
 
-        chat.apply(Delta::Cleared);
+        chat.restore(Vec::new(), ChatUsage::default());
         assert_eq!(chat.tokens(), 0);
         assert!(chat.tokens_per_second().is_none());
+    }
+
+    #[test]
+    fn a_running_tool_has_no_buttons_and_can_still_be_resolved() {
+        let mut chat = Chat::new();
+        chat.push(a_question("Que ficheiros?"));
+        chat.apply(Delta::Started("m".to_owned()));
+        chat.apply(Delta::Tool("listar".to_owned(), "{}".to_owned()));
+        chat.apply(Delta::Finished(ChatTurn {
+            role: ChatRole::Assistant,
+            model: Some("m".to_owned()),
+            thinking: None,
+            text: String::new(),
+            tools: vec![ToolCallView::pending("listar".to_owned(), "{}".to_owned())],
+            at: "2026-12-09T17:21:40Z".to_owned(),
+        }));
+
+        assert!(chat.mark_tool_running("listar", "{}"));
+        let call = &chat.turns()[1].tools[0];
+        assert!(call.running);
+        assert!(!call.is_pending(), "a running call is not waiting for approval");
+        assert!(chat.resolve_tool("listar", "{}", ToolOutcome::Cancelled));
+        assert_eq!(chat.turns()[1].tools[0].outcome, Some(ToolOutcome::Cancelled));
+        assert!(!chat.turns()[1].tools[0].running);
+    }
+
+    #[test]
+    fn a_restored_conversation_carries_its_turns_and_counts() {
+        let mut chat = Chat::new();
+        chat.restore(
+            vec![a_question("Olá")],
+            ChatUsage {
+                tokens: 42,
+                generated: 20,
+                eval_nanos: 1_000_000,
+                prompt: 30,
+            },
+        );
+        assert_eq!(chat.turns().len(), 1);
+        assert_eq!(chat.tokens(), 42);
+        assert_eq!(chat.last_prompt(), 30);
+        assert!(chat.tokens_per_second().is_some());
+        assert!(!chat.is_writing());
     }
 
     #[test]

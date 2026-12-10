@@ -8,8 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use crate::domain::docproc::{ConvertReport, FolderPrompt, SourcePreview};
+use crate::domain::session::{SessionFile, SessionSummary, StoredSession};
 use crate::domain::settings::{AppConfig, DocConfig};
 use crate::domain::state::{
     AiStatus, BibLibrary, BibState, ChatRole, ChatTurn, ChatUsage, DownloadsState, GitReport, JobId,
@@ -22,7 +24,7 @@ use vn_doc::ConvertOptions;
 use crate::action::Action;
 use crate::host::{
     bib, bibscan, browser, dependencies, docproc, downloads, git, github, library, media, net, ollama, paths,
-    peripherals, reader, store, sys, tools,
+    peripherals, reader, sessions, store, sys, tools,
 };
 
 /// What the worker tells the window.
@@ -85,6 +87,24 @@ pub enum Event {
     AiPulling(Option<String>),
     /// One chat turn arrived, complete.
     ChatAppend(ChatTurn),
+    /// The conversation was replaced by a stored one, or by an empty new one.
+    ChatRestore {
+        /// Its turns, oldest first.
+        turns: Vec<ChatTurn>,
+        /// The counts a session file remembers.
+        usage: ChatUsage,
+    },
+    /// The conversations on disk, newest first.
+    Sessions(Vec<SessionSummary>),
+    /// How many old turns the last prompt left out to fit the model's window.
+    ChatTrimmed(usize),
+    /// A tool the model proposed started running on its thread.
+    ChatToolRunning {
+        /// The function's name.
+        name: String,
+        /// Its arguments, as JSON text.
+        arguments: String,
+    },
     /// A turn has started, from the model named.
     ChatStart(String),
     /// A piece of the model's answer, as it is written.
@@ -109,8 +129,6 @@ pub enum Event {
     },
     /// What the finished turn cost, in tokens.
     ChatStats(ChatUsage),
-    /// The conversation was cleared.
-    ChatClear,
     /// A turn is in flight.
     ChatBusy(bool),
     /// A job started.
@@ -160,7 +178,8 @@ impl Worker {
     pub fn spawn(paths: paths::Paths, config: AppConfig) -> Self {
         let (action_tx, action_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
-        thread::spawn(move || run(paths, config, action_rx, event_tx));
+        let worker_tx = action_tx.clone();
+        thread::spawn(move || run(paths, config, worker_tx, action_rx, event_tx));
         Self {
             actions: action_tx,
             events: event_rx,
@@ -183,11 +202,17 @@ struct State {
     paths: paths::Paths,
     config: AppConfig,
     events: mpsc::Sender<Event>,
+    actions: mpsc::Sender<Action>,
     cancels: Arc<Mutex<HashMap<JobId, Arc<AtomicBool>>>>,
     next_job: AtomicU64,
-    chat_turns: Arc<Mutex<Vec<ChatTurn>>>,
+    sessions: Arc<Mutex<SessionFile>>,
+    session_seq: u64,
     chat_model: Option<String>,
+    chat_context: Option<u64>,
     chat_stop: Option<ollama::Stop>,
+    chat_active: Arc<AtomicBool>,
+    tool_run: Option<ToolRun>,
+    next_tool_run: u64,
     net_cancel: Option<Arc<AtomicBool>>,
     net_lines: Vec<String>,
     reader_rel: Option<String>,
@@ -195,16 +220,50 @@ struct State {
     reader_zoom: f32,
 }
 
-fn run(paths: paths::Paths, config: AppConfig, actions: mpsc::Receiver<Action>, events: mpsc::Sender<Event>) {
+/// How long one tool call may run before the card says it timed out.
+const TOOL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// One tool call, running on its own thread.
+struct ToolRun {
+    id: u64,
+    name: String,
+    arguments: String,
+    cancel: Arc<AtomicBool>,
+}
+
+fn run(
+    paths: paths::Paths,
+    config: AppConfig,
+    actions_tx: mpsc::Sender<Action>,
+    actions: mpsc::Receiver<Action>,
+    events: mpsc::Sender<Event>,
+) {
+    let mut sessions = sessions::load(&paths);
+    sessions.version = sessions.version.max(1);
+    let session_seq = 1_u64;
+    let id = format!("{}-{session_seq}", store::now_unix());
+    sessions.ensure(&id, &store::now_iso());
+    let _ = sessions::save(&paths, &sessions);
+    let restore = sessions
+        .current()
+        .map(|session| (session.turns.clone(), session.usage()))
+        .unwrap_or_default();
+    let summaries = sessions.summaries();
     let state = State {
         paths,
         config,
         events: events.clone(),
+        actions: actions_tx,
         cancels: Arc::new(Mutex::new(HashMap::new())),
         next_job: AtomicU64::new(1),
-        chat_turns: Arc::new(Mutex::new(Vec::new())),
+        sessions: Arc::new(Mutex::new(sessions)),
+        session_seq,
         chat_model: None,
+        chat_context: None,
         chat_stop: None,
+        chat_active: Arc::new(AtomicBool::new(false)),
+        tool_run: None,
+        next_tool_run: 1,
         net_cancel: None,
         net_lines: Vec::new(),
         reader_rel: None,
@@ -212,6 +271,11 @@ fn run(paths: paths::Paths, config: AppConfig, actions: mpsc::Receiver<Action>, 
         reader_zoom: 1.0,
     };
     let mut state = state;
+    let _ = state.events.send(Event::ChatRestore {
+        turns: restore.0,
+        usage: restore.1,
+    });
+    let _ = state.events.send(Event::Sessions(summaries));
     state.refresh_static();
     state.refresh_async();
 
@@ -349,20 +413,28 @@ impl State {
                 let _ = self.events.send(Event::AiSelected(Some(model)));
             }
             Action::AiPull(model) => self.pull_model(model),
-            Action::AiChat { model, message } => self.chat(model, message),
+            Action::AiChat {
+                model,
+                message,
+                context,
+            } => self.chat(model, message, context),
             Action::RunTool { name, arguments } => self.run_tool(name, arguments),
             Action::DenyTool { name, arguments } => self.deny_tool(&name, &arguments),
+            Action::CancelTool => self.cancel_tool(),
+            Action::ToolCompleted {
+                run_id,
+                name,
+                arguments,
+                outcome,
+            } => self.tool_completed(run_id, name, arguments, outcome),
             Action::AiStop => {
                 if let Some(stop) = self.chat_stop.clone() {
                     stop.abort();
                 }
             }
-            Action::AiReset => {
-                if let Ok(mut turns) = self.chat_turns.lock() {
-                    turns.clear();
-                }
-                let _ = self.events.send(Event::ChatClear);
-            }
+            Action::SessionNew => self.new_session(),
+            Action::SessionOpen(id) => self.open_session(&id),
+            Action::SessionDelete(id) => self.delete_session(&id),
             Action::BibStatus => {
                 let state = bib::status(&self.config, &self.paths);
                 let _ = self.events.send(Event::Bib(state));
@@ -727,8 +799,160 @@ impl State {
         });
     }
 
+    /// Start a new conversation, keeping the one that was open.
+    fn new_session(&mut self) {
+        if self.chat_active.load(Ordering::Relaxed) || self.tool_run.is_some() {
+            self.notice("Aguarda a resposta antes de mudar de conversa.", Tone::Warn);
+            return;
+        }
+        // An empty conversation is already a new one; a second click must not fill the list
+        // with blanks that hold nothing.
+        if self
+            .sessions
+            .lock()
+            .ok()
+            .and_then(|book| book.current().map(|session| session.turns.is_empty()))
+            .unwrap_or(false)
+        {
+            self.send_restore();
+            self.send_sessions();
+            return;
+        }
+        let id = self.next_session_id();
+        let now = store::now_iso();
+        if let Ok(mut book) = self.sessions.lock() {
+            book.new_session(&id, &now);
+        }
+        self.chat_context = None;
+        self.save_sessions();
+        self.send_restore();
+        self.send_sessions();
+    }
+
+    /// Open a stored conversation.
+    fn open_session(&mut self, id: &str) {
+        if self.chat_active.load(Ordering::Relaxed) || self.tool_run.is_some() {
+            self.notice("Aguarda a resposta antes de mudar de conversa.", Tone::Warn);
+            return;
+        }
+        let opened = self
+            .sessions
+            .lock()
+            .map(|mut book| book.open(id))
+            .unwrap_or(false);
+        if opened {
+            self.chat_context = None;
+            self.adopt_current_model();
+            self.save_sessions();
+            self.send_restore();
+            self.send_sessions();
+        }
+    }
+
+    /// Delete a stored conversation, keeping the window on a valid one.
+    fn delete_session(&mut self, id: &str) {
+        let current = self.current_session_id().as_deref() == Some(id);
+        if current && (self.chat_active.load(Ordering::Relaxed) || self.tool_run.is_some()) {
+            self.notice("Aguarda a resposta antes de apagar esta conversa.", Tone::Warn);
+            return;
+        }
+        let needs_new = self
+            .sessions
+            .lock()
+            .map(|mut book| {
+                book.delete(id);
+                !book.has_current()
+            })
+            .unwrap_or(false);
+        if needs_new {
+            let next = self.next_session_id();
+            if let Ok(mut book) = self.sessions.lock() {
+                book.ensure(&next, &store::now_iso());
+            }
+        }
+        self.save_sessions();
+        if current {
+            self.chat_context = None;
+            self.adopt_current_model();
+            self.send_restore();
+        }
+        self.send_sessions();
+    }
+
+    /// The model that last answered the open conversation, for a tool continuation after a
+    /// session is opened or its predecessor deleted.
+    fn adopt_current_model(&mut self) {
+        self.chat_model = self.sessions.lock().ok().and_then(|book| {
+            book.current()
+                .and_then(|session| session.turns.iter().rev().find_map(|turn| turn.model.clone()))
+        });
+    }
+
+    /// A fresh identifier from the clock and a counter, so two in one second differ.
+    fn next_session_id(&mut self) -> String {
+        loop {
+            self.session_seq = self.session_seq.saturating_add(1);
+            let id = format!("{}-{}", store::now_unix(), self.session_seq);
+            let exists = self
+                .sessions
+                .lock()
+                .map(|book| book.sessions.iter().any(|session| session.id == id))
+                .unwrap_or(false);
+            if !exists {
+                return id;
+            }
+        }
+    }
+
+    /// The conversation the window is showing.
+    fn current_session_id(&self) -> Option<String> {
+        self.sessions.lock().ok().and_then(|book| book.current.clone())
+    }
+
+    /// Write the book down. A failure is a line, not a dialog: the next turn tries again.
+    fn save_sessions(&self) {
+        let snapshot = self.sessions.lock().ok().map(|book| book.clone());
+        if let Some(book) = snapshot
+            && let Err(error) = sessions::save(&self.paths, &book)
+        {
+            self.line(LogEntry::Error(format!(
+                "[AI] não consegui guardar as conversas: {error}"
+            )));
+        }
+    }
+
+    /// Tell the page what the conversations file now holds.
+    fn send_sessions(&self) {
+        if let Ok(book) = self.sessions.lock() {
+            let _ = self.events.send(Event::Sessions(book.summaries()));
+        }
+    }
+
+    /// Replace the page's conversation with the open one.
+    fn send_restore(&self) {
+        let restore = self
+            .sessions
+            .lock()
+            .ok()
+            .and_then(|book| {
+                book.current()
+                    .map(|session| (session.turns.clone(), session.usage()))
+            })
+            .unwrap_or_default();
+        let _ = self.events.send(Event::ChatRestore {
+            turns: restore.0,
+            usage: restore.1,
+        });
+        let _ = self.events.send(Event::ChatTrimmed(0));
+    }
+
     /// One question, and the answer streamed back.
-    fn chat(&mut self, model: String, message: String) {
+    fn chat(&mut self, model: String, message: String, context: Option<u64>) {
+        if self.chat_active.load(Ordering::Relaxed) || self.tool_run.is_some() {
+            self.notice("Aguarda a resposta anterior.", Tone::Warn);
+            return;
+        }
+        self.chat_context = context;
         let history = self.history();
         let user_turn = ChatTurn {
             role: ChatRole::User,
@@ -764,17 +988,24 @@ impl State {
         let config = self.config.clone();
         let stop = ollama::Stop::new();
         self.chat_stop = Some(stop.clone());
-        let offered = tools::spec();
+        self.chat_active.store(true, Ordering::Relaxed);
+        let active = self.chat_active.clone();
         let system = self.system_prompt();
-        // The conversation is one store, shared with the thread that appends the answer: a
-        // second copy would be missing the answer when the next question read it.
-        let turns = self.chat_turns.clone();
+        let fitted = crate::domain::context::fit(&history, &message, &system, self.chat_context);
+        let _ = self.events.send(Event::ChatTrimmed(fitted.dropped));
+        let history = fitted.history;
+        let num_ctx = Some(crate::domain::context::budget(self.chat_context));
+        let offered = tools::spec();
+        let book_handle = self.sessions.clone();
+        let paths = self.paths.clone();
+        let session_id = self.current_session_id();
         thread::spawn(move || {
             let client = match ollama::Client::from_url(&config.ollama.host, config.ollama.allow_remote) {
                 Ok(client) => client,
                 Err(error) => {
                     let _ = events.send(Event::Notice(error.to_string(), Tone::Danger));
                     let _ = events.send(Event::ChatBusy(false));
+                    active.store(false, Ordering::Relaxed);
                     return;
                 }
             };
@@ -787,6 +1018,7 @@ impl State {
                 &history,
                 &message,
                 &offered,
+                num_ctx,
                 &stop,
                 &mut |delta| match delta {
                     ollama::ChatDelta::Content(piece) => {
@@ -811,6 +1043,7 @@ impl State {
                 tokens: u64::from(stats.prompt_tokens) + u64::from(stats.reply_tokens),
                 generated: u64::from(stats.reply_tokens),
                 eval_nanos: stats.eval_nanos,
+                prompt: u64::from(stats.prompt_tokens),
             };
             // Some models write the whole answer into the reasoning channel and leave
             // `content` empty; an answer that turned out to be empty is shown as the text,
@@ -825,6 +1058,8 @@ impl State {
             // A reply that stopped halfway is still what the person watched arrive, so it
             // becomes a turn rather than a sentence in a corner.
             let partial = !text.trim().is_empty() || !calls.is_empty();
+            let mut summaries = Vec::new();
+            let mut still_current = false;
             if result.is_ok() || partial {
                 let turn = ChatTurn {
                     role: ChatRole::Assistant,
@@ -834,13 +1069,31 @@ impl State {
                     tools: calls,
                     at: store::now_iso(),
                 };
-                if let Ok(mut shared) = turns.lock() {
-                    shared.push(turn.clone());
+                if let Ok(mut book) = book_handle.lock() {
+                    if let Some(session) = session_id
+                        .as_deref()
+                        .and_then(|id| book.sessions.iter_mut().find(|session| session.id == id))
+                    {
+                        session.turns.push(turn.clone());
+                        session.set_usage(usage);
+                        session.updated = store::now_iso();
+                    }
+                    still_current = book.current.as_deref() == session_id.as_deref();
+                    summaries = book.summaries();
+                    let snapshot = book.clone();
+                    drop(book);
+                    let _ = sessions::save(&paths, &snapshot);
                 }
-                let _ = events.send(Event::ChatAppend(turn));
+                if still_current {
+                    let _ = events.send(Event::ChatAppend(turn));
+                }
             }
             let _ = events.send(Event::ChatStats(usage));
+            if !summaries.is_empty() {
+                let _ = events.send(Event::Sessions(summaries));
+            }
             let _ = events.send(Event::ChatBusy(false));
+            active.store(false, Ordering::Relaxed);
             if let Err(error) = result {
                 if ollama::is_stopped(&error) {
                     let _ = events.send(Event::Notice("Resposta interrompida.".to_owned(), Tone::Slate));
@@ -858,11 +1111,14 @@ impl State {
 
     /// The conversation as the model's message list, tool results included.
     fn history(&self) -> Vec<(String, String)> {
-        let Ok(turns) = self.chat_turns.lock() else {
+        let Ok(book) = self.sessions.lock() else {
+            return Vec::new();
+        };
+        let Some(session) = book.current() else {
             return Vec::new();
         };
         let mut rows = Vec::new();
-        for turn in turns.iter() {
+        for turn in &session.turns {
             let role = match turn.role {
                 ChatRole::Assistant => "assistant",
                 ChatRole::System => "system",
@@ -877,6 +1133,7 @@ impl State {
                     ToolOutcome::Done(text) => text.clone(),
                     ToolOutcome::Failed(reason) => format!("falhou: {reason}"),
                     ToolOutcome::Denied => "a pessoa recusou a chamada.".to_owned(),
+                    ToolOutcome::Cancelled => "a pessoa cancelou a chamada.".to_owned(),
                 };
                 rows.push((
                     "system".to_owned(),
@@ -900,16 +1157,30 @@ impl State {
         }
     }
 
-    /// Append a turn to the one conversation the worker and the page share.
+    /// Append a turn to the open conversation, write it down, and tell the page.
     fn push_turn(&self, turn: ChatTurn) {
-        if let Ok(mut turns) = self.chat_turns.lock() {
-            turns.push(turn.clone());
+        if let Ok(mut book) = self.sessions.lock()
+            && let Some(session) = book.current_mut()
+        {
+            if session.title.is_empty() && turn.role == ChatRole::User {
+                session.title = StoredSession::title_from(std::slice::from_ref(&turn));
+            }
+            session.turns.push(turn.clone());
+            session.updated = store::now_iso();
         }
+        self.save_sessions();
         let _ = self.events.send(Event::ChatAppend(turn));
+        self.send_sessions();
     }
 
-    /// Run a tool the person approved, show the result, and let the model continue.
+    /// Run a tool the person approved, on its own thread, and let the model continue when it
+    /// finishes. The worker's action loop stays free: Stop and another page's work still run
+    /// while a slow folder is being read.
     fn run_tool(&mut self, name: String, arguments: String) {
+        if self.tool_run.is_some() {
+            self.notice("Já há uma ferramenta a correr.", Tone::Warn);
+            return;
+        }
         if !tools::is_known(&name) {
             self.notice(
                 format!("A ferramenta `{name}` não existe nesta janela."),
@@ -917,38 +1188,132 @@ impl State {
             );
             return;
         }
-        let outcome = tools::run(&name, &arguments, &self.paths, &self.config);
-        if !self.resolve_tool(&name, &arguments, outcome) {
+        if !self.mark_tool_running(&name, &arguments) {
             return;
         }
-        let Some(model) = self.chat_model.clone() else {
-            return;
-        };
-        self.continue_chat(model);
+        let id = self.next_tool_run;
+        self.next_tool_run = self.next_tool_run.saturating_add(1);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.tool_run = Some(ToolRun {
+            id,
+            name: name.clone(),
+            arguments: arguments.clone(),
+            cancel: cancel.clone(),
+        });
+        let _ = self.events.send(Event::ChatBusy(true));
+
+        let paths = self.paths.clone();
+        let config = self.config.clone();
+        let work_name = name.clone();
+        let work_arguments = arguments.clone();
+        let work_cancel = cancel.clone();
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let outcome = tools::run(&work_name, &work_arguments, &paths, &config, &work_cancel);
+            let _ = tx.send(outcome);
+        });
+        let actions = self.actions.clone();
+        thread::spawn(move || {
+            let outcome = match rx.recv_timeout(TOOL_TIMEOUT) {
+                Ok(outcome) => outcome,
+                Err(_) => {
+                    cancel.store(true, Ordering::Relaxed);
+                    ToolOutcome::Failed("tempo excedido (30 s).".to_owned())
+                }
+            };
+            let _ = actions.send(Action::ToolCompleted {
+                run_id: id,
+                name,
+                arguments,
+                outcome,
+            });
+        });
     }
 
-    /// Record a tool's outcome in the turn that asked for it, and tell the page.
-    ///
-    /// Returns whether a pending call was found, so a second click on the same card cannot
-    /// run the tool twice.
-    fn resolve_tool(&self, name: &str, arguments: &str, outcome: ToolOutcome) -> bool {
-        let mut resolved = false;
-        if let Ok(mut turns) = self.chat_turns.lock() {
-            for turn in turns.iter_mut().rev() {
+    /// Mark the newest open call as running, and tell the page.
+    fn mark_tool_running(&self, name: &str, arguments: &str) -> bool {
+        let mut found = false;
+        if let Ok(mut book) = self.sessions.lock()
+            && let Some(session) = book.current_mut()
+        {
+            for turn in session.turns.iter_mut().rev() {
                 let Some(call) = turn
                     .tools
                     .iter_mut()
                     .rev()
-                    .find(|call| call.name == name && call.arguments == arguments && call.is_pending())
+                    .find(|call| call.name == name && call.arguments == arguments && call.is_open())
+                else {
+                    continue;
+                };
+                call.running = true;
+                found = true;
+                break;
+            }
+        }
+        if found {
+            self.save_sessions();
+            let _ = self.events.send(Event::ChatToolRunning {
+                name: name.to_owned(),
+                arguments: arguments.to_owned(),
+            });
+        }
+        found
+    }
+
+    /// A tool finished: resolve its card, and ask the model to answer with the result.
+    fn tool_completed(&mut self, run_id: u64, name: String, arguments: String, outcome: ToolOutcome) {
+        if !self.tool_run.as_ref().is_some_and(|run| run.id == run_id) {
+            return;
+        }
+        self.tool_run = None;
+        let cancelled = matches!(outcome, ToolOutcome::Cancelled);
+        self.resolve_tool(&name, &arguments, outcome);
+        if cancelled {
+            let _ = self.events.send(Event::ChatBusy(false));
+            self.notice("Ferramenta cancelada.", Tone::Slate);
+        } else if let Some(model) = self.chat_model.clone() {
+            self.continue_chat(model);
+        }
+    }
+
+    /// Stop a running tool. Its thread sees the flag at the next bounded step and its late
+    /// result is ignored, because the run identifier no longer matches.
+    fn cancel_tool(&mut self) {
+        let Some(run) = self.tool_run.take() else {
+            return;
+        };
+        run.cancel.store(true, Ordering::Relaxed);
+        self.resolve_tool(&run.name, &run.arguments, ToolOutcome::Cancelled);
+        let _ = self.events.send(Event::ChatBusy(false));
+        self.notice("Ferramenta cancelada.", Tone::Slate);
+    }
+
+    /// Record a tool's outcome in the turn that asked for it, and tell the page.
+    ///
+    /// Returns whether an open call was found, so a second click on the same card cannot run
+    /// the tool twice.
+    fn resolve_tool(&self, name: &str, arguments: &str, outcome: ToolOutcome) -> bool {
+        let mut resolved = false;
+        if let Ok(mut book) = self.sessions.lock()
+            && let Some(session) = book.current_mut()
+        {
+            for turn in session.turns.iter_mut().rev() {
+                let Some(call) = turn
+                    .tools
+                    .iter_mut()
+                    .rev()
+                    .find(|call| call.name == name && call.arguments == arguments && call.is_open())
                 else {
                     continue;
                 };
                 call.outcome = Some(outcome.clone());
+                call.running = false;
                 resolved = true;
                 break;
             }
         }
         if resolved {
+            self.save_sessions();
             let _ = self.events.send(Event::ChatToolResult {
                 name: name.to_owned(),
                 arguments: arguments.to_owned(),

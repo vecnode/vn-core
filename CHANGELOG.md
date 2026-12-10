@@ -30,6 +30,10 @@ The suite follows a single workspace version: every crate is released together.
 - **`vn_net::ollama::ToolDef`** — the `tools` array `/api/chat` accepts, as a value the caller
   supplies: `chat_stream` takes the offered tools and reports each `tool_calls` entry as it
   arrives, so a model can propose one without the window pretending it has already run.
+- **`vn_net::ollama::ModelShow`** — what `/api/show` says about a model: its capabilities, the
+  context window its metadata names, and its parameter size, quantization and family. `show`
+  returns it once per model, and `chat_stream` can carry the window into the request as
+  `num_ctx`, so the budget a caller trims against is the budget the server is given.
 - **`ChatStats::eval_nanos`** — the server's own generation time, beside the token counts. It is
   what a tokens-per-second figure divides by; a server that does not report it yields zero and
   the page shows no rate rather than a made-up one.
@@ -78,7 +82,8 @@ The suite follows a single workspace version: every crate is released together.
 - **`Screen` gained `shows_header` and `fills_width`.** A page that is its own surface — the
   conversation, a canvas, a full-window editor — says no to the heading and to the reading
   measure, and the shell gives it the content width without wrapping it in a second scroll area.
-  Both default to the prose page, so no existing screen changed.- **The line under the composer says what the conversation has cost.** It reads
+  Both default to the prose page, so no existing screen changed.
+- **The line under the composer says what the conversation has cost.** It reads
   `2 turnos · 325 tokens · 122 tok/s`: the questions asked, the tokens the model wrote, and the
   rate it wrote them at, summed over the whole conversation including a tool continuation. The
   hover text gives the total prompt-plus-reply count, and the rate is omitted when the server
@@ -93,6 +98,22 @@ The suite follows a single workspace version: every crate is released together.
   turns, so the model was asked to continue a conversation it had never answered. User and
   assistant turns now go into the same `Arc<Mutex<Vec<ChatTurn>>>` the page is rendered from, and
   the model is sent that history with each tool result appended after the turn that asked.
+- **Conversations survive the window.** They are written to
+  `data/sessions/conversations.json` after every turn: the current one opens on launch, the panel
+  lists them newest first with their turn count and date, `nova` starts another, a click opens
+  one, and a two-step trash asks before deleting. The file is atomic and tolerant: a missing or
+  damaged one starts an empty book and leaves the old file where it was.
+- **The prompt is kept inside the model's window.** `/api/show` now gives the context a model
+  declares, the panel shows the window in use and what the last prompt took, and every request
+  asks Ollama for that window (`num_ctx`) instead of accepting its smaller default. The working
+  window is capped at 32 768 tokens — a model that advertises 200k does not get a 200k KV cache
+  on a desktop — and the oldest messages that do not fit are left out, with the count shown under
+  the meter. When the model declares nothing the window is 8 192 and the panel says it is assumed.
+- **A tool no longer blocks the worker.** `Executar` starts the tool on its own thread, the card
+  becomes `em curso` with `Cancelar`, and the action loop keeps answering Stop and the other
+  pages. A supervisor gives the call 30 seconds, a timeout is a visible failure, and a cancel
+  sets the flag the executor checks between its bounded steps; a late result from a cancelled run
+  is ignored by its run identifier.
 - **An answer can be quoted and its links opened.** A turn has `copiar`, the composer's note has
   `copiar conversa` (the whole transcript as Markdown), and every link in an answer is a button
   that hands its address to the browser — including the links inside lists and tables.

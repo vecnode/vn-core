@@ -516,12 +516,15 @@ fn tool_card(
 ) {
     let palette = theme::palette(ui.ctx());
     let pending = call.is_pending();
+    let running = call.running;
     let (state, state_tone) = match &call.outcome {
+        None if running => ("em curso", Tone::Accent),
         None if !can_run && turn.is_some() => ("em curso", Tone::Accent),
         None => ("à espera", Tone::Warn),
         Some(ToolOutcome::Done(_)) => ("concluída", Tone::Ok),
         Some(ToolOutcome::Failed(_)) => ("falhou", Tone::Danger),
         Some(ToolOutcome::Denied) => ("recusada", Tone::Slate),
+        Some(ToolOutcome::Cancelled) => ("cancelada", Tone::Slate),
     };
     let (_, _, border) = widgets::colours(state_tone, &palette);
     egui::Frame::new()
@@ -560,7 +563,11 @@ fn tool_card(
                     );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if pending && turn.is_some() && can_run {
+                    if running {
+                        if widgets::button(ui, "Cancelar").clicked() {
+                            actions.push(Action::CancelTool);
+                        }
+                    } else if pending && turn.is_some() && can_run {
                         if widgets::primary_button(ui, "Executar").clicked() {
                             actions.push(Action::RunTool {
                                 name: call.name.clone(),
@@ -629,6 +636,9 @@ fn tool_card(
                     }
                     ToolOutcome::Denied => {
                         widgets::caption(ui, "Não foi executada.");
+                    }
+                    ToolOutcome::Cancelled => {
+                        widgets::caption(ui, "Foi cancelada a meio.");
                     }
                 }
             }
@@ -702,9 +712,9 @@ fn composer(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<A
                 ui.spacing_mut().item_spacing.x = 10.0;
                 capability(ui, world);
                 if !world.ai.chat.turns().is_empty()
-                    && widgets::button_with(ui, ButtonKind::Ghost, None, "limpar conversa", true).clicked()
+                    && widgets::button_with(ui, ButtonKind::Ghost, None, "nova conversa", true).clicked()
                 {
-                    actions.push(Action::AiReset);
+                    actions.push(Action::SessionNew);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if world.ai.busy {
@@ -733,17 +743,24 @@ fn send(window: &mut Window, world: &World, actions: &mut Vec<Action>) {
     let Some(model) = world.active_model() else {
         return;
     };
+    let model = model.to_owned();
+    let context = world
+        .models()
+        .iter()
+        .find(|candidate| candidate.name == model)
+        .and_then(|candidate| candidate.context);
     actions.push(Action::AiChat {
-        model: model.to_owned(),
+        model,
         message: text,
+        context,
     });
     window.chat_input.clear();
 }
 
 /// What the chosen model declares it can do, in the tool's colour rather than the accent's.
 ///
-/// `tools` is Ollama's own capability flag. It says the model can be *given* tools; this
-/// window does not give it any, so the pill never claims that a tool will run.
+/// `tools` is Ollama's own capability flag: the model can be given tools, and the page shows
+/// a call with a decision. The pill never claims that a tool has already run.
 fn capability(ui: &mut Ui, world: &World) {
     let palette = theme::palette(ui.ctx());
     let (label, foreground, fill, border) = match world.active_model() {
@@ -982,10 +999,12 @@ fn export(chat: &crate::chat::Chat) -> String {
         }
         for call in &turn.tools {
             let state = match &call.outcome {
+                None if call.running => "em curso",
                 None => "à espera",
                 Some(ToolOutcome::Done(_)) => "concluída",
                 Some(ToolOutcome::Failed(_)) => "falhou",
                 Some(ToolOutcome::Denied) => "recusada",
+                Some(ToolOutcome::Cancelled) => "cancelada",
             };
             out.push_str(&format!(
                 "> Ferramenta `{}` ({state}): `{}`\n\n",
@@ -1094,6 +1113,136 @@ fn tab_button(ui: &mut Ui, selected: bool, icon: Icon, label: &str) -> egui::Res
 }
 
 /// The Ollama tab: the endpoint, the models, and the download field.
+/// The conversations kept in `data/conversations.json`.
+fn sessions(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
+    let palette = theme::palette(ui.ctx());
+    ui.horizontal(|ui| {
+        widgets::micro_label(ui, "Conversas", palette.text_4);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Plus), "nova", !world.ai.busy).clicked()
+            {
+                actions.push(Action::SessionNew);
+            }
+        });
+    });
+    if world.ai.sessions.is_empty() {
+        widgets::caption(ui, "Esta conversa fica guardada quando a janela fechar.");
+        return;
+    }
+    egui::ScrollArea::vertical()
+        .id_salt("vn-ai-sessions")
+        .max_height(170.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for session in &world.ai.sessions {
+                let selected = world.ai.current_session.as_deref() == Some(session.id.as_str());
+                ui.horizontal(|ui| {
+                    let title = short_title(&session.title);
+                    let response = ui
+                        .add_enabled_ui(!world.ai.busy, |ui| {
+                            ui.selectable_label(
+                                selected,
+                                RichText::new(&title).size(theme::BODY_SMALL).color(if selected {
+                                    palette.accent
+                                } else {
+                                    palette.text
+                                }),
+                            )
+                        })
+                        .inner;
+                    if response.on_hover_text(&session.title).clicked() {
+                        actions.push(Action::SessionOpen(session.id.clone()));
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::icon_button(ui, Icon::Trash, "Apagar a conversa", !world.ai.busy)
+                            .clicked()
+                        {
+                            window.session_delete = Some(session.id.clone());
+                        }
+                    });
+                });
+                let noun = if session.turns == 1 { "turno" } else { "turnos" };
+                let meta = format!("{} {noun} · {}", session.turns, short_date(&session.updated));
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
+                    widgets::caption(ui, &meta);
+                });
+                if window.session_delete.as_deref() == Some(session.id.as_str()) {
+                    ui.horizontal(|ui| {
+                        widgets::caption(ui, "Apagar esta conversa?");
+                        if widgets::button(ui, "sim").clicked() {
+                            actions.push(Action::SessionDelete(session.id.clone()));
+                            window.session_delete = None;
+                        }
+                        if widgets::button(ui, "não").clicked() {
+                            window.session_delete = None;
+                        }
+                    });
+                }
+                ui.add_space(4.0);
+            }
+        });
+}
+
+/// The model's window and how much of it the last prompt used.
+fn context(ui: &mut Ui, world: &World) {
+    let palette = theme::palette(ui.ctx());
+    widgets::micro_label(ui, "Contexto", palette.text_4);
+    let Some(name) = world.active_model() else {
+        widgets::caption(ui, "Sem modelo escolhido.");
+        return;
+    };
+    let model = world.models().iter().find(|candidate| candidate.name == name);
+    let declared = model.and_then(|model| model.context);
+    let window = crate::domain::context::budget(declared);
+    let used = world.ai.chat.last_prompt();
+    let fraction = (used as f32 / window as f32).clamp(0.0, 1.0);
+    widgets::meter(
+        ui,
+        fraction,
+        "no último pedido",
+        &format!("{} / {}", thousands(used), thousands(window)),
+    );
+    if let Some(declared) = declared
+        && declared > window
+    {
+        widgets::caption(
+            ui,
+            &format!(
+                "O modelo declara {}; a janela usada é {}.",
+                thousands(declared),
+                thousands(window)
+            ),
+        );
+    } else if declared.is_none() {
+        widgets::caption(ui, "O modelo não declara a janela; usamos 8 192 tokens.");
+    }
+    if world.ai.trimmed > 0 {
+        widgets::caption(
+            ui,
+            &format!(
+                "{} mensagem(ns) antiga(s) ficaram fora para caber.",
+                world.ai.trimmed
+            ),
+        );
+    }
+}
+
+/// A session title that fits the panel row.
+fn short_title(title: &str) -> String {
+    let mut out: String = title.chars().take(38).collect();
+    if title.chars().count() > 38 {
+        out.push('…');
+    }
+    out
+}
+
+/// The date part of an ISO stamp, with the `T` read as a space.
+fn short_date(at: &str) -> String {
+    at.get(0..16).unwrap_or(at).replace('T', " ")
+}
+
+/// The Ollama tab: conversations, the endpoint, its models, the context and a download.
 fn ollama_tab(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>, body: f32) {
     egui::ScrollArea::vertical()
         .id_salt("vn-ai-dock-ollama")
@@ -1105,9 +1254,13 @@ fn ollama_tab(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec
                 .show(ui, |ui| {
                     ui.set_width((PANEL_WIDTH - 34.0).max(220.0));
                     ui.spacing_mut().item_spacing.y = 8.0;
+                    sessions(window, ui, world, actions);
+                    divider(ui);
                     endpoint(ui, world, actions);
                     divider(ui);
                     models(ui, world, actions);
+                    divider(ui);
+                    context(ui, world);
                     divider(ui);
                     download(window, ui, world, actions);
                     privacy(ui);
@@ -1437,6 +1590,7 @@ mod tests {
             models: vec![ModelInfo {
                 name: "glm-4.7-flash:latest".to_owned(),
                 tools: true,
+                context: Some(32_768),
             }],
         };
         let context = egui::Context::default();
@@ -1449,6 +1603,7 @@ mod tests {
             vec![Action::AiChat {
                 model: "glm-4.7-flash:latest".to_owned(),
                 message: "O que está a correr?".to_owned(),
+                context: Some(32_768),
             }]
         );
         assert!(window.chat_input.is_empty(), "the composer kept the sent text");

@@ -287,9 +287,30 @@ pub enum Action {
         model: String,
         /// What the person wrote.
         message: String,
+        /// The model's context window, when `/api/show` declared one.
+        context: Option<u64>,
     },
     /// Stop the turn being written, keeping what arrived.
     AiStop,
+    /// Start a new conversation, keeping the one that was open.
+    SessionNew,
+    /// Open a stored conversation.
+    SessionOpen(String),
+    /// Delete a stored conversation.
+    SessionDelete(String),
+    /// Stop a tool that is running.
+    CancelTool,
+    /// A tool finished on its thread; the worker sends this to itself.
+    ToolCompleted {
+        /// Which run this belongs to, so a late answer cannot resolve a newer one.
+        run_id: u64,
+        /// The function's name.
+        name: String,
+        /// Its arguments, as JSON text.
+        arguments: String,
+        /// What running it returned.
+        outcome: crate::domain::state::ToolOutcome,
+    },
     /// Run a tool the model proposed, and continue the conversation with its result.
     RunTool {
         /// The function's name.
@@ -304,8 +325,6 @@ pub enum Action {
         /// Its arguments, as JSON text.
         arguments: String,
     },
-    /// Forget the conversation.
-    AiReset,
     /// Re-read the bibliography.
     BibStatus,
     /// Look for the bibliography managers on this machine.

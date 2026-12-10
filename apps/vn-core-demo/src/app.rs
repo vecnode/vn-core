@@ -104,6 +104,7 @@ impl App {
         world.paths = PathsView {
             config: host.config_file.display().to_string(),
             data: host.data_dir.display().to_string(),
+            sessions: host.sessions_dir.display().to_string(),
             repo: host.repo_root.as_ref().map(|path| path.display().to_string()),
             library: host.library_dir.as_ref().map(|path| path.display().to_string()),
             desktop: host.desktop.display().to_string(),
@@ -366,6 +367,23 @@ impl App {
             Event::ChatThinking(piece) => {
                 self.world.ai.chat.apply(crate::chat::Delta::Thinking(piece));
             }
+            Event::ChatRestore { turns, usage } => {
+                self.world.ai.chat.restore(turns, usage);
+                self.world.ai.trimmed = 0;
+            }
+            Event::Sessions(list) => {
+                self.world.ai.current_session = list
+                    .iter()
+                    .find(|session| session.current)
+                    .map(|session| session.id.clone());
+                self.world.ai.sessions = list;
+            }
+            Event::ChatTrimmed(dropped) => {
+                self.world.ai.trimmed = dropped;
+            }
+            Event::ChatToolRunning { name, arguments } => {
+                self.world.ai.chat.mark_tool_running(&name, &arguments);
+            }
             Event::ChatTool { name, arguments } => {
                 self.world
                     .ai
@@ -384,9 +402,6 @@ impl App {
             }
             Event::ChatAppend(turn) => {
                 self.world.ai.chat.apply(crate::chat::Delta::Finished(turn));
-            }
-            Event::ChatClear => {
-                self.world.ai.chat.apply(crate::chat::Delta::Cleared);
             }
             Event::ChatBusy(busy) => {
                 self.world.ai.busy = busy;
