@@ -1,14 +1,13 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.4.4 is released; `dev` carries 0.4.5, which finishes the canvas' reading and
-re-reads the product screens: Processar previews the file it is converting and reads as four
-steps, the assistant owns the page while its Ollama panel docks beside it, keeps its
-conversations in `data/sessions`, trims the prompt to the model's window and runs an approved
-tool off the worker with a timeout, the bibliography finds the managers on disk, and the network
-page names the service behind each open port. The 0.2 plan and the 0.3.x line are executed,
-except C3's update spike; the node graph delivered N1–N5 in 0.3.3–0.3.6, and the port (M12) is
-delivered in 0.4.4. N6 stays deferred; the work is on the reference product, recorded in
-[`PLAN-NODES.md`](PLAN-NODES.md).
+**Status:** 0.4.5 is released. It finishes the canvas' reading and re-reads the product screens:
+Processar previews the file it is converting and reads as four steps, the assistant owns the page
+while its Ollama panel docks beside it, keeps its conversations in `data/sessions`, trims the
+prompt to the model's window and runs an approved tool off the worker with a timeout, the
+bibliography finds the managers on disk, and the network page names the service behind each open
+port. The 0.2 plan and the 0.3.x line are executed, except C3's update spike; the node graph
+delivered N1–N5 in 0.3.3–0.3.6, and the port (M12) is delivered in 0.4.4. N6 stays deferred; the
+work is on the reference product, recorded in [`PLAN-NODES.md`](PLAN-NODES.md).
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,
@@ -616,7 +615,7 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M5 | Documents | **P1 in 0.1.2, P2–P3 in 0.1.3, P4 in 0.1.4**: `vn-pdf`, the bounded text reader and its fuzz proof |
 | M6 | Tools | **shipped in 0.1.3**: `vn-docker` — validated identifiers, one argv per operation, total parsers; the executor in `vn-platform::docker` |
 | M7 | Desktop | **autostart, detect, watch, elevation and battery in 0.1.4**; `tray` is ahead, and it needs a real desktop session to verify (`tray-icon` on Windows/macOS, `ksni` on Linux) |
-| M8 | The release line | **running**: `v0.1.0` … `v0.4.4` released, `0.4.5` on `dev`; one universal archive and `SHA256SUMS.txt` per tag |
+| M8 | The release line | **running**: `v0.1.0` … `v0.4.5` released; one universal archive and `SHA256SUMS.txt` per tag |
 | M9 | The real-time-safe core | **delivered in 0.1.5**: `text`, `search`, `color`, `time`, `window`, `diff`, `csv` — the seven modules of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) wave two |
 | M10 | The honest parser | **delivered in 0.1.6**: `report`, `time::parse_iso`, `glob`, `vn-signature`, `vn-binary` — wave three, and the parser door it established |
 | M11 | The rule language | **delivered in 0.1.7**: `compare`, `lines`, `hex` and `vn-binary::import_hash` — one comparison for the two rule languages, one log reader, one name a digest makes |

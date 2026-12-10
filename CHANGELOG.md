@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## 0.4.5 — the canvas, and the product screens read again
+## 0.4.5 — the canvas, and the product screens read again (2026-12-10)
 
 ### Added
 
