@@ -14,5 +14,13 @@ publish = false
 workspace = true
 
 [dependencies]
-# FlateDecode, with a hard output limit. The only dependency, and it is pure Rust.
+# FlateDecode, with a hard output limit. The only mandatory dependency, and it is pure Rust.
 miniz_oxide = { workspace = true }
+# The rasteriser, behind `render`: drawing a page is a large amount of code for a consumer
+# that only reads text, so it is a feature and not a dependency.
+hayro = { workspace = true, optional = true }
+
+[features]
+# Draw a page to RGBA pixels. Off by default: `load` is bytes in, facts out, and an
+# application that never shows a page should not link a renderer.
+render = ["dep:hayro"]

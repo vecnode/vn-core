@@ -40,6 +40,12 @@ The suite follows a single workspace version: every crate is released together.
   account and an organisation answer at different paths, and the wrong one is a 404), and
   permissive parsers that skip a row with no name or no clone URL rather than failing the
   page. Paging and cloning stay in the application.
+- **`vn_pdf::render`** (feature `render`) — bytes in, a page out as RGBA8 on white, for a
+  window that shows a document rather than describing it. The width is raised to a readable
+  minimum and the scale is clamped to `MAX_SCALE` and the `MAX_WIDTH`/`MAX_HEIGHT` budget
+  before the allocation, which is the discipline `load` already keeps. Off by default: a
+  consumer that only reads text does not link a rasteriser.
+  `Raster::has_ink` exists so a caller can tell a blank page from a renderer that broke.
 
 ### Changed
 

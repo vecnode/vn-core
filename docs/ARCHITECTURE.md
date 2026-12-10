@@ -163,7 +163,15 @@ Object streams, cross-reference streams and `/Prev` chains are read: the xref is
 for `/Root`, `/Info` and `/Encrypt`, every `/ObjStm` is expanded, and a number defined twice
 is decided by the file position of the definition, so an incremental update wins.
 
-**Non-goals:** rendering, forms, annotations, JavaScript and encryption. Character widths
+The `render` feature draws a page instead of describing it: `render(bytes, page, width)`
+returns a `Raster` of premultiplied RGBA8 on white, through `hayro`. It is off by default,
+because a consumer that reads text should not link a rasteriser, and it keeps the same
+discipline as `load`: the width is raised to a readable minimum and the scale is clamped to
+`MAX_SCALE` and the `MAX_WIDTH`/`MAX_HEIGHT` budget *before* the allocation. `Raster::has_ink`
+is there because a page that was asked for and came back blank is the shape a broken
+renderer has, and a caller should be able to tell that from a blank page.
+
+**Non-goals:** forms, annotations, JavaScript and encryption. Character widths
 are not read either: the reader keeps the **start** of each run, which is what rows need,
 and an approximated advance would add error to the one coordinate that matters.
 
