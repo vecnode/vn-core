@@ -163,34 +163,25 @@ pub fn inspector(
 /// direction comes from the selection as a whole: all folded means the click unfolds.
 fn collapse_button(ui: &mut Ui, graph: &mut Graph, state: &mut CanvasState) {
     let selected: Vec<NodeId> = state.selection.iter().copied().collect();
-    if selected.is_empty() {
+    let Some(plan) = collapse_plan(graph, &selected) else {
         return;
-    }
-    let folded = |graph: &Graph, id: NodeId| graph.node(id).is_some_and(|node| node.collapsed());
-    let all_folded = selected.iter().all(|id| folded(graph, *id));
-    let label = if all_folded {
-        if selected.len() > 1 {
-            format!("Expand {}", selected.len())
-        } else {
-            "Expand".to_owned()
-        }
-    } else if selected.len() > 1 {
-        format!("Collapse {}", selected.len())
-    } else {
-        "Collapse".to_owned()
+    };
+    let label = match (selected.len(), plan.fold) {
+        (1, true) => "Collapse".to_owned(),
+        (1, false) => "Expand".to_owned(),
+        (count, true) => format!("Collapse {count}"),
+        (count, false) => format!("Expand {count}"),
     };
     if !widgets::button(ui, &label).clicked() {
         return;
     }
-    let target = !all_folded;
     let mut edits = Vec::new();
-    for id in selected {
-        let before = folded(graph, id);
-        if before != target && graph.set_collapsed(id, target).is_ok() {
+    for (node, before) in plan.changes {
+        if graph.set_collapsed(node, plan.fold).is_ok() {
             edits.push(Command::Collapsed {
-                node: id,
+                node,
                 before,
-                after: target,
+                after: plan.fold,
             });
         }
     }
@@ -199,6 +190,33 @@ fn collapse_button(ui: &mut Ui, graph: &mut Graph, state: &mut CanvasState) {
         1 => state.record(edits.remove(0)),
         _ => state.record(Command::Batch(edits)),
     }
+}
+
+/// What pressing the button would do, worked out before anything is touched.
+struct CollapsePlan {
+    /// The state every node in the selection should end in.
+    fold: bool,
+    /// The nodes not already in it, with the state each is in now.
+    changes: Vec<(NodeId, bool)>,
+}
+
+/// Whether the selection folds or unfolds, and which nodes that touches.
+///
+/// Nothing to do is `None`: a selection that is already all folded is a click that should do
+/// nothing, and recording an empty batch would put a step in the undo log that changes no
+/// pixels.
+fn collapse_plan(graph: &Graph, selected: &[NodeId]) -> Option<CollapsePlan> {
+    if selected.is_empty() {
+        return None;
+    }
+    let folded = |id: NodeId| graph.node(id).is_some_and(|node| node.collapsed());
+    let fold = !selected.iter().all(|id| folded(*id));
+    let changes: Vec<(NodeId, bool)> = selected
+        .iter()
+        .map(|id| (*id, folded(*id)))
+        .filter(|(_, before)| *before != fold)
+        .collect();
+    (!changes.is_empty()).then_some(CollapsePlan { fold, changes })
 }
 
 /// A number field that looks like the suite's own text field rather than like a button.
@@ -541,6 +559,46 @@ mod tests {
         );
     }
 
+    #[test]
+    fn collapsing_a_selection_folds_every_node_that_is_open() {
+        let graph = seeded();
+        let ids: Vec<NodeId> = graph.nodes().iter().map(|node| node.id()).collect();
+        let plan = collapse_plan(&graph, &ids).expect("a plan");
+        assert!(plan.fold, "a selection of open nodes folds");
+        assert_eq!(plan.changes.len(), ids.len(), "every one of them");
+    }
+
+    #[test]
+    fn a_fully_folded_selection_unfolds_instead() {
+        let mut graph = seeded();
+        let ids: Vec<NodeId> = graph.nodes().iter().map(|node| node.id()).collect();
+        for id in &ids {
+            graph.set_collapsed(*id, true).expect("collapsed");
+        }
+        let plan = collapse_plan(&graph, &ids).expect("a plan");
+        assert!(!plan.fold, "all folded means the click unfolds");
+        assert_eq!(plan.changes.len(), ids.len());
+    }
+
+    #[test]
+    fn a_node_already_in_the_target_state_is_not_touched() {
+        let mut graph = seeded();
+        let ids: Vec<NodeId> = graph.nodes().iter().map(|node| node.id()).collect();
+        graph.set_collapsed(ids[0], true).expect("collapsed");
+        let plan = collapse_plan(&graph, &ids).expect("a plan");
+        assert!(plan.fold);
+        assert_eq!(
+            plan.changes.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            vec![ids[1]],
+            "the one already folded is left alone"
+        );
+    }
+
+    #[test]
+    fn an_empty_selection_has_nothing_to_do() {
+        let graph = seeded();
+        assert!(collapse_plan(&graph, &[]).is_none());
+    }
     #[test]
     fn the_outline_is_in_the_accessibility_tree() {
         // The canvas is a picture; the outline is the accessible path to the same graph.
