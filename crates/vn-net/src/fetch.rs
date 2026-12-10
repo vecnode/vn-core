@@ -10,9 +10,9 @@
 //!
 //! 1. **Before the request**, so a refusal has a sentence: the scheme, the host and every
 //!    address it resolves to are checked, and the reason names which one was refused.
-//! 2. **Inside the resolver**, which is what actually pins the connection. ureq asks
-//!    [`PublicOnly`] for the addresses, so the address it connects to is one that was checked
-//!    a moment ago — not a second lookup that a rebinding name could answer differently.
+//! 2. **Inside the resolver**, which is what actually pins the connection. ureq asks the
+//!    resolver for the addresses, so the address it connects to is one that was checked a
+//!    moment ago — not a second lookup that a rebinding name could answer differently.
 //!
 //! TLS, the certificate store and the cipher provider are [`crate::http`]'s: this module
 //! replaces the resolver and nothing else.

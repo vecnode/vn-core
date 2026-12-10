@@ -383,8 +383,13 @@ fn notices_page() -> String {
 
 /// Every third-party package the lockfile resolves, whatever the host.
 fn metadata_packages() -> Vec<CrateRow> {
+    // `--all-features` because `Cargo.lock` is feature-independent: an optional dependency
+    // that nothing enables today is still a crate the lockfile resolves, and this page is
+    // checked against the lockfile. Without it, adding an optional dependency — hayro behind
+    // `vn-pdf`'s `render` — makes the page and the lock disagree in exactly the way
+    // `notices-check` exists to catch.
     let Ok(output) = Command::new(cargo())
-        .args(["metadata", "--format-version", "1", "--locked"])
+        .args(["metadata", "--format-version", "1", "--locked", "--all-features"])
         .current_dir(workspace_root())
         .output()
     else {
