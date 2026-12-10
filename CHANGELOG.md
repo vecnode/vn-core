@@ -13,6 +13,9 @@ The suite follows a single workspace version: every crate is released together.
   too close to the page to see; the inspector's number fields wear a text field's fill and
   hairline rather than a button's grey slab; and the output values are no longer painted in
   green beside the pins, outside the node they belong to — the inspector still lists them.
+- **The inspector's Collapse acts on the whole selection.** The fields describe one node, but
+  the button speaks for every selected one: it folds them together as a single undo step, says
+  how many, and turns into Expand when they are all already folded.
 - **`vn_net::scan::scan_streaming`** — the sweep reports each host as it answers, so a page
   fills while it works instead of after it finishes; `scan` is the same call with a no-op
   observer. `SUBNET_TIMEOUT` drops from 300 ms to 150 ms, which halves a `/24` sweep's worst

@@ -152,15 +152,52 @@ pub fn inspector(
         widgets::notes(ui, Tone::Danger, &[error.to_string()]);
     }
     ui.add_space(6.0);
-    if widgets::button(ui, "Collapse").clicked() {
-        let collapsed = graph.node(id).is_some_and(|node| node.collapsed());
-        if graph.set_collapsed(id, !collapsed).is_ok() {
-            state.record(Command::Collapsed {
+    collapse_button(ui, graph, state);
+}
+
+/// Fold or unfold the whole selection, as one undo step.
+///
+/// The inspector describes one node — the first of the selection — but the button beside it
+/// speaks for all of them: a person who selected six nodes to move them together means
+/// "these" when they press Collapse, not the one whose fields happen to be showing. The
+/// direction comes from the selection as a whole: all folded means the click unfolds.
+fn collapse_button(ui: &mut Ui, graph: &mut Graph, state: &mut CanvasState) {
+    let selected: Vec<NodeId> = state.selection.iter().copied().collect();
+    if selected.is_empty() {
+        return;
+    }
+    let folded = |graph: &Graph, id: NodeId| graph.node(id).is_some_and(|node| node.collapsed());
+    let all_folded = selected.iter().all(|id| folded(graph, *id));
+    let label = if all_folded {
+        if selected.len() > 1 {
+            format!("Expand {}", selected.len())
+        } else {
+            "Expand".to_owned()
+        }
+    } else if selected.len() > 1 {
+        format!("Collapse {}", selected.len())
+    } else {
+        "Collapse".to_owned()
+    };
+    if !widgets::button(ui, &label).clicked() {
+        return;
+    }
+    let target = !all_folded;
+    let mut edits = Vec::new();
+    for id in selected {
+        let before = folded(graph, id);
+        if before != target && graph.set_collapsed(id, target).is_ok() {
+            edits.push(Command::Collapsed {
                 node: id,
-                before: collapsed,
-                after: !collapsed,
+                before,
+                after: target,
             });
         }
+    }
+    match edits.len() {
+        0 => {}
+        1 => state.record(edits.remove(0)),
+        _ => state.record(Command::Batch(edits)),
     }
 }
 
