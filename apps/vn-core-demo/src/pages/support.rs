@@ -64,7 +64,7 @@ pub fn settings(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> 
         if widgets::primary_button(ui, "Guardar").clicked() {
             actions.push(Action::SaveSettings(Box::new(window.settings.clone())));
         }
-        if widgets::button(ui, "Abrir config.toml").clicked() {
+        if widgets::button(ui, "Abrir config.json").clicked() {
             actions.push(Action::OpenPath(world.paths.config.clone()));
         }
         if widgets::button(ui, "Abrir pasta de dados").clicked() {
@@ -84,7 +84,7 @@ pub fn settings(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> 
             ui,
             &[
                 Def {
-                    label: "config.toml",
+                    label: "config.json",
                     value: world.paths.config.as_str(),
                     small: None,
                 },

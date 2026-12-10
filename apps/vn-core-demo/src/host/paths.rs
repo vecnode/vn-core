@@ -121,7 +121,7 @@ pub fn detect_repo_root(override_path: Option<&Path>) -> Option<PathBuf> {
     {
         return Some(path.to_path_buf());
     }
-    for variable in ["VN_PERSONAL_REPO_ROOT", "VNCLI_REPO_ROOT"] {
+    for variable in ["VN_CORE_REPO_ROOT", "VN_PERSONAL_REPO_ROOT", "VNCLI_REPO_ROOT"] {
         if let Ok(value) = std::env::var(variable) {
             let path = PathBuf::from(value);
             if looks_like_repo(&path) {
@@ -144,10 +144,14 @@ pub fn detect_repo_root(override_path: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
-/// Whether a folder looks like the repository or a distribution of it.
+/// Whether a folder looks like the repository or a distribution of it: it carries the
+/// marker the product reads, which is `library/` beside the window.'s own files.
 #[must_use]
 pub fn looks_like_repo(path: &Path) -> bool {
-    path.join("library").is_dir() || path.join("Cargo.toml").is_file()
+    // The marker is the folder the product reads, not `Cargo.toml`: this tree has a manifest
+    // at its root and no library, and treating it as "the repository" would point the
+    // Documents page at a folder that does not exist.
+    path.join("library").is_dir() && path.join("zotero").is_dir()
 }
 
 #[cfg(test)]
@@ -210,6 +214,11 @@ mod tests {
             .expect("a temporary directory");
         assert!(!looks_like_repo(directory.path()));
         std::fs::create_dir_all(directory.path().join("library")).expect("library");
+        assert!(
+            !looks_like_repo(directory.path()),
+            "one of the two is not a repository"
+        );
+        std::fs::create_dir_all(directory.path().join("zotero")).expect("zotero");
         assert!(looks_like_repo(directory.path()));
     }
 }
