@@ -15,19 +15,20 @@ use crate::window::Window;
 use crate::world::World;
 
 /// Zotero and the bibliography.
+///
+/// The `.bib` is read as it is: a machine with no Zotero still has a bibliography, and the
+/// note says which of the two was found. Nothing on this page writes the file.
 pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
     match &world.bib {
         BibState::Unknown => {
-            widgets::caption(ui, "A ler o Zotero…");
+            widgets::caption(ui, "A ler o .bib…");
         }
         BibState::NoLibrary(reason) => {
             widgets::accented_card(ui, Tone::Warn, |ui| {
-                ui.label(
-                    RichText::new("Não encontrei a biblioteca do Zotero")
-                        .size(theme::BODY)
-                        .strong(),
-                );
+                ui.label(RichText::new("Não encontrei o .bib").size(theme::BODY).strong());
+                widgets::caption(ui, "Também não encontrei a biblioteca do Zotero nesta máquina.");
+                ui.add_space(4.0);
                 widgets::caption(ui, reason);
                 ui.add_space(8.0);
                 if widgets::button(ui, "Tentar outra vez").clicked() {
@@ -36,41 +37,32 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
             });
         }
         BibState::Ready(report) => {
-            let items = if report.items == 0 {
-                "—".to_owned()
-            } else {
-                report.items.to_string()
+            let palette = theme::palette(ui.ctx());
+            let count = match report.entries {
+                0 => "nenhuma entrada".to_owned(),
+                1 => "1 entrada".to_owned(),
+                total => format!("{total} entradas"),
             };
-            widgets::kpi_tiles(
-                ui,
-                &[
-                    Kpi {
-                        label: "Entradas",
-                        value: &report.entries.to_string(),
-                        text: false,
-                        support: Some("referências no .bib"),
-                        foot: report.path.as_deref(),
-                    },
-                    Kpi {
-                        label: "Citekeys",
-                        value: &report.citekeys.to_string(),
-                        text: false,
-                        support: Some("fixas em citekeys.json"),
-                        foot: None,
-                    },
-                    Kpi {
-                        label: "Itens",
-                        value: items.as_str(),
-                        text: false,
-                        support: Some("lidos do Zotero nesta sessão"),
-                        foot: None,
-                    },
-                ],
-                3,
-            );
-            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                widgets::micro_label(ui, "Bibliografia", palette.text_4);
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(&count)
+                        .size(theme::BODY)
+                        .strong()
+                        .color(palette.text),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if report.has_library {
+                        widgets::pill(ui, "Zotero presente", Tone::Ok);
+                    } else {
+                        widgets::pill(ui, "só o .bib", Tone::Warn);
+                    }
+                });
+            });
+            ui.add_space(10.0);
             widgets::card(ui, |ui| {
-                widgets::micro_label(ui, "Ficheiro", theme::palette(ui.ctx()).text_4);
+                widgets::micro_label(ui, "Ficheiro", palette.text_4);
                 widgets::path(ui, report.path.as_deref().unwrap_or("—"));
                 ui.add_space(4.0);
                 widgets::caption(ui, &report.note);
@@ -87,15 +79,102 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
                 });
             });
             ui.add_space(12.0);
+            if report.citations.is_empty() {
+                widgets::empty(
+                    ui,
+                    "Sem entradas para mostrar",
+                    "Não li um .bib com referências. O cartão acima diz onde procurei.",
+                );
+            } else {
+                let columns = [
+                    Column::new("Chave"),
+                    Column::new("Título"),
+                    Column::new("Autores").optional(),
+                    Column::at("Ano", 56.0).right(),
+                ];
+                widgets::table(
+                    ui,
+                    &columns,
+                    &report.citations,
+                    |_| false,
+                    |cells, entry| {
+                        cells.mono(&entry.key);
+                        if entry.title.is_empty() {
+                            cells.muted("—");
+                        } else {
+                            cells.text(&entry.title);
+                        }
+                        if entry.authors.is_empty() {
+                            cells.muted("—");
+                        } else {
+                            cells.text(&entry.authors);
+                        }
+                        if entry.year.is_empty() {
+                            cells.muted("—");
+                        } else {
+                            cells.total(&entry.year);
+                        }
+                    },
+                );
+            }
+            ui.add_space(10.0);
+            let text_id = egui::Id::unique(("bibliography", "source-open"));
+            let mut show_text = ui
+                .ctx()
+                .data_mut(|data| *data.get_temp_mut_or_default::<bool>(text_id));
+            if widgets::chip(ui, show_text, "ver texto").clicked() {
+                show_text = !show_text;
+            }
+            ui.ctx().data_mut(|data| {
+                *data.get_temp_mut_or_default::<bool>(text_id) = show_text;
+            });
+            if show_text {
+                ui.add_space(8.0);
+                widgets::card(ui, |ui| {
+                    if report.source.is_empty() {
+                        widgets::caption(ui, "Não há texto do .bib para mostrar.");
+                    } else {
+                        const MAX_LINES: usize = 200;
+                        let lines: Vec<&str> = report.source.lines().collect();
+                        let shown = lines.len().min(MAX_LINES);
+                        egui::ScrollArea::vertical()
+                            .max_height(320.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(lines[..shown].join("\n"))
+                                            .size(theme::MONO)
+                                            .monospace()
+                                            .color(palette.text_2),
+                                    )
+                                    .wrap()
+                                    .selectable(true),
+                                );
+                            });
+                        if lines.len() > shown {
+                            ui.add_space(6.0);
+                            widgets::caption(
+                                ui,
+                                &format!(
+                                    "Mostro as primeiras {shown} linhas de {}. O resto fica no .bib.",
+                                    lines.len()
+                                ),
+                            );
+                        }
+                    }
+                });
+            }
+            ui.add_space(12.0);
             widgets::footnote(
                 ui,
-                "Quando a exportação chegar, só acrescenta: uma referência que desapareça do Zotero \
-                 fica no ficheiro, e uma citekey nunca é reutilizada. O .bib é escrito de forma \
-                 determinística, por isso um diff mostra apenas bibliografia que mudou.",
+                "O .bib é lido tal como está no disco. Esta janela ainda não o escreve nem \
+                 exporta do Zotero: uma referência que saia do Zotero continua no ficheiro até \
+                 alguém a apagar à mão.",
             );
-            let _ = window;
         }
     }
+    let _ = window;
     actions
 }
 
@@ -244,30 +323,16 @@ pub fn network(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
             Some(&format!("{} host(s)", hosts.len())),
             None,
         );
-        let columns = [
-            Column::new("Host"),
-            Column::new("Portas"),
-            Column::at("Abertas", 90.0).right(),
-        ];
-        widgets::table(
+        for host in hosts {
+            host_card(ui, host);
+            ui.add_space(10.0);
+        }
+        widgets::footnote(
             ui,
-            &columns,
-            hosts,
-            |_| false,
-            |cells, host| {
-                cells.strong(&host.host.to_string());
-                cells.mono(
-                    &host
-                        .ports
-                        .iter()
-                        .map(u16::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                );
-                cells.total(&host.ports.len().to_string());
-            },
+            "Uma porta que aceitou a ligação está aberta. O nome ao lado é o serviço que \
+             costuma ouvi-la, não uma impressão digital: a janela não envia um pedido para o \
+             confirmar, e uma porta sem nome pode ser qualquer coisa.",
         );
-        ui.add_space(10.0);
     }
 
     if widgets::chip(ui, window.net_raw, "ver saída").clicked() {
@@ -289,6 +354,137 @@ pub fn network(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
         });
     }
     actions
+}
+
+/// One host that answered, its ports, and what conventionally listens on each.
+///
+/// A subnet sweep answers with a handful of ports per host, so one card per host reads
+/// better than one wide row: the address, the count, and a line per port with the name and
+/// the sentence that says what it usually is. A full scan of this machine can answer with
+/// dozens, which is why the list scrolls inside the card instead of growing the page.
+fn host_card(ui: &mut Ui, host: &vn_net::scan::Found) {
+    let palette = theme::palette(ui.ctx());
+    widgets::card(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(host.host.to_string())
+                    .size(theme::FIGURE_ROW)
+                    .strong()
+                    .monospace()
+                    .color(palette.text),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let named = host
+                    .ports
+                    .iter()
+                    .filter(|port| vn_net::service(**port).is_some())
+                    .count();
+                widgets::caption(ui, &format!("{} porta(s) · {} com nome", host.ports.len(), named));
+            });
+        });
+        ui.add_space(8.0);
+        let columns = [
+            Column::at("Porta", 64.0),
+            Column::at("Serviço", 132.0),
+            Column::new("O que costuma responder"),
+        ];
+        let rows: Vec<PortRow> = host
+            .ports
+            .iter()
+            .map(|port| match vn_net::service(*port) {
+                Some(service) => PortRow {
+                    port: *port,
+                    name: service.name,
+                    note: description(service.name),
+                },
+                None => PortRow {
+                    port: *port,
+                    name: "desconhecido",
+                    note: "sem nome convencional; pode ser qualquer coisa que escute.",
+                },
+            })
+            .collect();
+        if rows.len() > 16 {
+            egui::ScrollArea::vertical()
+                .id_salt(("vn-net-ports", host.host))
+                .max_height(240.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| port_table(ui, &columns, &rows));
+        } else {
+            port_table(ui, &columns, &rows);
+        }
+    });
+}
+
+/// One port of a scan, as the catalogue knows it.
+struct PortRow {
+    port: u16,
+    name: &'static str,
+    note: &'static str,
+}
+
+/// What usually answers on that port, in the page's language.
+///
+/// The catalogue's own note is English because it is a crate's API, and the window's copy is
+/// Portuguese. The mapping is by the conventional name, not by the port number, so the two
+/// tables cannot disagree about which service a row is about.
+fn description(name: &str) -> &'static str {
+    match name {
+        "ftp" => "Transferência de ficheiros sem cifra. Hoje é raro num equipamento atualizado.",
+        "ssh" => "Acesso remoto cifrado. É o serviço que esperas, se foste tu que o abriste.",
+        "telnet" => "Terminal sem cifra. Só faz sentido em equipamento antigo.",
+        "smtp" => "Envio de correio. Um servidor aberto pode ser usado para relaying.",
+        "domain" => "DNS: o resolver da rede local. Um resolver aberto pode ser envenenado.",
+        "http" => "Web sem TLS. Num router, impressora ou NAS é a página de administração.",
+        "pop3" => "Correio recebido, sem cifra.",
+        "sunrpc" => "RPC de Sun; é por aqui que se anunciam NFS e NIS.",
+        "msrpc" => "RPC da Microsoft; o Windows usa-o para gerir o sistema.",
+        "netbios-ssn" => "NetBIOS, a partilha de ficheiros antiga do Windows.",
+        "imap" => "Correio recebido, sem cifra.",
+        "snmp" => "Gestão de equipamento. As versões antigas levam uma community em claro.",
+        "ldap" => "Directório, sem cifra.",
+        "https" => "Web com TLS.",
+        "microsoft-ds" => {
+            "SMB, a partilha de ficheiros do Windows. Um 445 aberto fora de casa merece uma pergunta."
+        }
+        "submission" => "Submissão de correio, normalmente com autenticação.",
+        "ldaps" => "Directório com TLS.",
+        "imaps" => "Correio recebido com TLS.",
+        "pop3s" => "Correio recebido com TLS.",
+        "ms-sql-s" => "SQL Server. Não devia estar aberto à rede inteira.",
+        "pptp" => "VPN antiga, com falhas conhecidas.",
+        "mqtt" => "Mensagens de sensores. Sem TLS, tudo passa em claro.",
+        "nfs" => "Sistema de ficheiros em rede. Exposto, é uma porta de entrada.",
+        "mdns" => "Descoberta de serviços na rede local.",
+        "development" => "Servidor de desenvolvimento. Confirma se ainda precisas dele.",
+        "mysql" | "postgresql" | "mongodb" => "Base de dados. Não devia estar aberta à rede inteira.",
+        "ms-wbt-server" => "Ambiente de trabalho remoto do Windows.",
+        "redis" => "Cache em memória, sem autenticação por omissão.",
+        "memcache" => "Cache em memória, sem autenticação.",
+        "kibana" | "elasticsearch" => "Pesquisa e visualização de registos, muitas vezes sem autenticação.",
+        "vnc" => "Ambiente de trabalho remoto sem cifra.",
+        "php-fpm" => "Processador PHP; pode executar código se estiver exposto.",
+        "metrics" => "Métricas de um serviço, muitas vezes sem autenticação.",
+        "http-alt" => "Web alternativa, normalmente sem TLS.",
+        "https-alt" => "Web com TLS numa porta alternativa.",
+        "ollama" => "Modelo local do Ollama. Só devia ouvir em loopback.",
+        _ => "Um serviço TCP; o nome é o convencional para esta porta.",
+    }
+}
+
+/// The port table of one card.
+fn port_table(ui: &mut Ui, columns: &[Column], rows: &[PortRow]) {
+    widgets::table(
+        ui,
+        columns,
+        rows,
+        |_| false,
+        |cells, row| {
+            cells.mono(&row.port.to_string());
+            cells.strong(row.name);
+            cells.muted(row.note);
+        },
+    );
 }
 
 /// The verdict as one sentence. The wording is the window's: the suite names the bucket and

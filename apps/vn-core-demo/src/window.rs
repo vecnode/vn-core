@@ -20,6 +20,28 @@ use crate::action::Page;
 use crate::domain::settings::AppConfig;
 use crate::look::BRAND;
 use crate::world::World;
+
+/// One code block a person opened from the conversation.
+///
+/// The code is editable: the editor is a place to try a change, not a copy of the answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snippet {
+    /// The fence's language tag, as the answer wrote it.
+    pub language: String,
+    /// The code, which the editor writes back to.
+    pub code: String,
+}
+
+/// Which tab of the assistant's right dock is showing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AiTab {
+    /// The endpoint, the models and the download field.
+    #[default]
+    Ollama,
+    /// The code block the person opened.
+    Code,
+}
+
 /// The window's own state: what is on screen, not what is true about the machine.
 pub struct Window {
     /// Which page is showing.
@@ -34,8 +56,16 @@ pub struct Window {
     pub library_filter: String,
     /// The chat composer.
     pub chat_input: String,
-    /// Whether the Ollama panel is open on a window too narrow to show it inline.
-    pub ollama_open: bool,
+    /// Whether the assistant's right dock is showing rather than its rail.
+    pub ai_dock_open: bool,
+    /// Whether the dock has been opened or folded by a person, or decided for the first frame.
+    pub ai_dock_decided: bool,
+    /// Which tab of the dock is showing.
+    pub ai_tab: AiTab,
+    /// The code blocks opened from the conversation, oldest first.
+    pub ai_snippets: Vec<Snippet>,
+    /// Which snippet the Code tab is editing.
+    pub ai_snippet: usize,
     /// The composer's height as measured last frame, so the transcript leaves room for it.
     pub ai_composer: f32,
     /// The model-download field.
@@ -152,7 +182,11 @@ impl Window {
             output_filter: String::new(),
             library_filter: String::new(),
             chat_input: String::new(),
-            ollama_open: false,
+            ai_dock_open: false,
+            ai_dock_decided: false,
+            ai_tab: AiTab::default(),
+            ai_snippets: Vec::new(),
+            ai_snippet: 0,
             ai_composer: 0.0,
             pull_input: String::new(),
             net_target: String::new(),
@@ -206,6 +240,42 @@ impl Window {
     /// Show a page without waiting for a click.
     pub fn set_page(&mut self, page: Page) {
         self.page = page;
+    }
+
+    /// Open a code block from the conversation in the dock's editor.
+    ///
+    /// The same block opened twice selects the tab that already holds it rather than
+    /// stacking a second copy: a person who presses `abrir` again means "show me that one",
+    /// not "open another". The list is bounded, and the oldest leaves when it is full.
+    pub fn open_snippet(&mut self, language: Option<&str>, code: &str) {
+        let language = language.map_or_else(|| "código".to_owned(), str::to_owned);
+        if let Some(index) = self.ai_snippets.iter().position(|snippet| snippet.code == code) {
+            self.ai_snippet = index;
+        } else {
+            self.ai_snippets.push(Snippet {
+                language,
+                code: code.to_owned(),
+            });
+            if self.ai_snippets.len() > 12 {
+                self.ai_snippets.remove(0);
+            }
+            self.ai_snippet = self.ai_snippets.len().saturating_sub(1);
+        }
+        self.ai_tab = AiTab::Code;
+        self.ai_dock_open = true;
+    }
+
+    /// Close one open snippet, and the Code tab with the last of them.
+    pub fn close_snippet(&mut self, index: usize) {
+        if index < self.ai_snippets.len() {
+            self.ai_snippets.remove(index);
+        }
+        if self.ai_snippets.is_empty() {
+            self.ai_tab = AiTab::Ollama;
+            self.ai_snippet = 0;
+        } else if self.ai_snippet >= self.ai_snippets.len() {
+            self.ai_snippet = self.ai_snippets.len() - 1;
+        }
     }
 
     /// Take the configuration the shell just read or saved.

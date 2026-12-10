@@ -2,7 +2,25 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## 0.4.5 — the canvas, read closely
+## 0.4.5 — the canvas, and four screens read again
+
+### Added
+
+- **`vn_ui::code`** — a snippet's own surface: `view` draws code with a line-number gutter and
+  never wraps, `editor` highlights as it is typed, and `highlight` turns a language's comments,
+  strings, numbers and keywords into coloured runs. The tokenizer is a lexer, not a parser, so
+  half a program still colours; it is tested with no window, and a fence this crate has no keywords
+  for is drawn as code with one colour rather than refused.
+- **`vn_ui::markdown::document_with`** — the same block-by-block paint, with each code block
+  reporting the language and text of the one a reader asked to open. `document` is the same call
+  with no receiver, so the `abrir` action appears only on a page that can do something with it.
+- **`vn_doc::bib`** — a dependency-free BibTeX reader: entries in any order, nested braces,
+  quoted values, `@comment` skipped, a malformed entry dropped without losing the ones after it,
+  and `author = {A and B}` split into two names. The window reads the file; the parser does not.
+- **`vn_net::services`** — the conventional service for a TCP port: `service`, `describe` and a
+  table of 43 names with one sentence each, covering every port `scan::COMMON_PORTS` probes. It
+  is a table, not a banner grab: a completed connect still says "answered", and the page says
+  which service usually asks for that socket.
 
 ### Changed
 
@@ -16,6 +34,9 @@ The suite follows a single workspace version: every crate is released together.
 - **The inspector's Collapse acts on the whole selection.** The fields describe one node, but
   the button speaks for every selected one: it folds them together as a single undo step, says
   how many, and turns into Expand when they are all already folded.
+- **The canvas frames the graph in the rectangle the window keeps.** The view's last pan is
+  clamped to the space the inspector and the page leave it, so a node at the edge cannot be
+  dragged under a panel and become unreachable.
 - **`vn_net::scan::scan_streaming`** — the sweep reports each host as it answers, so a page
   fills while it works instead of after it finishes; `scan` is the same call with a no-op
   observer. `SUBNET_TIMEOUT` drops from 300 ms to 150 ms, which halves a `/24` sweep's worst
@@ -23,6 +44,33 @@ The suite follows a single workspace version: every crate is released together.
   pays for a filtered one.
 - **The demo's reader** no longer offers "Abrir no sistema": the button resolved a
   `library/`-relative name against the folder rather than the file and did nothing.
+- **Processar reads as four steps.** The converter used to be three columns of controls with the
+  one action at the bottom. It is now the source queue, the document, the PDF and its output, and
+  the result, in that order, with the preview beside them and the convert button in the strip the
+  eye lands on first. Every control is still there; the queue has a numbered row per file, the
+  composition is one disclosure, and the preview says it is the example document rather than the
+  file being converted.
+- **The assistant has a dock, and it folds.** `Ollama` is the dock's first tab; opening a code
+  block from an answer adds `Código`, which edits it in `vn_ui::code`. The dock collapses to a
+  rail and opens with one click, and on a window too narrow for a column it becomes a floating
+  panel instead of squeezing the transcript. The send and stop circles and the tabs now report
+  themselves to the accessibility tree.
+- **The assistant stops claiming tools it does not run.** The `/api/chat` request never carried a
+  `tools` array, so no model could call one, and the fresh-install system prompt told the model to
+  call tools that did not exist. The prompt now says the window executes nothing, the model rows
+  say a model *declares* the capability, and the three openers ask for a script or a review
+  instead of for a machine fact the chat cannot read. A tool loop would start here; nothing in
+  this release pretends it already does.
+- **The Bibliography screen reads the `.bib` without Zotero.** It was an error card whenever
+  `zotero.sqlite` was absent, even with a readable file next to it. The file is now parsed and
+  listed (key, title, authors, year), `ver texto` shows the source, and the Zotero library is a
+  presence badge rather than a precondition.
+- **The Network page says what each open port usually is.** The bare `135, 139, 445` row became one
+  card per host with a port, its conventional name and one sentence on what answers there and why
+  it matters, in the page's own language. A port with no name is still listed and says so.
+- **`--theme` wins for the launch it was given on.** The flag was applied and then overwritten by
+  the saved configuration, which is why a screenshot of the light palette could come out dark.
+  The override now reaches the window as a starting value and is still not written back.
 
 ## 0.4.4 — the stream that can be stopped
 

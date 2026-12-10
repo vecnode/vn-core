@@ -5,8 +5,8 @@ in 0.3.3; the node engine, its kinds and the Graph worksheet are in 0.3.4; the v
 format, the canvas, the editor's gestures and the Canvas screen are in 0.3.5. The 0.3.3–0.3.5
 tags were placed on `dev` before the reset; **0.3.6 is the first tag on `main`'s merge commit**.
 N5 is delivered in 0.3.6: the bounded document load, save/load in the demo, copy, paste and
-duplicate, and a window-wide undo. Development on the core is paused; N6 is deferred and the
-next step is downstream adoption. The maintainer
+duplicate, and a window-wide undo. 0.4.5 finishes the canvas' reading — the frame, the collapsing
+inspector, the four paint fixes — without reopening N6, which stays deferred. The maintainer
 has admitted the module as a core crate ahead of a second downstream consumer; the exception and
 its cost are in §4. This is the working plan for the wave after 0.3.5; the contract is still
 [`PLAN.md`](PLAN.md), and [`PLAN.md`](PLAN.md) §9.3 points here.

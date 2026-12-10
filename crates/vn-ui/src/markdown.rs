@@ -460,35 +460,63 @@ fn gap_before(block: &Block) -> f32 {
 }
 
 /// Draw a parsed answer: the entry point every page uses.
+///
+/// A code block is drawn with its language and a copy button. A page that can do something
+/// more with a snippet, such as opening it in an editor, uses [`document_with`].
 pub fn document(ui: &mut Ui, blocks: &[Block]) {
     let palette = theme::palette(ui.ctx());
-    draw_blocks(ui, blocks, palette.text);
+    draw_blocks(ui, blocks, palette.text, &mut |_, _| {}, false);
+}
+
+/// Draw a parsed answer and report each code block the person asks to open.
+///
+/// `on_code` is handed the fence's language (when it had one) and the block's text. The
+/// block gains a second header action beside `copiar`; a page that only wants to show the
+/// answer keeps calling [`document`], so the button never appears where it would do nothing.
+pub fn document_with(ui: &mut Ui, blocks: &[Block], on_code: &mut dyn FnMut(Option<&str>, &str)) {
+    let palette = theme::palette(ui.ctx());
+    draw_blocks(ui, blocks, palette.text, on_code, true);
 }
 
 /// Draw the blocks, one under another, in one text colour.
-fn draw_blocks(ui: &mut Ui, blocks: &[Block], colour: Color32) {
+fn draw_blocks(
+    ui: &mut Ui,
+    blocks: &[Block],
+    colour: Color32,
+    open: &mut dyn FnMut(Option<&str>, &str),
+    can_open: bool,
+) {
     let palette = theme::palette(ui.ctx());
     for (index, block) in blocks.iter().enumerate() {
         if index > 0 {
             ui.add_space(gap_before(block));
         }
-        draw_block(ui, block, colour, &palette);
+        draw_block(ui, block, colour, &palette, open, can_open);
     }
 }
 
-fn draw_block(ui: &mut Ui, block: &Block, colour: Color32, palette: &theme::Palette) {
+fn draw_block(
+    ui: &mut Ui,
+    block: &Block,
+    colour: Color32,
+    palette: &theme::Palette,
+    open: &mut dyn FnMut(Option<&str>, &str),
+    can_open: bool,
+) {
     match block {
         Block::Paragraph(spans) => paragraph(ui, spans, theme::BODY, colour, false, palette),
         Block::Heading { level, spans } => {
             paragraph(ui, spans, heading_size(*level), palette.text, true, palette);
         }
-        Block::Code { language, text } => code(ui, language.as_deref(), text, palette),
-        Block::Quote(inner) => quote(ui, inner, palette),
+        Block::Code { language, text } => {
+            code(ui, language.as_deref(), text, palette, open, can_open);
+        }
+        Block::Quote(inner) => quote(ui, inner, palette, open, can_open),
         Block::List {
             ordered,
             start,
             items,
-        } => draw_list(ui, *ordered, *start, items, colour, palette),
+        } => draw_list(ui, *ordered, *start, items, colour, palette, open, can_open),
         Block::Table { align, head, rows } => draw_table(ui, align, head, rows, palette),
         Block::Rule => {
             let (rect, _) =
@@ -514,8 +542,17 @@ fn paragraph(
     ui.add(Label::new(job).selectable(true).wrap());
 }
 
-/// A code block: its language, a copy button, and the code in the monospaced face.
-fn code(ui: &mut Ui, language: Option<&str>, text: &str, palette: &theme::Palette) {
+/// A code block: its language, a copy button, an optional way into an editor, and the code
+/// in the monospaced face.
+fn code(
+    ui: &mut Ui,
+    language: Option<&str>,
+    text: &str,
+    palette: &theme::Palette,
+    open: &mut dyn FnMut(Option<&str>, &str),
+    can_open: bool,
+) {
+    let mut requested = false;
     egui::Frame::new()
         .fill(palette.surface_2)
         .stroke(Stroke::new(1.0, palette.border))
@@ -534,6 +571,13 @@ fn code(ui: &mut Ui, language: Option<&str>, text: &str, palette: &theme::Palett
                 );
                 ui.with_layout(Layout::right_to_left(LayoutAlign::Center), |ui| {
                     copy_button(ui, text);
+                    if can_open
+                        && widgets::button_with(ui, ButtonKind::Ghost, None, "abrir", true)
+                            .on_hover_text("Abrir este bloco no editor")
+                            .clicked()
+                    {
+                        requested = true;
+                    }
                 });
             });
             ui.add_space(4.0);
@@ -549,6 +593,9 @@ fn code(ui: &mut Ui, language: Option<&str>, text: &str, palette: &theme::Palett
             job.wrap.max_width = ui.available_width().max(120.0);
             ui.add(Label::new(job).selectable(true));
         });
+    if requested {
+        open(language, text);
+    }
 }
 
 /// `copiar` for a moment after the click, so the person knows the code left the page.
@@ -569,12 +616,18 @@ fn copy_button(ui: &mut Ui, text: &str) {
 }
 
 /// A block quote: an indent and a rule, with the quoted blocks a step quieter.
-fn quote(ui: &mut Ui, blocks: &[Block], palette: &theme::Palette) {
+fn quote(
+    ui: &mut Ui,
+    blocks: &[Block],
+    palette: &theme::Palette,
+    open: &mut dyn FnMut(Option<&str>, &str),
+    can_open: bool,
+) {
     let inner = ui
         .scope(|ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.indent("vn-quote", |ui| {
-                draw_blocks(ui, blocks, palette.text_3);
+                draw_blocks(ui, blocks, palette.text_3, open, can_open);
             });
         })
         .response
@@ -598,6 +651,8 @@ fn draw_list(
     items: &[ListItem],
     colour: Color32,
     palette: &theme::Palette,
+    open: &mut dyn FnMut(Option<&str>, &str),
+    can_open: bool,
 ) {
     for (index, item) in items.iter().enumerate() {
         if index > 0 {
@@ -621,7 +676,7 @@ fn draw_list(
             ui.add_space(2.0);
             ui.vertical(|ui| {
                 ui.set_max_width(ui.available_width().max(80.0));
-                draw_blocks(ui, &item.blocks, colour);
+                draw_blocks(ui, &item.blocks, colour, open, can_open);
             });
         });
     }

@@ -28,6 +28,8 @@
 mod options;
 mod template;
 
+/// Reading BibTeX: the entries a `.bib` file holds, without I/O and without a dependency.
+pub mod bib;
 pub mod convert;
 pub mod font;
 pub mod layout;

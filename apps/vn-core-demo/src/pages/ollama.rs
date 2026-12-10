@@ -1,25 +1,26 @@
-//! IA: the conversation, the model, and the Ollama endpoint beside it.
+//! IA: the conversation, the model, and the dock beside it.
 //!
 //! The page is two columns. On the left the transcript takes the height, the composer is
-//! pinned under it and the turns grow upwards from there; on the right the Ollama facts —
-//! the endpoint, the model list and the download field — sit in one column, so the page is
-//! a place to talk rather than a form with a chat box at the bottom.
+//! pinned under it and the turns grow upwards from there; on the right a dock holds the
+//! Ollama facts under a tab strip, so the page is a place to talk rather than a form with a
+//! chat box at the bottom.
 //!
-//! Under [`PANEL_MIN_CONTENT`] the right column would squeeze the transcript below a
-//! readable measure, so it folds into a button in the page header and the same panel opens
-//! as a window. The composer keeps the model picker either way, so nothing about the
-//! conversation becomes unreachable on a small window.
+//! The dock folds to a rail and opens again with one click, which is what makes the
+//! transcript readable at any width. It has one tab to begin with, `Ollama`; opening a code
+//! block from an answer adds `Código`, a [`vn_ui::code`] editor over the snippet. Under
+//! [`PANEL_MIN_CONTENT`] the rail stays and the open dock moves into a floating window, so
+//! the conversation is never squeezed to a column of three words a line.
 //!
 //! A tool call is drawn as a row inside the turn that asked for it. The runner does not
 //! call tools yet — [`crate::domain::state::ChatTurn::tools`] is filled by the worker when it
 //! does — so the rows appear only once there is something to show, and the page never
-//! invents one.
+//! invents one. The pills say what a model *declares*, never that a tool will run.
 //!
 //! An answer is Markdown, and it is drawn as blocks rather than as the bytes the model
 //! typed: [`vn_ui::markdown`] owns the block-by-block paint, so a fenced command gets a
-//! code block with its language and a copy button instead of three backticks. The parse
-//! happens on every frame while a turn is writing, which is what lets an open fence appear
-//! as the code block it is becoming.
+//! code block with its language, a copy button and a way into the editor instead of three
+//! backticks. The parse happens on every frame while a turn is writing, which is what lets
+//! an open fence appear as the code block it is becoming.
 
 use egui::text::LayoutJob;
 use egui::{
@@ -35,23 +36,27 @@ use crate::fonts;
 use crate::icons::{self, Icon};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, Tone};
-use crate::window::Window;
+use crate::window::{AiTab, Window};
 use crate::world::World;
 
 /// The widest the transcript gets: about eighty-five characters at [`theme::BODY`].
 const TRANSCRIPT_MAX: f32 = 660.0;
 
-/// The Ollama column's width.
-pub const PANEL_WIDTH: f32 = 360.0;
+/// The dock's width when it is showing beside the transcript.
+pub const PANEL_WIDTH: f32 = 368.0;
 
-/// The gap between the transcript and the panel.
-const COLUMN_GAP: f32 = 20.0;
+/// The rail the dock folds into, and the two tabs' height.
+const RAIL_WIDTH: f32 = 46.0;
+const DOCK_HEADER: f32 = 44.0;
 
-/// The narrowest page content that holds a readable transcript beside the panel.
+/// The gap between the transcript and the column beside it.
+const COLUMN_GAP: f32 = 16.0;
+
+/// The narrowest page content that holds a readable transcript beside the dock.
 ///
-/// Below this the panel folds into the page header. The page and the header both ask
-/// [`panel_inline`], so they cannot disagree about which of the two is showing.
-pub const PANEL_MIN_CONTENT: f32 = 940.0;
+/// Below this the dock still folds to its rail, and opening it puts the same panel in a
+/// floating window rather than squeezing the conversation to a column of three words a line.
+pub const PANEL_MIN_CONTENT: f32 = 860.0;
 
 /// The floor under the space the composer is given, so the bar cannot be squeezed away.
 const COMPOSER_FLOOR: f32 = 116.0;
@@ -62,19 +67,19 @@ const COMPOSER_ID: &str = "vn-ai-composer";
 /// The three questions the page exists for. Clicking one writes it into the composer.
 const OPENERS: [(&str, &str, &str); 3] = [
     (
-        "O que está a correr?",
-        "processos, portas e há quanto tempo",
-        "O que está a correr agora?",
+        "Um script para listar processos",
+        "PowerShell, pronto a adaptar nesta máquina",
+        "Escreve um script PowerShell que liste os processos por memória, do maior para o menor.",
     ),
     (
-        "O que ocupa espaço?",
-        "as pastas maiores em downloads/ e na biblioteca",
-        "O que ocupa mais espaço em downloads/ e na biblioteca?",
+        "Explicar um erro",
+        "cola a mensagem e o contexto",
+        "Explica este erro e o que devo verificar primeiro:",
     ),
     (
-        "O que diz este log?",
-        "o registo da aplicação, filtrado pelo módulo",
-        "O que diz o registo da aplicação nas últimas horas?",
+        "Rever um trecho",
+        "traz código e pede uma revisão",
+        "Revê este trecho e aponta o que pode falhar:",
     ),
 ];
 
@@ -88,53 +93,68 @@ pub fn panel_inline(content: f32) -> bool {
 pub fn ai(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
     let width = ui.available_width();
-    let inline = panel_inline(width);
     // The page takes the rest of the viewport: the chrome's scroll area then has nothing
     // left to scroll, and the composer cannot drift off the bottom of the page.
     let height = ui.available_height().max(420.0);
-    let chat_width = if inline {
-        (width - PANEL_WIDTH - COLUMN_GAP).max(320.0)
-    } else {
-        width
-    };
+    let inline = panel_inline(width);
+    // The first frame decides: a wide page opens on the dock, a narrow one on the rail. After
+    // that the choice is the person's, and a resize does not overrule it.
+    if !window.ai_dock_decided {
+        window.ai_dock_open = inline;
+        window.ai_dock_decided = true;
+    }
+    let open = window.ai_dock_open;
+    let side = if open && inline { PANEL_WIDTH } else { RAIL_WIDTH };
+    let chat_width = (width - side - COLUMN_GAP).max(300.0);
+    // The transcript has a measure; a column wider than it would leave the conversation
+    // hanging on the left of a page of air. The thread is centred in the space it is given.
+    let thread_width = chat_width.min(TRANSCRIPT_MAX + 32.0);
+    let lead = ((chat_width - thread_width) / 2.0).max(0.0);
 
     ui.spacing_mut().item_spacing.x = 0.0;
     ui.horizontal_top(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(chat_width, height), Sense::hover());
+        ui.add_space(lead);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(thread_width, height), Sense::hover());
         ui.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(rect)
                 .layout(Layout::top_down(Align::Min)),
-            |ui| {
-                chat(window, ui, world, &mut actions);
-            },
+            |ui| chat(window, ui, world, &mut actions),
         );
-        if inline {
-            ui.add_space(COLUMN_GAP);
+        ui.add_space(COLUMN_GAP);
+        if open && inline {
             ui.allocate_ui_with_layout(
                 Vec2::new(PANEL_WIDTH, height),
                 Layout::top_down(Align::Min),
-                |ui| panel(window, ui, world, &mut actions),
+                |ui| dock(window, ui, world, &mut actions, height),
+            );
+        } else {
+            ui.allocate_ui_with_layout(
+                Vec2::new(RAIL_WIDTH, height),
+                Layout::top_down(Align::Min),
+                |ui| rail(window, ui, world, height),
             );
         }
     });
 
-    // A window too narrow for the column still has a door to it. The panel is the same
-    // function in both places, so the two cannot drift.
-    if !inline && window.ollama_open {
-        let mut open = true;
+    // A window too narrow for a column still has a door to it, and it is the same dock: the
+    // tabs, the collapse and the editor cannot drift between the two placements.
+    if open && !inline {
+        let mut showing = true;
         let ctx = ui.ctx().clone();
-        egui::Window::new("Ollama")
-            .open(&mut open)
+        egui::Window::new("Ollama e código")
+            .open(&mut showing)
             .collapsible(false)
             .resizable(false)
             .default_width(PANEL_WIDTH + 24.0)
             .anchor(Align2::RIGHT_TOP, Vec2::new(-24.0, 96.0))
             .show(&ctx, |ui| {
                 ui.set_width(PANEL_WIDTH);
-                panel(window, ui, world, &mut actions);
+                dock(window, ui, world, &mut actions, height.min(640.0));
             });
-        window.ollama_open = open;
+        if !showing {
+            window.ai_dock_open = false;
+        }
     }
 
     actions
@@ -204,7 +224,7 @@ fn transcript(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec
         ui.add_space(14.0);
     }
     for (index, turn) in world.ai.chat.turns().iter().enumerate() {
-        draw_turn(ui, turn, world, index);
+        draw_turn(window, ui, turn, world, index);
         ui.add_space(20.0);
     }
     if let Some(stream) = world.ai.chat.stream() {
@@ -307,8 +327,9 @@ fn welcome(window: &mut Window, ui: &mut Ui) {
     ui.add(
         Label::new(
             RichText::new(
-                "O modelo responde a partir das ferramentas desta janela — os processos, o \
-                 disco, o registo — e não de memória.",
+                "O modelo corre no Ollama desta máquina e responde a partir do que sabe. \
+                 Esta janela ainda não executa ferramentas: o que ela lhe mostra é o texto \
+                 da resposta, e um bloco de código pode abrir no editor ao lado.",
             )
             .size(theme::BODY)
             .color(palette.text_3),
@@ -373,10 +394,10 @@ fn opener(ui: &mut Ui, title: &str, detail: &str, prompt: &str, window: &mut Win
 }
 
 /// One turn: a bubble on the right for the person, prose and its tools for the model.
-fn draw_turn(ui: &mut Ui, turn: &ChatTurn, world: &World, index: usize) {
+fn draw_turn(window: &mut Window, ui: &mut Ui, turn: &ChatTurn, world: &World, index: usize) {
     match turn.role {
         ChatRole::User => user_turn(ui, turn),
-        ChatRole::Assistant | ChatRole::System => assistant_turn(ui, turn, world, index),
+        ChatRole::Assistant | ChatRole::System => assistant_turn(window, ui, turn, world, index),
     }
 }
 
@@ -402,7 +423,7 @@ fn user_turn(ui: &mut Ui, turn: &ChatTurn) {
     });
 }
 
-fn assistant_turn(ui: &mut Ui, turn: &ChatTurn, world: &World, index: usize) {
+fn assistant_turn(window: &mut Window, ui: &mut Ui, turn: &ChatTurn, world: &World, index: usize) {
     let palette = theme::palette(ui.ctx());
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
@@ -449,7 +470,17 @@ fn assistant_turn(ui: &mut Ui, turn: &ChatTurn, world: &World, index: usize) {
     }
     if !turn.text.is_empty() {
         let blocks = vn_ui::markdown::parse(&turn.text);
-        vn_ui::markdown::document(ui, &blocks);
+        // `abrir` is reported through the closure rather than drawn by the page: a code
+        // block already knows its language and its own text, and the dock needs exactly
+        // those two things. A second block opened in the same frame wins, which is what a
+        // single click can produce.
+        let mut opened: Option<(Option<String>, String)> = None;
+        vn_ui::markdown::document_with(ui, &blocks, &mut |language, text| {
+            opened = Some((language.map(str::to_owned), text.to_owned()));
+        });
+        if let Some((language, text)) = opened {
+            window.open_snippet(language.as_deref(), &text);
+        }
     }
     for line in &turn.tools {
         ui.add_space(8.0);
@@ -527,7 +558,7 @@ fn composer(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<A
     let hint = if world.ai.busy {
         "Aguarda a resposta…"
     } else if enabled {
-        "Pergunta o que está a correr, o que ocupa espaço, ou o que diz um log…"
+        "Pergunta, cola um trecho de código, ou pede um script…"
     } else {
         "Sem modelo — o Ollama não está a responder"
     };
@@ -602,7 +633,10 @@ fn send(window: &mut Window, world: &World, actions: &mut Vec<Action>) {
     window.chat_input.clear();
 }
 
-/// What the chosen model can do, in the tool's colour rather than the accent's.
+/// What the chosen model declares it can do, in the tool's colour rather than the accent's.
+///
+/// `tools` is Ollama's own capability flag. It says the model can be *given* tools; this
+/// window does not give it any, so the pill never claims that a tool will run.
 fn capability(ui: &mut Ui, world: &World) {
     let palette = theme::palette(ui.ctx());
     let (label, foreground, fill, border) = match world.active_model() {
@@ -614,18 +648,13 @@ fn capability(ui: &mut Ui, world: &World) {
                 .any(|candidate| candidate.name == name && candidate.tools);
             if tools {
                 (
-                    "com ferramentas",
+                    "declara tools",
                     palette.tool,
                     palette.tool_bg,
                     palette.tool_border,
                 )
             } else {
-                (
-                    "sem ferramentas",
-                    palette.warn,
-                    palette.warn_bg,
-                    palette.warn_border,
-                )
+                ("sem tools", palette.warn, palette.warn_bg, palette.warn_border)
             }
         }
     };
@@ -711,6 +740,7 @@ fn model_picker(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
 fn stop_button(ui: &mut Ui) -> egui::Response {
     let palette = theme::palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Parar a resposta"));
     ui.painter().circle_filled(rect.center(), 15.0, palette.accent);
     ui.painter().rect_filled(
         Rect::from_center_size(rect.center(), Vec2::splat(9.0)),
@@ -756,6 +786,7 @@ fn send_button(ui: &mut Ui, enabled: bool) -> egui::Response {
         [centre + Vec2::new(4.0, -0.5), centre + Vec2::new(0.0, -4.5)],
         stroke,
     );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, "Enviar a mensagem"));
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -814,24 +845,254 @@ fn thousands(value: u64) -> String {
     out
 }
 
-/// The Ollama column: the endpoint, the models, and the download field.
-fn panel(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
+/// The dock's rail: the folded column, and the one thing it can do.
+///
+/// One click anywhere on it opens the dock, so the chevron is a sign rather than a target
+/// a person has to hit. The status dot is the endpoint's, which is the fact worth keeping in
+/// sight while the conversation has the whole page.
+fn rail(window: &mut Window, ui: &mut Ui, world: &World, height: f32) {
+    let palette = theme::palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(RAIL_WIDTH, height), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let hot = response.hovered();
+        ui.painter().rect(
+            rect,
+            theme::radius(),
+            if hot { palette.surface_2 } else { palette.surface },
+            Stroke::new(
+                1.0,
+                if hot {
+                    palette.accent_border
+                } else {
+                    palette.border
+                },
+            ),
+            egui::StrokeKind::Inside,
+        );
+        let chevron =
+            Rect::from_center_size(egui::pos2(rect.center().x, rect.top() + 26.0), Vec2::splat(16.0));
+        icons::draw(ui.painter(), chevron, palette.text_3, Icon::ChevronLeft);
+        let spark = Rect::from_center_size(rect.center(), Vec2::splat(20.0));
+        icons::draw(ui.painter(), spark, palette.accent, Icon::Spark);
+        ui.painter().circle_filled(
+            egui::pos2(rect.center().x, rect.bottom() - 22.0),
+            3.5,
+            if world.ai.status.is_up() {
+                palette.ok
+            } else {
+                palette.text_4
+            },
+        );
+    }
+    if response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("Abrir Ollama e código")
+        .clicked()
+    {
+        window.ai_dock_open = true;
+    }
+}
+
+/// The dock: the tab strip, the collapse, and whichever tab is showing.
+fn dock(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>, height: f32) {
     let palette = theme::palette(ui.ctx());
     egui::Frame::new()
         .fill(palette.surface)
         .stroke(Stroke::new(1.0, palette.border))
         .corner_radius(theme::radius())
-        .inner_margin(Margin::symmetric(18, 16))
+        .inner_margin(Margin::ZERO)
         .show(ui, |ui| {
-            ui.set_width(PANEL_WIDTH - 36.0);
-            ui.spacing_mut().item_spacing.y = 8.0;
-            endpoint(ui, world, actions);
-            divider(ui);
-            models(ui, world, actions);
-            divider(ui);
-            download(window, ui, world, actions);
-            privacy(ui);
+            ui.set_width(PANEL_WIDTH);
+            ui.set_height(height);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.horizontal(|ui| {
+                ui.add_space(2.0);
+                if tab_button(ui, window.ai_tab == AiTab::Ollama, Icon::Spark, "Ollama").clicked() {
+                    window.ai_tab = AiTab::Ollama;
+                }
+                if !window.ai_snippets.is_empty()
+                    && tab_button(ui, window.ai_tab == AiTab::Code, Icon::Code, "Código").clicked()
+                {
+                    window.ai_tab = AiTab::Code;
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(4.0);
+                    if widgets::icon_button(ui, Icon::ChevronRight, "Recolher o painel", true).clicked() {
+                        window.ai_dock_open = false;
+                    }
+                });
+            });
+            let (rule, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+            ui.painter().rect_filled(rule, CornerRadius::ZERO, palette.border);
+            // The strip packs its tabs with no gap; the tab's own content does not.
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let body = (height - DOCK_HEADER).max(160.0);
+            match window.ai_tab {
+                AiTab::Ollama => ollama_tab(window, ui, world, actions, body),
+                AiTab::Code => code_tab(window, ui, body),
+            }
         });
+}
+
+/// One tab: an icon, a label, and an accent rule under the one that is showing.
+fn tab_button(ui: &mut Ui, selected: bool, icon: Icon, label: &str) -> egui::Response {
+    let palette = theme::palette(ui.ctx());
+    let colour = if selected { palette.text } else { palette.text_3 };
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), FontId::proportional(theme::BODY_SMALL), colour);
+    let width = galley.size().x + 48.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, DOCK_HEADER), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, label));
+    if ui.is_rect_visible(rect) {
+        if response.hovered() && !selected {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::ZERO, palette.surface_2);
+        }
+        let mark = Rect::from_min_size(
+            egui::pos2(rect.left() + 13.0, rect.center().y - 7.0),
+            Vec2::splat(14.0),
+        );
+        icons::draw(
+            ui.painter(),
+            mark,
+            if selected { palette.accent } else { palette.text_3 },
+            icon,
+        );
+        ui.painter().galley(
+            egui::pos2(mark.right() + 8.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            colour,
+        );
+        if selected {
+            let underline = Rect::from_min_max(
+                egui::pos2(rect.left() + 9.0, rect.bottom() - 2.0),
+                egui::pos2(rect.right() - 9.0, rect.bottom()),
+            );
+            ui.painter()
+                .rect_filled(underline, CornerRadius::same(1), palette.accent);
+        }
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The Ollama tab: the endpoint, the models, and the download field.
+fn ollama_tab(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>, body: f32) {
+    egui::ScrollArea::vertical()
+        .id_salt("vn-ai-dock-ollama")
+        .max_height(body)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            egui::Frame::new()
+                .inner_margin(Margin::symmetric(16, 14))
+                .show(ui, |ui| {
+                    ui.set_width((PANEL_WIDTH - 34.0).max(220.0));
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    endpoint(ui, world, actions);
+                    divider(ui);
+                    models(ui, world, actions);
+                    divider(ui);
+                    download(window, ui, world, actions);
+                    privacy(ui);
+                });
+        });
+}
+
+/// The Code tab: the snippet the person opened, in an editor.
+///
+/// The text is editable. It is not a file and it is not saved: a snippet from an answer is
+/// something to try, and the header says how many lines it has instead of pretending to be
+/// a document.
+fn code_tab(window: &mut Window, ui: &mut Ui, body: f32) {
+    let palette = theme::palette(ui.ctx());
+    if window.ai_snippets.is_empty() {
+        ui.add_space(24.0);
+        ui.horizontal(|ui| {
+            ui.add_space(18.0);
+            ui.vertical(|ui| {
+                widgets::empty(
+                    ui,
+                    "Nenhum trecho aberto",
+                    "Usa «abrir» num bloco de código da conversa para o trazer para aqui.",
+                );
+            });
+        });
+        return;
+    }
+    if window.ai_snippet >= window.ai_snippets.len() {
+        window.ai_snippet = window.ai_snippets.len() - 1;
+    }
+    let index = window.ai_snippet;
+    let count = window.ai_snippets.len();
+    let mut close: Option<usize> = None;
+    let mut selected: Option<usize> = None;
+    let mut copy: Option<String> = None;
+    egui::Frame::new()
+        .inner_margin(Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width((PANEL_WIDTH - 28.0).max(220.0));
+            let snippet = &window.ai_snippets[index];
+            let lines = vn_ui::code::line_count(&snippet.code);
+            ui.horizontal(|ui| {
+                widgets::micro_label(ui, "Trecho", palette.text_4);
+                let noun = if lines == 1 { "linha" } else { "linhas" };
+                widgets::caption(
+                    ui,
+                    &format!(
+                        "{} · {lines} {noun}",
+                        vn_ui::code::Language::from_tag(&snippet.language).label()
+                    ),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Close), "fechar", true)
+                        .clicked()
+                    {
+                        close = Some(index);
+                    }
+                    if widgets::button_with(ui, ButtonKind::Ghost, None, "copiar", true).clicked() {
+                        copy = Some(snippet.code.clone());
+                    }
+                });
+            });
+            ui.add_space(4.0);
+            if count > 1 {
+                ui.horizontal_wrapped(|ui| {
+                    for (position, snippet) in window.ai_snippets.iter().enumerate() {
+                        let label = format!(
+                            "{} · {}",
+                            position + 1,
+                            vn_ui::code::Language::from_tag(&snippet.language).label()
+                        );
+                        if widgets::chip(ui, position == index, &label).clicked() {
+                            selected = Some(position);
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+            }
+        });
+    if let Some(position) = selected {
+        window.ai_snippet = position;
+    }
+    if let Some(text) = copy {
+        ui.ctx().copy_text(text);
+    }
+    if let Some(position) = close {
+        window.close_snippet(position);
+        return;
+    }
+    let Some(snippet) = window.ai_snippets.get_mut(index) else {
+        return;
+    };
+    let language = vn_ui::code::Language::from_tag(&snippet.language);
+    let editor_height = (body - 74.0).max(120.0);
+    ui.allocate_ui_with_layout(
+        Vec2::new((PANEL_WIDTH - 20.0).max(220.0), editor_height),
+        Layout::top_down(Align::Min),
+        |ui| {
+            vn_ui::code::editor(ui, &mut snippet.code, language);
+        },
+    );
 }
 
 /// A hairline between two sections, with the air the panel needs around it.
@@ -899,7 +1160,7 @@ fn endpoint(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
 fn models(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
     let palette = theme::palette(ui.ctx());
     widgets::micro_label(ui, "Modelo", palette.text_4);
-    widgets::caption(ui, "Só os modelos com ferramentas conseguem chamar o sistema.");
+    widgets::caption(ui, "O ícone marca os modelos que declaram a capacidade de tools.");
     ui.add_space(2.0);
 
     if world.models().is_empty() {
@@ -961,7 +1222,7 @@ fn model_row(ui: &mut Ui, model: &ModelInfo, selected: bool) -> bool {
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(if model.tools {
-            format!("{} · pode chamar ferramentas", model.name)
+            format!("{} · declara a capacidade de tools", model.name)
         } else {
             model.name.clone()
         })

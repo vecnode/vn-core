@@ -153,6 +153,26 @@ pub struct ChatTurn {
     pub at: String,
 }
 
+/// One citation, as the bibliography page draws it.
+///
+/// Every field is display-ready: an absent title, year or venue is the empty string, so the
+/// page draws the table without deciding again what "missing" means.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BibEntryView {
+    /// The citation key, e.g. `arandas2026notas`.
+    pub key: String,
+    /// The entry type, lowercased: `article`, `book`, …
+    pub kind: String,
+    /// The title, empty when the entry has none.
+    pub title: String,
+    /// The authors, joined with `; `.
+    pub authors: String,
+    /// The year, empty when the entry has none.
+    pub year: String,
+    /// The venue, empty when the entry has none.
+    pub venue: String,
+}
+
 /// The bibliography's last report.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BibReport {
@@ -164,8 +184,14 @@ pub struct BibReport {
     pub citekeys: usize,
     /// Where the `.bib` is.
     pub path: Option<String>,
-    /// What changed in the last sync.
+    /// What the last reading found.
     pub note: String,
+    /// The entries, one display row each.
+    pub citations: Vec<BibEntryView>,
+    /// Whether `zotero.sqlite` exists on this machine.
+    pub has_library: bool,
+    /// The raw `.bib` text, capped, for the page's «ver texto» toggle.
+    pub source: String,
 }
 
 /// The bibliography's state.
@@ -174,7 +200,7 @@ pub enum BibState {
     /// Not asked.
     #[default]
     Unknown,
-    /// No Zotero database was found.
+    /// Neither a readable `.bib` nor a Zotero database was found.
     NoLibrary(String),
     /// A report.
     Ready(BibReport),

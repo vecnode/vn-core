@@ -20,7 +20,9 @@
 //!   separately because they fail independently, and [`connectivity::survey`] as the whole
 //!   picture a Network page draws;
 //! - [`mod@scan`] — a bounded TCP port scan: a `/24` over the common ports, or one host over
-//!   every port, with a fixed number of workers and a cancel that stops the next connect.
+//!   every port, with a fixed number of workers and a cancel that stops the next connect;
+//! - [`services`] — what conventionally listens on a port, so a scan can say "445 microsoft-ds"
+//!   instead of a bare number — a convention, never a claim about the host that answered.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -35,6 +37,7 @@ pub mod http;
 pub mod install;
 pub mod ollama;
 pub mod scan;
+pub mod services;
 pub mod stream;
 
 #[cfg(test)]
@@ -49,4 +52,5 @@ pub use http::{Client, HttpError, Reply};
 pub use install::{InstallError, install_zip};
 pub use ollama::{ChatDelta, ChatStats, PullProgress, ToolCall};
 pub use scan::{Found, Plan, ScanError, plan as scan_plan, scan};
+pub use services::{KNOWN, Service, describe, service};
 pub use stream::{Abort, Endpoint, StreamError};
