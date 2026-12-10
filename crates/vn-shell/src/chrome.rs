@@ -154,6 +154,15 @@ impl Chrome {
         self.dark
     }
 
+    /// Switch the palette without rebuilding the chrome.
+    ///
+    /// The application decides when the theme changes — a settings page, a keyboard shortcut,
+    /// a configuration file — and the chrome applies it on the next frame it draws. Rebuilding
+    /// the chrome to change one flag loses the screen it was on and the scroll it was at.
+    pub fn set_dark(&mut self, dark: bool) {
+        self.dark = dark;
+    }
+
     /// The preferences to persist.
     #[must_use]
     pub fn prefs(&self) -> WindowPrefs {
@@ -266,25 +275,32 @@ impl Chrome {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 self.rail_foot(ui, &palette);
 
-                let mut previous_group = "";
-                for &screen in S::ALL {
-                    if screen.group() != previous_group {
-                        ui.add_space(12.0);
-                        ui.horizontal(|ui| {
-                            ui.add_space(18.0);
-                            widgets::micro_label(ui, screen.group(), palette.text_4);
-                        });
-                        ui.add_space(2.0);
-                        previous_group = screen.group();
-                    }
-                    let count = view.badges.and_then(|badges| badges(screen));
-                    let selected = self.screen.as_str() == screen.slug();
-                    let (_response, activated) = self.nav(ui, screen, selected, count);
-                    if activated {
-                        self.screen = dyn_screen::ScreenValue::of(screen);
-                        events.push(ShellEvent::SetScreen(screen));
-                    }
-                }
+                // A product adds pages, a window keeps its minimum height, and the two meet
+                // here: the rows scroll and the foot stays pinned, so a rail longer than the
+                // window is still a rail and not a column that runs off the bottom.
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let mut previous_group = "";
+                        for &screen in S::ALL {
+                            if screen.group() != previous_group {
+                                ui.add_space(12.0);
+                                ui.horizontal(|ui| {
+                                    ui.add_space(18.0);
+                                    widgets::micro_label(ui, screen.group(), palette.text_4);
+                                });
+                                ui.add_space(2.0);
+                                previous_group = screen.group();
+                            }
+                            let count = view.badges.and_then(|badges| badges(screen));
+                            let selected = self.screen.as_str() == screen.slug();
+                            let (_response, activated) = self.nav(ui, screen, selected, count);
+                            if activated {
+                                self.screen = dyn_screen::ScreenValue::of(screen);
+                                events.push(ShellEvent::SetScreen(screen));
+                            }
+                        }
+                    });
             });
     }
 
@@ -535,15 +551,17 @@ mod tests {
     enum TestScreen {
         One,
         Two,
+        Three,
     }
 
     impl Screen for TestScreen {
-        const ALL: &'static [Self] = &[Self::One, Self::Two];
+        const ALL: &'static [Self] = &[Self::One, Self::Two, Self::Three];
 
         fn slug(self) -> &'static str {
             match self {
                 Self::One => "one",
                 Self::Two => "two",
+                Self::Three => "three",
             }
         }
 
@@ -551,6 +569,7 @@ mod tests {
             match self {
                 Self::One => "First",
                 Self::Two => "Second",
+                Self::Three => "Third",
             }
         }
 
@@ -587,6 +606,28 @@ mod tests {
         assert!(drawn.contains("Second"), "{}", drawn.transcript());
         assert!(drawn.contains("TESTS"), "the rail group heading");
         assert!(drawn.contains("Data stays"), "the foot");
+    }
+
+    #[test]
+    fn a_rail_taller_than_the_window_keeps_its_foot_and_scrolls_the_rows() {
+        // A product adds pages; the window keeps its minimum height. Three rows do not fit in
+        // this one, so the rows scroll inside the rail and the foot stays pinned — and the
+        // row that is scrolled out is painted with a clip that excludes it, which is what
+        // `visible` reads.
+        let mut chrome = chrome();
+        let drawn = vn_ui_test::draw(900.0, 170.0, |ui| {
+            let view = View::<TestScreen>::default();
+            let _ = chrome.show(ui, &view, &mut |_ui, _screen| Vec::<()>::new());
+        });
+        let visible = drawn.visible();
+        assert!(
+            visible.iter().any(|text| text.contains("Data stays")),
+            "the foot stays pinned: {visible:?}"
+        );
+        assert!(
+            !visible.iter().any(|text| text.contains("Third")),
+            "the row past the height is scrolled out: {visible:?}"
+        );
     }
 
     #[test]

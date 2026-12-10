@@ -23,7 +23,7 @@ members = [
 default-members = ["apps/vn-core-demo"]
 
 [workspace.package]
-version = "0.4.3"
+version = "0.4.4"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.95"
@@ -70,6 +70,17 @@ vn-sys = { path = "crates/vn-sys" }
 
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.152", features = ["preserve_order"] }
+# The configuration file the ported product already writes. It stays for now: the settings
+# move to JSON in the demo's own folder when the worker lands, and the dependency leaves then.
+# The application half uses `anyhow` for the sentences a job reports: the foundation crates
+# return typed errors, and the application is where those become a message a person reads.
+anyhow = "1.0"
+# The pictures a Markdown document embeds. Pure-Rust decoders, no C library.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# The Desktop is the operating system's Known Folder, not `$HOME/Desktop`: a redirected or
+# OneDrive Desktop is where the files actually are.
+directories = "6.0"
+toml = "0.9"
 log = { version = "0.4.34", features = ["std"] }
 fs4 = "0.13.1"
 sha2 = "0.11.1"
@@ -77,6 +88,9 @@ tempfile = "3.27.0"
 # The only dependency of the PDF reader: inflating a FlateDecode stream with a hard
 # output limit. Pure Rust, so a document cannot pull a C decompressor into the binary.
 miniz_oxide = "0.8.9"
+# The rasteriser `vn-pdf` uses behind its `render` feature. Pure Rust, CPU only, no C
+# library: an application that draws a PDF page does not link a graphics stack for it.
+hayro = "0.9"
 pulldown-cmark = "0.13.0"
 url = "2.5"
 # Shaping and the PDF writer's two needs joined the suite with vn-doc 0.4.0; both are
@@ -147,3 +161,4 @@ debug = "line-tables-only"
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
+

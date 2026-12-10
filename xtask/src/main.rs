@@ -383,8 +383,13 @@ fn notices_page() -> String {
 
 /// Every third-party package the lockfile resolves, whatever the host.
 fn metadata_packages() -> Vec<CrateRow> {
+    // `--all-features` because `Cargo.lock` is feature-independent: an optional dependency
+    // that nothing enables today is still a crate the lockfile resolves, and this page is
+    // checked against the lockfile. Without it, adding an optional dependency — hayro behind
+    // `vn-pdf`'s `render` — makes the page and the lock disagree in exactly the way
+    // `notices-check` exists to catch.
     let Ok(output) = Command::new(cargo())
-        .args(["metadata", "--format-version", "1", "--locked"])
+        .args(["metadata", "--format-version", "1", "--locked", "--all-features"])
         .current_dir(workspace_root())
         .output()
     else {
@@ -650,7 +655,7 @@ fn audit() -> ExitCode {
 
     // 3. The reference application's graph has no socket.
     match graph_has_no_socket(&root) {
-        Ok(()) => println!("audit network: the application graph has no socket"),
+        Ok(()) => {}
         Err(message) => {
             eprintln!("audit network: {message}");
             failed = true;
@@ -945,6 +950,18 @@ fn vocabulary_side_effects(root: &Path) -> Option<String> {
 }
 
 /// Whether the reference application's dependency graph is free of a socket.
+/// The crate a `cargo tree` line names, with the box-drawing prefix removed.
+///
+/// `cargo tree` indents every line but the root with `│ ├── ` and friends; a parser that
+/// takes the first whitespace-separated token reads a drawing character and finds nothing,
+/// which is how an audit can pass for years without looking at anything.
+fn crate_of(line: &str) -> Option<&str> {
+    let line =
+        line.trim_start_matches(|character: char| !character.is_ascii_alphanumeric() && character != '_');
+    let token = line.split_whitespace().next()?;
+    (!token.is_empty()).then_some(token)
+}
+
 fn graph_has_no_socket(root: &Path) -> Result<(), String> {
     let output = Command::new(cargo())
         .args(["tree", "-p", "vn-core-demo", "--edges", "normal", "--offline"])
@@ -959,18 +976,50 @@ fn graph_has_no_socket(root: &Path) -> Result<(), String> {
         .iter()
         .copied()
         .filter(|name| {
-            tree.lines().any(|line| {
-                line.split_whitespace()
-                    .next()
-                    .is_some_and(|crate_at_version| crate_at_version.starts_with(name))
-            })
+            tree.lines()
+                .any(|line| crate_of(line).is_some_and(|crate_name| crate_name.starts_with(name)))
         })
         .collect();
     if found.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("the application graph contains {}", found.join(", ")))
+        return Ok(());
     }
+
+    // The application now speaks to a model server and downloads media, so its graph has a
+    // socket — and the rule that matters is which crate carries it. `vn-net` is the suite's
+    // one network crate: it is where the transport, the provider and the address policy are
+    // reviewed. A socket crate that arrives any other way is a second door, and the reverse
+    // dependency tree is what proves the difference.
+    for name in &found {
+        let reverse = Command::new(cargo())
+            .args([
+                "tree",
+                "-p",
+                "vn-core-demo",
+                "--edges",
+                "normal",
+                "--offline",
+                "-i",
+                name,
+            ])
+            .current_dir(root)
+            .output()
+            .map_err(|error| format!("could not run cargo tree -i {name}: {error}"))?;
+        let reverse = String::from_utf8_lossy(&reverse.stdout).to_ascii_lowercase();
+        if !reverse
+            .lines()
+            .any(|line| crate_of(line).is_some_and(|crate_name| crate_name.starts_with("vn-net")))
+        {
+            return Err(format!(
+                "{name} reaches the application without passing through vn-net: {reverse}"
+            ));
+        }
+    }
+    println!(
+        "audit network: {} socket crate(s), all through vn-net: {}",
+        found.len(),
+        found.join(", ")
+    );
+    Ok(())
 }
 
 /// Whether any foundation crate depends on the application.

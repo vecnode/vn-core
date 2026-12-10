@@ -9,29 +9,29 @@ two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font Lic
 
 ## Totals
 
-516 third-party crates are resolved by `Cargo.lock`, for every platform the suite
+552 third-party crates are resolved by `Cargo.lock`, for every platform the suite
 builds for. This page is generated: `cargo xtask notices` rewrites it and
 `cargo xtask notices-check` fails the gate when it is stale.
 
 | Licence expression | Crates |
 |---|---:|
-| `MIT OR Apache-2.0` | 226 |
-| `MIT` | 97 |
-| `Apache-2.0 OR MIT` | 77 |
+| `MIT OR Apache-2.0` | 235 |
+| `MIT` | 103 |
+| `Apache-2.0 OR MIT` | 91 |
 | `MIT/Apache-2.0` | 21 |
 | `Unicode-3.0` | 18 |
-| `Apache-2.0` | 12 |
+| `Apache-2.0` | 13 |
 | `Zlib OR Apache-2.0 OR MIT` | 11 |
 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | 7 |
+| `BSD-3-Clause` | 6 |
 | `MIT OR Apache-2.0 OR Zlib` | 6 |
-| `BSD-3-Clause` | 4 |
 | `Unlicense OR MIT` | 4 |
 | `Zlib` | 4 |
+| `BSD-3-Clause OR Apache-2.0` | 3 |
 | `ISC` | 3 |
 | `Apache-2.0 OR ISC OR MIT` | 2 |
 | `Apache-2.0/MIT` | 2 |
 | `BSD-2-Clause OR Apache-2.0 OR MIT` | 2 |
-| `BSD-3-Clause OR Apache-2.0` | 2 |
 | `BSD-3-Clause OR MIT OR Apache-2.0` | 2 |
 | `BSL-1.0` | 2 |
 | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` | 2 |
@@ -42,15 +42,19 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `Apache-2.0 AND ISC` | 1 |
 | `Apache-2.0 AND MIT` | 1 |
 | `Apache-2.0 OR GPL-2.0-only` | 1 |
+| `BSD-3-Clause AND MIT` | 1 |
+| `BSD-3-Clause/MIT` | 1 |
 | `CDLA-Permissive-2.0` | 1 |
 | `MIT / Apache-2.0` | 1 |
 | `MIT OR Apache-2.0 OR BSD-1-Clause` | 1 |
 | `MIT OR Zlib OR Apache-2.0` | 1 |
+| `MPL-2.0` | 1 |
 
 ## Every crate
 
 | Crate | Version | Licence |
 |---|---|---|
+| `ab_glyph_rasterizer` | 0.1.10 | Apache-2.0 |
 | `accesskit` | 0.25.2 | MIT OR Apache-2.0 |
 | `accesskit_atspi_common` | 0.21.1 | MIT OR Apache-2.0 |
 | `accesskit_consumer` | 0.39.2 | MIT OR Apache-2.0 |
@@ -64,10 +68,13 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `aes` | 0.9.4 | MIT OR Apache-2.0 |
 | `aes-gcm` | 0.11.1 | Apache-2.0 OR MIT |
 | `ahash` | 0.8.12 | MIT OR Apache-2.0 |
+| `alloc-no-stdlib` | 2.0.4 | BSD-3-Clause |
+| `alloc-stdlib` | 0.2.4 | BSD-3-Clause |
 | `allocator-api2` | 0.2.21 | MIT OR Apache-2.0 |
 | `android-activity` | 0.6.1 | MIT OR Apache-2.0 |
 | `android-properties` | 0.2.2 | MIT |
 | `android_system_properties` | 0.1.6 | MIT OR Apache-2.0 |
+| `anyhow` | 1.0.104 | MIT OR Apache-2.0 |
 | `arboard` | 3.6.1 | MIT OR Apache-2.0 |
 | `arrayvec` | 0.7.8 | MIT OR Apache-2.0 |
 | `as-raw-xcb-connection` | 1.0.1 | MIT OR Apache-2.0 |
@@ -98,6 +105,8 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `block2` | 0.5.1 | MIT |
 | `block2` | 0.6.2 | MIT |
 | `blocking` | 1.7.0 | Apache-2.0 OR MIT |
+| `brotli` | 8.0.4 | BSD-3-Clause AND MIT |
+| `brotli-decompressor` | 5.0.3 | BSD-3-Clause/MIT |
 | `bumpalo` | 3.20.3 | MIT OR Apache-2.0 |
 | `bytemuck` | 1.25.2 | Zlib OR Apache-2.0 OR MIT |
 | `bytemuck_derive` | 1.12.1 | Zlib OR Apache-2.0 OR MIT |
@@ -142,6 +151,8 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `curve25519-dalek-derive` | 0.1.1 | MIT/Apache-2.0 |
 | `der` | 0.8.3 | Apache-2.0 OR MIT |
 | `digest` | 0.11.3 | MIT OR Apache-2.0 |
+| `directories` | 6.0.0 | MIT OR Apache-2.0 |
+| `dirs-sys` | 0.5.0 | MIT OR Apache-2.0 |
 | `dispatch` | 0.2.0 | MIT |
 | `dispatch2` | 0.3.1 | Zlib OR Apache-2.0 OR MIT |
 | `displaydoc` | 0.2.7 | MIT OR Apache-2.0 |
@@ -176,6 +187,8 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `fax` | 0.2.7 | MIT |
 | `fdeflate` | 0.3.7 | MIT OR Apache-2.0 |
 | `fearless_simd` | 0.4.1 | Apache-2.0 OR MIT |
+| `fearless_simd` | 0.7.0 | Apache-2.0 OR MIT |
+| `fearless_simd` | 1.3.0 | Apache-2.0 OR MIT |
 | `ff` | 0.14.0 | MIT/Apache-2.0 |
 | `fiat-crypto` | 0.3.0 | MIT OR Apache-2.0 OR BSD-1-Clause |
 | `find-msvc-tools` | 0.1.11 | MIT OR Apache-2.0 |
@@ -203,6 +216,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `ghash` | 0.6.0 | Apache-2.0 OR MIT |
 | `gl_generator` | 0.14.0 | Apache-2.0 |
 | `glifo` | 0.3.0 | Apache-2.0 OR MIT |
+| `glifo` | 0.4.0 | Apache-2.0 OR MIT |
 | `glow` | 0.17.0 | MIT OR Apache-2.0 OR Zlib |
 | `glutin` | 0.32.3 | Apache-2.0 |
 | `glutin-winit` | 0.5.0 | MIT |
@@ -217,6 +231,15 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `hashbrown` | 0.15.5 | MIT OR Apache-2.0 |
 | `hashbrown` | 0.16.1 | MIT OR Apache-2.0 |
 | `hashbrown` | 0.17.1 | MIT OR Apache-2.0 |
+| `hayro` | 0.9.0 | Apache-2.0 OR MIT |
+| `hayro-ccitt` | 0.5.0 | Apache-2.0 OR MIT |
+| `hayro-cmap` | 0.1.1 | Apache-2.0 OR MIT |
+| `hayro-font` | 0.5.0 | Apache-2.0 OR MIT |
+| `hayro-interpret` | 0.9.0 | Apache-2.0 OR MIT |
+| `hayro-jbig2` | 0.4.0 | Apache-2.0 OR MIT |
+| `hayro-jpeg2000` | 0.5.0 | Apache-2.0 OR MIT |
+| `hayro-postscript` | 0.2.0 | Apache-2.0 OR MIT |
+| `hayro-syntax` | 0.9.0 | Apache-2.0 OR MIT |
 | `hermit-abi` | 0.5.2 | MIT OR Apache-2.0 |
 | `hex` | 0.4.3 | MIT OR Apache-2.0 |
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 |
@@ -306,6 +329,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `object` | 0.40.0 | Apache-2.0 OR MIT |
 | `once_cell` | 1.21.4 | MIT OR Apache-2.0 |
 | `openssl-probe` | 0.2.1 | MIT OR Apache-2.0 |
+| `option-ext` | 0.2.0 | MPL-2.0 |
 | `orbclient` | 0.3.55 | MIT |
 | `ordered-float` | 5.5.0 | MIT |
 | `ordered-stream` | 0.2.0 | MIT OR Apache-2.0 |
@@ -320,10 +344,15 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `peniko` | 0.6.1 | Apache-2.0 OR MIT |
 | `percent-encoding` | 2.3.2 | MIT OR Apache-2.0 |
 | `petgraph` | 0.8.3 | MIT OR Apache-2.0 |
+| `phf` | 0.13.1 | MIT |
 | `phf` | 0.14.0 | MIT |
+| `phf_generator` | 0.13.1 | MIT |
 | `phf_generator` | 0.14.0 | MIT |
+| `phf_macros` | 0.13.1 | MIT |
 | `phf_macros` | 0.14.0 | MIT |
+| `phf_shared` | 0.13.1 | MIT |
 | `phf_shared` | 0.14.0 | MIT |
+| `pic-scale` | 0.7.14 | BSD-3-Clause OR Apache-2.0 |
 | `pin-project` | 1.1.13 | Apache-2.0 OR MIT |
 | `pin-project-internal` | 1.1.13 | Apache-2.0 OR MIT |
 | `pin-project-lite` | 0.2.17 | Apache-2.0 OR MIT |
@@ -360,9 +389,11 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `raw-window-handle` | 0.6.2 | MIT OR Apache-2.0 OR Zlib |
 | `raw-window-metal` | 1.1.0 | MIT OR Apache-2.0 |
 | `read-fonts` | 0.41.0 | MIT OR Apache-2.0 |
+| `read-fonts` | 0.46.0 | MIT OR Apache-2.0 |
 | `redox_syscall` | 0.4.1 | MIT |
 | `redox_syscall` | 0.5.18 | MIT |
 | `redox_syscall` | 0.9.5 | MIT |
+| `redox_users` | 0.5.3 | MIT |
 | `renderdoc-sys` | 1.1.0 | MIT OR Apache-2.0 |
 | `rfc6979` | 0.6.0 | Apache-2.0 OR MIT |
 | `ring` | 0.17.14 | Apache-2.0 AND ISC |
@@ -395,6 +426,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `serde_derive` | 1.0.229 | MIT OR Apache-2.0 |
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 |
 | `serde_repr` | 0.1.21 | MIT OR Apache-2.0 |
+| `serde_spanned` | 1.1.2 | MIT OR Apache-2.0 |
 | `serdect` | 0.4.3 | Apache-2.0 OR MIT |
 | `sha2` | 0.11.3 | MIT OR Apache-2.0 |
 | `shlex` | 2.0.1 | MIT OR Apache-2.0 |
@@ -405,6 +437,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `simdutf8` | 0.1.5 | MIT OR Apache-2.0 |
 | `siphasher` | 1.0.3 | MIT/Apache-2.0 |
 | `skrifa` | 0.44.0 | MIT OR Apache-2.0 |
+| `skrifa` | 0.49.0 | MIT OR Apache-2.0 |
 | `slab` | 0.4.12 | MIT |
 | `slotmap` | 1.1.1 | Zlib |
 | `smallvec` | 1.16.4 | MIT OR Apache-2.0 |
@@ -430,9 +463,12 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `tiff` | 0.11.3 | MIT |
 | `tinystr` | 0.8.5 | Unicode-3.0 |
 | `tokio` | 1.54.1 | MIT |
+| `toml` | 0.9.12+spec-1.1.0 | MIT OR Apache-2.0 |
+| `toml_datetime` | 0.7.5+spec-1.1.0 | MIT OR Apache-2.0 |
 | `toml_datetime` | 1.1.2+spec-1.1.0 | MIT OR Apache-2.0 |
 | `toml_edit` | 0.25.17+spec-1.1.0 | MIT OR Apache-2.0 |
 | `toml_parser` | 1.1.5+spec-1.1.0 | MIT OR Apache-2.0 |
+| `toml_writer` | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |
 | `tracing` | 0.1.44 | MIT |
 | `tracing-attributes` | 0.1.31 | MIT |
 | `tracing-core` | 0.1.36 | MIT |
@@ -457,7 +493,9 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `utf_types` | 1.0.0 | Apache-2.0 OR MIT |
 | `uuid` | 1.29.0 | Apache-2.0 OR MIT |
 | `vello_common` | 0.2.0 | Apache-2.0 OR MIT |
+| `vello_common` | 0.3.0 | Apache-2.0 OR MIT |
 | `vello_cpu` | 0.2.0 | Apache-2.0 OR MIT |
+| `vello_cpu` | 0.3.0 | Apache-2.0 OR MIT |
 | `version_check` | 0.9.5 | MIT/Apache-2.0 |
 | `walkdir` | 2.5.0 | Unlicense/MIT |
 | `wasi` | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -529,6 +567,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `windows_x86_64_msvc` | 0.52.6 | MIT OR Apache-2.0 |
 | `windows_x86_64_msvc` | 0.53.1 | MIT OR Apache-2.0 |
 | `winit` | 0.30.13 | Apache-2.0 |
+| `winnow` | 0.7.15 | MIT |
 | `winnow` | 1.0.4 | MIT |
 | `wit-bindgen` | 0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | `wl-clipboard-rs` | 0.9.5 | MIT OR Apache-2.0 |

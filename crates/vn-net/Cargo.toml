@@ -15,11 +15,16 @@ workspace = true
 
 [dependencies]
 vn-core = { workspace = true }
+# The `Fetch` seam a media reader asks through. `vn-media` opens nothing itself: it is the
+# policy in `fetch` that decides which address may be connected to, and that policy has to
+# live on this side of the seam or every application writes it again.
+vn-media = { workspace = true }
 # The installer is the one place a release archive is unpacked, so this crate is where
 # `vn-platform/archive` is turned on; a window that never installs does not pay for it.
 vn-platform = { workspace = true, features = ["archive"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+url = { workspace = true }
 ureq = { workspace = true }
 # `ureq`'s TLS is compiled without a provider; this is the provider, so the suite links one
 # pure-Rust cryptography stack rather than `ring`.

@@ -15,9 +15,10 @@ OSS cross-platform pure Rust application template.
 It is two things:
 
 1. **fourteen crates** — the foundation an application in the suite builds on;
-2. **one reference application** — `vn-core-demo`, a small but complete desktop app that
-   exercises every shared capability and is the template a new `vn-*` application starts
-   from.
+2. **one reference application** — `vn-core-demo`, a complete desktop app that exercises
+   every shared capability and is the template a new `vn-*` application starts from. It is
+   also the product the ported pages run in: fifteen screens over the same chrome, the
+   worker that fills them and the host half that reads the machine.
 
 
 ## The crates

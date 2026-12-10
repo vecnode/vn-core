@@ -98,15 +98,28 @@ a logger. It never depends on egui.
 byte cap enforced while reading, and `get_to_writer` for a streamed body with progress and
 cancellation.
 
-Above it, six modules the applications already needed:
+Above it, the modules the applications already needed:
 
 - `download` — a part file, a streamed SHA-256, a digest check and the rename that makes the
   file appear; `install` is the same pipeline ending in `vn_platform::archive::unpack_zip`;
+- `stream` — one `POST` whose answer is handed over a line at a time, with an `Abort` that
+  shuts the socket so a read blocked on it returns instead of waiting for the next token.
+  Chunked and close-delimited answers are both read and both capped while reading, and
+  `https` is refused rather than upgraded silently, because a TLS connection here has no
+  exterior handle and Stop would stop the drawing without stopping the server;
 - `github` — releases as data, with `asset_for(target)` returning the one asset that names
-  the target (and `None` when two do, because a guess installs the wrong program);
-- `ollama` — a typed client for the local model server: tags, version, chat, generate;
+  the target (and `None` when two do, because a guess installs the wrong program), and an
+  account's public repositories listed from the endpoint its kind of owner answers on;
+- `fetch` — the `vn_media::Fetch` seam: a `GET` that refuses every address this machine owns
+  (loopback, private, link-local, carrier-grade NAT, benchmarking, reserved), with the policy
+  pinned inside ureq's resolver so the address connected to is the address that was checked.
+  Redirects are followed here, five at most, each one re-checked;
+- `ollama` — a typed client for the local model server: tags, version, chat, generate, and
+  `chat_stream`, which hands over the answer as it is written and returns the counts the
+  last line carries;
 - `connectivity` — DNS and TCP reported separately, because they fail separately and "no
-  internet" hides which one it is;
+  internet" hides which one it is; `survey` is the whole report a Network page draws, with the
+  interfaces pushed in by the caller so this crate carries no system-information dependency;
 - `cache::ResponseCache` — a TTL cache written through `JsonFile`.
 
 It writes exactly three kinds of file, all its own: the part file of a download, the archive
@@ -150,7 +163,15 @@ Object streams, cross-reference streams and `/Prev` chains are read: the xref is
 for `/Root`, `/Info` and `/Encrypt`, every `/ObjStm` is expanded, and a number defined twice
 is decided by the file position of the definition, so an incremental update wins.
 
-**Non-goals:** rendering, forms, annotations, JavaScript and encryption. Character widths
+The `render` feature draws a page instead of describing it: `render(bytes, page, width)`
+returns a `Raster` of premultiplied RGBA8 on white, through `hayro`. It is off by default,
+because a consumer that reads text should not link a rasteriser, and it keeps the same
+discipline as `load`: the width is raised to a readable minimum and the scale is clamped to
+`MAX_SCALE` and the `MAX_WIDTH`/`MAX_HEIGHT` budget *before* the allocation. `Raster::has_ink`
+is there because a page that was asked for and came back blank is the shape a broken
+renderer has, and a caller should be able to tell that from a blank page.
+
+**Non-goals:** forms, annotations, JavaScript and encryption. Character widths
 are not read either: the reader keeps the **start** of each run, which is what rows need,
 and an approximated advance would add error to the one coordinate that matters.
 
@@ -235,6 +256,7 @@ that gives its kinds meaning, and the canvas draws what the model holds.
 | `chart` | `LineChart` over borrowed `Series` of `Point`s, `BarChart` with optional labels, and `Sparkline`; `ChartStyle` from the theme. Bounded points/bars, non-finite values skipped, no state and no I/O. |
 | `nodes` | The graph canvas: `Transform` (pan/zoom, clamped), `Metrics`/`CanvasStyle` from the theme, `node_rect`/`pin_pos`/`hit_test` as pure geometry, a bounded paint pass with a galley cache, the gestures (`show`), the `Command`/`History` undo log, and the palette, inspector and outline panels. It owns no graph — it borrows one — and does no I/O. |
 | `labels` | The chrome's words as a `Copy` value (`Labels::ENGLISH`), so a window in another language supplies its own. |
+| `markdown` | An answer or a note as blocks: `parse` reads the Markdown an answer uses into `Block`/`Span`/`Style` without knowing what a font is, and `document` draws each block at the page's measure in the palette in force. An unclosed fence runs to the end of the input, which is what a streaming answer needs. |
 | `icons` | 39 painter-drawn line icons on a 16-unit grid. No SVG, no glyph font. |
 | `fonts` | Inter (regular and semibold) and JetBrains Mono, embedded; egui's own families remain as fallback. |
 | `modal` | One modal surface: dimmed backdrop, title row, size limits. `show_with` takes the application's labels; `show` is the deprecated Portuguese default. |
@@ -270,6 +292,10 @@ change, the notice toast, and `Ctrl/Cmd+1..9`. Its words come from `vn_ui::label
 without rebuilding it. Each rail row is a labelled button in the accessibility tree,
 focusable with Tab and activated by Enter or Space — the row is painted, but it is not a
 picture. It persists a screen slug and the palette.
+
+The rail scrolls and its foot does not: a product's page list grows, a window keeps its
+minimum height, and the two meet in a `ScrollArea` around the rows, so a fifteenth screen is
+reachable rather than painted past the bottom of the window.
 
 `jobs::Jobs` is the background-work board: `spawn` returns a `JobId` before the thread
 starts, progress and outcome arrive as events, the worker calls `request_repaint`, a panic
@@ -384,3 +410,4 @@ Domain logic. A tax rule, a scan collector, a quarantine decision, a document li
 launcher catalogue, a Portuguese string — none of it belongs here. The rule is: a crate
 enters `vn-core` only when at least two downstream applications need it, and a change that
 is useful to one application belongs in that application.
+

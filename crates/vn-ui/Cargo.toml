@@ -18,6 +18,10 @@ egui = { workspace = true }
 vn-core = { workspace = true }
 vn-doc = { workspace = true }
 vn-graph = { workspace = true }
+# Markdown is what a model writes and what a page must show as blocks rather than as the
+# bytes it typed: the parser lives in `markdown` beside the drawing, because the two halves
+# are one widget.
+pulldown-cmark = { workspace = true }
 
 [dev-dependencies]
 vn-ui-test = { workspace = true }

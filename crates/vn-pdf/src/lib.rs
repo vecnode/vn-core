@@ -331,6 +331,10 @@ pub fn extract_text(bytes: &[u8]) -> Result<Document, PdfError> {
     load(bytes, &Limits::default())
 }
 
+/// Drawing a page, when the `render` feature is on.
+#[cfg(feature = "render")]
+pub mod render;
+
 #[cfg(test)]
 mod tests {
     use super::*;

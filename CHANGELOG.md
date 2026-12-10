@@ -2,6 +2,86 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.4.4 — the stream that can be stopped
+
+### Added
+
+- **`vn_net::stream`** — one `POST` whose answer is handed over a line at a time and can be
+  ended from another thread. `Abort` keeps a handle on the socket, so `abort()` shuts the
+  connection down and a read that is blocked returns: the difference between a Stop button
+  and a flag that only the next read would notice. A chunked answer and one delimited by the
+  close are both read, both capped while reading, and a request is refused before it opens a
+  connection if it was already aborted. `https` is refused with the reason rather than
+  upgraded silently — a TLS connection has no exterior handle here, so Stop would stop the
+  drawing and leave the server generating.
+- **`vn_net::ollama::Client::chat_stream`** — the `/api/chat` request with `stream: true`,
+  reporting `ChatDelta::Thinking`, `ChatDelta::Content` and `ChatDelta::Tool` as they
+  arrive, and returning the `ChatStats` the server sends on its last line. `parse_delta` and
+  `parse_counts` read one recorded line with no socket, so the wire format is tested without
+  a daemon.
+- **`vn_net::fetch::Strict`** — the `vn_media::Fetch` seam, implemented once: a `GET` that
+  refuses every address this machine owns (loopback, private, link-local, carrier-grade NAT,
+  benchmarking and reserved) and pins the connection to the address it checked by filtering
+  inside ureq's resolver, rather than resolving once to check and again to connect. Redirects
+  are followed here, five at most, and each one is re-checked: a public host that redirects
+  to `file:` or to `10.0.0.1` is a refusal with a sentence. `is_public` is public too, so a
+  caller can ask the same question the fetch asks.
+- **`vn_net::fetch::Strict::allowing_loopback`** — the same policy with loopback admitted,
+  for a test server. It exists because the test that proves a redirect is followed needs a
+  server it can host; an application must not offer it an address a person pasted.
+- **`vn_net::connectivity::survey`** — the whole picture a Network page draws: the name
+  lookup with how long it took, three public endpoints whether they answered or not, and one
+  `Verdict` from the two signals (offline, DNS only, reachable only, online). The interfaces
+  stay the caller's — `vn_sys` reads them, and an application adds them with
+  `Connectivity::push_adapter`, which keeps the traffic totals — so this crate does not pull
+  a system-information dependency into every application that fetches a file.
+- **`vn_net::github::{OwnerKind, Repository, owner_url, parse_owner, parse_repositories}`** —
+  an account's public repositories as data: the endpoint for each kind of owner (a person's
+  account and an organisation answer at different paths, and the wrong one is a 404), and
+  permissive parsers that skip a row with no name or no clone URL rather than failing the
+  page. Paging and cloning stay in the application.
+- **`vn_pdf::render`** (feature `render`) — bytes in, a page out as RGBA8 on white, for a
+  window that shows a document rather than describing it. The width is raised to a readable
+  minimum and the scale is clamped to `MAX_SCALE` and the `MAX_WIDTH`/`MAX_HEIGHT` budget
+  before the allocation, which is the discipline `load` already keeps. Off by default: a
+  consumer that only reads text does not link a rasteriser.
+  `Raster::has_ink` exists so a caller can tell a blank page from a renderer that broke.
+- **`vn_ui::markdown`** — the text a model writes, as blocks, and the blocks as widgets. The
+  parser (`Block`, `Span`, `Style`, `parse`, `plain_text`) is pure and knows nothing about
+  egui; `document` draws each block into the widget that fits it, at the page's measure and
+  in the palette in force. An unclosed fence is read as a code block running to the end of
+  the input, which is what a streaming answer needs. The kit gains `pulldown-cmark` for it.
+- **`vn_doc::specimen::preview_pages`** — the pages a conversion would produce for the
+  specimen document under a set of options: the body laid out once to learn which page each
+  heading lands on, then the whole document — front matter, contents and body — laid out
+  again so the contents names the pages a reader would turn to. The metrics are the caller's
+  (`font::Faces` for the writer, the installed fonts for a window), so a preview and the PDF
+  it previews are the same layout rather than two renderers that agree today.
+
+### Changed
+
+- **The reference application is the product now.** `vn-core-demo` carries the thirteen
+  screens ported from `vn-personal` beside its own, the worker that fills them and the host
+  half that reads the machine, so every crate in the suite has a consumer that runs at every
+  launch. The window opens on fifteen screens, and the four capabilities above are what they
+  are drawn from.
+- **The network audit checks the door, not the absence of one.** The application speaks to a
+  model server and downloads media, so its graph has a socket; `audit network` now fails
+  unless every socket crate reaches the application through `vn-net`. It also had a parser
+  bug that let it pass without looking: `cargo tree` indents every line but the root, and the
+  audit read the drawing characters as the crate name, so the old check would have passed for
+  a graph with a socket in it.
+- **`vn_net::ollama::OllamaError` gains `Stream`**, carrying a `stream::StreamError` so an
+  aborted turn is distinguishable from a server that failed. An exhaustive `match` over the
+  enum in a downstream application needs one more arm.
+- **The rail scrolls.** `Chrome` puts the rows in a `ScrollArea` and keeps the foot pinned, so
+  a product with fifteen screens no longer needs a taller minimum window: the rows move and
+  the privacy line stays where it is.
+- **`vn_ui_test::Drawn` records a clip rectangle per string**, and `Drawn::visible` returns
+  only what a person could actually see. A row scrolled out of a rail is still *painted* —
+  egui emits it with a clip that excludes it — so `contains` was never the same claim as
+  "this is on screen".
+
 ## 0.4.3 — the model server, streamed
 
 ### Added
