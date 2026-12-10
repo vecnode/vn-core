@@ -1,7 +1,7 @@
 //! Everything a page may draw.
 //!
 //! The shell builds this from the world and from the events a worker reports; a page
-//! reads it and returns an [`Action`]. A render test can build one by hand.
+//! reads it and returns an [`crate::action::Action`]. A render test can build one by hand.
 
 use crate::domain::docproc::ConvertReport;
 use crate::domain::settings::AppConfig;
@@ -10,8 +10,6 @@ use crate::domain::state::{
     RenderedPage, SysFacts,
 };
 use vn_core::output::LogEntry;
-
-use crate::action::Page;
 
 /// Where the program keeps its files, as the pages show them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -198,10 +196,6 @@ pub struct World {
     pub error: Option<String>,
     /// The application version.
     pub version: String,
-    /// Today, as `YYYY-MM-DD`.
-    pub today: String,
-    /// The page the last launch ended on.
-    pub last_page: Page,
 }
 
 impl Default for World {
@@ -231,8 +225,6 @@ impl Default for World {
             notice: None,
             error: None,
             version: env!("CARGO_PKG_VERSION").to_owned(),
-            today: String::new(),
-            last_page: Page::Overview,
         }
     }
 }

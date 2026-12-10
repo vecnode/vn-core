@@ -1,6 +1,9 @@
 # Porting vn-personal into vn-core
 
-**Status:** Phase 0 and Phase 1 are done (0.4.4). Phases 2–6 are the move itself.
+**Status:** Phases 0–3 are done (0.4.4): the upstream capabilities, the domain, the World,
+the worker, the host half and all fifteen screens are in `apps/vn-core-demo`. Phase 4's trim
+is done with it (the host modules the suite already owned are deletions, not copies), and
+Phase 5's audit is rewritten. What is left is the screenshots, the docs refresh and Phase 6.
 
 **Phase 1, landed:**
 

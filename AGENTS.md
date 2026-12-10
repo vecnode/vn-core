@@ -38,7 +38,8 @@ crates/
   vn-ui-test/     headless egui harness (dev-dependency)
   vn-shell/       eframe shell — launch, chrome, screens, prefs, jobs
 apps/
-  vn-core-demo/   the reference application: the template to copy
+  vn-core-demo/   the reference application: the template to copy, and the product that
+                  runs every crate — fifteen screens, the worker, the host half
 assets/fonts/     Inter (x2), JetBrains Mono + OFL licences
 docs/             PLAN, PLAN-NODES, ARCHITECTURE, UI, screenshots
 xtask/            the repository's own commands

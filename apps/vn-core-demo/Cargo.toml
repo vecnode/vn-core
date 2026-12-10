@@ -31,7 +31,14 @@ vn-media = { workspace = true }
 vn-net = { workspace = true }
 vn-pdf = { workspace = true, features = ["render"] }
 vn-sys = { workspace = true }
+anyhow = { workspace = true }
+directories = { workspace = true }
+pulldown-cmark = { workspace = true }
+image = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
 url = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

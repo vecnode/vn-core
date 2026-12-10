@@ -6,8 +6,6 @@
 //! kit's vocabulary running it.
 
 use egui::Ui;
-use vn_shell::jobs::Jobs;
-use vn_shell::logs::Logs;
 use vn_ui::{theme, widgets};
 
 use vn_graph::{LinkId, NodeId, Value};
@@ -17,10 +15,6 @@ use crate::graph::GraphSession;
 
 /// Everything a demonstration screen may read or change.
 pub struct DemoState<'a> {
-    /// The job board.
-    pub jobs: &'a mut Jobs,
-    /// The live log, and the file behind it.
-    pub logs: &'a mut Logs,
     /// The node graph worksheet.
     pub graph: &'a mut GraphSession,
 }
@@ -353,36 +347,4 @@ pub fn graph(ui: &mut Ui, state: &mut DemoState<'_>) -> Vec<Action> {
     });
 
     actions
-}
-/// The live log.
-pub fn log(ui: &mut Ui, state: &mut DemoState<'_>) -> Vec<Action> {
-    let mut actions = Vec::new();
-    ui.horizontal(|ui| {
-        widgets::caption(
-            ui,
-            "Live from the modules; the file is the record that survives the window.",
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if widgets::button(ui, "Show a notice").clicked() {
-                actions.push(Action::ShowNotice);
-            }
-        });
-    });
-    ui.add_space(6.0);
-    state.logs.show(ui);
-    actions
-}
-/// One figure and its label, in the demo's own idiom.
-fn kpi(ui: &mut Ui, value: &str, label: &str) {
-    let palette = theme::palette(ui.ctx());
-    ui.vertical(|ui| {
-        ui.label(
-            egui::RichText::new(value)
-                .size(theme::FIGURE)
-                .family(vn_ui::fonts::semibold())
-                .color(palette.text),
-        );
-        widgets::micro_label(ui, label, palette.text_4);
-    });
-    ui.add_space(24.0);
 }

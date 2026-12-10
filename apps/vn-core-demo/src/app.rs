@@ -7,7 +7,8 @@
 
 use std::time::{Duration, Instant};
 
-use vn_core::notice::Notice;
+use vn_core::notice::{Notice, Tone};
+use vn_graph::{GraphFile, Limits};
 use vn_platform::instance::InstanceGuard;
 use vn_platform::log::LogHandle;
 use vn_platform::paths::Paths;
@@ -20,15 +21,16 @@ use vn_shell::meta::AppMeta;
 use vn_shell::prefs::Prefs;
 
 use crate::action::{Action, Screen};
+use crate::domain::settings::AppConfig;
 use crate::graph::GraphSession;
+use crate::host::paths::Paths as HostPaths;
 use crate::pages::{self, DemoState};
 use crate::window::Window as PageState;
-use crate::world::World;
-use vn_graph::{GraphFile, Limits};
+use crate::worker::{Event, Worker};
+use crate::world::{PathsView, World};
 
 /// The application: chrome state, the world, the job board, the preferences and the log.
 pub struct App {
-    meta: AppMeta,
     chrome: Chrome,
     jobs: Jobs,
     prefs: Prefs,
@@ -42,7 +44,6 @@ pub struct App {
     /// The live log, and the handle that keeps the writer alive for the life of the window.
     logs: Logs,
     notice: Option<Notice>,
-    clicks: u64,
     graph: GraphSession,
     /// The graph document, and the file it is saved to.
     graph_file: JsonFile<GraphFile>,
@@ -50,6 +51,10 @@ pub struct App {
     world: World,
     /// The controls the product's pages hold: a filter, a composer, the conversion options.
     pages: PageState,
+    /// The configuration in force, as the worker last read or wrote it.
+    config: AppConfig,
+    /// The only thread that touches the machine.
+    worker: Worker,
     started: Instant,
     _guard: Option<InstanceGuard>,
 }
@@ -61,27 +66,43 @@ impl App {
         meta: AppMeta,
         prefs: Prefs,
         geometry: GeometryPrefs,
-        paths: Paths,
+        host: HostPaths,
         log: Option<LogHandle>,
         guard: Option<InstanceGuard>,
         context: egui::Context,
+        config: AppConfig,
+        config_error: Option<String>,
     ) -> Self {
         let chrome = Chrome::new(meta, Screen::Overview, prefs.value());
         let window = WindowState::new(
             *geometry.value(),
             GeometryLimits::from_brand(&meta.brand.geometry),
         );
-        let settings_read_only = paths.read_only;
-        let graph_file = JsonFile::new(paths.data_file("graph.json"));
-        let world = World::default();
+        let settings_read_only = host.read_only;
+        let graph_file = JsonFile::new(host.data_file("graph.json"));
+        let paths: Paths = (*host).clone();
+        let mut world = World {
+            settings: config.clone(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            error: config_error,
+            ..World::default()
+        };
+        world.paths = PathsView {
+            config: host.config_file.display().to_string(),
+            data: host.data_dir.display().to_string(),
+            repo: host.repo_root.as_ref().map(|path| path.display().to_string()),
+            library: host.library_dir.as_ref().map(|path| path.display().to_string()),
+            desktop: host.desktop.display().to_string(),
+            output: host.output_dir.display().to_string(),
+            downloads: host.downloads_dir.display().to_string(),
+        };
         let pages = PageState::new(&context, &world, Logs::new(None));
+        let worker = Worker::spawn(host.clone(), config.clone());
         let mut app = Self {
-            meta,
             chrome,
             jobs: Jobs::new(context),
             notice: None,
             logs: Logs::new(log),
-            clicks: 0,
             graph: GraphSession::new(),
             graph_file,
             started: Instant::now(),
@@ -93,6 +114,8 @@ impl App {
             settings_read_only,
             world,
             pages,
+            config,
+            worker,
             _guard: guard,
         };
         if let Some(warning) = app.prefs.warning() {
@@ -231,8 +254,8 @@ impl App {
         }
     }
 
-    /// Write one record under a module target, so the Log screen has more than one module
-    /// to filter.
+    /// Write one record under a module target, so the Log screen has more than one module to
+    /// filter.
     fn log_line(&mut self, target: &str, line: String) {
         log::info!(target: target, "{line}");
     }
@@ -260,15 +283,143 @@ impl App {
         self
     }
 
-    /// How many things a screen holds, for the rail badge.
-    fn count_for(&self, screen: Screen, running: usize, log_lines: usize) -> Option<usize> {
-        match screen {
-            Screen::Tasks => Some(running),
-            Screen::Log => Some(log_lines),
-            Screen::Activity => (self.world.output.unread > 0).then_some(self.world.output.unread),
-            Screen::Documents => self.world.library.ready().map(|library| library.docs.len()),
-            Screen::Ai => self.world.ai.status.is_up().then(|| self.world.models().len()),
-            _ => None,
+    /// Take everything the worker has said since the last frame.
+    fn drain(&mut self) {
+        while let Some(event) = self.worker.try_recv() {
+            self.apply(event);
+        }
+    }
+
+    fn apply(&mut self, event: Event) {
+        match event {
+            Event::Sys(load) => self.world.system = load,
+            Event::Git(load) => self.world.git = load,
+            Event::Library(load) => self.world.library = load,
+            Event::ReaderDoc(load) => self.world.reader.doc = load,
+            Event::ReaderImage { page, zoom, image } => {
+                self.world.reader.page = page;
+                self.world.reader.zoom = zoom;
+                self.world.reader.image = image;
+            }
+            Event::Downloads(load) => self.world.downloads = load,
+            Event::DocProc(load) => self.world.docproc = load,
+            Event::DocProcPrompt(prompt) => self.world.docproc_prompt = Some(*prompt),
+            Event::DocProcPromptClear => self.world.docproc_prompt = None,
+            Event::DownloadStarted => {
+                self.world.download.running = true;
+                self.world.download.received = 0;
+                self.world.download.total = None;
+                self.world.download.file = None;
+                self.world.download.error = None;
+            }
+            Event::DownloadProgress { received, total } => {
+                self.world.download.running = true;
+                self.world.download.received = received;
+                self.world.download.total = total;
+            }
+            Event::DownloadFinished { file, error } => {
+                self.world.download.running = false;
+                self.world.download.file = file;
+                self.world.download.error = error;
+            }
+            Event::Probe(load) => self.world.probe = load,
+            Event::Bib(state) => self.world.bib = state,
+            Event::Ai(status) => {
+                if self.world.ai.selected.is_none()
+                    && let crate::domain::state::AiStatus::Ready { models, .. } = &status
+                {
+                    self.world.ai.selected = models
+                        .iter()
+                        .find(|model| model.tools)
+                        .or_else(|| models.first())
+                        .map(|model| model.name.clone());
+                }
+                self.world.ai.status = status;
+            }
+            Event::AiSelected(model) => self.world.ai.selected = model,
+            Event::AiPulling(model) => self.world.ai.pulling = model,
+            Event::ChatStart(model) => {
+                self.world.ai.chat.apply(crate::chat::Delta::Started(model));
+            }
+            Event::ChatContent(piece) => {
+                self.world.ai.chat.apply(crate::chat::Delta::Content(piece));
+            }
+            Event::ChatThinking(piece) => {
+                self.world.ai.chat.apply(crate::chat::Delta::Thinking(piece));
+            }
+            Event::ChatTool(tool) => {
+                self.world.ai.chat.apply(crate::chat::Delta::Tool(tool));
+            }
+            Event::ChatStats(tokens) => {
+                self.world.ai.chat.apply(crate::chat::Delta::Tokens(tokens));
+            }
+            Event::ChatAppend(turn) => {
+                self.world.ai.chat.apply(crate::chat::Delta::Finished(turn));
+            }
+            Event::ChatClear => {
+                self.world.ai.chat.apply(crate::chat::Delta::Cleared);
+            }
+            Event::ChatBusy(busy) => {
+                self.world.ai.busy = busy;
+                if !busy {
+                    // A turn that died before it could be appended must not leave a
+                    // half-written answer on the page for ever.
+                    self.world.ai.chat.apply(crate::chat::Delta::Aborted);
+                }
+            }
+            Event::JobStarted(row) => {
+                self.log_line("vn_core_demo::jobs", format!("job started: {}", row.label));
+                self.world.jobs.push(row);
+                let finished = self.world.jobs.iter().filter(|job| !job.is_running()).count();
+                if finished > 40 {
+                    self.world.jobs.retain(|job| job.is_running());
+                }
+            }
+            Event::JobFinished(id, outcome) => {
+                self.log_line("vn_core_demo::jobs", format!("{id} {}", outcome.label()));
+                if let Some(job) = self.world.jobs.iter_mut().find(|job| job.id == id) {
+                    job.outcome = Some(outcome.clone());
+                }
+                if let crate::domain::state::JobOutcome::Failed(reason) = outcome {
+                    self.world.notice = Some(Notice {
+                        text: reason,
+                        tone: Tone::Danger,
+                    });
+                }
+            }
+            Event::Line(entry) => self.world.output.push(entry),
+            Event::Notice(text, tone) => {
+                self.log_line("vn_core_demo::notice", text.clone());
+                self.world.notice = Some(Notice { text, tone });
+            }
+            Event::Config(config) => {
+                self.world.settings = *config;
+                self.config = self.world.settings.clone();
+                self.pages.apply_config(&self.world.settings);
+            }
+            Event::Net {
+                lines,
+                hosts,
+                running,
+            } => {
+                self.world.net.lines = lines;
+                self.world.net.hosts = hosts;
+                self.world.net.running = running;
+            }
+            Event::NetLine(line) => {
+                self.world.net.lines.push(line);
+                if self.world.net.lines.len() > 2_000 {
+                    self.world.net.lines.drain(0..500);
+                }
+            }
+            Event::NetChecking(checking) => self.world.net.checking = checking,
+            Event::NetCheck(report) => {
+                self.world.net.checking = false;
+                self.world.net.internet = Some(report);
+            }
+            Event::Dependencies(found) => self.world.dependencies = Some(found),
+            Event::Peripherals(devices) => self.world.peripherals = Some(devices),
+            Event::ClearOutput => self.world.output.clear(),
         }
     }
 
@@ -279,25 +430,33 @@ impl App {
                     "vn_core_demo::jobs",
                     format!("job {} started: {}", row.id, row.label),
                 );
+                self.world.jobs.push(row);
             }
             JobEvent::Progress(id, progress) => {
                 self.log_line("vn_core_demo::jobs", format!("job {id}: {}", progress.label));
             }
-            JobEvent::Finished(id, outcome) => match &outcome {
-                vn_core::job::JobOutcome::Ok => {
-                    self.log_line("vn_core_demo::jobs", format!("job {id} finished"));
+            JobEvent::Finished(id, outcome) => {
+                self.log_line("vn_core_demo::jobs", format!("job {id} finished"));
+                if let Some(job) = self.world.jobs.iter_mut().find(|job| job.id == id) {
+                    job.outcome = Some(outcome);
                 }
-                vn_core::job::JobOutcome::Cancelled => {
-                    self.log_line("vn_core_demo::jobs", format!("job {id} cancelled"));
-                }
-                vn_core::job::JobOutcome::Failed(message) => {
-                    self.log_line("vn_core_demo::jobs", format!("job {id} failed: {message}"));
-                }
-            },
+            }
         }
     }
 
-    fn handle(&mut self, action: Action) {
+    /// How many things a screen holds, for the rail badge.
+    fn count_for(&self, screen: Screen, running: usize, log_lines: usize) -> Option<usize> {
+        match screen {
+            Screen::Tasks => Some(running + self.world.running_jobs()),
+            Screen::Log => Some(log_lines),
+            Screen::Activity => (self.world.output.unread > 0).then_some(self.world.output.unread),
+            Screen::Documents => self.world.library.ready().map(|library| library.docs.len()),
+            Screen::Ai => self.world.ai.status.is_up().then(|| self.world.models().len()),
+            _ => None,
+        }
+    }
+
+    fn handle(&mut self, action: Action, context: &egui::Context) {
         let now = vn_platform::store::now_unix();
         match action {
             Action::Run => {
@@ -355,25 +514,28 @@ impl App {
             Action::SetPage(screen) => {
                 self.pages.set_page(screen);
                 self.chrome.set_screen(screen);
+                self.worker.send(Action::SetPage(screen));
             }
             Action::SetTheme(theme) => {
                 self.chrome.set_dark(theme.is_dark());
+                self.worker.send(Action::SetTheme(theme));
             }
             Action::DismissNotice => self.notice = None,
-            Action::Quit => {
-                // The shell owns the viewport command; the app has nothing to save that the
-                // frame does not already save.
+            Action::CopyText(text) => {
+                context.copy_text(text);
+                self.notice = Some(Notice {
+                    text: "Copiado.".to_owned(),
+                    tone: Tone::Ok,
+                });
+                self.worker.send(Action::CopyText("".to_owned()));
             }
-            other => {
-                // Until the worker lands, an action the product's pages can ask for has
-                // nowhere to go. It is recorded rather than silently dropped: a page that
-                // looks alive and does nothing is the failure this repository writes about.
-                self.log_line("vn_core_demo::todo", format!("not wired yet: {other:?}"));
-            }
+            Action::Quit => context.send_viewport_cmd(egui::ViewportCommand::Close),
+            other => self.worker.send(other),
         }
     }
 
     fn frame(&mut self, ui: &mut egui::Ui) {
+        self.drain();
         for event in self.jobs.pump() {
             self.record(event);
         }
@@ -409,9 +571,6 @@ impl App {
         let log_lines = self.logs.len();
         let uptime = self.started.elapsed().as_secs();
         let notice = self.notice.clone();
-        // The counts are read before the page callback, because the callback borrows the job
-        // board and the world mutably and a closure that reached into them would be a second
-        // borrow of the same field.
         let counts: Vec<Option<usize>> = Screen::ALL
             .iter()
             .map(|screen| self.count_for(*screen, running, log_lines))
@@ -423,7 +582,7 @@ impl App {
                 .and_then(|index| counts[index])
         };
         let ollama = self.world.ai.status.is_up();
-        let busy = running > 0 || self.world.busy();
+        let busy = running > 0 || self.world.busy() || self.world.net.running || self.world.ai.busy;
         let status = move |ui: &mut egui::Ui| status(ui, uptime, running, ollama);
         let view = View {
             badges: Some(&badges),
@@ -434,17 +593,14 @@ impl App {
         };
 
         let output: FrameOutput<Screen, Action> = self.chrome.show(ui, &view, &mut |ui, screen| {
-            let mut demo = DemoState {
-                jobs: &mut self.jobs,
-                logs: &mut self.logs,
-                graph: &mut self.graph,
-            };
             if screen == Screen::Log {
                 self.logs.show(ui);
-                Vec::new()
-            } else {
-                pages::show(&mut self.pages, ui, &self.world, screen, &mut demo)
+                return Vec::new();
             }
+            let mut demo = DemoState {
+                graph: &mut self.graph,
+            };
+            pages::show(&mut self.pages, ui, &self.world, screen, &mut demo)
         });
 
         for event in output.events {
@@ -458,6 +614,7 @@ impl App {
                 }
                 ShellEvent::SetScreen(screen) => {
                     self.pages.set_page(screen);
+                    self.worker.send(Action::SetPage(screen));
                     self.log_line("vn_core_demo::shell", format!("screen: {}", screen.slug()));
                 }
             }
@@ -477,9 +634,22 @@ impl App {
             }
         }
 
+        let context = ui.ctx().clone();
         for action in output.actions {
-            self.handle(action);
+            self.handle(action, &context);
         }
+
+        // The worker cannot wake the frame by itself: a channel receive is not an egui event.
+        // Polling four times a second while busy, once a second when quiet, keeps the window
+        // current without animating it; a streamed answer needs a faster clock than that.
+        let interval = if self.world.ai.chat.is_writing() {
+            Duration::from_millis(33)
+        } else if busy || self.started.elapsed() < Duration::from_secs(3) {
+            Duration::from_millis(120)
+        } else {
+            Duration::from_millis(800)
+        };
+        ui.ctx().request_repaint_after(interval);
     }
 }
 

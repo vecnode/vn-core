@@ -8,7 +8,7 @@
 //! `vn_core::notice`. The values re-exported here keep the paths this workspace already
 //! uses; there is no second copy to drift.
 
-pub use vn_core::job::{JobId, JobOutcome, JobRow, Progress};
+pub use vn_core::job::{JobId, JobOutcome, JobRow};
 pub use vn_core::notice::{Notice, Tone};
 
 /// A value that may not have been fetched yet.

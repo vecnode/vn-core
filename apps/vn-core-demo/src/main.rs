@@ -17,6 +17,9 @@
 #![warn(missing_docs)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(unreachable_pub)]
+// A test asserts by panicking: the crate lints deny a panic in the code that ships, and a
+// test module is not that code.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod action;
 mod app;
@@ -24,9 +27,11 @@ mod canvas_page;
 mod chat;
 mod domain;
 mod graph;
+mod host;
 mod look;
 mod pages;
 mod window;
+mod worker;
 mod world;
 
 /// The kit's modules, under the names the pages were written against.
@@ -36,9 +41,10 @@ mod world;
 /// import rewritten.
 pub use vn_ui::{brand, fonts, icons, theme, widgets};
 
+use host::paths::Paths;
+use host::store;
 use vn_core::notice::Notice;
 use vn_platform::instance::{self, InstanceGuard, LockError};
-use vn_platform::paths::Paths;
 use vn_shell::geometry::{GeometryPrefs, WindowGeometry};
 use vn_shell::launch;
 use vn_shell::meta::AppMeta;
@@ -53,8 +59,7 @@ fn main() -> eframe::Result<()> {
 
     // 1. The folders the application owns. A folder that cannot be written has already
     //    been replaced by one that can, and the note says so.
-    let paths = Paths::for_app("vn-core-demo", "VN_CORE")
-        .unwrap_or_else(|_| Paths::under("vn-core-demo", std::env::temp_dir().join("vn-core-demo")));
+    let paths = Paths::resolve(None, None);
     let ensured = paths.ensure();
 
     // 2. The log, before anything that could fail. A release window keeps warnings and
@@ -93,7 +98,13 @@ fn main() -> eframe::Result<()> {
         }
     };
 
-    // 4. The preferences, and the brand installed before the first frame.
+    // 4. The configuration, which the worker will keep current.
+    let loaded = store::load(&paths);
+    if let Some(note) = &loaded.note {
+        log::warn!("configuration: {note}");
+    }
+
+    // 5. The preferences, and the brand installed before the first frame.
     let prefs = Prefs::load(paths.data_file("window.json"));
     let geometry = GeometryPrefs::load(
         paths.data_file("window-geometry.json"),
@@ -108,8 +119,18 @@ fn main() -> eframe::Result<()> {
         Box::new(move |context| {
             launch::install(&context.egui_ctx, &meta, prefs.value().dark);
             Ok(Box::new(
-                app::App::new(meta, prefs, geometry, paths, log, guard, context.egui_ctx.clone())
-                    .notice(lock_note),
+                app::App::new(
+                    meta,
+                    prefs,
+                    geometry,
+                    paths,
+                    log,
+                    guard,
+                    context.egui_ctx.clone(),
+                    loaded.config.clone(),
+                    loaded.note.clone(),
+                )
+                .notice(lock_note),
             ))
         }),
     )

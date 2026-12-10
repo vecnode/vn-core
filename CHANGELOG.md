@@ -60,6 +60,17 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Changed
 
+- **The reference application is the product now.** `vn-core-demo` carries the thirteen
+  screens ported from `vn-personal` beside its own, the worker that fills them and the host
+  half that reads the machine, so every crate in the suite has a consumer that runs at every
+  launch. The window opens on fifteen screens, and the four capabilities above are what they
+  are drawn from.
+- **The network audit checks the door, not the absence of one.** The application speaks to a
+  model server and downloads media, so its graph has a socket; `audit network` now fails
+  unless every socket crate reaches the application through `vn-net`. It also had a parser
+  bug that let it pass without looking: `cargo tree` indents every line but the root, and the
+  audit read the drawing characters as the crate name, so the old check would have passed for
+  a graph with a socket in it.
 - **`vn_net::ollama::OllamaError` gains `Stream`**, carrying a `stream::StreamError` so an
   aborted turn is distinguishable from a server that failed. An exhaustive `match` over the
   enum in a downstream application needs one more arm.
