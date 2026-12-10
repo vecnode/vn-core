@@ -11,6 +11,8 @@
 //! - [`http`] — a `GET`/`POST` with the platform certificate store and a byte cap;
 //! - [`cache`] — a TTL cache for answers, because a launcher that rechecks six
 //!   repositories on every window is rude to the API and slow for the person;
+//! - [`fetch`] — a `GET` that refuses every address this machine owns, as the
+//!   `vn_media::Fetch` seam, with the policy pinned at the resolver;
 //! - [`github`] — releases as data, with the one asset that names a target;
 //! - [`ollama`] — a typed client for the local model server;
 //! - [`stream`] — one request whose answer arrives a line at a time and can be abandoned;
@@ -26,6 +28,7 @@
 pub mod cache;
 pub mod connectivity;
 pub mod download;
+pub mod fetch;
 pub mod github;
 pub mod http;
 pub mod install;
@@ -39,6 +42,7 @@ pub(crate) mod local_server;
 pub use cache::ResponseCache;
 pub use connectivity::Reachability;
 pub use download::{DownloadError, Downloaded, Request, download};
+pub use fetch::{MAX_REDIRECTS, Strict, is_public};
 pub use github::{Asset, Release, Repo};
 pub use http::{Client, HttpError, Reply};
 pub use install::{InstallError, install_zip};

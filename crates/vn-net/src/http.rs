@@ -346,11 +346,18 @@ impl Client {
 }
 
 /// Build one agent, impatient for a web request or patient for a model server.
-///
-/// ureq is compiled with `rustls-no-provider`, so the cipher implementation is explicit:
-/// the RustCrypto provider, the same one the applications' own TLS clients use. That is
-/// what keeps `ring` and `aws-lc-sys` out of the graph.
 fn agent(patient: bool) -> ureq::Agent {
+    ureq::Agent::new_with_config(config(patient, None))
+}
+
+/// The agent's configuration, before a resolver is chosen.
+///
+/// Shared with [`crate::fetch`], which builds its own agent around the same TLS provider and
+/// the same timeouts and only replaces the resolver: two transports would be two policies to
+/// review, and the TLS provider in particular must be one. ureq is compiled with
+/// `rustls-no-provider`, so the cipher implementation is explicit here — the RustCrypto
+/// provider, which is what keeps `ring` and `aws-lc-sys` out of the graph.
+pub(crate) fn config(patient: bool, redirects: Option<u32>) -> ureq::config::Config {
     let provider = std::sync::Arc::new(rustls_rustcrypto::provider());
     let tls = ureq::tls::TlsConfig::builder()
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
@@ -360,6 +367,10 @@ fn agent(patient: bool) -> ureq::Agent {
         .timeout_connect(Some(Duration::from_secs(10)))
         .http_status_as_error(false)
         .tls_config(tls);
+    let builder = match redirects {
+        Some(count) => builder.max_redirects(count),
+        None => builder,
+    };
     let builder = if patient {
         builder
             .timeout_global(None)
@@ -369,7 +380,7 @@ fn agent(patient: bool) -> ureq::Agent {
     } else {
         builder.timeout_global(Some(Duration::from_secs(25)))
     };
-    ureq::Agent::new_with_config(builder.build())
+    builder.build()
 }
 
 #[cfg(test)]

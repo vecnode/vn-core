@@ -42,6 +42,25 @@ impl Server {
         }
     }
 
+    /// Serve a `302` whose `Location` is `location`, to the first connection.
+    pub(crate) fn redirect(location: String) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
+        let address = listener.local_addr().expect("the bound address");
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept one request");
+            let mut request = [0_u8; 2048];
+            let _ = stream.read(&mut request);
+            let head = format!(
+                "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all(head.as_bytes());
+        });
+        Self {
+            url: format!("http://{address}/file"),
+            handle,
+        }
+    }
+
     /// Wait for the server thread to finish, after the client is done with it.
     pub(crate) fn finish(self) {
         self.handle.join().expect("the server finished");

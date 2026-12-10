@@ -19,6 +19,16 @@ The suite follows a single workspace version: every crate is released together.
   arrive, and returning the `ChatStats` the server sends on its last line. `parse_delta` and
   `parse_counts` read one recorded line with no socket, so the wire format is tested without
   a daemon.
+- **`vn_net::fetch::Strict`** — the `vn_media::Fetch` seam, implemented once: a `GET` that
+  refuses every address this machine owns (loopback, private, link-local, carrier-grade NAT,
+  benchmarking and reserved) and pins the connection to the address it checked by filtering
+  inside ureq's resolver, rather than resolving once to check and again to connect. Redirects
+  are followed here, five at most, and each one is re-checked: a public host that redirects
+  to `file:` or to `10.0.0.1` is a refusal with a sentence. `is_public` is public too, so a
+  caller can ask the same question the fetch asks.
+- **`vn_net::fetch::Strict::allowing_loopback`** — the same policy with loopback admitted,
+  for a test server. It exists because the test that proves a redirect is followed needs a
+  server it can host; an application must not offer it an address a person pasted.
 
 ### Changed
 

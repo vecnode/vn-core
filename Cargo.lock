@@ -4225,7 +4225,9 @@ dependencies = [
  "serde_json",
  "tempfile",
  "ureq",
+ "url",
  "vn-core",
+ "vn-media",
  "vn-platform",
  "zip",
 ]

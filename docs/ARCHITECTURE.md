@@ -109,6 +109,10 @@ Above it, the modules the applications already needed:
   exterior handle and Stop would stop the drawing without stopping the server;
 - `github` — releases as data, with `asset_for(target)` returning the one asset that names
   the target (and `None` when two do, because a guess installs the wrong program);
+- `fetch` — the `vn_media::Fetch` seam: a `GET` that refuses every address this machine owns
+  (loopback, private, link-local, carrier-grade NAT, benchmarking, reserved), with the policy
+  pinned inside ureq's resolver so the address connected to is the address that was checked.
+  Redirects are followed here, five at most, each one re-checked;
 - `ollama` — a typed client for the local model server: tags, version, chat, generate, and
   `chat_stream`, which hands over the answer as it is written and returns the counts the
   last line carries;
