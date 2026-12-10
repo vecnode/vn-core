@@ -9,19 +9,19 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
-use crate::domain::docproc::{ConvertReport, FolderPrompt};
+use crate::domain::docproc::{ConvertReport, FolderPrompt, SourcePreview};
 use crate::domain::settings::{AppConfig, DocConfig};
 use crate::domain::state::{
-    AiStatus, BibState, ChatRole, ChatTurn, DownloadsState, GitReport, JobId, JobOutcome, JobRow,
-    LibraryState, Load, MediaReport, ReaderDocument, RenderedPage, SysFacts, Tone,
+    AiStatus, BibLibrary, BibState, ChatRole, ChatTurn, DownloadsState, GitReport, JobId, JobOutcome, JobRow,
+    LibraryState, Load, MediaReport, ReaderDocument, RenderedPage, SysFacts, Tone, ToolCallView, ToolOutcome,
 };
 use vn_core::output::LogEntry;
 use vn_doc::ConvertOptions;
 
 use crate::action::Action;
 use crate::host::{
-    bib, browser, dependencies, docproc, downloads, git, github, library, media, net, ollama, paths,
-    peripherals, reader, store, sys,
+    bib, bibscan, browser, dependencies, docproc, downloads, git, github, library, media, net, ollama, paths,
+    peripherals, reader, store, sys, tools,
 };
 
 /// What the worker tells the window.
@@ -48,6 +48,8 @@ pub enum Event {
     Downloads(Load<DownloadsState>),
     /// The last Markdown-to-PDF run.
     DocProc(Load<ConvertReport>),
+    /// The Markdown the converter's preview is laid out from.
+    DocProcSource(Load<SourcePreview>),
     /// A conversion needs a folder the operating system will accept.
     DocProcPrompt(Box<crate::domain::docproc::FolderPrompt>),
     /// The folder prompt was answered or dismissed.
@@ -72,6 +74,8 @@ pub enum Event {
     Probe(Load<MediaReport>),
     /// The bibliography.
     Bib(BibState),
+    /// The bibliography managers the scan found.
+    BibLibraries(Load<Vec<BibLibrary>>),
     /// Ollama.
     Ai(AiStatus),
     /// The chosen model.
@@ -87,7 +91,21 @@ pub enum Event {
     /// A piece of the model's reasoning, as it is written.
     ChatThinking(String),
     /// A tool the model called, as it asked for it.
-    ChatTool(String),
+    ChatTool {
+        /// The function's name.
+        name: String,
+        /// Its arguments, as JSON text.
+        arguments: String,
+    },
+    /// What running an approved tool returned.
+    ChatToolResult {
+        /// The function's name.
+        name: String,
+        /// Its arguments, so the card that asked for it is the card that is resolved.
+        arguments: String,
+        /// The outcome.
+        outcome: ToolOutcome,
+    },
     /// What the finished turn cost, in tokens.
     ChatStats(u32),
     /// The conversation was cleared.
@@ -166,7 +184,8 @@ struct State {
     events: mpsc::Sender<Event>,
     cancels: Arc<Mutex<HashMap<JobId, Arc<AtomicBool>>>>,
     next_job: AtomicU64,
-    chat_turns: Vec<ChatTurn>,
+    chat_turns: Arc<Mutex<Vec<ChatTurn>>>,
+    chat_model: Option<String>,
     chat_stop: Option<ollama::Stop>,
     net_cancel: Option<Arc<AtomicBool>>,
     net_lines: Vec<String>,
@@ -182,7 +201,8 @@ fn run(paths: paths::Paths, config: AppConfig, actions: mpsc::Receiver<Action>, 
         events: events.clone(),
         cancels: Arc::new(Mutex::new(HashMap::new())),
         next_job: AtomicU64::new(1),
-        chat_turns: Vec::new(),
+        chat_turns: Arc::new(Mutex::new(Vec::new())),
+        chat_model: None,
         chat_stop: None,
         net_cancel: None,
         net_lines: Vec::new(),
@@ -273,17 +293,12 @@ impl State {
         match action {
             // The reference application's own demonstrations are carried out by the frame,
             // where the job board and the graph document live, not by the worker.
-            Action::Run
-            | Action::Fail
-            | Action::Scan
-            | Action::ClearFinished
-            | Action::ShowNotice
-            | Action::SaveGraph => {}
+            Action::ClearFinished | Action::SaveGraph => {}
             Action::SetPage(page) => {
                 self.config.ui.last_page = page.slug().to_owned();
                 let _ = store::save(&self.paths, &self.config);
             }
-            Action::DismissNotice | Action::CopyText(_) | Action::Quit => {}
+            Action::CopyText(_) => {}
             Action::SetTheme(theme) => {
                 self.config.ui.theme = theme;
                 self.save_config();
@@ -308,6 +323,7 @@ impl State {
             Action::DismissConvertPrompt => {
                 let _ = self.events.send(Event::DocProcPromptClear);
             }
+            Action::PreviewSources { inputs } => self.preview_sources(inputs),
             Action::DownloadMedia {
                 url,
                 variant,
@@ -333,19 +349,25 @@ impl State {
             }
             Action::AiPull(model) => self.pull_model(model),
             Action::AiChat { model, message } => self.chat(model, message),
+            Action::RunTool { name, arguments } => self.run_tool(name, arguments),
+            Action::DenyTool { name, arguments } => self.deny_tool(&name, &arguments),
             Action::AiStop => {
                 if let Some(stop) = self.chat_stop.clone() {
                     stop.abort();
                 }
             }
             Action::AiReset => {
-                self.chat_turns.clear();
+                if let Ok(mut turns) = self.chat_turns.lock() {
+                    turns.clear();
+                }
                 let _ = self.events.send(Event::ChatClear);
             }
             Action::BibStatus => {
                 let state = bib::status(&self.config, &self.paths);
                 let _ = self.events.send(Event::Bib(state));
             }
+            Action::BibScan => self.bib_scan(),
+            Action::BibUse(path) => self.bib_use(path),
             Action::NetScan(target) => self.scan(target),
             Action::NetCheck => self.check_internet(),
             Action::NetCancel => {
@@ -510,6 +532,19 @@ impl State {
                     let _ = events.send(Event::Probe(Load::Failed(error.to_string())));
                 }
             }
+        });
+    }
+
+    /// Read the queued Markdown for the preview, off the frame.
+    fn preview_sources(&mut self, inputs: Vec<String>) {
+        let events = self.events.clone();
+        thread::spawn(move || {
+            let _ = events.send(Event::DocProcSource(Load::Loading));
+            let load = match docproc::read_sources(&inputs) {
+                Ok(preview) => Load::Ready(preview),
+                Err(error) => Load::Failed(error.to_string()),
+            };
+            let _ = events.send(Event::DocProcSource(load));
         });
     }
 
@@ -691,7 +726,9 @@ impl State {
         });
     }
 
+    /// One question, and the answer streamed back.
     fn chat(&mut self, model: String, message: String) {
+        let history = self.history();
         let user_turn = ChatTurn {
             role: ChatRole::User,
             model: None,
@@ -700,8 +737,25 @@ impl State {
             tools: Vec::new(),
             at: store::now_iso(),
         };
-        self.chat_turns.push(user_turn.clone());
-        let _ = self.events.send(Event::ChatAppend(user_turn));
+        self.push_turn(user_turn);
+        self.stream_turn(model, message, history);
+    }
+
+    /// Ask the model to answer again, now that a tool result is in the conversation.
+    fn continue_chat(&mut self, model: String) {
+        let history = self.history();
+        self.stream_turn(
+            model,
+            "Usa o resultado da ferramenta para responder à pergunta anterior. Se precisares de \
+             outra, pede-a."
+                .to_owned(),
+            history,
+        );
+    }
+
+    /// Send one turn and stream the answer, wherever the turn came from.
+    fn stream_turn(&mut self, model: String, message: String, history: Vec<(String, String)>) {
+        self.chat_model = Some(model.clone());
         let _ = self.events.send(Event::ChatStart(model.clone()));
         let _ = self.events.send(Event::ChatBusy(true));
 
@@ -709,20 +763,11 @@ impl State {
         let config = self.config.clone();
         let stop = ollama::Stop::new();
         self.chat_stop = Some(stop.clone());
-        // The history the model sees is the conversation the page draws, answers included:
-        // two stores would drift the first time a turn failed.
-        let history: Vec<(String, String)> = self
-            .chat_turns
-            .iter()
-            .map(|turn| {
-                let role = match turn.role {
-                    ChatRole::Assistant => "assistant",
-                    ChatRole::System => "system",
-                    ChatRole::User => "user",
-                };
-                (role.to_owned(), turn.text.clone())
-            })
-            .collect();
+        let offered = tools::spec();
+        let system = self.system_prompt();
+        // The conversation is one store, shared with the thread that appends the answer: a
+        // second copy would be missing the answer when the next question read it.
+        let turns = self.chat_turns.clone();
         thread::spawn(move || {
             let client = match ollama::Client::from_url(&config.ollama.host, config.ollama.allow_remote) {
                 Ok(client) => client,
@@ -732,15 +777,15 @@ impl State {
                     return;
                 }
             };
-            let system = config.prompts.system.as_deref();
             let mut answer = String::new();
             let mut thinking = String::new();
-            let mut tools: Vec<String> = Vec::new();
+            let mut calls: Vec<ToolCallView> = Vec::new();
             let result = client.chat_stream(
                 &model,
-                system,
-                &history[..history.len().saturating_sub(1)],
+                Some(&system),
+                &history,
                 &message,
+                &offered,
                 &stop,
                 &mut |delta| match delta {
                     ollama::ChatDelta::Content(piece) => {
@@ -752,9 +797,11 @@ impl State {
                         let _ = events.send(Event::ChatThinking(piece));
                     }
                     ollama::ChatDelta::Tool(call) => {
-                        let line = format!("{}({})", call.name, call.arguments);
-                        tools.push(line.clone());
-                        let _ = events.send(Event::ChatTool(line));
+                        calls.push(ToolCallView::pending(call.name.clone(), call.arguments.clone()));
+                        let _ = events.send(Event::ChatTool {
+                            name: call.name,
+                            arguments: call.arguments,
+                        });
                     }
                 },
             );
@@ -771,23 +818,25 @@ impl State {
                 text = reasoning;
             }
             // A reply that stopped halfway is still what the person watched arrive, so it
-            // becomes a turn rather than a sentence in a corner; the notice says it is short.
-            let partial = !text.trim().is_empty() || !tools.is_empty();
+            // becomes a turn rather than a sentence in a corner.
+            let partial = !text.trim().is_empty() || !calls.is_empty();
             if result.is_ok() || partial {
-                let _ = events.send(Event::ChatAppend(ChatTurn {
+                let turn = ChatTurn {
                     role: ChatRole::Assistant,
                     model: Some(model),
                     thinking: reasoning,
                     text,
-                    tools,
+                    tools: calls,
                     at: store::now_iso(),
-                }));
+                };
+                if let Ok(mut shared) = turns.lock() {
+                    shared.push(turn.clone());
+                }
+                let _ = events.send(Event::ChatAppend(turn));
             }
             let _ = events.send(Event::ChatStats(tokens));
             let _ = events.send(Event::ChatBusy(false));
             if let Err(error) = result {
-                // Stop is something the person asked for, not a fault: it says so in the
-                // corner and keeps what had already arrived.
                 if ollama::is_stopped(&error) {
                     let _ = events.send(Event::Notice("Resposta interrompida.".to_owned(), Tone::Slate));
                 } else {
@@ -800,6 +849,131 @@ impl State {
                 }
             }
         });
+    }
+
+    /// The conversation as the model's message list, tool results included.
+    fn history(&self) -> Vec<(String, String)> {
+        let Ok(turns) = self.chat_turns.lock() else {
+            return Vec::new();
+        };
+        let mut rows = Vec::new();
+        for turn in turns.iter() {
+            let role = match turn.role {
+                ChatRole::Assistant => "assistant",
+                ChatRole::System => "system",
+                ChatRole::User => "user",
+            };
+            rows.push((role.to_owned(), turn.text.clone()));
+            for call in &turn.tools {
+                let Some(outcome) = &call.outcome else {
+                    continue;
+                };
+                let result = match outcome {
+                    ToolOutcome::Done(text) => text.clone(),
+                    ToolOutcome::Failed(reason) => format!("falhou: {reason}"),
+                    ToolOutcome::Denied => "a pessoa recusou a chamada.".to_owned(),
+                };
+                rows.push((
+                    "system".to_owned(),
+                    format!(
+                        "Ferramenta `{}` com os argumentos {}: {result}",
+                        call.name, call.arguments
+                    ),
+                ));
+            }
+        }
+        rows
+    }
+
+    /// The configured system prompt with the tool protocol after it.
+    fn system_prompt(&self) -> String {
+        let base = self.config.prompts.system.as_deref().unwrap_or("").trim();
+        if base.is_empty() {
+            tools::protocol()
+        } else {
+            format!("{base}\n\n{}", tools::protocol())
+        }
+    }
+
+    /// Append a turn to the one conversation the worker and the page share.
+    fn push_turn(&self, turn: ChatTurn) {
+        if let Ok(mut turns) = self.chat_turns.lock() {
+            turns.push(turn.clone());
+        }
+        let _ = self.events.send(Event::ChatAppend(turn));
+    }
+
+    /// Run a tool the person approved, show the result, and let the model continue.
+    fn run_tool(&mut self, name: String, arguments: String) {
+        if !tools::is_known(&name) {
+            self.notice(
+                format!("A ferramenta `{name}` não existe nesta janela."),
+                Tone::Danger,
+            );
+            return;
+        }
+        let outcome = tools::run(&name, &arguments, &self.paths, &self.config);
+        if !self.resolve_tool(&name, &arguments, outcome) {
+            return;
+        }
+        let Some(model) = self.chat_model.clone() else {
+            return;
+        };
+        self.continue_chat(model);
+    }
+
+    /// Record a tool's outcome in the turn that asked for it, and tell the page.
+    ///
+    /// Returns whether a pending call was found, so a second click on the same card cannot
+    /// run the tool twice.
+    fn resolve_tool(&self, name: &str, arguments: &str, outcome: ToolOutcome) -> bool {
+        let mut resolved = false;
+        if let Ok(mut turns) = self.chat_turns.lock() {
+            for turn in turns.iter_mut().rev() {
+                let Some(call) = turn
+                    .tools
+                    .iter_mut()
+                    .rev()
+                    .find(|call| call.name == name && call.arguments == arguments && call.is_pending())
+                else {
+                    continue;
+                };
+                call.outcome = Some(outcome.clone());
+                resolved = true;
+                break;
+            }
+        }
+        if resolved {
+            let _ = self.events.send(Event::ChatToolResult {
+                name: name.to_owned(),
+                arguments: arguments.to_owned(),
+                outcome,
+            });
+        }
+        resolved
+    }
+
+    /// Refuse a tool the model proposed; the conversation stays where it was.
+    fn deny_tool(&mut self, name: &str, arguments: &str) {
+        let _ = self.resolve_tool(name, arguments, ToolOutcome::Denied);
+    }
+    /// Look for the bibliography managers, off the frame.
+    fn bib_scan(&mut self) {
+        let events = self.events.clone();
+        let paths = self.paths.clone();
+        thread::spawn(move || {
+            let _ = events.send(Event::BibLibraries(Load::Loading));
+            let found = bibscan::scan(&paths);
+            let _ = events.send(Event::BibLibraries(Load::Ready(found)));
+        });
+    }
+
+    /// Point the bibliography at a `.bib` the scan found.
+    fn bib_use(&mut self, path: String) {
+        self.config.zotero.bib_path = Some(path);
+        self.save_config();
+        let state = bib::status(&self.config, &self.paths);
+        let _ = self.events.send(Event::Bib(state));
     }
 
     fn git_status(&self) {

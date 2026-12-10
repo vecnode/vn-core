@@ -361,16 +361,12 @@ impl Client {
         &self,
         model: &str,
         messages: &[Message],
+        tools: &[ToolDef],
         abort: &Abort,
         on_delta: &mut dyn FnMut(ChatDelta),
     ) -> Result<ChatStats, OllamaError> {
         let endpoint = Endpoint::parse(&self.base).map_err(OllamaError::Stream)?;
-        let body = serde_json::json!({
-            "model": model,
-            "messages": messages,
-            "stream": true,
-        })
-        .to_string();
+        let body = request_body(model, messages, tools, true);
         let mut stats = ChatStats::default();
         let mut failure: Option<String> = None;
         {
@@ -430,6 +426,36 @@ impl Client {
     }
 }
 
+/// The JSON body one chat request is made of.
+///
+/// A separate function because the request's shape is what the server reads: a tool list
+/// that is present when empty, or nested one level too deep, is a request the daemon ignores
+/// or rejects, and no socket is needed to prove the shape.
+fn request_body(model: &str, messages: &[Message], tools: &[ToolDef], stream: bool) -> String {
+    let mut body = serde_json::json!({
+        "model": model,
+        "messages": messages,
+        "stream": stream,
+    });
+    if !tools.is_empty() {
+        let offered: Vec<serde_json::Value> = tools
+            .iter()
+            .map(|tool| {
+                serde_json::json!({
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": tool.parameters,
+                    }
+                })
+            })
+            .collect();
+        body["tools"] = serde_json::Value::Array(offered);
+    }
+    body.to_string()
+}
+
 /// How much work one streamed turn was, as the server counted it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ChatStats {
@@ -437,6 +463,21 @@ pub struct ChatStats {
     pub prompt_tokens: u32,
     /// The tokens the model wrote.
     pub reply_tokens: u32,
+}
+
+/// A tool a caller offers the model.
+///
+/// The schema is the JSON Schema `/api/chat` documents under `function.parameters`; this
+/// type carries it without interpreting it, so the suite's client stays a transport and the
+/// application decides which tools exist and what they may do.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ToolDef {
+    /// The name the model calls.
+    pub name: String,
+    /// One sentence saying what the tool does, which is what the model reads when choosing.
+    pub description: String,
+    /// The JSON Schema of the arguments object.
+    pub parameters: serde_json::Value,
 }
 
 /// A tool the model asked to call, as it named it.
@@ -738,6 +779,25 @@ mod tests {
     }
 
     #[test]
+    fn a_request_offers_tools_only_when_there_are_any() {
+        let messages = [Message::user("hi")];
+        let body: serde_json::Value =
+            serde_json::from_str(&request_body("m", &messages, &[], true)).expect("json");
+        assert!(body.get("tools").is_none(), "no empty tool list");
+        assert_eq!(body["stream"], true);
+
+        let tools = [ToolDef {
+            name: "read".to_owned(),
+            description: "read a file".to_owned(),
+            parameters: serde_json::json!({"type": "object", "properties": {}}),
+        }];
+        let body: serde_json::Value =
+            serde_json::from_str(&request_body("m", &messages, &tools, true)).expect("json");
+        assert_eq!(body["tools"][0]["type"], "function");
+        assert_eq!(body["tools"][0]["function"]["name"], "read");
+    }
+
+    #[test]
     fn a_streamed_line_carries_its_pieces_in_order() {
         let deltas = parse_delta(r#"{"message":{"thinking":"I see","content":"Hello"}}"#).expect("a frame");
         assert_eq!(
@@ -807,6 +867,7 @@ mod tests {
             .chat_stream(
                 "qwen2.5:7b",
                 &[Message::user("hi")],
+                &[],
                 &Abort::new(),
                 &mut |delta| {
                     if let ChatDelta::Content(piece) = delta {

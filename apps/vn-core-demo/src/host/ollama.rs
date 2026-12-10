@@ -142,12 +142,13 @@ impl Client {
         system: Option<&str>,
         history: &[(String, String)],
         message: &str,
+        tools: &[vn_net::ollama::ToolDef],
         stop: &Stop,
         on_delta: &mut dyn FnMut(ChatDelta),
     ) -> anyhow::Result<ChatStats> {
         let messages = messages(system, history, message);
         self.inner
-            .chat_stream(model, &messages, stop, on_delta)
+            .chat_stream(model, &messages, tools, stop, on_delta)
             .map_err(|error| anyhow::anyhow!("{error}"))
     }
 }

@@ -855,7 +855,7 @@ mod tests {
     fn a_drop_loads_the_markdown_and_names_what_it_refused() {
         let context = egui::Context::default();
         let world = World::default();
-        let mut window = Window::new(&context, &world, vn_shell::logs::Logs::new(None));
+        let mut window = Window::new(&context, &world);
         let folder = std::env::temp_dir();
         let one = folder.join("one.md");
         let two = folder.join("two.pdf");
@@ -896,7 +896,7 @@ mod tests {
         let mut warm = context.run_pass(egui::RawInput::default(), |_| {});
         warm.textures_delta.clear();
         let world = World::default();
-        let mut window = Window::new(&context, &world, vn_shell::logs::Logs::new(None));
+        let mut window = Window::new(&context, &world);
         window.download_info = true;
         let mut painted = false;
         // An egui area is registered on one pass and painted on the next; two passes are
@@ -919,7 +919,7 @@ mod tests {
     fn a_folder_is_accepted_without_an_extension() {
         let context = egui::Context::default();
         let world = World::default();
-        let mut window = Window::new(&context, &world, vn_shell::logs::Logs::new(None));
+        let mut window = Window::new(&context, &world);
         let folder = std::env::temp_dir().join("notes");
         accept_drop(&mut window, std::slice::from_ref(&folder));
         assert_eq!(window.docproc_dropped, vec![folder.display().to_string()]);

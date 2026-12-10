@@ -136,6 +136,49 @@ pub enum ChatRole {
     System,
 }
 
+/// What became of a tool the model asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolOutcome {
+    /// It ran, and this is what it returned.
+    Done(String),
+    /// It could not run, and this is why.
+    Failed(String),
+    /// The person said no.
+    Denied,
+}
+
+/// A tool the model asked to call, and what the person did about it.
+///
+/// The arguments stay JSON text: they are what the model wrote, the page shows them as the
+/// model wrote them, and only the executor parses them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolCallView {
+    /// The function's name.
+    pub name: String,
+    /// Its arguments, as JSON text.
+    pub arguments: String,
+    /// `None` while the call waits for the person; the outcome after they decide.
+    pub outcome: Option<ToolOutcome>,
+}
+
+impl ToolCallView {
+    /// A call that has not been answered.
+    #[must_use]
+    pub fn pending(name: String, arguments: String) -> Self {
+        Self {
+            name,
+            arguments,
+            outcome: None,
+        }
+    }
+
+    /// Whether the call is still waiting for a person.
+    #[must_use]
+    pub fn is_pending(&self) -> bool {
+        self.outcome.is_none()
+    }
+}
+
 /// One chat turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatTurn {
@@ -147,8 +190,8 @@ pub struct ChatTurn {
     pub thinking: Option<String>,
     /// The text.
     pub text: String,
-    /// Tool activity that belongs to this turn.
-    pub tools: Vec<String>,
+    /// Tool calls that belong to this turn.
+    pub tools: Vec<ToolCallView>,
     /// When it arrived.
     pub at: String,
 }
@@ -171,6 +214,76 @@ pub struct BibEntryView {
     pub year: String,
     /// The venue, empty when the entry has none.
     pub venue: String,
+}
+
+/// Which bibliography manager a library belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BibManager {
+    /// Zotero.
+    Zotero,
+    /// Mendeley.
+    Mendeley,
+    /// EndNote.
+    EndNote,
+    /// JabRef and other `.bib` editors.
+    JabRef,
+    /// A `.bib` or `.ris` file that is not inside a manager's folder.
+    Loose,
+}
+
+impl BibManager {
+    /// The name the page shows.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Zotero => "Zotero",
+            Self::Mendeley => "Mendeley",
+            Self::EndNote => "EndNote",
+            Self::JabRef => "JabRef",
+            Self::Loose => "Ficheiro",
+        }
+    }
+}
+
+/// What kind of file a library is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BibLibraryKind {
+    /// A manager's own database, which this window does not read.
+    Database,
+    /// A `.bib` file, which it does.
+    Bib,
+    /// A `.ris` export, counted but not parsed into entries.
+    Ris,
+    /// An EndNote `.enl` library.
+    EndNote,
+}
+
+impl BibLibraryKind {
+    /// The word the page shows.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Database => "base de dados",
+            Self::Bib => ".bib",
+            Self::Ris => ".ris",
+            Self::EndNote => ".enl",
+        }
+    }
+}
+
+/// One bibliography library found on the machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BibLibrary {
+    /// The manager that owns it, or [`BibManager::Loose`] for a file.
+    pub manager: BibManager,
+    /// The path, as the scan saw it.
+    pub path: String,
+    /// What kind of file it is.
+    pub kind: BibLibraryKind,
+    /// The entries the window could count, when it can read the file.
+    pub entries: Option<usize>,
+    /// One sentence about what the window will and will not do with it.
+    pub note: String,
 }
 
 /// The bibliography's last report.

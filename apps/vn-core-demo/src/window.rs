@@ -5,15 +5,11 @@
 //! two are separate on purpose: a render test builds a `World` from a fixture and this struct
 //! from `Default`, and neither has to know how the other was made.
 
-// The caller of this module is the worker, which lands next; the allowance comes out with
-// `worker.rs` rather than being left behind.
-#![allow(dead_code)]
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use vn_doc::layout::Page as DocumentPage;
-use vn_doc::{ConvertOptions, LinkColour, Paper, Template, TextAlign};
-use vn_shell::logs::Logs;
+use vn_doc::{ConvertOptions, LinkColour, Orientation, Paper, Template, TextAlign};
 use vn_ui::{fonts, theme};
 
 use crate::action::Page;
@@ -48,18 +44,14 @@ pub struct Window {
     pub page: Page,
     /// The palette the settings file asked for.
     pub dark: bool,
-    /// The application's own log, drawn on [`Page::Log`].
-    logs: Logs,
-    /// The activity filter.
-    pub output_filter: String,
     /// The library filter.
     pub library_filter: String,
+    /// The bibliography scan's filter.
+    pub bib_filter: String,
     /// The chat composer.
     pub chat_input: String,
     /// Whether the assistant's right dock is showing rather than its rail.
     pub ai_dock_open: bool,
-    /// Whether the dock has been opened or folded by a person, or decided for the first frame.
-    pub ai_dock_decided: bool,
     /// Which tab of the dock is showing.
     pub ai_tab: AiTab,
     /// The code blocks opened from the conversation, oldest first.
@@ -107,6 +99,8 @@ pub struct Window {
     pub docproc_author: String,
     /// The paper size the converter uses.
     pub docproc_paper: Paper,
+    /// Whether the paper is tall or wide.
+    pub docproc_orientation: Orientation,
     /// The body size, in points.
     pub docproc_font: u8,
     /// The line height, as a percentage of the body size.
@@ -121,6 +115,10 @@ pub struct Window {
     pub docproc_paragraph_gap: u16,
     /// The space before a heading, in points.
     pub docproc_heading_before: u16,
+    /// The headings' scale, as a percentage of the template's own.
+    pub docproc_heading_scale: u16,
+    /// The code's scale, as a percentage of the template's own.
+    pub docproc_mono_scale: u16,
     /// Whether links print black.
     pub docproc_black_links: bool,
     /// Whether the PDF draws a page number in the footer.
@@ -150,7 +148,11 @@ pub struct Window {
     /// Which page of the preview is showing.
     pub docproc_preview_page: usize,
     /// The preview's pages, and a fingerprint of the options they were laid out from.
-    docproc_pages: Option<(u64, Vec<vn_doc::layout::Page>)>,
+    /// The preview's pages, a fingerprint of the options and source they were laid out from,
+    /// and why they could not be drawn when they could not.
+    docproc_pages: Option<(u64, Vec<vn_doc::layout::Page>, Option<String>)>,
+    /// The queue a source read was last asked for, so one change is one read.
+    pub docproc_source_key: Option<u64>,
     /// The link the downloader will fetch.
     pub download_url: String,
     /// Which HLS variant the inspector's list has selected.
@@ -168,7 +170,7 @@ impl Window {
     /// writer has already written, so a window left on the Log page costs two frames a second
     /// and never opens a file on a paint pass.
     #[must_use]
-    pub fn new(ctx: &egui::Context, world: &World, logs: Logs) -> Self {
+    pub fn new(ctx: &egui::Context, world: &World) -> Self {
         fonts::install(ctx);
         let dark = world.settings.ui.theme.is_dark();
         theme::install(ctx, BRAND);
@@ -178,12 +180,10 @@ impl Window {
         Self {
             page,
             dark,
-            logs,
-            output_filter: String::new(),
             library_filter: String::new(),
+            bib_filter: String::new(),
             chat_input: String::new(),
             ai_dock_open: false,
-            ai_dock_decided: false,
             ai_tab: AiTab::default(),
             ai_snippets: Vec::new(),
             ai_snippet: 0,
@@ -208,6 +208,7 @@ impl Window {
             docproc_title: doc.title.clone(),
             docproc_author: doc.author.clone(),
             docproc_paper: doc.paper,
+            docproc_orientation: doc.orientation,
             docproc_font: doc.font_size,
             docproc_leading: doc.leading_percent,
             docproc_margin: doc.margin_mm,
@@ -215,6 +216,8 @@ impl Window {
             docproc_item_gap: doc.item_gap_pt,
             docproc_paragraph_gap: doc.paragraph_gap_pt,
             docproc_heading_before: doc.heading_before_pt,
+            docproc_heading_scale: doc.heading_scale_percent,
+            docproc_mono_scale: doc.mono_scale_percent,
             docproc_black_links: doc.link_colour == LinkColour::Black,
             docproc_page_numbers: doc.page_numbers,
             docproc_page_total: doc.page_number_total,
@@ -230,6 +233,7 @@ impl Window {
             docproc_editor: true,
             docproc_preview_page: 0,
             docproc_pages: None,
+            docproc_source_key: None,
             download_url: String::new(),
             download_variant: None,
             download_open_after: false,
@@ -297,6 +301,7 @@ impl Window {
         self.docproc_title = doc.title.clone();
         self.docproc_author = doc.author.clone();
         self.docproc_paper = doc.paper;
+        self.docproc_orientation = doc.orientation;
         self.docproc_font = doc.font_size;
         self.docproc_leading = doc.leading_percent;
         self.docproc_margin = doc.margin_mm;
@@ -304,6 +309,8 @@ impl Window {
         self.docproc_item_gap = doc.item_gap_pt;
         self.docproc_paragraph_gap = doc.paragraph_gap_pt;
         self.docproc_heading_before = doc.heading_before_pt;
+        self.docproc_heading_scale = doc.heading_scale_percent;
+        self.docproc_mono_scale = doc.mono_scale_percent;
         self.docproc_black_links = doc.link_colour == LinkColour::Black;
         self.docproc_page_numbers = doc.page_numbers;
         self.docproc_page_total = doc.page_number_total;
@@ -319,11 +326,6 @@ impl Window {
         self.dark = config.ui.theme.is_dark();
     }
 
-    /// Keep one record for the Log page.
-    pub fn log(&mut self, record: vn_core::log::Record) {
-        self.logs.push(record);
-    }
-
     /// The conversion the page currently describes.
     #[must_use]
     pub fn docproc_options(&self) -> ConvertOptions {
@@ -333,6 +335,7 @@ impl Window {
         options.flow.numbered_sections = self.docproc_numbered;
         options.flow.section_break = self.docproc_section_break;
         options.paper = self.docproc_paper;
+        options.orientation = self.docproc_orientation;
         options.font_size = self.docproc_font;
         options.leading_percent = self.docproc_leading;
         options.margin_mm = self.docproc_margin;
@@ -340,6 +343,8 @@ impl Window {
         options.item_gap_pt = self.docproc_item_gap;
         options.paragraph_gap_pt = self.docproc_paragraph_gap;
         options.heading_before_pt = self.docproc_heading_before;
+        options.heading_scale_percent = self.docproc_heading_scale;
+        options.mono_scale_percent = self.docproc_mono_scale;
         options.link_colour = if self.docproc_black_links {
             LinkColour::Black
         } else {
@@ -357,21 +362,44 @@ impl Window {
 
     /// The pages the preview draws.
     ///
-    /// Laid out once per change of the conversion rather than once per frame: the options
-    /// hash is the key, so every control on the page invalidates it by existing, and no field
-    /// can be forgotten here when another one is added. The measure is the fonts the window
-    /// has installed, which is what makes the preview and the PDF the same layout.
-    pub fn preview_pages(&mut self, ctx: &egui::Context) -> &[DocumentPage] {
+    /// Laid out once per change of the conversion rather than once per frame: the options and
+    /// the source text are the key, so every control on the page invalidates it by existing,
+    /// and a file read can arrive without a control changing. With no source the specimen is
+    /// drawn; with one, the person's own Markdown is. The measure is the fonts the window has
+    /// installed, which is what makes the preview and the PDF the same layout.
+    pub fn preview_pages(
+        &mut self,
+        ctx: &egui::Context,
+        source: Option<&crate::domain::docproc::SourcePreview>,
+    ) -> &[DocumentPage] {
         let options = self.docproc_options();
         let mut hasher = DefaultHasher::new();
         options.hash(&mut hasher);
+        if let Some(source) = source {
+            source.text.hash(&mut hasher);
+        }
         let key = hasher.finish();
-        if self.docproc_pages.as_ref().map(|(cached, _)| *cached) != Some(key) {
+        if self.docproc_pages.as_ref().map(|(cached, _, _)| *cached) != Some(key) {
             let faces = vn_ui::document::Paper::new(ctx);
-            self.docproc_pages = Some((key, vn_doc::specimen::preview_pages(&options, &faces)));
+            let (pages, error) = match source.filter(|source| !source.text.trim().is_empty()) {
+                Some(source) => match vn_doc::preview::pages(&source.text, &source.name, &options, &faces) {
+                    Ok(preview) => (preview.pages, None),
+                    Err(error) => (Vec::new(), Some(error.to_string())),
+                },
+                None => (vn_doc::specimen::preview_pages(&options, &faces), None),
+            };
+            self.docproc_pages = Some((key, pages, error));
         }
         self.docproc_pages
             .as_ref()
-            .map_or(&[], |(_, pages)| pages.as_slice())
+            .map_or(&[], |(_, pages, _)| pages.as_slice())
+    }
+
+    /// Why the last preview could not be drawn, when the document could not be parsed.
+    #[must_use]
+    pub fn preview_error(&self) -> Option<&str> {
+        self.docproc_pages
+            .as_ref()
+            .and_then(|(_, _, error)| error.as_deref())
     }
 }

@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## 0.4.5 — the canvas, and four screens read again
+## 0.4.5 — the canvas, and the product screens read again
 
 ### Added
 
@@ -21,6 +21,15 @@ The suite follows a single workspace version: every crate is released together.
   table of 43 names with one sentence each, covering every port `scan::COMMON_PORTS` probes. It
   is a table, not a banner grab: a completed connect still says "answered", and the page says
   which service usually asks for that socket.
+- **`vn_doc::preview`** — the page the converter is about to draw, before it draws it: cover,
+  title, headings and body composed by the same code as the PDF, with a page count and the
+  blocks the page shows. Processar's preview is this document, not a specimen standing in for it.
+- **`vn_ui::markdown::links`** — every link in a parsed answer, from paragraphs, lists, quotes and
+  tables. It exists because the chat can open one; the parser also stopped dropping a tight list
+  item's link style, which had made `- [a](url)` plain text.
+- **`vn_net::ollama::ToolDef`** — the `tools` array `/api/chat` accepts, as a value the caller
+  supplies: `chat_stream` takes the offered tools and reports each `tool_calls` entry as it
+  arrives, so a model can propose one without the window pretending it has already run.
 
 ### Changed
 
@@ -44,27 +53,45 @@ The suite follows a single workspace version: every crate is released together.
   pays for a filtered one.
 - **The demo's reader** no longer offers "Abrir no sistema": the button resolved a
   `library/`-relative name against the folder rather than the file and did nothing.
-- **Processar reads as four steps.** The converter used to be three columns of controls with the
-  one action at the bottom. It is now the source queue, the document, the PDF and its output, and
-  the result, in that order, with the preview beside them and the convert button in the strip the
-  eye lands on first. Every control is still there; the queue has a numbered row per file, the
-  composition is one disclosure, and the preview says it is the example document rather than the
-  file being converted.
-- **The assistant has a dock, and it folds.** `Ollama` is the dock's first tab; opening a code
-  block from an answer adds `Código`, which edits it in `vn_ui::code`. The dock collapses to a
-  rail and opens with one click, and on a window too narrow for a column it becomes a floating
-  panel instead of squeezing the transcript. The send and stop circles and the tabs now report
-  themselves to the accessibility tree.
-- **The assistant stops claiming tools it does not run.** The `/api/chat` request never carried a
-  `tools` array, so no model could call one, and the fresh-install system prompt told the model to
-  call tools that did not exist. The prompt now says the window executes nothing, the model rows
-  say a model *declares* the capability, and the three openers ask for a script or a review
-  instead of for a machine fact the chat cannot read. A tool loop would start here; nothing in
-  this release pretends it already does.
-- **The Bibliography screen reads the `.bib` without Zotero.** It was an error card whenever
-  `zotero.sqlite` was absent, even with a readable file next to it. The file is now parsed and
-  listed (key, title, authors, year), `ver texto` shows the source, and the Zotero library is a
-  presence badge rather than a precondition.
+- **Processar reads as four steps, and the preview is the document.** The converter used to be
+  three columns of controls with the one action at the bottom. It is now the source queue, the
+  document, the PDF and its output, in that order, with the convert button in the strip the eye
+  lands on first. The queue has a numbered row per file and a drop zone; the composition is two
+  even columns of labelled sliders (margin, body, leading, title scale, and the code face's own
+  scale) with an orientation and an alignment; the preview beside them is laid out by the same
+  code as the PDF, and a Markdown file that is dropped anywhere on the page joins the queue.
+- **The sliders are a control, not a grey line.** Each one is a 52-point row: its name, the value
+  in an accent badge, a full-width track with a visible minimum and maximum, click-to-place and
+  drag, and arrow, Page Up/Down, Home and End from the keyboard. The value is read out to the
+  accessibility tree, so a screen reader hears the number the drag is changing.
+- **The assistant owns the page, and the Ollama panel slides over it.** The transcript takes the
+  width and the height, with its measure centred; `Ollama` and `Código` live in a panel opened
+  from the round button in the top right corner, with a shadow over the conversation instead of a
+  column cut out of it. Closing it gives the page back. The send and stop circles, the panel
+  button and every painted button now report their role and name to the accessibility tree.
+- **A proposed tool is a card with a decision.** `/api/chat` now carries the six read-only tools
+  this window offers (`system_info`, `disk_usage`, `list_directory`, `read_text_file`,
+  `bibliography_search`, `port_lookup`), and a `tool_calls` entry arrives as a pending card with
+  the arguments it asked for and `Executar` / `Recusar`. Nothing runs before the click; a run
+  reports `concluída`, `falhou` or `recusada`, the result is folded behind `resultado`, and the
+  worker continues the conversation with it. A second click cannot run the same call twice.
+- **The conversation is one history, answers included.** The worker kept only the person's
+  turns, so the model was asked to continue a conversation it had never answered. User and
+  assistant turns now go into the same `Arc<Mutex<Vec<ChatTurn>>>` the page is rendered from, and
+  the model is sent that history with each tool result appended after the turn that asked.
+- **An answer can be quoted and its links opened.** A turn has `copiar`, the composer's note has
+  `copiar conversa` (the whole transcript as Markdown), and every link in an answer is a button
+  that hands its address to the browser — including the links inside lists and tables.
+- **The Bibliography screen reads the `.bib` without Zotero, and finds the managers.** It was an
+  error card whenever `zotero.sqlite` was absent, even with a readable file next to it. The file
+  is now parsed and listed (key, title, authors, year), `ver texto` shows the source, and the
+  Zotero library is a presence badge rather than a precondition. The dead `Abrir .bib` button is
+  gone; `Procurar bibliotecas` scans the Zotero, Mendeley and EndNote folders and the `.bib` and
+  `.ris` files under Documents and the Desktop (bounded in depth, entries and bytes), lists what
+  it found with a filter, and can point the window at a `.bib` it found.
+- **The Tasks page has a job board again.** Running and finished jobs are listed with their phase
+  and a `cancelar` button; `limpar concluídos` forgets the finished rows. Cancelling is the one
+  control a running job needs and the one the page had stopped offering.
 - **The Network page says what each open port usually is.** The bare `135, 139, 445` row became one
   card per host with a port, its conventional name and one sentence on what answers there and why
   it matters, in the page's own language. A port with no name is still listed and says so.

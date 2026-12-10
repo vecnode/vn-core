@@ -5,7 +5,9 @@ use vn_net::connectivity::Verdict;
 
 use egui::{RichText, Ui};
 
-use crate::domain::state::{AiStatus, BibState, GitReport, Load, SysFacts};
+use crate::domain::state::{
+    AiStatus, BibLibrary, BibLibraryKind, BibState, GitReport, JobOutcome, Load, SysFacts,
+};
 use vn_core::bytes::{format_bytes, percent};
 
 use crate::action::Action;
@@ -17,7 +19,8 @@ use crate::world::World;
 /// Zotero and the bibliography.
 ///
 /// The `.bib` is read as it is: a machine with no Zotero still has a bibliography, and the
-/// note says which of the two was found. Nothing on this page writes the file.
+/// note says which of the two was found. The scan under it looks for the managers themselves,
+/// because a person who installed Zotero a year ago may not remember where the `.bib` went.
 pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
     match &world.bib {
@@ -60,25 +63,26 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
                     }
                 });
             });
-            ui.add_space(10.0);
+            ui.add_space(12.0);
             widgets::card(ui, |ui| {
                 widgets::micro_label(ui, "Ficheiro", palette.text_4);
                 widgets::path(ui, report.path.as_deref().unwrap_or("—"));
                 ui.add_space(4.0);
                 widgets::caption(ui, &report.note);
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if widgets::primary_button(ui, "Abrir .bib").clicked()
-                        && let Some(path) = &report.path
-                    {
-                        actions.push(Action::OpenPath(path.clone()));
-                    }
-                    if widgets::button(ui, "Atualizar").clicked() {
-                        actions.push(Action::BibStatus);
-                    }
-                });
+                ui.add_space(10.0);
+                if widgets::button_with(
+                    ui,
+                    widgets::ButtonKind::Secondary,
+                    Some(crate::icons::Icon::Refresh),
+                    "Atualizar",
+                    true,
+                )
+                .clicked()
+                {
+                    actions.push(Action::BibStatus);
+                }
             });
-            ui.add_space(12.0);
+            ui.add_space(14.0);
             if report.citations.is_empty() {
                 widgets::empty(
                     ui,
@@ -117,7 +121,7 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
                     },
                 );
             }
-            ui.add_space(10.0);
+            ui.add_space(12.0);
             let text_id = egui::Id::unique(("bibliography", "source-open"));
             let mut show_text = ui
                 .ctx()
@@ -129,7 +133,7 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
                 *data.get_temp_mut_or_default::<bool>(text_id) = show_text;
             });
             if show_text {
-                ui.add_space(8.0);
+                ui.add_space(10.0);
                 widgets::card(ui, |ui| {
                     if report.source.is_empty() {
                         widgets::caption(ui, "Não há texto do .bib para mostrar.");
@@ -174,10 +178,141 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
             );
         }
     }
-    let _ = window;
+    ui.add_space(20.0);
+    scan_section(window, ui, world, &mut actions);
     actions
 }
 
+/// The managers on the machine: one scan, a filter, and a way to use a `.bib`.
+fn scan_section(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
+    let palette = theme::palette(ui.ctx());
+    let count = match &world.bib_libraries {
+        Load::Ready(list) => Some(list.len()),
+        _ => None,
+    };
+    let hint = count.map(|count| format!("{count} encontrada(s)"));
+    widgets::section(
+        ui,
+        "Bibliotecas no computador",
+        hint.as_deref(),
+        Some(
+            "Procura o Zotero, o Mendeley e o EndNote nas pastas em que guardam as bibliotecas, \
+             e os .bib e .ris em Documentos e no Desktop. Não abre nenhuma base de dados.",
+        ),
+    );
+    widgets::card(ui, |ui| {
+        ui.horizontal(|ui| {
+            if widgets::button_with(
+                ui,
+                widgets::ButtonKind::Secondary,
+                Some(crate::icons::Icon::Search),
+                "Procurar bibliotecas",
+                true,
+            )
+            .clicked()
+            {
+                actions.push(Action::BibScan);
+            }
+            if matches!(world.bib_libraries, Load::Loading) {
+                ui.spinner();
+                widgets::caption(ui, "A procurar…");
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if count.is_some() {
+                    widgets::search_field(ui, &mut window.bib_filter, "filtrar por gestor ou caminho", 260.0);
+                }
+            });
+        });
+        ui.add_space(10.0);
+        match &world.bib_libraries {
+            Load::Unknown => {
+                widgets::caption(
+                    ui,
+                    "Ainda não procurei. O botão acima varre as pastas dos gestores, Documentos \
+                     e o Desktop.",
+                );
+            }
+            Load::Loading => {
+                widgets::caption(ui, "A ler as pastas…");
+            }
+            Load::Failed(reason) => {
+                widgets::caption(ui, reason);
+            }
+            Load::Ready(list) => {
+                let filter = window.bib_filter.trim().to_lowercase();
+                let visible: Vec<&BibLibrary> = list
+                    .iter()
+                    .filter(|library| {
+                        filter.is_empty()
+                            || library.manager.label().to_lowercase().contains(&filter)
+                            || library.path.to_lowercase().contains(&filter)
+                    })
+                    .collect();
+                if list.is_empty() {
+                    widgets::caption(
+                        ui,
+                        "Não encontrei nenhuma biblioteca. Se tiveres o Zotero, abre-o uma vez e \
+                         volta a procurar.",
+                    );
+                } else if visible.is_empty() {
+                    widgets::caption(ui, "Nenhuma biblioteca corresponde ao filtro.");
+                } else {
+                    let columns = [
+                        Column::at("Gestor", 96.0),
+                        Column::at("Ficheiro", 230.0),
+                        Column::at("Tipo", 100.0),
+                        Column::at("Entradas", 76.0).right(),
+                        Column::at("", 132.0),
+                    ];
+                    widgets::table(
+                        ui,
+                        &columns,
+                        &visible,
+                        |_| false,
+                        |cells, library| {
+                            cells.strong(library.manager.label());
+                            cells.custom(|ui| {
+                                let name = Path::new(&library.path)
+                                    .file_name()
+                                    .and_then(|name| name.to_str())
+                                    .unwrap_or(&library.path);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(name)
+                                            .size(theme::MONO)
+                                            .monospace()
+                                            .color(palette.text_2),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text(&library.path);
+                            });
+                            cells.muted(library.kind.label());
+                            match library.entries {
+                                Some(entries) => cells.total(&entries.to_string()),
+                                None => cells.muted("—"),
+                            }
+                            cells.custom(|ui| {
+                                ui.horizontal(|ui| {
+                                    if library.kind == BibLibraryKind::Bib
+                                        && widgets::button(ui, "usar").clicked()
+                                    {
+                                        actions.push(Action::BibUse(library.path.clone()));
+                                    }
+                                    if let Some(parent) = Path::new(&library.path).parent()
+                                        && widgets::button(ui, "pasta").clicked()
+                                    {
+                                        actions.push(Action::RevealPath(parent.display().to_string()));
+                                    }
+                                });
+                            });
+                        },
+                    );
+                }
+            }
+        }
+    });
+}
 /// The local network.
 ///
 /// Two questions: is this machine on the internet, and what answers on this network. Both
@@ -928,7 +1063,76 @@ pub fn tasks(_window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
         }
         ui.add_space(8.0);
     }
+    ui.add_space(18.0);
+    jobs_section(ui, world, &mut actions);
     actions
+}
+
+/// The job board: what is running, what finished, and the one control a running job needs.
+fn jobs_section(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
+    let running = world.running_jobs();
+    let hint = format!("{running} em curso");
+    widgets::section(
+        ui,
+        "Trabalhos",
+        Some(&hint),
+        Some("Cada trabalho corre no seu thread. Cancelar pede-lhe para parar no próximo passo."),
+    );
+    if world.jobs.is_empty() {
+        widgets::caption(ui, "Nada a correr e nada terminado nesta sessão.");
+        return;
+    }
+    ui.horizontal(|ui| {
+        if widgets::button_with(
+            ui,
+            widgets::ButtonKind::Ghost,
+            Some(crate::icons::Icon::Trash),
+            "limpar concluídos",
+            true,
+        )
+        .clicked()
+        {
+            actions.push(Action::ClearFinished);
+        }
+        widgets::caption(ui, "Linhas terminadas saem da lista; o registo fica no Registo.");
+    });
+    ui.add_space(8.0);
+    let columns = [
+        Column::new("Trabalho"),
+        Column::at("Estado", 110.0),
+        Column::new("Progresso").optional(),
+        Column::at("", 100.0),
+    ];
+    widgets::table(
+        ui,
+        &columns,
+        &world.jobs,
+        |_| false,
+        |cells, job| {
+            cells.strong(&job.label);
+            match &job.outcome {
+                None => cells.pill("a correr", Tone::Accent),
+                Some(outcome) if outcome.is_failure() => cells.pill("falhou", Tone::Danger),
+                Some(JobOutcome::Cancelled) => cells.pill("cancelado", Tone::Slate),
+                Some(_) => cells.pill("concluído", Tone::Ok),
+            }
+            match &job.progress {
+                Some(progress) => {
+                    let percent = progress
+                        .fraction
+                        .map(|fraction| format!(" · {:.0}%", fraction * 100.0))
+                        .unwrap_or_default();
+                    cells.text(&format!("{}{percent}", progress.label));
+                }
+                None => cells.muted("—"),
+            }
+            cells.custom(|ui| {
+                if job.is_running() && widgets::button(ui, "cancelar").clicked() {
+                    actions.push(Action::CancelJob(job.id));
+                }
+            });
+        },
+    );
 }
 
 /// The state a native launch is already in, before it is run.

@@ -110,7 +110,7 @@ impl App {
             output: host.output_dir.display().to_string(),
             downloads: host.downloads_dir.display().to_string(),
         };
-        let mut pages = PageState::new(&context, &world, Logs::new(None));
+        let mut pages = PageState::new(&context, &world);
         if let Some(screen) = initial {
             pages.set_page(screen);
         }
@@ -320,6 +320,7 @@ impl App {
             }
             Event::Downloads(load) => self.world.downloads = load,
             Event::DocProc(load) => self.world.docproc = load,
+            Event::DocProcSource(load) => self.world.docproc_source = load,
             Event::DocProcPrompt(prompt) => self.world.docproc_prompt = Some(*prompt),
             Event::DocProcPromptClear => self.world.docproc_prompt = None,
             Event::DownloadStarted => {
@@ -341,6 +342,7 @@ impl App {
             }
             Event::Probe(load) => self.world.probe = load,
             Event::Bib(state) => self.world.bib = state,
+            Event::BibLibraries(load) => self.world.bib_libraries = load,
             Event::Ai(status) => {
                 if self.world.ai.selected.is_none()
                     && let crate::domain::state::AiStatus::Ready { models, .. } = &status
@@ -364,8 +366,18 @@ impl App {
             Event::ChatThinking(piece) => {
                 self.world.ai.chat.apply(crate::chat::Delta::Thinking(piece));
             }
-            Event::ChatTool(tool) => {
-                self.world.ai.chat.apply(crate::chat::Delta::Tool(tool));
+            Event::ChatTool { name, arguments } => {
+                self.world
+                    .ai
+                    .chat
+                    .apply(crate::chat::Delta::Tool(name, arguments));
+            }
+            Event::ChatToolResult {
+                name,
+                arguments,
+                outcome,
+            } => {
+                self.world.ai.chat.resolve_tool(&name, &arguments, outcome);
             }
             Event::ChatStats(tokens) => {
                 self.world.ai.chat.apply(crate::chat::Delta::Tokens(tokens));
@@ -478,60 +490,56 @@ impl App {
         }
     }
 
+    /// Take the files a person dropped on the window, and open the converter on them.
+    ///
+    /// A drop is a request to work on those files, so the page switches: dropping a document
+    /// and staying on the network scan would hide the thing the person just did. Only
+    /// Markdown files and folders are taken; anything else is one sentence, not silence.
+    fn accept_dropped(&mut self, context: &egui::Context) {
+        let dropped = context.input(|input| input.raw.dropped_files.clone());
+        if dropped.is_empty() {
+            return;
+        }
+        let mut accepted = 0_usize;
+        let mut refused = 0_usize;
+        for file in dropped {
+            let path = file.path();
+            if path.as_os_str().is_empty() {
+                refused += 1;
+                continue;
+            }
+            let markdown = path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| {
+                    extension.eq_ignore_ascii_case("md") || extension.eq_ignore_ascii_case("markdown")
+                });
+            if path.is_dir() || markdown {
+                let text = path.display().to_string();
+                if !self.pages.docproc_dropped.contains(&text) {
+                    self.pages.docproc_dropped.push(text);
+                }
+                accepted += 1;
+            } else {
+                refused += 1;
+            }
+        }
+        if accepted > 0 {
+            self.pages.set_page(Screen::Process);
+            self.chrome.set_screen(Screen::Process);
+            self.worker.send(Action::SetPage(Screen::Process));
+            self.pages.docproc_drop_note = None;
+        }
+        if refused > 0 {
+            self.pages.docproc_drop_note =
+                Some(format!("{refused} ficheiro(s) ignorado(s): só .md ou pastas."));
+        }
+    }
+
     fn handle(&mut self, action: Action, context: &egui::Context) {
-        let now = vn_platform::store::now_unix();
         match action {
-            Action::Run => {
-                self.jobs.spawn("Sample job", now, |cancel, report| {
-                    for step in 0..=10 {
-                        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                            return Ok(());
-                        }
-                        report(vn_core::job::Progress::at("working", step as f32 / 10.0));
-                        std::thread::sleep(Duration::from_millis(120));
-                    }
-                    Ok(())
-                });
-            }
-            Action::Fail => {
-                self.jobs.spawn("Job that fails", now, |_cancel, report| {
-                    report(vn_core::job::Progress::phase("about to fail"));
-                    std::thread::sleep(Duration::from_millis(120));
-                    Err("this failure was requested, to show the outcome".to_owned())
-                });
-            }
-            Action::Scan => {
-                let root = self.paths.data_dir.clone();
-                self.jobs
-                    .spawn(format!("Scan {}", root.display()), now, move |cancel, report| {
-                        let options = vn_platform::walk::WalkOptions::new();
-                        let mut files = 0_u64;
-                        report(vn_core::job::Progress::phase("walking"));
-                        let outcome = vn_platform::walk::walk(&root, &options, cancel, &mut |entry| {
-                            if entry.kind == vn_platform::walk::EntryKind::File {
-                                files += 1;
-                                if files.is_multiple_of(200) {
-                                    report(vn_core::job::Progress::phase(format!("{files} files so far")));
-                                }
-                            }
-                            vn_platform::walk::Visit::Continue
-                        });
-                        report(vn_core::job::Progress::phase(format!(
-                            "{} files, {} folders, {} bytes, {} skipped{}",
-                            outcome.files,
-                            outcome.directories,
-                            outcome.bytes,
-                            outcome.skipped_count(),
-                            if outcome.truncated { ", truncated" } else { "" }
-                        )));
-                        Ok(())
-                    });
-            }
             Action::CancelJob(job) => self.jobs.cancel(job),
             Action::ClearFinished => self.jobs.clear_finished(),
-            Action::ShowNotice => {
-                self.notice = Some(Notice::info("A notice is one sentence, one tone, one place."));
-            }
             Action::SaveGraph => self.save_graph(),
             Action::SetPage(screen) => {
                 self.pages.set_page(screen);
@@ -542,7 +550,6 @@ impl App {
                 self.chrome.set_dark(theme.is_dark());
                 self.worker.send(Action::SetTheme(theme));
             }
-            Action::DismissNotice => self.notice = None,
             Action::CopyText(text) => {
                 context.copy_text(text);
                 self.notice = Some(Notice {
@@ -551,7 +558,6 @@ impl App {
                 });
                 self.worker.send(Action::CopyText("".to_owned()));
             }
-            Action::Quit => context.send_viewport_cmd(egui::ViewportCommand::Close),
             other => self.worker.send(other),
         }
     }
@@ -561,6 +567,7 @@ impl App {
         for event in self.jobs.pump() {
             self.record(event);
         }
+        self.accept_dropped(ui.ctx());
         self.shortcuts(ui);
 
         if let Some(guard) = &self._guard

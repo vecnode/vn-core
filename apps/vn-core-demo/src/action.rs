@@ -4,9 +4,6 @@
 //! thirteen — so the rail, the keyboard, `--page` and the settings file all read one list.
 //! A screen draws and returns [`Action`] values; the shell carries them out.
 
-// The caller of this module is the worker, which lands next; the allowance comes out with
-// `worker.rs` rather than being left behind.
-#![allow(dead_code)]
 use vn_doc::ConvertOptions;
 use vn_ui::icons::Icon;
 
@@ -218,8 +215,6 @@ pub enum Action {
     SetTheme(Theme),
     /// Replace the configuration file with this value.
     SaveSettings(Box<AppConfig>),
-    /// Dismiss the corner message.
-    DismissNotice,
     /// Re-read everything that is cheap to re-read.
     RefreshAll,
     /// Forget the activity log in memory.
@@ -246,6 +241,11 @@ pub enum Action {
     },
     /// Close the folder prompt without converting.
     DismissConvertPrompt,
+    /// Read the queued Markdown so the preview can lay out the real document.
+    PreviewSources {
+        /// The files or folders, in the order the preview would read them.
+        inputs: Vec<String>,
+    },
     /// Inspect the media a link points at, without downloading it.
     ProbeMedia(String),
     /// Download the media a link points at.
@@ -261,7 +261,7 @@ pub enum Action {
     OpenPath(String),
     /// Reveal a path in the file manager.
     RevealPath(String),
-    /// Open a URL in the browser.
+    /// Open a link from an answer in the browser.
     OpenUrl(String),
     /// Copy text to the clipboard.
     CopyText(String),
@@ -280,10 +280,28 @@ pub enum Action {
     },
     /// Stop the turn being written, keeping what arrived.
     AiStop,
+    /// Run a tool the model proposed, and continue the conversation with its result.
+    RunTool {
+        /// The function's name.
+        name: String,
+        /// Its arguments, as JSON text.
+        arguments: String,
+    },
+    /// Refuse a tool the model proposed.
+    DenyTool {
+        /// The function's name.
+        name: String,
+        /// Its arguments, as JSON text.
+        arguments: String,
+    },
     /// Forget the conversation.
     AiReset,
     /// Re-read the bibliography.
     BibStatus,
+    /// Look for the bibliography managers on this machine.
+    BibScan,
+    /// Use this `.bib` as the bibliography's file.
+    BibUse(String),
     /// Scan the network.
     NetScan(String),
     /// Check whether this machine is on the internet.
@@ -302,20 +320,10 @@ pub enum Action {
     GithubSync(String),
     /// Cancel a job.
     CancelJob(JobId),
-    /// Quit.
-    Quit,
-    // The reference application's own demonstrations, kept so the job board and the graph
-    // have something to do without a domain.
-    /// Start a job that reports its progress and finishes.
-    Run,
-    /// Start a job that fails, to show the outcome.
-    Fail,
-    /// Walk the data folder, as a bounded job.
-    Scan,
     /// Forget the finished job rows.
     ClearFinished,
-    /// Show a notice, to demonstrate the toast.
-    ShowNotice,
+    // The reference application's own demonstration, kept so the canvas has something to do
+    // without a domain.
     /// Write the graph document.
     SaveGraph,
 }

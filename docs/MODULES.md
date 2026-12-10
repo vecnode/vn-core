@@ -61,6 +61,7 @@ interface is clear and at least two applications need it; not yet built), **down
 | References from a `.bib` | the Bibliography screen counted `@` lines and refused to open without Zotero | `bib::parse`: entries in any order, nested braces, quoted values, `@comment` skipped, a malformed entry dropped, authors split on `and` | `vn-doc` |
 | What a port usually is | `135, 139, 445` on the Network page, with no name | `services`: `service`/`describe` over 43 conventional names, one sentence each, covering every `scan::COMMON_PORTS` entry | `vn-net` |
 | What a template will print | `vnp-ui/preview.rs` — the two-pass layout, with egui's fonts baked in | `specimen::preview_pages(options, metrics)`: the body laid out once for the contents' page numbers, then the whole document; the metrics are the caller's, so the preview and the PDF share one layout | `vn-doc` |
+| The file a person is converting | the preview could only show a specimen | `preview::pages(markdown, title, options, metrics)`: the cover, the title and the body composed by the same code as the PDF, with the blocks the page draws; the specimen is one caller of the same composition | `vn-doc` |
 | Docker CLI | `vnp-core/docker.rs` argv, `vnp-host/docker.rs` execution | `vn-docker`: validated ids, one argv per operation, total parsers; `vn-platform::docker` executes it with a deadline and a cap | `vn-docker`, `vn-platform` |
 | PDF text (P1–P4) | `vnf-core/pdf.rs` (1,613 lines, unbounded inflate) | `load(bytes, &Limits)`: objects, object streams, xref streams, `/Prev`, indirect `/Length`, bounded FlateDecode, `/ToUnicode`, WinAnsi/MacRoman/Standard + `/Differences`, rows, and a deterministic fuzz harness in the gate | `vn-pdf` |
 | Autostart | per-OS builders in vn-ranger | `autostart`: LaunchAgent plist, `.desktop` and Startup `.cmd` built without I/O; atomic install; remove by name | `vn-platform` |
@@ -72,7 +73,7 @@ interface is clear and at least two applications need it; not yet built), **down
 | HTTP with the OS trust store | `vnl-native/http.rs`, `vnp-host/ollama.rs` | `http`: bounded `GET`/`POST`, platform verifier | `vn-net` |
 | API response cache | `vnl-native/cache.rs` | `cache`: TTL JSON cache | `vn-net` |
 | GitHub releases | `vnl-native/feed.rs`, `vnp-host/github.rs` | `github`: releases, assets, the one asset for a target | `vn-net` |
-| Local model server | `vnp-host/ollama.rs` | `ollama`: tags, version, chat, generate | `vn-net` |
+| Local model server | `vnp-host/ollama.rs` | `ollama`: tags, version, chat, generate, and the `tools` a chat offers, with each proposed call reported as it arrives | `vn-net` |
 | Is it reachable? | `vnp-host/connectivity.rs` | `connectivity`: DNS and TCP reported separately | `vn-net` |
 | Machine facts | `vnp-host/sys.rs`, `vnr-native/collect/host.rs` | `sys`: one snapshot, formatted | `vn-sys` |
 | Theme and widgets | four copies of `theme.rs` / `widgets.rs` | `theme`, `widgets` | `vn-ui` |

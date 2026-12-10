@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use vn_doc::{ConvertOptions, LinkColour, Paper, Template, TextAlign};
+use vn_doc::{ConvertOptions, LinkColour, Orientation, Paper, Template, TextAlign};
 
 /// The whole configuration file.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -186,6 +186,9 @@ pub struct DocConfig {
     /// The page size.
     #[serde(default)]
     pub paper: Paper,
+    /// Which way the page is turned.
+    #[serde(default)]
+    pub orientation: Orientation,
     /// The body size, in points.
     #[serde(default = "default_body_pt")]
     pub body: u8,
@@ -207,6 +210,12 @@ pub struct DocConfig {
     /// The space before a heading, in points; `None` follows the template.
     #[serde(default)]
     pub heading_before: Option<u16>,
+    /// The headings' scale, as a percentage of the template's own.
+    #[serde(default = "default_scale")]
+    pub heading_scale: u16,
+    /// The code's scale, as a percentage of the template's own.
+    #[serde(default = "default_scale")]
+    pub mono_scale: u16,
     /// The link colour.
     #[serde(default)]
     pub link_colour: LinkColour,
@@ -257,6 +266,10 @@ const fn default_margin_mm() -> u16 {
     25
 }
 
+const fn default_scale() -> u16 {
+    100
+}
+
 impl Default for DocConfig {
     fn default() -> Self {
         Self::from_options(&ConvertOptions::default())
@@ -284,6 +297,7 @@ impl DocConfig {
             template: self.template,
             flow,
             paper: self.paper,
+            orientation: self.orientation,
             font_size: self.body,
             leading_percent: self.leading_percent,
             margin_mm: self.margin,
@@ -301,6 +315,8 @@ impl DocConfig {
             heading_before_pt: self
                 .heading_before
                 .unwrap_or_else(|| self.template.spec().typeface.h2_before.round() as u16),
+            heading_scale_percent: self.heading_scale,
+            mono_scale_percent: self.mono_scale,
             link_colour: self.link_colour,
             page_numbers: self.page_numbers,
             page_number_total: self.page_total.unwrap_or(false),
@@ -318,9 +334,12 @@ impl DocConfig {
         Self {
             template: options.template,
             paper: options.paper,
+            orientation: options.orientation,
             body: options.font_size,
             leading_percent: options.leading_percent,
             margin: options.margin_mm,
+            heading_scale: options.heading_scale_percent,
+            mono_scale: options.mono_scale_percent,
             link_colour: options.link_colour,
             page_numbers: options.page_numbers,
             page_total: Some(options.page_number_total),
@@ -369,11 +388,10 @@ impl AppConfig {
 #[must_use]
 pub fn default_system_prompt() -> String {
     "You are the local assistant of a desktop application for documents, downloads and the \
-     machine they live on. The model runs on this machine through Ollama, and this window \
-     does not execute tools, so you cannot read processes, disks or logs. Answer from what \
-     you know, say plainly when an answer depends on current state you cannot see, and offer \
-     the command the person could run to find out. Never invent identifiers, ports or \
-     statuses."
+     machine they live on. The model runs on this machine through Ollama. Tools for this \
+     machine are available, and every call is a proposal the person must approve before it \
+     runs: never invent a result, and say plainly when an answer depends on something you \
+     cannot see. Never invent identifiers, ports or statuses."
         .to_owned()
 }
 

@@ -10,12 +10,9 @@
 //! a window draws is a value a test can build in three lines, and the runner's events are
 //! the same values the page already understands.
 
-// The caller of this module is the worker, which lands next; the allowance comes out with
-// `worker.rs` rather than being left behind.
-#![allow(dead_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
-use crate::domain::state::{ChatRole, ChatTurn};
+use crate::domain::state::{ChatRole, ChatTurn, ToolCallView, ToolOutcome};
 
 /// One step of a conversation, as the runner reports it.
 ///
@@ -29,8 +26,8 @@ pub enum Delta {
     Thinking(String),
     /// A piece of the answer.
     Content(String),
-    /// A tool the model asked for, written as `name(arguments)`.
-    Tool(String),
+    /// A tool the model asked for, as its name and its JSON arguments.
+    Tool(String, String),
     /// What the finished turn cost, in tokens.
     Tokens(u32),
     /// The answer is complete.
@@ -52,7 +49,7 @@ pub struct Stream {
     /// What it has thought so far.
     pub thinking: String,
     /// The tools it has asked for so far.
-    pub tools: Vec<String>,
+    pub tools: Vec<ToolCallView>,
 }
 
 impl Stream {
@@ -74,6 +71,7 @@ pub struct Chat {
 
 impl Chat {
     /// An empty conversation.
+    #[cfg(test)]
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -81,6 +79,7 @@ impl Chat {
 
     /// Record a turn that is already complete — a question, or an answer that arrived in
     /// one piece.
+    #[cfg(test)]
     pub fn push(&mut self, turn: ChatTurn) {
         self.turns.push(turn);
     }
@@ -104,9 +103,9 @@ impl Chat {
                     stream.text.push_str(&piece);
                 }
             }
-            Delta::Tool(line) => {
+            Delta::Tool(name, arguments) => {
                 if let Some(stream) = self.stream.as_mut() {
-                    stream.tools.push(line);
+                    stream.tools.push(ToolCallView::pending(name, arguments));
                 }
             }
             Delta::Tokens(tokens) => {
@@ -165,6 +164,29 @@ impl Chat {
     pub fn is_empty(&self) -> bool {
         self.turns.is_empty() && self.stream.is_none()
     }
+
+    /// Record what became of a tool the model asked for.
+    ///
+    /// The newest pending call with the same name and arguments is the one resolved: a model
+    /// that asks twice for the same thing gets two cards, and the first answer belongs to the
+    /// first card. Returns whether a pending call was found.
+    pub fn resolve_tool(&mut self, name: &str, arguments: &str, outcome: ToolOutcome) -> bool {
+        let matching =
+            |call: &ToolCallView| call.name == name && call.arguments == arguments && call.is_pending();
+        if let Some(stream) = self.stream.as_mut()
+            && let Some(call) = stream.tools.iter_mut().rev().find(|call| matching(call))
+        {
+            call.outcome = Some(outcome);
+            return true;
+        }
+        for turn in self.turns.iter_mut().rev() {
+            if let Some(call) = turn.tools.iter_mut().rev().find(|call| matching(call)) {
+                call.outcome = Some(outcome);
+                return true;
+            }
+        }
+        false
+    }
 }
 
 #[cfg(test)]
@@ -200,7 +222,7 @@ mod tests {
         chat.apply(Delta::Started("glm-4.7-flash:latest".to_owned()));
         chat.apply(Delta::Thinking("Vejo ".to_owned()));
         chat.apply(Delta::Thinking("os processos.".to_owned()));
-        chat.apply(Delta::Tool("sistema.processos({})".to_owned()));
+        chat.apply(Delta::Tool("sistema.processos".to_owned(), "{}".to_owned()));
         chat.apply(Delta::Content("São ".to_owned()));
         chat.apply(Delta::Content("três.".to_owned()));
 
@@ -208,7 +230,9 @@ mod tests {
         assert_eq!(stream.model, "glm-4.7-flash:latest");
         assert_eq!(stream.thinking, "Vejo os processos.");
         assert_eq!(stream.text, "São três.");
-        assert_eq!(stream.tools, ["sistema.processos({})"]);
+        assert_eq!(stream.tools.len(), 1);
+        assert_eq!(stream.tools[0].name, "sistema.processos");
+        assert!(stream.tools[0].is_pending());
         assert!(chat.is_writing());
 
         chat.apply(Delta::Finished(an_answer("São três.")));
@@ -224,7 +248,7 @@ mod tests {
         let mut chat = Chat::new();
         chat.apply(Delta::Content("tarde".to_owned()));
         chat.apply(Delta::Thinking("tarde".to_owned()));
-        chat.apply(Delta::Tool("tarde".to_owned()));
+        chat.apply(Delta::Tool("tarde".to_owned(), "{}".to_owned()));
         assert!(chat.stream().is_none());
         assert!(chat.is_empty());
     }
@@ -252,5 +276,31 @@ mod tests {
         assert!(chat.stream().expect("a stream").is_empty());
         chat.apply(Delta::Content("x".to_owned()));
         assert!(!chat.stream().expect("a stream").is_empty());
+    }
+
+    #[test]
+    fn a_tool_outcome_is_written_to_the_call_that_asked_for_it() {
+        let mut chat = Chat::new();
+        chat.push(a_question("Que ficheiros?"));
+        chat.apply(Delta::Started("m".to_owned()));
+        chat.apply(Delta::Tool("listar".to_owned(), "{\"path\":\".\"}".to_owned()));
+        chat.apply(Delta::Finished(ChatTurn {
+            role: ChatRole::Assistant,
+            model: Some("m".to_owned()),
+            thinking: None,
+            text: String::new(),
+            tools: vec![ToolCallView::pending(
+                "listar".to_owned(),
+                "{\"path\":\".\"}".to_owned(),
+            )],
+            at: "2026-12-09T17:21:40Z".to_owned(),
+        }));
+
+        assert!(chat.resolve_tool("listar", "{\"path\":\".\"}", ToolOutcome::Done("a.md".to_owned())));
+        let call = &chat.turns()[1].tools[0];
+        assert!(matches!(&call.outcome, Some(ToolOutcome::Done(text)) if text == "a.md"));
+        // A resolved call is not resolved twice, and another call is untouched.
+        assert!(!chat.resolve_tool("listar", "{\"path\":\".\"}", ToolOutcome::Denied));
+        assert!(!chat.resolve_tool("outra", "{}", ToolOutcome::Denied));
     }
 }

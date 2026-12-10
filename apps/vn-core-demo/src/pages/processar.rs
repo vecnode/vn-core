@@ -10,12 +10,15 @@
 //! through the window's own metrics, so what the card shows is the layout the converter will
 //! produce rather than a second drawing that agrees today.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::path::Path;
 
 use egui::{Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke, Ui, Vec2};
 
+use crate::domain::docproc::SourcePreview;
 use crate::domain::state::Load;
-use vn_doc::{Paper, Template, TextAlign};
+use vn_doc::{Orientation, Paper, Template, TextAlign};
 
 use crate::action::Action;
 use crate::theme;
@@ -30,18 +33,30 @@ const COLUMN_GAP: f32 = 20.0;
 /// The width below which the page stacks instead of keeping the preview beside the steps.
 const STACK_BELOW: f32 = 980.0;
 
-/// The column the composition labels sit in.
-///
-/// A fixed column, not a label in front of the control: rows whose names differ in length
-/// otherwise start their tracks at different x positions, which reads as a broken form
-/// rather than as settings of one kind.
-const LABEL_COLUMN: f32 = 96.0;
-
 /// Draw the page.
 pub(super) fn show(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
     let inputs = inputs(window);
     action_bar(window, ui, world, &inputs, &mut actions);
+
+    // A queue change is one read, not one per frame: the fingerprint is kept until the
+    // person adds, removes or reorders a file.
+    if window.docproc_dropped.is_empty() {
+        window.docproc_source_key = None;
+    } else {
+        let key = queue_key(&window.docproc_dropped);
+        if window.docproc_source_key != Some(key) {
+            window.docproc_source_key = Some(key);
+            actions.push(Action::PreviewSources {
+                inputs: window.docproc_dropped.clone(),
+            });
+        }
+    }
+    let source = if window.docproc_dropped.is_empty() {
+        None
+    } else {
+        world.docproc_source.ready()
+    };
 
     if let Some(note) = window.docproc_drop_note.clone() {
         ui.add_space(8.0);
@@ -52,12 +67,12 @@ pub(super) fn show(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Actio
     let total = ui.available_width();
     if total < STACK_BELOW {
         source_step(window, ui);
-        ui.add_space(22.0);
+        ui.add_space(28.0);
         document_step(window, ui);
-        ui.add_space(22.0);
-        output_step(window, ui);
-        ui.add_space(22.0);
-        preview_step(window, ui);
+        ui.add_space(28.0);
+        output_step(window, ui, source);
+        ui.add_space(28.0);
+        preview_step(window, ui, &world.docproc_source);
     } else {
         let main = (total - SIDE_WIDTH - COLUMN_GAP).max(420.0);
         // The two columns and their gap are the whole width; the layout's own item spacing
@@ -72,10 +87,10 @@ pub(super) fn show(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Actio
                 // page. The steps wrap; the controls keep their own sizes.
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 source_step(window, ui);
-                ui.add_space(22.0);
+                ui.add_space(28.0);
                 document_step(window, ui);
-                ui.add_space(22.0);
-                output_step(window, ui);
+                ui.add_space(28.0);
+                output_step(window, ui, source);
             });
             ui.add_space(COLUMN_GAP);
             ui.allocate_ui_with_layout(
@@ -84,19 +99,26 @@ pub(super) fn show(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Actio
                 |ui| {
                     ui.set_width(SIDE_WIDTH);
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                    preview_step(window, ui);
+                    preview_step(window, ui, &world.docproc_source);
                 },
             );
         });
     }
 
-    ui.add_space(22.0);
+    ui.add_space(28.0);
     result(ui, world);
 
     if window.docproc_preview {
-        preview_modal(window, ui.ctx());
+        preview_modal(window, ui.ctx(), source);
     }
     actions
+}
+
+/// A fingerprint of the queue, so one change is one source read.
+fn queue_key(paths: &[String]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    paths.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// The files the button would convert: the queue, or the field when the queue is empty.
@@ -239,7 +261,7 @@ fn queue(ui: &mut Ui, window: &mut Window) {
     let mut down = None;
     let mut remove = None;
     for (index, path) in window.docproc_dropped.iter().enumerate() {
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::hover());
         if response.hovered() {
             ui.painter()
                 .rect_filled(rect, theme::radius_small(), palette.surface_2);
@@ -278,6 +300,7 @@ fn queue(ui: &mut Ui, window: &mut Window) {
                 });
             },
         );
+        ui.add_space(4.0);
     }
     if let Some(index) = up
         && index > 0
@@ -381,12 +404,12 @@ fn document_step(window: &mut Window, ui: &mut Ui) {
             ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(egui::Align::Min), |ui| {
                 widgets::field(ui, "Título", "título do documento", &mut window.docproc_title);
             });
-            ui.add_space(10.0);
+            ui.add_space(12.0);
             ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(egui::Align::Min), |ui| {
                 widgets::field(ui, "Autor", "autor", &mut window.docproc_author);
             });
         });
-        ui.add_space(12.0);
+        ui.add_space(16.0);
         ui.columns(2, |columns| {
             for (index, template) in Template::ALL.into_iter().enumerate() {
                 if template_tile(&mut columns[index], window, template) {
@@ -394,7 +417,7 @@ fn document_step(window: &mut Window, ui: &mut Ui) {
                 }
             }
         });
-        ui.add_space(10.0);
+        ui.add_space(16.0);
         ui.horizontal(|ui| {
             let open = window.docproc_editor;
             if widgets::button_with(
@@ -430,9 +453,9 @@ fn document_step(window: &mut Window, ui: &mut Ui) {
             });
         });
         if window.docproc_editor {
-            ui.add_space(8.0);
+            ui.add_space(14.0);
             ui.separator();
-            ui.add_space(10.0);
+            ui.add_space(14.0);
             composition(ui, window);
         }
     });
@@ -460,37 +483,92 @@ fn apply_template(window: &mut Window, template: Template) {
     window.docproc_heading_before = spec.typeface.h2_before.round() as u16;
 }
 
-/// The composition, in two columns so seven settings do not make a column of seven rows.
+/// The composition: the type, the measure and the air, two controls to a row.
 fn composition(ui: &mut Ui, window: &mut Window) {
+    // The two columns are different controls, not one table: a wider gutter keeps a label
+    // from reading as the end of the slider beside it.
+    let spacing = ui.spacing().item_spacing.x;
+    ui.spacing_mut().item_spacing.x = 24.0;
     ui.columns(2, |columns| {
-        editor_row(&mut columns[0], "Margem", |ui| {
-            slider(ui, &mut window.docproc_margin, 15, 35, " mm");
-        });
-        editor_row(&mut columns[1], "Entre pontos", |ui| {
-            slider(ui, &mut window.docproc_item_gap, 0, 12, " pt");
-        });
+        slider(
+            &mut columns[0],
+            "Margem",
+            &mut window.docproc_margin,
+            15,
+            35,
+            " mm",
+        );
+        slider(
+            &mut columns[1],
+            "Entre pontos",
+            &mut window.docproc_item_gap,
+            0,
+            12,
+            " pt",
+        );
+        columns[0].add_space(14.0);
+        columns[1].add_space(14.0);
 
-        editor_row(&mut columns[0], "Corpo", |ui| {
-            let mut font = u16::from(window.docproc_font);
-            if slider(ui, &mut font, 9, 14, " pt") {
-                window.docproc_font = u8::try_from(font).unwrap_or(window.docproc_font);
-            }
-        });
-        editor_row(&mut columns[1], "Entre parágrafos", |ui| {
-            slider(ui, &mut window.docproc_paragraph_gap, 0, 16, " pt");
-        });
+        let mut font = u16::from(window.docproc_font);
+        if slider(&mut columns[0], "Corpo", &mut font, 9, 14, " pt") {
+            window.docproc_font = u8::try_from(font).unwrap_or(window.docproc_font);
+        }
+        slider(
+            &mut columns[1],
+            "Entre parágrafos",
+            &mut window.docproc_paragraph_gap,
+            0,
+            16,
+            " pt",
+        );
+        columns[0].add_space(14.0);
+        columns[1].add_space(14.0);
 
-        editor_row(&mut columns[0], "Entrelinha", |ui| {
-            let mut leading = window.docproc_leading;
-            if slider(ui, &mut leading, 130, 180, "%") {
-                window.docproc_leading = leading;
-            }
-        });
-        editor_row(&mut columns[1], "Antes de títulos", |ui| {
-            slider(ui, &mut window.docproc_heading_before, 0, 36, " pt");
-        });
+        let mut leading = window.docproc_leading;
+        if slider(&mut columns[0], "Entrelinha", &mut leading, 130, 180, "%") {
+            window.docproc_leading = leading;
+        }
+        slider(
+            &mut columns[1],
+            "Antes de títulos",
+            &mut window.docproc_heading_before,
+            0,
+            36,
+            " pt",
+        );
+        columns[0].add_space(14.0);
+        columns[1].add_space(14.0);
 
-        editor_row(&mut columns[0], "Alinhamento", |ui| {
+        slider(
+            &mut columns[0],
+            "Escala dos títulos",
+            &mut window.docproc_heading_scale,
+            80,
+            130,
+            "%",
+        );
+        slider(
+            &mut columns[1],
+            "Corpo do código",
+            &mut window.docproc_mono_scale,
+            80,
+            130,
+            "%",
+        );
+        columns[0].add_space(14.0);
+        columns[1].add_space(14.0);
+
+        let palette = theme::palette(columns[0].ctx());
+        columns[0].label(
+            RichText::new("Alinhamento")
+                .size(theme::BODY_SMALL)
+                .color(palette.text_2),
+        );
+        columns[0].add_space(7.0);
+        columns[0].horizontal_wrapped(|ui| {
+            // The two columns' 24-point gutter is not the gap between four chips: at that
+            // spacing the fourth label wraps inside its own button.
+            ui.spacing_mut().item_spacing.x = 6.0;
             for align in TextAlign::ALL {
                 if widgets::chip(ui, window.docproc_align == align, align.label()).clicked() {
                     window.docproc_align = align;
@@ -498,7 +576,10 @@ fn composition(ui: &mut Ui, window: &mut Window) {
             }
         });
     });
-    ui.add_space(6.0);
+    ui.spacing_mut().item_spacing.x = spacing;
+    ui.add_space(16.0);
+    ui.separator();
+    ui.add_space(12.0);
     ui.horizontal_wrapped(|ui| {
         if switch(ui, window.docproc_cover, "capa") {
             window.docproc_cover = !window.docproc_cover;
@@ -513,6 +594,7 @@ fn composition(ui: &mut Ui, window: &mut Window) {
             window.docproc_section_break = !window.docproc_section_break;
         }
     });
+    ui.add_space(6.0);
     widgets::caption(
         ui,
         match window.docproc_template {
@@ -524,24 +606,9 @@ fn composition(ui: &mut Ui, window: &mut Window) {
     );
 }
 
-/// One of the composition's labelled rows, with the label in its own column.
-fn editor_row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
-    let palette = theme::palette(ui.ctx());
-    ui.horizontal(|ui| {
-        ui.allocate_ui_with_layout(
-            Vec2::new(LABEL_COLUMN, 26.0),
-            Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.label(RichText::new(label).size(theme::CAPTION).color(palette.text_2));
-            },
-        );
-        add(ui);
-    });
-}
-
 /// Step three: paper, links, the page furniture, and where the files go.
-fn output_step(window: &mut Window, ui: &mut Ui) {
-    let count = window.preview_pages(ui.ctx()).len();
+fn output_step(window: &mut Window, ui: &mut Ui, source: Option<&SourcePreview>) {
+    let count = window.preview_pages(ui.ctx(), source).len();
     let hint = format!("{count} página(s)");
     widgets::section(
         ui,
@@ -551,48 +618,62 @@ fn output_step(window: &mut Window, ui: &mut Ui) {
     );
 
     widgets::card(ui, |ui| {
+        let palette = theme::palette(ui.ctx());
         ui.horizontal_wrapped(|ui| {
-            widgets::micro_label(ui, "Papel", theme::palette(ui.ctx()).text_4);
+            widgets::micro_label(ui, "Papel", palette.text_4);
             for paper in [Paper::A4, Paper::Letter] {
                 if widgets::chip(ui, window.docproc_paper == paper, paper.label()).clicked() {
                     window.docproc_paper = paper;
                 }
             }
-            ui.add_space(14.0);
-            widgets::micro_label(ui, "Ligações", theme::palette(ui.ctx()).text_4);
+            ui.add_space(18.0);
+            widgets::micro_label(ui, "Orientação", palette.text_4);
+            for orientation in [Orientation::Portrait, Orientation::Landscape] {
+                if widgets::chip(ui, window.docproc_orientation == orientation, orientation.label()).clicked()
+                {
+                    window.docproc_orientation = orientation;
+                }
+            }
+        });
+        ui.add_space(12.0);
+        ui.horizontal_wrapped(|ui| {
+            widgets::micro_label(ui, "Ligações", palette.text_4);
             if widgets::chip(ui, window.docproc_black_links, "pretas").clicked() {
                 window.docproc_black_links = true;
             }
             if widgets::chip(ui, !window.docproc_black_links, "azuis").clicked() {
                 window.docproc_black_links = false;
             }
-        });
-        ui.add_space(8.0);
-        ui.horizontal_wrapped(|ui| {
-            if switch(ui, window.docproc_page_numbers, "n.º de página") {
+            ui.add_space(18.0);
+            widgets::micro_label(ui, "Página", palette.text_4);
+            if switch(ui, window.docproc_page_numbers, "n.º") {
                 window.docproc_page_numbers = !window.docproc_page_numbers;
             }
             if switch(ui, window.docproc_page_total, "«3 de 12»") {
                 window.docproc_page_total = !window.docproc_page_total;
             }
-            if switch(ui, window.docproc_header, "cabeçalho corrente") {
+            if switch(ui, window.docproc_header, "cabeçalho") {
                 window.docproc_header = !window.docproc_header;
             }
-            if switch(ui, window.docproc_clickable_links, "clicáveis") {
+        });
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if switch(ui, window.docproc_clickable_links, "links clicáveis") {
                 window.docproc_clickable_links = !window.docproc_clickable_links;
             }
             if switch(ui, window.docproc_open_after, "abrir no fim") {
                 window.docproc_open_after = !window.docproc_open_after;
             }
         });
-        ui.add_space(10.0);
+        ui.add_space(16.0);
+        ui.separator();
+        ui.add_space(12.0);
         widgets::field(
             ui,
             "Saída",
             "output/ ao lado do executável",
             &mut window.docproc_output_dir,
         );
-        ui.add_space(4.0);
         widgets::footnote(
             ui,
             "O Markdown é convertido nesta janela: sem pandoc, sem TeX e sem contentor. Se o \
@@ -602,21 +683,43 @@ fn output_step(window: &mut Window, ui: &mut Ui) {
 }
 
 /// The preview column: the page the conversion would write, and the way into all of them.
-fn preview_step(window: &mut Window, ui: &mut Ui) {
+fn preview_step(window: &mut Window, ui: &mut Ui, state: &Load<SourcePreview>) {
     let frame = window.docproc_options().layout_frame();
+    let source = state.ready();
     let mut open: Option<usize> = None;
     let mut navigate: Option<isize> = None;
-    let pages = window.preview_pages(ui.ctx()).len();
+    let pages = window.preview_pages(ui.ctx(), source).len();
+    let error = window.preview_error().map(str::to_owned);
     let shown = window.docproc_preview_page.min(pages.saturating_sub(1));
-    let hint = format!("{pages} página(s) · exemplo");
+    let hint = match state {
+        Load::Ready(_) => format!("{pages} página(s) · documento"),
+        Load::Loading => "a ler o documento…".to_owned(),
+        _ => format!("{pages} página(s) · exemplo"),
+    };
     widgets::section(ui, "Pré-visualização", Some(&hint), None);
 
     widgets::card(ui, |ui| {
+        if let Some(error) = &error {
+            widgets::accented_card(ui, Tone::Warn, |ui| {
+                ui.label(
+                    RichText::new("Não consegui pré-visualizar este documento")
+                        .size(theme::BODY)
+                        .strong(),
+                );
+                widgets::caption(ui, error);
+                widgets::caption(
+                    ui,
+                    "A conversão pode ainda funcionar; o Markdown é que não foi lido para a \
+                     pré-visualização.",
+                );
+            });
+            return;
+        }
         let width = (ui.available_width() - 4.0).clamp(140.0, 280.0);
         let height = width * frame.height / frame.width;
         ui.vertical_centered(|ui| {
             let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
-            if let Some(page) = window.preview_pages(ui.ctx()).get(shown) {
+            if let Some(page) = window.preview_pages(ui.ctx(), source).get(shown) {
                 vn_ui::document::draw(ui.painter(), rect, page, &frame);
             }
             // A hairline around the sheet, so a white page on a white card still has an edge.
@@ -630,7 +733,7 @@ fn preview_step(window: &mut Window, ui: &mut Ui) {
                 open = Some(shown);
             }
         });
-        ui.add_space(10.0);
+        ui.add_space(12.0);
         ui.horizontal(|ui| {
             if widgets::button_enabled(ui, "‹", shown > 0).clicked() {
                 navigate = Some(-1);
@@ -643,14 +746,43 @@ fn preview_step(window: &mut Window, ui: &mut Ui) {
                 if widgets::button(ui, "Ver todas").clicked() {
                     open = Some(shown);
                 }
+                if !window.docproc_dropped.is_empty() && widgets::button(ui, "Atualizar").clicked() {
+                    window.docproc_source_key = None;
+                }
             });
         });
-        ui.add_space(8.0);
-        widgets::caption(
-            ui,
-            "Documento de exemplo, desenhado pelo mesmo motor que escreve o PDF: o papel, a \
-             margem e o corpo são os que vais converter.",
-        );
+        ui.add_space(10.0);
+        match state {
+            Load::Ready(source) => {
+                widgets::caption(
+                    ui,
+                    &format!(
+                        "{} ficheiro(s) do teu documento, pelo mesmo motor que escreve o PDF.",
+                        source.files
+                    ),
+                );
+                if let Some(note) = &source.note {
+                    ui.add_space(4.0);
+                    widgets::caption(ui, note);
+                }
+            }
+            Load::Loading => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    widgets::caption(ui, "A ler o Markdown…");
+                });
+            }
+            Load::Failed(reason) => {
+                widgets::caption(ui, reason);
+            }
+            Load::Unknown => {
+                widgets::caption(
+                    ui,
+                    "Documento de exemplo. Ao juntares um ficheiro, esta coluna passa a mostrar \
+                     o teu Markdown com o papel, a margem e o corpo que vais converter.",
+                );
+            }
+        }
     });
 
     if let Some(direction) = navigate
@@ -805,7 +937,7 @@ fn draw_thumb(ui: &mut Ui, template: Template) {
 }
 
 /// The PDF preview modal: one page at a time, with navigation.
-fn preview_modal(window: &mut Window, ctx: &egui::Context) {
+fn preview_modal(window: &mut Window, ctx: &egui::Context, source: Option<&SourcePreview>) {
     let frame = window.docproc_options().layout_frame();
     let paper = window.docproc_paper.label();
     let labels = vn_ui::labels::Labels {
@@ -823,7 +955,7 @@ fn preview_modal(window: &mut Window, ctx: &egui::Context) {
         &labels,
         |ui| {
             let requested = window.docproc_preview_page;
-            let pages = window.preview_pages(ctx);
+            let pages = window.preview_pages(ctx, source);
             total = pages.len();
             page = requested.min(total.saturating_sub(1));
             ui.horizontal(|ui| {

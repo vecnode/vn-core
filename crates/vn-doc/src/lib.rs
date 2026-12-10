@@ -36,7 +36,8 @@ pub mod layout;
 pub mod model;
 pub mod outline;
 pub mod pdf;
+pub mod preview;
 pub mod specimen;
 
-pub use options::{ConvertOptions, LinkColour, Paper, TextAlign};
+pub use options::{ConvertOptions, LinkColour, Orientation, Paper, TextAlign};
 pub use template::{Flow, Frame, Palette, Spec, Template, Typeface, hex_rgb};
