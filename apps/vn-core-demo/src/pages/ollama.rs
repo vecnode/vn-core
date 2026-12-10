@@ -1,9 +1,10 @@
-//! IA: the conversation, the model, and the panel over it.
+//! IA: the conversation, the model, and the panel beside it.
 //!
-//! The conversation owns the page: the transcript takes the height, the composer is pinned
-//! under it and the turns grow upwards from there, with the measure centred in whatever
-//! width the window has. The Ollama facts and the code editor are a panel that slides over
-//! the right edge from the round button in the top right corner.
+//! The conversation owns the page: no heading, the transcript takes the height, the composer
+//! is pinned under it and the turns grow upwards from there, at whatever width the window has.
+//! The Ollama facts and the code editor are a right-hand panel at the chat's own height,
+//! opened from `Ollama e código` at the chat's top right and closed by its chevron; the column
+//! takes its width from the chat and gives it back.
 //!
 //! The panel has one tab to begin with, `Ollama`; opening a code block from an answer adds
 //! `Código`, a [`vn_ui::code`] editor over the snippet. Closing the panel is one click and
@@ -37,13 +38,14 @@ use crate::widgets::{self, ButtonKind, Tone};
 use crate::window::{AiTab, Window};
 use crate::world::World;
 
-/// The widest the transcript gets: about a hundred characters at [`theme::BODY`].
+/// The narrowest the conversation may get while the panel is open.
 ///
-/// The chat owns the whole page; the measure is still capped and centred, because a line
-/// that runs the width of a 1440-point window is a line nobody reads well.
-const TRANSCRIPT_MAX: f32 = 780.0;
+/// Below this the panel would be a sliver and the chat a column of three words a line, so
+/// the panel closes instead of squeezing the page; the button opens it again when the
+/// window has room for both.
+const CHAT_MIN: f32 = 420.0;
 
-/// The dock's width when it slides over the conversation.
+/// The dock's width when it is showing beside the conversation.
 pub const PANEL_WIDTH: f32 = 380.0;
 
 /// The two tabs' height.
@@ -51,6 +53,13 @@ const DOCK_HEADER: f32 = 44.0;
 
 /// The floor under the space the composer is given, so the bar cannot be squeezed away.
 const COMPOSER_FLOOR: f32 = 116.0;
+
+/// The strip above the transcript: the one control the conversation itself needs.
+///
+/// It is a row rather than a floating circle because a circle at the top right sat on top of
+/// the first message of every conversation; a row gives the button a place of its own and
+/// still leaves the chat the page's whole width.
+const CHAT_BAR: f32 = 34.0;
 
 /// The id the composer's field is focused under, so an opener can hand it the cursor.
 const COMPOSER_ID: &str = "vn-ai-composer";
@@ -76,162 +85,86 @@ const OPENERS: [(&str, &str, &str); 3] = [
 
 /// Ollama, the models and the conversation, over the whole page.
 ///
-/// The conversation is the page: it takes the width and the height, with its own measure
-/// centred inside them. The Ollama facts and the code editor are a panel that slides over
-/// the right edge, opened and closed from the round button in the top right corner, so the
-/// chat never pays for a column it is not using.
+/// The conversation is the page: it takes the width and the height it is given, minus the
+/// panel when the panel is open. The panel is docked to the right edge at the chat's own
+/// height — not a floating window — and the round button at the chat's top right opens it;
+/// the panel's chevron closes it and gives the width back.
 pub fn ai(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
     // The page takes the rest of the viewport: the chrome's scroll area then has nothing
     // left to scroll, and the composer cannot drift off the bottom of the page.
-    let height = ui.available_height().max(420.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::top_down(Align::Min)),
-        |ui| chat(window, ui, world, &mut actions),
-    );
-    panel_button(window, ui.ctx(), world);
-    if window.ai_dock_open {
-        panel_overlay(window, ui.ctx(), world, &mut actions);
+    let height = ui.available_height().max(320.0);
+    let width = ui.available_width();
+    let mut panel_width = if window.ai_dock_open {
+        PANEL_WIDTH.min((width - CHAT_MIN).max(0.0))
+    } else {
+        0.0
+    };
+    if window.ai_dock_open && panel_width <= 0.0 {
+        window.ai_dock_open = false;
+        panel_width = 0.0;
     }
+    let chat_width = (width - panel_width).max(0.0);
+    ui.spacing_mut().item_spacing.x = 0.0;
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(
+            Vec2::new(chat_width, height),
+            Layout::top_down(Align::Min),
+            |ui| chat(window, ui, world, &mut actions),
+        );
+        if panel_width > 0.0 {
+            ui.allocate_ui_with_layout(
+                Vec2::new(panel_width, height),
+                Layout::top_down(Align::Min),
+                |ui| dock(window, ui, world, &mut actions, height),
+            );
+        }
+    });
     actions
 }
-
-/// The round button in the top right corner: it opens the panel and closes it.
-fn panel_button(window: &mut Window, ctx: &egui::Context, world: &World) {
-    let palette = theme::palette(ctx);
-    egui::Area::new(egui::Id::unique("vn-ai-panel-button"))
-        .anchor(Align2::RIGHT_TOP, Vec2::new(-24.0, 100.0))
-        .order(egui::Order::Foreground)
-        .show(ctx, |ui| {
-            let open = window.ai_dock_open;
-            let (rect, response) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-            let hot = response.hovered();
-            ui.painter().circle_filled(
-                rect.center(),
-                20.0,
-                if open {
-                    palette.accent
-                } else if hot {
-                    palette.surface_2
-                } else {
-                    palette.surface
-                },
-            );
-            ui.painter().circle_stroke(
-                rect.center(),
-                19.5,
-                Stroke::new(1.0, if open { palette.accent } else { palette.border_2 }),
-            );
-            icons::draw(
-                ui.painter(),
-                Rect::from_center_size(rect.center(), Vec2::splat(19.0)),
-                if open { palette.accent_fg } else { palette.accent },
-                Icon::Spark,
-            );
-            // The endpoint's state, in the corner a person looks at before opening the panel.
-            ui.painter().circle_filled(
-                egui::pos2(rect.right() - 5.0, rect.top() + 5.0),
-                3.2,
-                if world.ai.status.is_up() {
-                    palette.ok
-                } else {
-                    palette.text_4
-                },
-            );
-            if response.clicked() {
-                window.ai_dock_open = !open;
-            }
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(
-                    egui::Role::Button,
-                    true,
-                    if open {
-                        "Fechar o painel do Ollama"
-                    } else {
-                        "Abrir o painel do Ollama e do código"
-                    },
-                )
-            });
-            response
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(if open {
-                    "Fechar o painel"
-                } else {
-                    "Ollama, modelos e código"
-                });
-        });
-}
-
-/// The panel, floating over the conversation's right edge.
-fn panel_overlay(window: &mut Window, ctx: &egui::Context, world: &World, actions: &mut Vec<Action>) {
-    let palette = theme::palette(ctx);
-    let height = (ctx.content_rect().height() - 140.0).max(320.0);
-    egui::Area::new(egui::Id::unique("vn-ai-panel"))
-        .anchor(Align2::RIGHT_TOP, Vec2::new(-20.0, 100.0))
-        .order(egui::Order::Foreground)
-        .show(ctx, |ui| {
-            egui::Frame::new()
-                .fill(palette.surface)
-                .stroke(Stroke::new(1.0, palette.border_2))
-                .corner_radius(theme::radius())
-                .shadow(egui::epaint::Shadow {
-                    offset: [0, 14],
-                    blur: 34,
-                    spread: 0,
-                    color: Color32::from_black_alpha(64),
-                })
-                .inner_margin(Margin::ZERO)
-                .show(ui, |ui| dock(window, ui, world, actions, height));
-        });
-}
-
-/// The transcript, the thinking line, the composer and its note: one centred column.
+/// The transcript, the thinking line, the composer and its note: the whole column.
 fn chat(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
     ui.spacing_mut().item_spacing.y = 0.0;
-    let total_width = ui.available_width();
-    let width = total_width.min(TRANSCRIPT_MAX);
-    let lead = ((total_width - width) / 2.0).max(0.0);
     let total_height = ui.available_height();
     let note_h = 20.0;
     let reserved = window.ai_composer.max(COMPOSER_FLOOR);
-    // Two gaps surround the composer, and a point of slack keeps the page's own scroll
-    // area from growing a bar for a rounding error.
-    let transcript_h = (total_height - reserved - note_h - 44.0).max(96.0);
+    // The bar, two gaps around the composer, and a point of slack for a rounding error.
+    let transcript_h = (total_height - reserved - note_h - CHAT_BAR - 44.0).max(96.0);
 
-    ui.horizontal_top(|ui| {
-        ui.add_space(lead);
-        ui.vertical(|ui| {
-            ui.set_width(width);
-            // A scroll area is the one container that *claims* the height it is given
-            // instead of shrinking to its content: `auto_shrink([false, false])` with
-            // `max_height` fills the transcript band, so the composer lands at the bottom of
-            // the page rather than under the last turn.
-            let mut area = egui::ScrollArea::vertical()
-                .id_salt("vn-ai-transcript")
-                .max_height(transcript_h)
-                .auto_shrink([false, false]);
-            if !world.ai.chat.is_empty() {
-                area = area.stick_to_bottom(true);
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Spark), "Ollama e código", true)
+                .clicked()
+            {
+                window.ai_dock_open = !window.ai_dock_open;
             }
-            area.show(ui, |ui| transcript(window, ui, world, actions));
-
-            ui.add_space(10.0);
-            let measured = ui.scope(|ui| composer(window, ui, world, actions)).inner;
-            window.ai_composer = measured;
-
-            ui.add_space(10.0);
-            note(ui, world);
         });
     });
-}
+    ui.add_space(2.0);
 
+    // A scroll area is the one container that *claims* the height it is given instead of
+    // shrinking to its content: `auto_shrink([false, false])` with `max_height` fills the
+    // transcript band, so the composer lands at the bottom of the page rather than under
+    // the last turn.
+    let mut area = egui::ScrollArea::vertical()
+        .id_salt("vn-ai-transcript")
+        .max_height(transcript_h)
+        .auto_shrink([false, false]);
+    if !world.ai.chat.is_empty() {
+        area = area.stick_to_bottom(true);
+    }
+    area.show(ui, |ui| transcript(window, ui, world, actions));
+
+    ui.add_space(10.0);
+    let measured = ui.scope(|ui| composer(window, ui, world, actions)).inner;
+    window.ai_composer = measured;
+
+    ui.add_space(10.0);
+    note(ui, world);
+}
 /// The turns, or the welcome when there are none.
 fn transcript(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
-    let width = ui.available_width().min(TRANSCRIPT_MAX);
-    ui.set_max_width(width);
+    ui.set_max_width(ui.available_width());
 
     if world.ai.chat.is_empty() {
         let height = ui.available_height();
@@ -726,7 +659,7 @@ fn offline(ui: &mut Ui, reason: &str, actions: &mut Vec<Action>) {
 /// The composer: the field, what the model can do, the model, and send.
 fn composer(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>) -> f32 {
     let palette = theme::palette(ui.ctx());
-    let width = ui.available_width().min(TRANSCRIPT_MAX);
+    let width = ui.available_width();
     let model = world.active_model();
     let enabled = world.ai.status.is_up() && model.is_some() && !world.ai.busy;
     let hint = if world.ai.busy {
@@ -987,7 +920,6 @@ fn note(ui: &mut Ui, world: &World) {
             thousands(world.ai.chat.tokens())
         )
     };
-    ui.set_max_width(ui.available_width().min(TRANSCRIPT_MAX));
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Enter envia · Shift+Enter muda de linha")
@@ -1063,10 +995,10 @@ fn dock(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Actio
     egui::Frame::new()
         .fill(palette.surface)
         .stroke(Stroke::new(1.0, palette.border))
-        .corner_radius(theme::radius())
+        .corner_radius(CornerRadius::ZERO)
         .inner_margin(Margin::ZERO)
         .show(ui, |ui| {
-            ui.set_width(PANEL_WIDTH);
+            ui.set_width(ui.available_width());
             ui.set_height(height);
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.horizontal(|ui| {

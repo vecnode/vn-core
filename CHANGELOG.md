@@ -64,12 +64,18 @@ The suite follows a single workspace version: every crate is released together.
   in an accent badge, a full-width track with a visible minimum and maximum, click-to-place and
   drag, and arrow, Page Up/Down, Home and End from the keyboard. The value is read out to the
   accessibility tree, so a screen reader hears the number the drag is changing.
-- **The assistant owns the page, and the Ollama panel slides over it.** The transcript takes the
-  width and the height, with its measure centred; `Ollama` and `Código` live in a panel opened
-  from the round button in the top right corner, with a shadow over the conversation instead of a
-  column cut out of it. Closing it gives the page back. The send and stop circles, the panel
-  button and every painted button now report their role and name to the accessibility tree.
-- **A proposed tool is a card with a decision.** `/api/chat` now carries the six read-only tools
+- **The assistant owns the page, and the Ollama panel docks to its right.** The page has no
+  heading: the conversation starts at the top and takes the width and the height the window
+  has. `Ollama` and `Código` are a right-hand column at the chat's own height — not a floating
+  window — with the `Ollama e código` toggle at the chat's top right and the panel's chevron as
+  the way back. The column keeps at least 420 points for the chat, shrinks when the window does,
+  and closes rather than drawing a sliver when there is no room for both. The send and stop
+  circles, the toggle and every painted button report their role and name to the accessibility
+  tree.
+- **`Screen` gained `shows_header` and `fills_width`.** A page that is its own surface — the
+  conversation, a canvas, a full-window editor — says no to the heading and to the reading
+  measure, and the shell gives it the content width without wrapping it in a second scroll area.
+  Both default to the prose page, so no existing screen changed.- **A proposed tool is a card with a decision.** `/api/chat` now carries the six read-only tools
   this window offers (`system_info`, `disk_usage`, `list_directory`, `read_text_file`,
   `bibliography_search`, `port_lookup`), and a `tool_calls` entry arrives as a pending card with
   the arguments it asked for and `Executar` / `Recusar`. Nothing runs before the click; a run

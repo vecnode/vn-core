@@ -429,18 +429,33 @@ impl Chrome {
                     .inner_margin(egui::Margin::symmetric(geometry.content_margin as i8, 16)),
             )
             .show(root, |ui| {
-                let mut scroll = egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .id_salt(screen.slug());
-                if self.reset_scroll > 0 {
-                    scroll = scroll.vertical_scroll_offset(0.0);
-                    self.reset_scroll -= 1;
-                }
-                scroll.show(ui, |ui| {
-                    ui.set_max_width(ui.available_width().min(geometry.content_max_width));
-                    self.page_header(ui, screen, view, &palette);
+                // A page that is its own surface takes the width the window has; a page
+                // of prose keeps the measure that makes a line readable. A surface also
+                // keeps its own scrolling — a conversation scrolls its transcript, not the
+                // page — so the shell does not wrap it in a second, empty scroll area.
+                let available = ui.available_width();
+                let limit = if screen.fills_width() {
+                    available
+                } else {
+                    available.min(geometry.content_max_width)
+                };
+                if screen.shows_header() {
+                    let mut scroll = egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .id_salt(screen.slug());
+                    if self.reset_scroll > 0 {
+                        scroll = scroll.vertical_scroll_offset(0.0);
+                        self.reset_scroll -= 1;
+                    }
+                    scroll.show(ui, |ui| {
+                        ui.set_max_width(limit);
+                        self.page_header(ui, screen, view, &palette);
+                        actions.extend(page(ui, screen));
+                    });
+                } else {
+                    ui.set_max_width(limit);
                     actions.extend(page(ui, screen));
-                });
+                }
             });
         actions
     }
