@@ -2,16 +2,18 @@
 //!
 //! Ollama listens on loopback and speaks JSON; this module is the suite's one client for
 //! it, so the launcher, the assistant and any future application ask the same questions
-//! and agree about what a model is. It is **not** a chat UI, an agent, or a streaming
-//! protocol: [`Client::chat`] and [`Client::generate`] are one request and one answer, and
-//! a streaming caller is a later addition rather than a different interpretation of the
-//! API.
+//! and agree about what a model is. It is **not** a chat UI or an agent: [`Client::chat`]
+//! and [`Client::generate`] are one request and one answer, and [`Client::chat_stream`] is
+//! the same request with the answer handed over as it is written, over [`crate::stream`],
+//! because a person who presses Stop must end the request and not only the drawing.
 //!
-//! Everything here is plain Rust over [`crate::http`]; there is no SDK and no C library.
+//! Everything here is plain Rust over [`crate::http`] and [`crate::stream`]; there is no SDK
+//! and no C library.
 
 use serde::{Deserialize, Serialize};
 
 use crate::http::{Client as Http, HttpError};
+use crate::stream::{Abort, Endpoint, MAX_STREAM_BYTES, StreamError};
 
 /// Where a locally installed Ollama listens unless it says otherwise.
 pub const DEFAULT_BASE: &str = "http://127.0.0.1:11434";
@@ -135,6 +137,8 @@ impl PullProgress {
 pub enum OllamaError {
     /// The transport failed.
     Http(HttpError),
+    /// A streamed request failed, or the caller stopped it.
+    Stream(StreamError),
     /// The server answered with a status outside 2xx.
     Status {
         /// The endpoint.
@@ -150,6 +154,7 @@ impl std::fmt::Display for OllamaError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Http(error) => write!(formatter, "{error}"),
+            Self::Stream(error) => write!(formatter, "{error}"),
             Self::Status { endpoint, status } => {
                 write!(formatter, "{endpoint}: the model server answered {status}")
             }
@@ -162,6 +167,7 @@ impl std::error::Error for OllamaError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Http(error) => Some(error),
+            Self::Stream(error) => Some(error),
             Self::Status { .. } | Self::Parse(_) => None,
         }
     }
@@ -337,6 +343,61 @@ impl Client {
         })
     }
 
+    /// Ask a model to answer a conversation, handing the answer over as it is written.
+    ///
+    /// The request goes over [`crate::stream`] rather than [`crate::http`] because a stream
+    /// has to be **abandonable**: `abort` shuts the connection down, so a turn stops at the
+    /// daemon rather than running on for a window that no longer shows it.
+    ///
+    /// `on_delta` sees every piece as it arrives, in the order the server sent it: the
+    /// model's reasoning, the answer, and the tools it asked for. The counts come back when
+    /// the stream ends, because the server reports them on its last line.
+    ///
+    /// # Errors
+    ///
+    /// The server is unreachable, answers with an error, sends a line that is not readable,
+    /// reports an error inside its stream, or the caller aborted.
+    pub fn chat_stream(
+        &self,
+        model: &str,
+        messages: &[Message],
+        abort: &Abort,
+        on_delta: &mut dyn FnMut(ChatDelta),
+    ) -> Result<ChatStats, OllamaError> {
+        let endpoint = Endpoint::parse(&self.base).map_err(OllamaError::Stream)?;
+        let body = serde_json::json!({
+            "model": model,
+            "messages": messages,
+            "stream": true,
+        })
+        .to_string();
+        let mut stats = ChatStats::default();
+        let mut failure: Option<String> = None;
+        {
+            let mut on_line = |line: &str| {
+                if failure.is_some() {
+                    return;
+                }
+                if let Err(message) = consume(line, &mut stats, on_delta) {
+                    failure = Some(message);
+                }
+            };
+            crate::stream::post_ndjson(
+                &endpoint,
+                "/api/chat",
+                &body,
+                MAX_STREAM_BYTES,
+                abort,
+                &mut on_line,
+            )
+            .map_err(OllamaError::Stream)?;
+        }
+        match failure {
+            Some(message) => Err(OllamaError::Parse(message)),
+            None => Ok(stats),
+        }
+    }
+
     /// Ask a model to complete a prompt.
     ///
     /// # Errors
@@ -367,6 +428,110 @@ impl Client {
             done: wire.done,
         })
     }
+}
+
+/// How much work one streamed turn was, as the server counted it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ChatStats {
+    /// The tokens the prompt and the conversation took.
+    pub prompt_tokens: u32,
+    /// The tokens the model wrote.
+    pub reply_tokens: u32,
+}
+
+/// A tool the model asked to call, as it named it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolCall {
+    /// The function's name.
+    pub name: String,
+    /// Its arguments, as JSON text: some models send an object, others a string holding one.
+    pub arguments: String,
+}
+
+/// One step of a streamed turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChatDelta {
+    /// The model's reasoning, when it reports one.
+    Thinking(String),
+    /// A piece of the answer.
+    Content(String),
+    /// A tool the model asked to call.
+    Tool(ToolCall),
+}
+
+/// What one line of a streamed turn carries.
+///
+/// A function rather than a closure inside the request: the lines are a wire format, and a
+/// parser tested only through a socket is tested only while a daemon is running.
+///
+/// # Errors
+///
+/// The line is not JSON, or it carries the `error` field Ollama uses to fail a stream.
+pub fn parse_delta(line: &str) -> Result<Vec<ChatDelta>, String> {
+    let line = line.trim();
+    if line.is_empty() || line == "[DONE]" {
+        return Ok(Vec::new());
+    }
+    let wire: WireStream = serde_json::from_str(line)
+        .map_err(|error| format!("a streamed line is not readable ({error}): {line}"))?;
+    if let Some(error) = wire.error {
+        return Err(error);
+    }
+    Ok(deltas(wire.message))
+}
+
+/// The token counts a streamed line reports, on the line that closes the stream.
+#[must_use]
+pub fn parse_counts(line: &str) -> Option<ChatStats> {
+    let wire: WireStream = serde_json::from_str(line).ok()?;
+    Some(ChatStats {
+        prompt_tokens: u32::try_from(wire.prompt_eval_count?).ok()?,
+        reply_tokens: u32::try_from(wire.eval_count?).ok()?,
+    })
+}
+
+/// One line, as its counts and then its pieces.
+fn consume(line: &str, stats: &mut ChatStats, on_delta: &mut dyn FnMut(ChatDelta)) -> Result<(), String> {
+    let wire: WireStream = serde_json::from_str(line)
+        .map_err(|error| format!("a streamed line is not readable ({error}): {line}"))?;
+    if let Some(error) = wire.error {
+        return Err(error);
+    }
+    if let (Some(prompt), Some(reply)) = (wire.prompt_eval_count, wire.eval_count) {
+        *stats = ChatStats {
+            prompt_tokens: u32::try_from(prompt).unwrap_or(u32::MAX),
+            reply_tokens: u32::try_from(reply).unwrap_or(u32::MAX),
+        };
+    }
+    for delta in deltas(wire.message) {
+        on_delta(delta);
+    }
+    Ok(())
+}
+
+/// The pieces one message carries, in the order a page draws them.
+fn deltas(message: WireStreamMessage) -> Vec<ChatDelta> {
+    let mut deltas = Vec::new();
+    if !message.thinking.is_empty() {
+        deltas.push(ChatDelta::Thinking(message.thinking));
+    }
+    if !message.content.is_empty() {
+        deltas.push(ChatDelta::Content(message.content));
+    }
+    for call in message.tool_calls {
+        let arguments = match call.function.arguments {
+            serde_json::Value::String(text) => text,
+            serde_json::Value::Null => String::new(),
+            value => value.to_string(),
+        };
+        let name = if call.function.name.is_empty() {
+            "tool".to_owned()
+        } else {
+            call.function.name
+        };
+        deltas.push(ChatDelta::Tool(ToolCall { name, arguments }));
+    }
+    deltas
 }
 
 /// Parse an `/api/tags` answer.
@@ -455,6 +620,43 @@ struct WireMessage {
     content: String,
 }
 
+/// One line of a streamed `/api/chat` answer.
+#[derive(Debug, Default, Deserialize)]
+struct WireStream {
+    #[serde(default)]
+    message: WireStreamMessage,
+    #[serde(default)]
+    prompt_eval_count: Option<u64>,
+    #[serde(default)]
+    eval_count: Option<u64>,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct WireStreamMessage {
+    #[serde(default)]
+    content: String,
+    #[serde(default)]
+    thinking: String,
+    #[serde(default)]
+    tool_calls: Vec<WireToolCall>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct WireToolCall {
+    #[serde(default)]
+    function: WireFunction,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct WireFunction {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    arguments: serde_json::Value,
+}
+
 #[derive(Debug, Deserialize)]
 struct WireGenerate {
     #[serde(default)]
@@ -532,6 +734,95 @@ mod tests {
                 .capabilities
                 .iter()
                 .any(|capability| capability == "tools")
+        );
+    }
+
+    #[test]
+    fn a_streamed_line_carries_its_pieces_in_order() {
+        let deltas = parse_delta(r#"{"message":{"thinking":"I see","content":"Hello"}}"#).expect("a frame");
+        assert_eq!(
+            deltas,
+            vec![
+                ChatDelta::Thinking("I see".to_owned()),
+                ChatDelta::Content("Hello".to_owned()),
+            ]
+        );
+        assert!(parse_delta("").expect("an empty line").is_empty());
+        assert!(parse_delta("[DONE]").expect("the sentinel").is_empty());
+    }
+
+    #[test]
+    fn a_tool_call_keeps_its_name_and_its_arguments_either_way() {
+        let object = parse_delta(
+            r#"{"message":{"tool_calls":[{"function":{"name":"read","arguments":{"path":"a.pdf"}}}]}}"#,
+        )
+        .expect("a frame");
+        assert_eq!(
+            object,
+            vec![ChatDelta::Tool(ToolCall {
+                name: "read".to_owned(),
+                arguments: r#"{"path":"a.pdf"}"#.to_owned(),
+            })]
+        );
+        let text = parse_delta(
+            r#"{"message":{"tool_calls":[{"function":{"name":"read","arguments":"{\"path\":\"a.pdf\"}"}}]}}"#,
+        )
+        .expect("a frame");
+        assert_eq!(
+            text,
+            vec![ChatDelta::Tool(ToolCall {
+                name: "read".to_owned(),
+                arguments: r#"{"path":"a.pdf"}"#.to_owned(),
+            })]
+        );
+    }
+
+    #[test]
+    fn an_error_line_is_the_server_s_failure_and_not_a_delta() {
+        let error = parse_delta(r#"{"error":"model not found"}"#).expect_err("the server failed");
+        assert_eq!(error, "model not found");
+    }
+
+    #[test]
+    fn the_counts_arrive_only_on_the_frame_that_has_them() {
+        assert_eq!(parse_counts(r#"{"message":{"content":"x"}}"#), None);
+        assert_eq!(
+            parse_counts(r#"{"done":true,"prompt_eval_count":7,"eval_count":3}"#),
+            Some(ChatStats {
+                prompt_tokens: 7,
+                reply_tokens: 3,
+            })
+        );
+    }
+
+    #[test]
+    fn a_streamed_answer_arrives_as_deltas_and_ends_with_its_counts() {
+        let server = crate::local_server::Stream::chunked(&[
+            "{\"message\":{\"content\":\"Hel\"}}\n{\"message\":{\"content\":\"lo\"}}\n",
+            "{\"message\":{\"content\":\"!\"},\"prompt_eval_count\":7,\"eval_count\":3}\n",
+        ]);
+        let client = Client::new(server.url.clone());
+        let mut text = String::new();
+        let stats = client
+            .chat_stream(
+                "qwen2.5:7b",
+                &[Message::user("hi")],
+                &Abort::new(),
+                &mut |delta| {
+                    if let ChatDelta::Content(piece) = delta {
+                        text.push_str(&piece);
+                    }
+                },
+            )
+            .expect("the stream completes");
+        server.finish();
+        assert_eq!(text, "Hello!");
+        assert_eq!(
+            stats,
+            ChatStats {
+                prompt_tokens: 7,
+                reply_tokens: 3,
+            }
         );
     }
 }

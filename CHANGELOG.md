@@ -2,6 +2,30 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.4.4 — the stream that can be stopped
+
+### Added
+
+- **`vn_net::stream`** — one `POST` whose answer is handed over a line at a time and can be
+  ended from another thread. `Abort` keeps a handle on the socket, so `abort()` shuts the
+  connection down and a read that is blocked returns: the difference between a Stop button
+  and a flag that only the next read would notice. A chunked answer and one delimited by the
+  close are both read, both capped while reading, and a request is refused before it opens a
+  connection if it was already aborted. `https` is refused with the reason rather than
+  upgraded silently — a TLS connection has no exterior handle here, so Stop would stop the
+  drawing and leave the server generating.
+- **`vn_net::ollama::Client::chat_stream`** — the `/api/chat` request with `stream: true`,
+  reporting `ChatDelta::Thinking`, `ChatDelta::Content` and `ChatDelta::Tool` as they
+  arrive, and returning the `ChatStats` the server sends on its last line. `parse_delta` and
+  `parse_counts` read one recorded line with no socket, so the wire format is tested without
+  a daemon.
+
+### Changed
+
+- **`vn_net::ollama::OllamaError` gains `Stream`**, carrying a `stream::StreamError` so an
+  aborted turn is distinguishable from a server that failed. An exhaustive `match` over the
+  enum in a downstream application needs one more arm.
+
 ## 0.4.3 — the model server, streamed
 
 ### Added

@@ -13,6 +13,7 @@
 //!   repositories on every window is rude to the API and slow for the person;
 //! - [`github`] — releases as data, with the one asset that names a target;
 //! - [`ollama`] — a typed client for the local model server;
+//! - [`stream`] — one request whose answer arrives a line at a time and can be abandoned;
 //! - [`connectivity`] — whether a name resolves and whether a port answers, reported
 //!   separately because they fail independently;
 //! - [`mod@scan`] — a bounded TCP port scan: a `/24` over the common ports, or one host over
@@ -30,6 +31,7 @@ pub mod http;
 pub mod install;
 pub mod ollama;
 pub mod scan;
+pub mod stream;
 
 #[cfg(test)]
 pub(crate) mod local_server;
@@ -40,5 +42,6 @@ pub use download::{DownloadError, Downloaded, Request, download};
 pub use github::{Asset, Release, Repo};
 pub use http::{Client, HttpError, Reply};
 pub use install::{InstallError, install_zip};
-pub use ollama::PullProgress;
+pub use ollama::{ChatDelta, ChatStats, PullProgress, ToolCall};
 pub use scan::{Found, Plan, ScanError, plan as scan_plan, scan};
+pub use stream::{Abort, Endpoint, StreamError};

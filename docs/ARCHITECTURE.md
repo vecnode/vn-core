@@ -98,13 +98,20 @@ a logger. It never depends on egui.
 byte cap enforced while reading, and `get_to_writer` for a streamed body with progress and
 cancellation.
 
-Above it, six modules the applications already needed:
+Above it, the modules the applications already needed:
 
 - `download` — a part file, a streamed SHA-256, a digest check and the rename that makes the
   file appear; `install` is the same pipeline ending in `vn_platform::archive::unpack_zip`;
+- `stream` — one `POST` whose answer is handed over a line at a time, with an `Abort` that
+  shuts the socket so a read blocked on it returns instead of waiting for the next token.
+  Chunked and close-delimited answers are both read and both capped while reading, and
+  `https` is refused rather than upgraded silently, because a TLS connection here has no
+  exterior handle and Stop would stop the drawing without stopping the server;
 - `github` — releases as data, with `asset_for(target)` returning the one asset that names
   the target (and `None` when two do, because a guess installs the wrong program);
-- `ollama` — a typed client for the local model server: tags, version, chat, generate;
+- `ollama` — a typed client for the local model server: tags, version, chat, generate, and
+  `chat_stream`, which hands over the answer as it is written and returns the counts the
+  last line carries;
 - `connectivity` — DNS and TCP reported separately, because they fail separately and "no
   internet" hides which one it is;
 - `cache::ResponseCache` — a TTL cache written through `JsonFile`.
