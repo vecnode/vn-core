@@ -63,6 +63,13 @@ The suite follows a single workspace version: every crate is released together.
 - **`vn_net::ollama::OllamaError` gains `Stream`**, carrying a `stream::StreamError` so an
   aborted turn is distinguishable from a server that failed. An exhaustive `match` over the
   enum in a downstream application needs one more arm.
+- **The rail scrolls.** `Chrome` puts the rows in a `ScrollArea` and keeps the foot pinned, so
+  a product with fifteen screens no longer needs a taller minimum window: the rows move and
+  the privacy line stays where it is.
+- **`vn_ui_test::Drawn` records a clip rectangle per string**, and `Drawn::visible` returns
+  only what a person could actually see. A row scrolled out of a rail is still *painted* —
+  egui emits it with a clip that excludes it — so `contains` was never the same claim as
+  "this is on screen".
 
 ## 0.4.3 — the model server, streamed
 

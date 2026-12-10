@@ -293,6 +293,10 @@ without rebuilding it. Each rail row is a labelled button in the accessibility t
 focusable with Tab and activated by Enter or Space — the row is painted, but it is not a
 picture. It persists a screen slug and the palette.
 
+The rail scrolls and its foot does not: a product's page list grows, a window keeps its
+minimum height, and the two meet in a `ScrollArea` around the rows, so a fifteenth screen is
+reachable rather than painted past the bottom of the window.
+
 `jobs::Jobs` is the background-work board: `spawn` returns a `JobId` before the thread
 starts, progress and outcome arrive as events, the worker calls `request_repaint`, a panic
 becomes `Failed`, a cancelled flag becomes `Cancelled`, and a finished job leaves the

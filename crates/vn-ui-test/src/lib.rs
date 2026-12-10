@@ -29,6 +29,12 @@ pub struct Drawn {
     pub text: Vec<String>,
     /// The rectangle of every painted string, in the same order.
     pub text_rects: Vec<Rect>,
+    /// The clip rectangle each string was painted under, in the same order.
+    ///
+    /// A row scrolled out of a rail is still *painted* — egui emits it with a clip that
+    /// excludes it — so "this string is in `text`" is not the same claim as "a person sees
+    /// it". The clip is what tells the two apart, and a test that cares uses [`Drawn::visible`].
+    pub text_clips: Vec<Rect>,
     /// How many meshes were painted.
     pub meshes: usize,
     /// The full output, for a test that needs more than the summary.
@@ -40,6 +46,29 @@ impl Drawn {
     #[must_use]
     pub fn contains(&self, needle: &str) -> bool {
         self.text.iter().any(|text| text.contains(needle))
+    }
+
+    /// Whether a painted string could be seen: its rectangle is inside its clip.
+    #[must_use]
+    pub fn is_visible(&self, index: usize) -> bool {
+        let Some(rect) = self.text_rects.get(index) else {
+            return false;
+        };
+        match self.text_clips.get(index) {
+            Some(clip) => clip.intersects(*rect) && clip.intersect(*rect).height() > 1.0,
+            None => true,
+        }
+    }
+
+    /// The strings a person would actually see, in paint order.
+    #[must_use]
+    pub fn visible(&self) -> Vec<&str> {
+        self.text
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| self.is_visible(*index))
+            .map(|(_, text)| text.as_str())
+            .collect()
     }
 
     /// Every painted string, one per line, for a failing assertion's message.
@@ -102,21 +131,22 @@ pub fn step(context: &Context, width: f32, height: f32, mut view: impl FnMut(&mu
 pub fn summarise(output: &FullOutput) -> Drawn {
     let mut drawn = Drawn::default();
     for clipped in &output.shapes {
-        collect(&clipped.shape, &mut drawn);
+        collect(&clipped.shape, clipped.clip_rect, &mut drawn);
     }
     drawn
 }
 
-fn collect(shape: &Shape, drawn: &mut Drawn) {
+fn collect(shape: &Shape, clip: Rect, drawn: &mut Drawn) {
     match shape {
         Shape::Text(text) => {
             drawn.text.push(text.galley.text().to_owned());
             drawn.text_rects.push(text.visual_bounding_rect());
+            drawn.text_clips.push(clip);
         }
         Shape::Mesh(_) => drawn.meshes += 1,
         Shape::Vec(shapes) => {
             for shape in shapes {
-                collect(shape, drawn);
+                collect(shape, clip, drawn);
             }
         }
         _ => {}
