@@ -1,9 +1,10 @@
-//! GitHub releases, as data.
+//! GitHub releases and repository listings, as data.
 //!
 //! Two applications in the suite read a project's releases: the launcher offers an update
 //! from the newest tag, and the personal assistant prints what a repository last published.
-//! The JSON shape is GitHub's, permissive parsing is deliberate (a field that appears later
-//! must not break a build), and nothing here downloads an asset — that is `Client::get_to_writer`.
+//! A third reads an account's public repositories, to clone them all. The JSON shape is
+//! GitHub's, permissive parsing is deliberate (a field that appears later must not break a
+//! build), and nothing here downloads anything — that is `Client::get`.
 
 use serde::Deserialize;
 
@@ -117,6 +118,97 @@ impl Repo {
             self.owner, self.name
         )
     }
+}
+
+/// Whether a name is a person's account or an organisation.
+///
+/// GitHub answers for the two at different endpoints, and asking the wrong one is a `404`
+/// rather than an empty list, so which kind a name is has to be settled before listing it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnerKind {
+    /// A person's account.
+    User,
+    /// An organisation.
+    Organisation,
+}
+
+impl OwnerKind {
+    /// The endpoint that lists this kind's public repositories, one page at a time.
+    #[must_use]
+    pub fn repositories_url(self, owner: &str, page: u32) -> String {
+        match self {
+            Self::User => {
+                format!("https://api.github.com/users/{owner}/repos?per_page=100&type=owner&page={page}")
+            }
+            Self::Organisation => {
+                format!("https://api.github.com/orgs/{owner}/repos?per_page=100&type=public&page={page}")
+            }
+        }
+    }
+}
+
+/// The endpoint that answers which kind a name is.
+#[must_use]
+pub fn owner_url(owner: &str) -> String {
+    format!("https://api.github.com/users/{owner}")
+}
+
+/// One repository of an owner, as a listing reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Repository {
+    /// The repository name, without the owner.
+    pub name: String,
+    /// The URL `git clone` takes.
+    pub clone_url: String,
+}
+
+/// Parse the answer to [`owner_url`].
+///
+/// # Errors
+///
+/// The answer is not JSON, or it does not name the type of account at all — which is what
+/// GitHub sends for a name that does not exist.
+pub fn parse_owner(json: &str) -> Result<OwnerKind, String> {
+    let wire: WireOwner = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    match wire.kind.as_deref() {
+        Some("Organization") => Ok(OwnerKind::Organisation),
+        Some(_) => Ok(OwnerKind::User),
+        None => Err("the answer does not say which kind of account it is".to_owned()),
+    }
+}
+
+/// Parse one page of a repository listing.
+///
+/// An entry with no name or no clone URL is skipped rather than failing the page: one odd row
+/// must not hide the ninety-nine that are usable.
+///
+/// # Errors
+///
+/// The answer is not JSON, or it is not a list.
+pub fn parse_repositories(json: &str) -> Result<Vec<Repository>, String> {
+    let wire: Vec<WireRepository> = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    Ok(wire
+        .into_iter()
+        .filter_map(|repository| {
+            let name = repository.name?;
+            let clone_url = repository.clone_url?;
+            Some(Repository { name, clone_url })
+        })
+        .collect())
+}
+
+#[derive(Debug, Deserialize)]
+struct WireOwner {
+    #[serde(rename = "type", default)]
+    kind: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WireRepository {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    clone_url: Option<String>,
 }
 
 /// Why a release list could not be read.
@@ -338,5 +430,59 @@ mod tests {
     #[test]
     fn text_that_is_not_a_releases_array_is_an_error() {
         assert!(parse_releases("{}").is_err());
+    }
+
+    #[test]
+    fn an_account_and_an_organisation_ask_different_endpoints() {
+        assert!(
+            OwnerKind::User
+                .repositories_url("ana", 2)
+                .contains("/users/ana/repos")
+        );
+        assert!(
+            OwnerKind::Organisation
+                .repositories_url("vecnode", 2)
+                .contains("/orgs/vecnode/repos")
+        );
+        assert!(OwnerKind::User.repositories_url("ana", 2).ends_with("page=2"));
+        assert_eq!(owner_url("ana"), "https://api.github.com/users/ana");
+    }
+
+    #[test]
+    fn the_account_kind_is_read_from_the_answer() {
+        assert_eq!(
+            parse_owner(r#"{"login":"ana","type":"Organization"}"#),
+            Ok(OwnerKind::Organisation)
+        );
+        assert_eq!(
+            parse_owner(r#"{"login":"ana","type":"User"}"#),
+            Ok(OwnerKind::User)
+        );
+        assert!(parse_owner(r#"{"message":"Not Found"}"#).is_err());
+    }
+
+    #[test]
+    fn a_listing_skips_a_row_it_cannot_use_and_keeps_the_rest() {
+        let json = r#"[
+            {"name":"a","clone_url":"https://github.com/ana/a.git"},
+            {"name":"b"},
+            {"clone_url":"https://github.com/ana/c.git"},
+            {"name":"d","clone_url":"https://github.com/ana/d.git","fork":true}
+        ]"#;
+        let repositories = parse_repositories(json).expect("a listing");
+        assert_eq!(
+            repositories,
+            vec![
+                Repository {
+                    name: "a".to_owned(),
+                    clone_url: "https://github.com/ana/a.git".to_owned(),
+                },
+                Repository {
+                    name: "d".to_owned(),
+                    clone_url: "https://github.com/ana/d.git".to_owned(),
+                },
+            ]
+        );
+        assert!(parse_repositories("{}").is_err());
     }
 }

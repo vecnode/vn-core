@@ -44,7 +44,7 @@ pub use cache::ResponseCache;
 pub use connectivity::{Adapter, Connectivity, DnsAnswer, Probe, Reachability, Verdict, survey};
 pub use download::{DownloadError, Downloaded, Request, download};
 pub use fetch::{MAX_REDIRECTS, Strict, is_public};
-pub use github::{Asset, Release, Repo};
+pub use github::{Asset, OwnerKind, Release, Repo, Repository, owner_url, parse_owner, parse_repositories};
 pub use http::{Client, HttpError, Reply};
 pub use install::{InstallError, install_zip};
 pub use ollama::{ChatDelta, ChatStats, PullProgress, ToolCall};

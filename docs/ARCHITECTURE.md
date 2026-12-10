@@ -108,7 +108,8 @@ Above it, the modules the applications already needed:
   `https` is refused rather than upgraded silently, because a TLS connection here has no
   exterior handle and Stop would stop the drawing without stopping the server;
 - `github` — releases as data, with `asset_for(target)` returning the one asset that names
-  the target (and `None` when two do, because a guess installs the wrong program);
+  the target (and `None` when two do, because a guess installs the wrong program), and an
+  account's public repositories listed from the endpoint its kind of owner answers on;
 - `fetch` — the `vn_media::Fetch` seam: a `GET` that refuses every address this machine owns
   (loopback, private, link-local, carrier-grade NAT, benchmarking, reserved), with the policy
   pinned inside ureq's resolver so the address connected to is the address that was checked.
@@ -396,3 +397,4 @@ Domain logic. A tax rule, a scan collector, a quarantine decision, a document li
 launcher catalogue, a Portuguese string — none of it belongs here. The rule is: a crate
 enters `vn-core` only when at least two downstream applications need it, and a change that
 is useful to one application belongs in that application.
+

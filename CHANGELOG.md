@@ -35,6 +35,11 @@ The suite follows a single workspace version: every crate is released together.
   stay the caller's — `vn_sys` reads them, and an application adds them with
   `Connectivity::push_adapter`, which keeps the traffic totals — so this crate does not pull
   a system-information dependency into every application that fetches a file.
+- **`vn_net::github::{OwnerKind, Repository, owner_url, parse_owner, parse_repositories}`** —
+  an account's public repositories as data: the endpoint for each kind of owner (a person's
+  account and an organisation answer at different paths, and the wrong one is a 404), and
+  permissive parsers that skip a row with no name or no clone URL rather than failing the
+  page. Paging and cloning stay in the application.
 
 ### Changed
 
