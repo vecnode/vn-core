@@ -1,9 +1,11 @@
 # Porting vn-personal into vn-core
 
-**Status:** Phases 0–3 are done (0.4.4): the upstream capabilities, the domain, the World,
-the worker, the host half and all fifteen screens are in `apps/vn-core-demo`. Phase 4's trim
-is done with it (the host modules the suite already owned are deletions, not copies), and
-Phase 5's audit is rewritten. What is left is the screenshots, the docs refresh and Phase 6.
+**Status:** done, at 0.4.4. The eight capabilities are in `crates/`; the domain, the World,
+the worker, the host half and all fifteen screens are in `apps/vn-core-demo`; the audit checks
+the one door; `docs/screenshots/` carries what the window draws; and `vn-personal` is the
+four-line pointer, archived at `main` = `934ffb4` with the source tagged `port-source`.
+
+The phases below are kept as the record of how it was done, not as a plan.
 
 **Phase 1, landed:**
 

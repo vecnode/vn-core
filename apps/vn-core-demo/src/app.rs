@@ -61,6 +61,11 @@ pub struct App {
 
 impl App {
     /// Build the application after the brand has been installed.
+    ///
+    /// The arguments are the launch sequence itself — the brand, the folders, the lock, the
+    /// preferences, the configuration and the two facts a screenshot mode pins. A struct
+    /// holding them would be the same list with a name and one more import.
+    #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub fn new(
         meta: AppMeta,
@@ -72,8 +77,17 @@ impl App {
         context: egui::Context,
         config: AppConfig,
         config_error: Option<String>,
+        initial: Option<Screen>,
+        dark: bool,
     ) -> Self {
-        let chrome = Chrome::new(meta, Screen::Overview, prefs.value());
+        let mut chrome = Chrome::new(meta, initial.unwrap_or(Screen::Overview), prefs.value());
+        // `--page` wins over the remembered screen: the flag exists to open a named page, and a
+        // chrome that preferred the preferences file would ignore it on every launch after the
+        // first — which is exactly how a screenshot of one page came out as another.
+        if let Some(screen) = initial {
+            chrome.set_screen(screen);
+        }
+        chrome.set_dark(dark);
         let window = WindowState::new(
             *geometry.value(),
             GeometryLimits::from_brand(&meta.brand.geometry),
@@ -96,7 +110,10 @@ impl App {
             output: host.output_dir.display().to_string(),
             downloads: host.downloads_dir.display().to_string(),
         };
-        let pages = PageState::new(&context, &world, Logs::new(None));
+        let mut pages = PageState::new(&context, &world, Logs::new(None));
+        if let Some(screen) = initial {
+            pages.set_page(screen);
+        }
         let worker = Worker::spawn(host.clone(), config.clone());
         let mut app = Self {
             chrome,

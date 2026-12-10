@@ -17,3 +17,11 @@
 Thumbs.db
 
 
+
+# The folders the reference application reads and writes beside itself. A person tests the
+# demo by putting real documents in `library/`; those are theirs, not the repository's.
+/library
+/zotero
+/data
+/output
+/downloads

@@ -21,6 +21,8 @@ use crate::host::paths::Paths;
 /// The configuration file and the values that were read from it.
 #[derive(Debug, Clone)]
 pub struct Loaded {
+    /// The file itself, for `--diagnose`.
+    pub path: PathBuf,
     /// Its contents: the defaults when there was no file, or when it could not be used.
     pub config: AppConfig,
     /// A sentence when the file could not be read as a configuration.
@@ -36,6 +38,7 @@ pub fn load(paths: &Paths) -> Loaded {
     let file: JsonFile<AppConfig> = JsonFile::new(paths.data_file("config.json"));
     let loaded = file.load();
     Loaded {
+        path: file.path().to_path_buf(),
         note: loaded.warning().map(str::to_owned),
         config: loaded.value,
     }
