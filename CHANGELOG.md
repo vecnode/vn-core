@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## 0.5.0 — capabilities as modules (2026-12-11)
+## 0.4.6 — capabilities as modules (2026-12-11)
 
 ### Added
 
@@ -31,7 +31,7 @@ The suite follows a single workspace version: every crate is released together.
 
 - An application that uses `vn_ui::markdown`, `vn_ui::document` or `vn_ui::nodes` must enable
   the module in its `vn-ui` dependency, for example
-  `vn-ui = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.0", features = ["kit"] }`.
+  `vn-ui = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", features = ["kit"] }`.
   The module paths are unchanged.
 - `vn-graph`'s `Evaluator` has a new defaulted `cacheable` method, so existing implementations
   compile unchanged; they keep the old re-run-everything behaviour until they return `true`.
