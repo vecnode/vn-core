@@ -7,8 +7,8 @@
 use std::time::{Duration, Instant};
 
 use vn_graph::{
-    Budget, DefaultValue, Env, EvalError, Evaluator, Graph, Layout2d, Node, NodeId, NodeRegistry, NodeSpec,
-    ParamSpec, PinId, PinSpec, PinType, Plan, Report, Value, ValueSink, evaluate,
+    Budget, DefaultValue, Env, EvalError, Evaluator, Graph, Layout2d, Memo, Node, NodeId, NodeRegistry,
+    NodeSpec, ParamSpec, PinId, PinSpec, PinType, Plan, Report, Value, ValueSink, evaluate_memo,
 };
 use vn_ui::nodes::{CanvasState, Command};
 
@@ -125,6 +125,11 @@ pub struct GraphSession {
     pub to: Option<PinId>,
     /// The last evaluation, if any.
     pub report: Option<Report>,
+    /// The nodes whose outputs did not change, kept across evaluations.
+    ///
+    /// The canvas evaluates on every edit, and an edit moves one branch: the memo is what
+    /// makes the rest of the graph free.
+    memo: Memo,
     /// A sentence about the last refused edit.
     pub notice: Option<String>,
     /// The canvas view: transform, selection, gesture and the undo log.
@@ -156,6 +161,7 @@ impl GraphSession {
             from: None,
             to: None,
             report: None,
+            memo: Memo::new(),
             notice: None,
             canvas: CanvasState::new(),
             live: true,
@@ -192,6 +198,7 @@ impl GraphSession {
         self.from = None;
         self.to = None;
         self.report = None;
+        self.memo.clear();
         self.notice = None;
         self.last_eval = None;
         self.framed = false;
@@ -338,6 +345,7 @@ impl GraphSession {
         self.from = None;
         self.to = None;
         self.report = None;
+        self.memo.clear();
         self.notice = None;
         self.canvas = CanvasState::new();
         self.canvas.set_external_undo(true);
@@ -401,12 +409,13 @@ impl GraphSession {
             }
         };
         let mut evaluator = DemoEvaluator;
-        match evaluate(
+        match evaluate_memo(
             &self.graph,
             &plan,
             &mut evaluator,
             &Env::default(),
             Budget::default(),
+            &mut self.memo,
         ) {
             Ok(report) => {
                 let elapsed = start.elapsed();
@@ -567,6 +576,14 @@ impl Evaluator for DemoEvaluator {
                 kind: other.to_owned(),
             }),
         }
+    }
+
+    /// Every kind here is a function of its node and its inputs.
+    ///
+    /// None of them reads [`Env`] — the demo has no clock node — so an unchanged key really
+    /// does mean an unchanged answer, and the memo may keep it.
+    fn cacheable(&self, _node: &Node) -> bool {
+        true
     }
 }
 
