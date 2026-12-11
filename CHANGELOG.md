@@ -2,6 +2,40 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.5.0 — capabilities as modules (2026-12-11)
+
+### Added
+
+- **`vn_graph::memo`** — `Memo` and `evaluate_memo`: a node's outputs are reused when its
+  kind, label, parameters and input values are unchanged, so a canvas re-runs the dirty
+  branch instead of the whole graph. The key is compared by equality (a hash collision would
+  reuse a value the node never produced), the memo is bounded by the graph, a failure is
+  never remembered, and `Evaluator::cacheable` (default `false`) is how a node that reads
+  `Env` — a clock — refuses to be frozen.
+
+### Changed
+
+- **`vn_ui`'s `markdown`, `document` and `nodes` are features, off by default.** An
+  application names what it paints; `kit` enables all three. A build with none of them no
+  longer compiles `vn-doc`, `vn-graph` or `pulldown-cmark`.
+- **The reference application is composed of capabilities.** `net`, `pdf`, `doc` and `sys`
+  are features; `full` (the default) is all four, and `--no-default-features` is the window
+  with the suite's own screens and no product capability. The lean graph is 166 crates
+  against 301 for the full product on Windows.
+- **`toml` is gone from the workspace.** The configuration is JSON; the TOML round trip and
+  its migration tests were replaced by the JSON ones they now describe.
+- **The gate compiles both extremes**: `vn-ui` with no features, the demo with no
+  capability, and an all-features test run for the modules and tests those builds hide.
+
+### Upgrading
+
+- An application that uses `vn_ui::markdown`, `vn_ui::document` or `vn_ui::nodes` must enable
+  the module in its `vn-ui` dependency, for example
+  `vn-ui = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.0", features = ["kit"] }`.
+  The module paths are unchanged.
+- `vn-graph`'s `Evaluator` has a new defaulted `cacheable` method, so existing implementations
+  compile unchanged; they keep the old re-run-everything behaviour until they return `true`.
+
 ## 0.4.5 — the canvas, and the product screens read again (2026-12-10)
 
 ### Added

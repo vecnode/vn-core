@@ -1,6 +1,7 @@
 //! Bibliografia, Rede, Sistema and Tarefas.
 
 use std::path::Path;
+#[cfg(feature = "net")]
 use vn_net::connectivity::Verdict;
 
 use egui::{RichText, Ui};
@@ -317,6 +318,7 @@ fn scan_section(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut V
 ///
 /// Two questions: is this machine on the internet, and what answers on this network. Both
 /// are answered in the process — no script, no shell and no external scanner.
+#[cfg(feature = "net")]
 pub fn network(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
     let palette = theme::palette(ui.ctx());
@@ -497,6 +499,7 @@ pub fn network(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
 /// better than one wide row: the address, the count, and a line per port with the name and
 /// the sentence that says what it usually is. A full scan of this machine can answer with
 /// dozens, which is why the list scrolls inside the card instead of growing the page.
+#[cfg(feature = "net")]
 fn host_card(ui: &mut Ui, host: &vn_net::scan::Found) {
     let palette = theme::palette(ui.ctx());
     widgets::card(ui, |ui| {
@@ -563,6 +566,7 @@ struct PortRow {
 /// The catalogue's own note is English because it is a crate's API, and the window's copy is
 /// Portuguese. The mapping is by the conventional name, not by the port number, so the two
 /// tables cannot disagree about which service a row is about.
+#[cfg(feature = "net")]
 fn description(name: &str) -> &'static str {
     match name {
         "ftp" => "Transferência de ficheiros sem cifra. Hoje é raro num equipamento atualizado.",
@@ -608,6 +612,7 @@ fn description(name: &str) -> &'static str {
 }
 
 /// The port table of one card.
+#[cfg(feature = "net")]
 fn port_table(ui: &mut Ui, columns: &[Column], rows: &[PortRow]) {
     widgets::table(
         ui,
@@ -624,6 +629,7 @@ fn port_table(ui: &mut Ui, columns: &[Column], rows: &[PortRow]) {
 
 /// The verdict as one sentence. The wording is the window's: the suite names the bucket and
 /// leaves the language to the page.
+#[cfg(feature = "net")]
 fn verdict_sentence(verdict: vn_net::connectivity::Verdict) -> &'static str {
     match verdict {
         Verdict::Online => "Ligado à internet.",
@@ -634,6 +640,7 @@ fn verdict_sentence(verdict: vn_net::connectivity::Verdict) -> &'static str {
 }
 
 /// The pill the connectivity verdict reads as.
+#[cfg(feature = "net")]
 fn verdict_pill(verdict: vn_net::connectivity::Verdict) -> (&'static str, Tone) {
     match verdict {
         Verdict::Online => ("ligado", Tone::Ok),
@@ -658,6 +665,7 @@ fn fact(ui: &mut Ui, label: &str, value: &str) {
 }
 
 /// One row per probe: what answered, what did not, and how long each one took.
+#[cfg(feature = "net")]
 fn probe_rows(ui: &mut Ui, report: &vn_net::connectivity::Connectivity) {
     if report.probes.is_empty() {
         widgets::caption(ui, "não houve sondas");
@@ -684,6 +692,7 @@ fn probe_rows(ui: &mut Ui, report: &vn_net::connectivity::Connectivity) {
 }
 
 /// Every interface the machine holds, with what it carries and how much went through it.
+#[cfg(feature = "net")]
 fn adapter_table(ui: &mut Ui, report: &vn_net::connectivity::Connectivity) {
     if report.adapters.is_empty() {
         widgets::caption(ui, "Nenhum adaptador com endereço nem tráfego.");
@@ -721,6 +730,7 @@ fn adapter_table(ui: &mut Ui, report: &vn_net::connectivity::Connectivity) {
     );
 }
 
+#[cfg(feature = "net")]
 fn adapters_summary(report: &vn_net::connectivity::Connectivity) -> String {
     let up: Vec<String> = report
         .adapters
@@ -738,6 +748,7 @@ fn adapters_summary(report: &vn_net::connectivity::Connectivity) -> String {
     }
 }
 
+#[cfg(feature = "net")]
 fn reach_summary(report: &vn_net::connectivity::Connectivity) -> String {
     match report.probes.iter().find(|probe| probe.ok) {
         Some(probe) => format!("{} respondeu em {} ms", probe.target, probe.milliseconds),
@@ -745,6 +756,7 @@ fn reach_summary(report: &vn_net::connectivity::Connectivity) -> String {
     }
 }
 
+#[cfg(feature = "net")]
 fn dns_summary(report: &vn_net::connectivity::Connectivity) -> String {
     match &report.dns {
         Some(answer) => format!(
@@ -757,6 +769,7 @@ fn dns_summary(report: &vn_net::connectivity::Connectivity) -> String {
     }
 }
 
+#[cfg(feature = "net")]
 fn traffic_summary(report: &vn_net::connectivity::Connectivity) -> String {
     format!(
         "{} recebidos · {} enviados desde o arranque",
@@ -765,6 +778,7 @@ fn traffic_summary(report: &vn_net::connectivity::Connectivity) -> String {
     )
 }
 
+#[cfg(feature = "net")]
 fn packet_summary(report: &vn_net::connectivity::Connectivity) -> String {
     format!(
         "{} recebidos · {} enviados · {} erro(s) desde o arranque",
@@ -776,6 +790,7 @@ fn packet_summary(report: &vn_net::connectivity::Connectivity) -> String {
 ///
 /// A person reporting a network problem should not have to retype six numbers from a
 /// table, and a copied report carries the addresses the window actually saw.
+#[cfg(feature = "net")]
 fn report_text(report: &vn_net::connectivity::Connectivity) -> String {
     let mut lines = vec![
         format!("vn-personal · {}", verdict_sentence(report.verdict())),
@@ -1185,16 +1200,21 @@ fn native_result(ui: &mut Ui, native: crate::domain::tasks::NativeTask, world: &
             );
         }
         NativeTask::Peripherals => {
-            let Some(devices) = &world.peripherals else {
-                return;
-            };
-            ui.add_space(8.0);
-            if devices.is_empty() {
-                widgets::caption(ui, "Nenhum periférico ligado.");
-                return;
-            }
-            for (kind, names) in vn_sys::devices::grouped(devices) {
-                fact(ui, kind.label(), &names.join(" · "));
+            // The device table is part of the machine module; a build without it still
+            // runs the check, it simply has nothing to list.
+            #[cfg(feature = "sys")]
+            {
+                let Some(devices) = &world.peripherals else {
+                    return;
+                };
+                ui.add_space(8.0);
+                if devices.is_empty() {
+                    widgets::caption(ui, "Nenhum periférico ligado.");
+                    return;
+                }
+                for (kind, names) in vn_sys::devices::grouped(devices) {
+                    fact(ui, kind.label(), &names.join(" · "));
+                }
             }
         }
         NativeTask::OllamaCheck => {}

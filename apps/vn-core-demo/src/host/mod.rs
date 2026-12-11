@@ -9,25 +9,47 @@
 //! engine, the media formats, the strict fetch and the model-server client are all crates;
 //! what is left here is this product's policy — which file a person may open, which address a
 //! pasted link may reach, which folder the converted PDFs go in.
+//!
+//! A module that needs a capability is compiled only when that capability is: the module list
+//! below is the same feature gates the screens use, so a lean build has neither the screen nor
+//! the code behind it.
 
-pub mod bib;
-pub mod bibscan;
 pub mod browser;
-pub mod connectivity;
 pub mod dependencies;
-pub mod docproc;
-pub mod downloads;
 pub mod git;
-pub mod github;
 pub mod library;
-pub mod media;
-pub mod net;
-pub mod ollama;
 pub mod paths;
-pub mod peripherals;
-pub mod reader;
 pub mod runner;
-pub mod sessions;
 pub mod store;
-pub mod sys;
+
+#[cfg(feature = "doc")]
+pub mod bib;
+#[cfg(feature = "doc")]
+pub mod bibscan;
+#[cfg(feature = "doc")]
+pub mod docproc;
+
+#[cfg(feature = "net")]
+pub mod connectivity;
+#[cfg(feature = "net")]
+pub mod downloads;
+#[cfg(feature = "net")]
+pub mod github;
+#[cfg(feature = "net")]
+pub mod media;
+#[cfg(feature = "net")]
+pub mod net;
+#[cfg(feature = "net")]
+pub mod ollama;
+#[cfg(feature = "net")]
+pub mod sessions;
+#[cfg(feature = "net")]
 pub mod tools;
+
+#[cfg(feature = "pdf")]
+pub mod reader;
+
+#[cfg(feature = "sys")]
+pub mod peripherals;
+#[cfg(feature = "sys")]
+pub mod sys;

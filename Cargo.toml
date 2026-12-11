@@ -23,7 +23,7 @@ members = [
 default-members = ["apps/vn-core-demo"]
 
 [workspace.package]
-version = "0.4.5"
+version = "0.5.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.95"
@@ -70,8 +70,6 @@ vn-sys = { path = "crates/vn-sys" }
 
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.152", features = ["preserve_order"] }
-# The configuration file the ported product already writes. It stays for now: the settings
-# move to JSON in the demo's own folder when the worker lands, and the dependency leaves then.
 # The application half uses `anyhow` for the sentences a job reports: the foundation crates
 # return typed errors, and the application is where those become a message a person reads.
 anyhow = "1.0"
@@ -80,7 +78,6 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 # The Desktop is the operating system's Known Folder, not `$HOME/Desktop`: a redirected or
 # OneDrive Desktop is where the files actually are.
 directories = "6.0"
-toml = "0.9"
 log = { version = "0.4.34", features = ["std"] }
 fs4 = "0.13.1"
 sha2 = "0.11.1"

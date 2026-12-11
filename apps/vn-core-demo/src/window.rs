@@ -5,10 +5,14 @@
 //! two are separate on purpose: a render test builds a `World` from a fixture and this struct
 //! from `Default`, and neither has to know how the other was made.
 
+#[cfg(feature = "doc")]
 use std::collections::hash_map::DefaultHasher;
+#[cfg(feature = "doc")]
 use std::hash::{Hash, Hasher};
 
+#[cfg(feature = "doc")]
 use vn_doc::layout::Page as DocumentPage;
+#[cfg(feature = "doc")]
 use vn_doc::{ConvertOptions, LinkColour, Orientation, Paper, Template, TextAlign};
 use vn_ui::{fonts, theme};
 
@@ -82,78 +86,113 @@ pub struct Window {
     /// Whether the reader shows the page's text beside the image.
     pub reader_text: bool,
     /// The Markdown file or folder to convert.
+    #[cfg(feature = "doc")]
     pub docproc_input: String,
     /// The Markdown files the last drop brought in, in the order they arrived.
+    #[cfg(feature = "doc")]
     pub docproc_dropped: Vec<String>,
     /// What the last drop refused, in one sentence.
+    #[cfg(feature = "doc")]
     pub docproc_drop_note: Option<String>,
     /// The folder typed into the prompt Windows opens when it refuses the output folder.
+    #[cfg(feature = "doc")]
     pub docproc_output: String,
     /// Which refused folder the prompt's field was filled for.
+    #[cfg(feature = "doc")]
     pub docproc_prompt_for: Option<String>,
     /// The folder the git repositories are read from.
     pub git_root: String,
     /// The page template the converter uses.
+    #[cfg(feature = "doc")]
     pub docproc_template: Template,
     /// The title the book opens on.
+    #[cfg(feature = "doc")]
     pub docproc_title: String,
     /// The author the cover names.
+    #[cfg(feature = "doc")]
     pub docproc_author: String,
     /// The paper size the converter uses.
+    #[cfg(feature = "doc")]
     pub docproc_paper: Paper,
     /// Whether the paper is tall or wide.
+    #[cfg(feature = "doc")]
     pub docproc_orientation: Orientation,
     /// The body size, in points.
+    #[cfg(feature = "doc")]
     pub docproc_font: u8,
     /// The line height, as a percentage of the body size.
+    #[cfg(feature = "doc")]
     pub docproc_leading: u16,
     /// The margin, in millimetres.
+    #[cfg(feature = "doc")]
     pub docproc_margin: u16,
     /// How the body is set on the page.
+    #[cfg(feature = "doc")]
     pub docproc_align: TextAlign,
     /// The space between two list items, in points.
+    #[cfg(feature = "doc")]
     pub docproc_item_gap: u16,
     /// The space after a paragraph, in points.
+    #[cfg(feature = "doc")]
     pub docproc_paragraph_gap: u16,
     /// The space before a heading, in points.
+    #[cfg(feature = "doc")]
     pub docproc_heading_before: u16,
     /// The headings' scale, as a percentage of the template's own.
+    #[cfg(feature = "doc")]
     pub docproc_heading_scale: u16,
     /// The code's scale, as a percentage of the template's own.
+    #[cfg(feature = "doc")]
     pub docproc_mono_scale: u16,
     /// Whether links print black.
+    #[cfg(feature = "doc")]
     pub docproc_black_links: bool,
     /// Whether the PDF draws a page number in the footer.
+    #[cfg(feature = "doc")]
     pub docproc_page_numbers: bool,
     /// Whether the footer reads «3 de 12».
+    #[cfg(feature = "doc")]
     pub docproc_page_total: bool,
     /// Whether every body page carries the running header.
+    #[cfg(feature = "doc")]
     pub docproc_header: bool,
     /// Whether a link in the Markdown is clickable in the PDF.
+    #[cfg(feature = "doc")]
     pub docproc_clickable_links: bool,
     /// Whether the cover is drawn.
+    #[cfg(feature = "doc")]
     pub docproc_cover: bool,
     /// Whether the contents page is drawn.
+    #[cfg(feature = "doc")]
     pub docproc_contents: bool,
     /// Whether sections are numbered.
+    #[cfg(feature = "doc")]
     pub docproc_numbered: bool,
     /// Whether every section starts on a new page.
+    #[cfg(feature = "doc")]
     pub docproc_section_break: bool,
     /// The folder the PDFs go in; empty is `output/` beside the executable.
+    #[cfg(feature = "doc")]
     pub docproc_output_dir: String,
     /// Open the output folder when the conversion finishes.
+    #[cfg(feature = "doc")]
     pub docproc_open_after: bool,
     /// Whether the PDF preview modal is open.
+    #[cfg(feature = "doc")]
     pub docproc_preview: bool,
     /// Whether the template's own knobs are showing.
+    #[cfg(feature = "doc")]
     pub docproc_editor: bool,
     /// Which page of the preview is showing.
+    #[cfg(feature = "doc")]
     pub docproc_preview_page: usize,
     /// The preview's pages, and a fingerprint of the options they were laid out from.
     /// The preview's pages, a fingerprint of the options and source they were laid out from,
     /// and why they could not be drawn when they could not.
+    #[cfg(feature = "doc")]
     docproc_pages: Option<(u64, Vec<vn_doc::layout::Page>, Option<String>)>,
     /// The queue a source read was last asked for, so one change is one read.
+    #[cfg(feature = "doc")]
     pub docproc_source_key: Option<u64>,
     /// The link the downloader will fetch.
     pub download_url: String,
@@ -178,6 +217,9 @@ impl Window {
         theme::install(ctx, BRAND);
         theme::apply(ctx, dark);
         let page = Page::from_slug(&world.settings.ui.last_page).unwrap_or_default();
+        // The converter's controls are initialised from the configuration, which is only
+        // compiled when the capability is: the fields themselves are absent otherwise.
+        #[cfg(feature = "doc")]
         let doc = world.settings.doc.to_options();
         Self {
             page,
@@ -201,41 +243,76 @@ impl Window {
             reader_texture: None,
             reader_texture_key: None,
             reader_text: false,
-            docproc_input: String::new(),
-            docproc_dropped: Vec::new(),
-            docproc_drop_note: None,
-            docproc_output: String::new(),
-            docproc_prompt_for: None,
             git_root: world.settings.git.root.clone(),
+            #[cfg(feature = "doc")]
+            docproc_input: String::new(),
+            #[cfg(feature = "doc")]
+            docproc_dropped: Vec::new(),
+            #[cfg(feature = "doc")]
+            docproc_drop_note: None,
+            #[cfg(feature = "doc")]
+            docproc_output: String::new(),
+            #[cfg(feature = "doc")]
+            docproc_prompt_for: None,
+            #[cfg(feature = "doc")]
             docproc_template: doc.template,
+            #[cfg(feature = "doc")]
             docproc_title: doc.title.clone(),
+            #[cfg(feature = "doc")]
             docproc_author: doc.author.clone(),
+            #[cfg(feature = "doc")]
             docproc_paper: doc.paper,
+            #[cfg(feature = "doc")]
             docproc_orientation: doc.orientation,
+            #[cfg(feature = "doc")]
             docproc_font: doc.font_size,
+            #[cfg(feature = "doc")]
             docproc_leading: doc.leading_percent,
+            #[cfg(feature = "doc")]
             docproc_margin: doc.margin_mm,
+            #[cfg(feature = "doc")]
             docproc_align: doc.align,
+            #[cfg(feature = "doc")]
             docproc_item_gap: doc.item_gap_pt,
+            #[cfg(feature = "doc")]
             docproc_paragraph_gap: doc.paragraph_gap_pt,
+            #[cfg(feature = "doc")]
             docproc_heading_before: doc.heading_before_pt,
+            #[cfg(feature = "doc")]
             docproc_heading_scale: doc.heading_scale_percent,
+            #[cfg(feature = "doc")]
             docproc_mono_scale: doc.mono_scale_percent,
+            #[cfg(feature = "doc")]
             docproc_black_links: doc.link_colour == LinkColour::Black,
+            #[cfg(feature = "doc")]
             docproc_page_numbers: doc.page_numbers,
+            #[cfg(feature = "doc")]
             docproc_page_total: doc.page_number_total,
+            #[cfg(feature = "doc")]
             docproc_header: doc.running_header,
+            #[cfg(feature = "doc")]
             docproc_clickable_links: doc.clickable_links,
+            #[cfg(feature = "doc")]
             docproc_cover: doc.flow.cover,
+            #[cfg(feature = "doc")]
             docproc_contents: doc.flow.contents,
+            #[cfg(feature = "doc")]
             docproc_numbered: doc.flow.numbered_sections,
+            #[cfg(feature = "doc")]
             docproc_section_break: doc.flow.section_break,
+            #[cfg(feature = "doc")]
             docproc_output_dir: String::new(),
+            #[cfg(feature = "doc")]
             docproc_open_after: doc.open_after,
+            #[cfg(feature = "doc")]
             docproc_preview: false,
+            #[cfg(feature = "doc")]
             docproc_editor: true,
+            #[cfg(feature = "doc")]
             docproc_preview_page: 0,
+            #[cfg(feature = "doc")]
             docproc_pages: None,
+            #[cfg(feature = "doc")]
             docproc_source_key: None,
             download_url: String::new(),
             download_variant: None,
@@ -299,31 +376,34 @@ impl Window {
         // A conversion saves what it used, and the save reaches the window as the
         // configuration it wrote: the chips follow it so the next conversion starts where
         // this one ended instead of on the values the window opened with.
-        let doc = config.doc.to_options();
-        self.docproc_template = doc.template;
-        self.docproc_title = doc.title.clone();
-        self.docproc_author = doc.author.clone();
-        self.docproc_paper = doc.paper;
-        self.docproc_orientation = doc.orientation;
-        self.docproc_font = doc.font_size;
-        self.docproc_leading = doc.leading_percent;
-        self.docproc_margin = doc.margin_mm;
-        self.docproc_align = doc.align;
-        self.docproc_item_gap = doc.item_gap_pt;
-        self.docproc_paragraph_gap = doc.paragraph_gap_pt;
-        self.docproc_heading_before = doc.heading_before_pt;
-        self.docproc_heading_scale = doc.heading_scale_percent;
-        self.docproc_mono_scale = doc.mono_scale_percent;
-        self.docproc_black_links = doc.link_colour == LinkColour::Black;
-        self.docproc_page_numbers = doc.page_numbers;
-        self.docproc_page_total = doc.page_number_total;
-        self.docproc_header = doc.running_header;
-        self.docproc_clickable_links = doc.clickable_links;
-        self.docproc_cover = doc.flow.cover;
-        self.docproc_contents = doc.flow.contents;
-        self.docproc_numbered = doc.flow.numbered_sections;
-        self.docproc_section_break = doc.flow.section_break;
-        self.docproc_open_after = doc.open_after;
+        #[cfg(feature = "doc")]
+        {
+            let doc = config.doc.to_options();
+            self.docproc_template = doc.template;
+            self.docproc_title = doc.title.clone();
+            self.docproc_author = doc.author.clone();
+            self.docproc_paper = doc.paper;
+            self.docproc_orientation = doc.orientation;
+            self.docproc_font = doc.font_size;
+            self.docproc_leading = doc.leading_percent;
+            self.docproc_margin = doc.margin_mm;
+            self.docproc_align = doc.align;
+            self.docproc_item_gap = doc.item_gap_pt;
+            self.docproc_paragraph_gap = doc.paragraph_gap_pt;
+            self.docproc_heading_before = doc.heading_before_pt;
+            self.docproc_heading_scale = doc.heading_scale_percent;
+            self.docproc_mono_scale = doc.mono_scale_percent;
+            self.docproc_black_links = doc.link_colour == LinkColour::Black;
+            self.docproc_page_numbers = doc.page_numbers;
+            self.docproc_page_total = doc.page_number_total;
+            self.docproc_header = doc.running_header;
+            self.docproc_clickable_links = doc.clickable_links;
+            self.docproc_cover = doc.flow.cover;
+            self.docproc_contents = doc.flow.contents;
+            self.docproc_numbered = doc.flow.numbered_sections;
+            self.docproc_section_break = doc.flow.section_break;
+            self.docproc_open_after = doc.open_after;
+        }
         // The theme reaches the chrome on the frame it hears a change; the window only
         // records which palette it is drawing.
         self.dark = config.ui.theme.is_dark();
@@ -331,6 +411,7 @@ impl Window {
 
     /// The conversion the page currently describes.
     #[must_use]
+    #[cfg(feature = "doc")]
     pub fn docproc_options(&self) -> ConvertOptions {
         let mut options = ConvertOptions::for_template(self.docproc_template);
         options.flow.cover = self.docproc_cover;
@@ -370,6 +451,7 @@ impl Window {
     /// and a file read can arrive without a control changing. With no source the specimen is
     /// drawn; with one, the person's own Markdown is. The measure is the fonts the window has
     /// installed, which is what makes the preview and the PDF the same layout.
+    #[cfg(feature = "doc")]
     pub fn preview_pages(
         &mut self,
         ctx: &egui::Context,
@@ -400,6 +482,7 @@ impl Window {
 
     /// Why the last preview could not be drawn, when the document could not be parsed.
     #[must_use]
+    #[cfg(feature = "doc")]
     pub fn preview_error(&self) -> Option<&str> {
         self.docproc_pages
             .as_ref()

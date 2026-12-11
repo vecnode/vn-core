@@ -29,6 +29,7 @@ pub mod eval;
 pub mod file;
 pub mod ids;
 pub mod limits;
+pub mod memo;
 pub mod model;
 pub mod pin;
 pub mod spec;
@@ -43,6 +44,7 @@ pub use file::{
 };
 pub use ids::{LinkId, NodeId, PinId, PinKind};
 pub use limits::Limits;
+pub use memo::{Memo, evaluate_memo};
 pub use model::{Graph, Layout2d, Link, Node, RemovedNode};
 pub use pin::{Pin, PinType};
 pub use spec::{DefaultValue, NodeRegistry, NodeSpec, ParamSpec, PinSpec};

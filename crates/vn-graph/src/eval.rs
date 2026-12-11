@@ -113,6 +113,19 @@ pub trait Evaluator {
         env: &Env,
         out: &mut ValueSink,
     ) -> Result<(), EvalError>;
+
+    /// Whether [`crate::memo::evaluate_memo`] may reuse this node's outputs.
+    ///
+    /// The memo key is the node's kind, label, parameters and input values, and it cannot see
+    /// [`Env`]. A node that reads the clock or the frame counter would be frozen at its first
+    /// answer, so it must return `false`; so must anything else whose result is not a function
+    /// of those four things.
+    ///
+    /// Defaults to `false`, so an evaluator that has not considered the question keeps
+    /// [`evaluate`]'s stateless behaviour instead of serving a stale value.
+    fn cacheable(&self, _node: &Node) -> bool {
+        false
+    }
 }
 
 /// The bounded buffer a node writes its outputs into.

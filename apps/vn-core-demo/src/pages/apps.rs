@@ -1,6 +1,8 @@
 //! Documentos, Transferências and Processar.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(feature = "doc")]
+use std::path::PathBuf;
 
 use egui::{RichText, Ui};
 
@@ -293,10 +295,12 @@ fn reader(
 }
 
 /// The extensions this page treats as Markdown.
+#[cfg(feature = "doc")]
 const MARKDOWN_EXTENSIONS: [&str; 5] = ["md", "markdown", "mdown", "mkd", "mkdn"];
 
 /// Markdown to PDF.
 /// Markdown to PDF.
+#[cfg(feature = "doc")]
 pub fn process(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     let dropped: Vec<PathBuf> = ui.ctx().input(|input| {
         input
@@ -323,6 +327,7 @@ pub fn process(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
 /// The conversion cannot guess a replacement: the Desktop of a lowered-integrity window, a
 /// folder owned by another account and a read-only drive all refuse for different reasons,
 /// and a PDF filed somewhere the person did not choose is a worse outcome than a question.
+#[cfg(feature = "doc")]
 fn folder_prompt(
     window: &mut Window,
     ui: &mut Ui,
@@ -419,6 +424,7 @@ fn folder_prompt(
 ///
 /// A folder has no extension, so an extensionless path is offered to the converter as a
 /// folder; every other extension has to be Markdown to reach the form.
+#[cfg(feature = "doc")]
 fn accept_drop(window: &mut Window, dropped: &[PathBuf]) {
     let mut accepted: Vec<String> = Vec::new();
     let mut refused: Vec<String> = Vec::new();
@@ -452,6 +458,7 @@ fn accept_drop(window: &mut Window, dropped: &[PathBuf]) {
 }
 
 /// Whether a path ends in one of the Markdown extensions, in any case.
+#[cfg(feature = "doc")]
 fn is_markdown(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
@@ -463,6 +470,7 @@ fn is_markdown(path: &Path) -> bool {
 }
 
 /// The last component of a path, for a chip or a sentence.
+#[cfg(feature = "doc")]
 fn file_name(value: &str) -> String {
     Path::new(value)
         .file_name()

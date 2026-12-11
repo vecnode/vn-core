@@ -15,6 +15,7 @@
 
 pub mod context;
 pub mod dependencies;
+#[cfg(feature = "doc")]
 pub mod docproc;
 pub mod downloads;
 pub mod library;

@@ -4,28 +4,45 @@
 //! [`Event`]s back. Nothing that can block runs on the frame.
 
 use std::collections::HashMap;
+#[cfg(any(feature = "pdf", feature = "doc", feature = "net"))]
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
+#[cfg(feature = "net")]
 use std::time::Duration;
 
+#[cfg(feature = "doc")]
 use crate::domain::docproc::{ConvertReport, FolderPrompt, SourcePreview};
+#[cfg(feature = "net")]
 use crate::domain::session::{SessionFile, SessionSummary, StoredSession};
-use crate::domain::settings::{AppConfig, DocConfig};
+use crate::domain::settings::AppConfig;
+#[cfg(feature = "doc")]
+use crate::domain::settings::DocConfig;
 use crate::domain::state::{
-    AiStatus, BibLibrary, BibState, ChatRole, ChatTurn, ChatUsage, DownloadsState, GitReport, JobId,
-    JobOutcome, JobRow, LibraryState, Load, MediaReport, ReaderDocument, RenderedPage, SysFacts, Tone,
-    ToolCallView, ToolOutcome,
+    AiStatus, BibLibrary, BibState, ChatTurn, ChatUsage, DownloadsState, GitReport, JobId, JobOutcome,
+    JobRow, LibraryState, Load, MediaReport, SysFacts, Tone, ToolOutcome,
 };
+#[cfg(feature = "net")]
+use crate::domain::state::{ChatRole, ToolCallView};
+#[cfg(feature = "pdf")]
+use crate::domain::state::{ReaderDocument, RenderedPage};
 use vn_core::output::LogEntry;
+#[cfg(feature = "doc")]
 use vn_doc::ConvertOptions;
 
 use crate::action::Action;
-use crate::host::{
-    bib, bibscan, browser, dependencies, docproc, downloads, git, github, library, media, net, ollama, paths,
-    peripherals, reader, sessions, store, sys, tools,
-};
+#[cfg(feature = "sys")]
+use crate::host::peripherals;
+#[cfg(feature = "pdf")]
+use crate::host::reader;
+#[cfg(feature = "sys")]
+use crate::host::sys;
+#[cfg(feature = "doc")]
+use crate::host::{bib, bibscan, docproc};
+use crate::host::{browser, dependencies, git, library, paths, store};
+#[cfg(feature = "net")]
+use crate::host::{downloads, github, media, net, ollama, sessions, tools};
 
 /// What the worker tells the window.
 #[derive(Debug)]
@@ -37,8 +54,10 @@ pub enum Event {
     /// The library.
     Library(Load<LibraryState>),
     /// The document open in the reader.
+    #[cfg(feature = "pdf")]
     ReaderDoc(Load<ReaderDocument>),
     /// One rendered page of the open document.
+    #[cfg(feature = "pdf")]
     ReaderImage {
         /// The zero-based page index.
         page: usize,
@@ -50,12 +69,16 @@ pub enum Event {
     /// The Desktop.
     Downloads(Load<DownloadsState>),
     /// The last Markdown-to-PDF run.
+    #[cfg(feature = "doc")]
     DocProc(Load<ConvertReport>),
     /// The Markdown the converter's preview is laid out from.
+    #[cfg(feature = "doc")]
     DocProcSource(Load<SourcePreview>),
     /// A conversion needs a folder the operating system will accept.
+    #[cfg(feature = "doc")]
     DocProcPrompt(Box<crate::domain::docproc::FolderPrompt>),
     /// The folder prompt was answered or dismissed.
+    #[cfg(feature = "doc")]
     DocProcPromptClear,
     /// A media download started.
     DownloadStarted,
@@ -95,6 +118,7 @@ pub enum Event {
         usage: ChatUsage,
     },
     /// The conversations on disk, newest first.
+    #[cfg(feature = "net")]
     Sessions(Vec<SessionSummary>),
     /// How many old turns the last prompt left out to fit the model's window.
     ChatTrimmed(usize),
@@ -142,6 +166,7 @@ pub enum Event {
     /// A configuration change.
     Config(Box<AppConfig>),
     /// The network scan's lines and whether it is running.
+    #[cfg(feature = "net")]
     Net {
         /// The scan's output lines.
         lines: Vec<String>,
@@ -151,16 +176,21 @@ pub enum Event {
         running: bool,
     },
     /// One network line.
+    #[cfg(feature = "net")]
     NetLine(String),
     /// One host answered, as it answered.
+    #[cfg(feature = "net")]
     NetHost(vn_net::scan::Found),
     /// The internet check is running.
+    #[cfg(feature = "net")]
     NetChecking(bool),
     /// The internet check's answer.
+    #[cfg(feature = "net")]
     NetCheck(vn_net::connectivity::Connectivity),
     /// What the dependency check found.
     Dependencies(Vec<crate::domain::dependencies::Dependency>),
     /// What the peripheral check found.
+    #[cfg(feature = "sys")]
     Peripherals(Vec<vn_sys::devices::Device>),
     /// Forget the activity log.
     ClearOutput,
@@ -205,25 +235,40 @@ struct State {
     actions: mpsc::Sender<Action>,
     cancels: Arc<Mutex<HashMap<JobId, Arc<AtomicBool>>>>,
     next_job: AtomicU64,
+    #[cfg(feature = "net")]
     sessions: Arc<Mutex<SessionFile>>,
+    #[cfg(feature = "net")]
     session_seq: u64,
+    #[cfg(feature = "net")]
     chat_model: Option<String>,
+    #[cfg(feature = "net")]
     chat_context: Option<u64>,
+    #[cfg(feature = "net")]
     chat_stop: Option<ollama::Stop>,
+    #[cfg(feature = "net")]
     chat_active: Arc<AtomicBool>,
+    #[cfg(feature = "net")]
     tool_run: Option<ToolRun>,
+    #[cfg(feature = "net")]
     next_tool_run: u64,
+    #[cfg(feature = "net")]
     net_cancel: Option<Arc<AtomicBool>>,
+    #[cfg(feature = "net")]
     net_lines: Vec<String>,
+    #[cfg(feature = "pdf")]
     reader_rel: Option<String>,
+    #[cfg(feature = "pdf")]
     reader_page: usize,
+    #[cfg(feature = "pdf")]
     reader_zoom: f32,
 }
 
 /// How long one tool call may run before the card says it timed out.
+#[cfg(feature = "net")]
 const TOOL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// One tool call, running on its own thread.
+#[cfg(feature = "net")]
 struct ToolRun {
     id: u64,
     name: String,
@@ -238,17 +283,21 @@ fn run(
     actions: mpsc::Receiver<Action>,
     events: mpsc::Sender<Event>,
 ) {
-    let mut sessions = sessions::load(&paths);
-    sessions.version = sessions.version.max(1);
-    let session_seq = 1_u64;
-    let id = format!("{}-{session_seq}", store::now_unix());
-    sessions.ensure(&id, &store::now_iso());
-    let _ = sessions::save(&paths, &sessions);
-    let restore = sessions
-        .current()
-        .map(|session| (session.turns.clone(), session.usage()))
-        .unwrap_or_default();
-    let summaries = sessions.summaries();
+    #[cfg(feature = "net")]
+    let (restore, summaries, sessions, session_seq) = {
+        let mut sessions = sessions::load(&paths);
+        sessions.version = sessions.version.max(1);
+        let session_seq = 1_u64;
+        let id = format!("{}-{session_seq}", store::now_unix());
+        sessions.ensure(&id, &store::now_iso());
+        let _ = sessions::save(&paths, &sessions);
+        let restore = sessions
+            .current()
+            .map(|session| (session.turns.clone(), session.usage()))
+            .unwrap_or_default();
+        let summaries = sessions.summaries();
+        (restore, summaries, sessions, session_seq)
+    };
     let state = State {
         paths,
         config,
@@ -256,25 +305,40 @@ fn run(
         actions: actions_tx,
         cancels: Arc::new(Mutex::new(HashMap::new())),
         next_job: AtomicU64::new(1),
+        #[cfg(feature = "net")]
         sessions: Arc::new(Mutex::new(sessions)),
+        #[cfg(feature = "net")]
         session_seq,
+        #[cfg(feature = "net")]
         chat_model: None,
+        #[cfg(feature = "net")]
         chat_context: None,
+        #[cfg(feature = "net")]
         chat_stop: None,
+        #[cfg(feature = "net")]
         chat_active: Arc::new(AtomicBool::new(false)),
+        #[cfg(feature = "net")]
         tool_run: None,
+        #[cfg(feature = "net")]
         next_tool_run: 1,
+        #[cfg(feature = "net")]
         net_cancel: None,
+        #[cfg(feature = "net")]
         net_lines: Vec::new(),
+        #[cfg(feature = "pdf")]
         reader_rel: None,
+        #[cfg(feature = "pdf")]
         reader_page: 0,
+        #[cfg(feature = "pdf")]
         reader_zoom: 1.0,
     };
     let mut state = state;
+    #[cfg(feature = "net")]
     let _ = state.events.send(Event::ChatRestore {
         turns: restore.0,
         usage: restore.1,
     });
+    #[cfg(feature = "net")]
     let _ = state.events.send(Event::Sessions(summaries));
     state.refresh_static();
     state.refresh_async();
@@ -296,6 +360,7 @@ impl State {
 
     fn refresh_static(&mut self) {
         let _ = self.events.send(Event::Library(Load::Loading));
+        #[cfg(feature = "net")]
         let _ = self.events.send(Event::Downloads(Load::Loading));
         let library = library::scan(&self.paths);
         self.line(LogEntry::Info(format!(
@@ -304,28 +369,37 @@ impl State {
             library.folder.as_deref().unwrap_or("—")
         )));
         let _ = self.events.send(Event::Library(Load::Ready(library)));
-        let downloads = downloads::scan(&self.paths);
-        self.line(LogEntry::Info(format!(
-            "[DOWNLOADS] {} ficheiro(s) de mídia em downloads/",
-            downloads.files.len()
-        )));
-        let _ = self.events.send(Event::Downloads(Load::Ready(downloads)));
-        let bib_state = bib::status(&self.config, &self.paths);
-        if let BibState::Ready(report) = &bib_state {
+        #[cfg(feature = "net")]
+        {
+            let downloads = downloads::scan(&self.paths);
             self.line(LogEntry::Info(format!(
-                "[BIB] {} entrada(s); {} citekey(s)",
-                report.entries, report.citekeys
+                "[DOWNLOADS] {} ficheiro(s) de mídia em downloads/",
+                downloads.files.len()
             )));
+            let _ = self.events.send(Event::Downloads(Load::Ready(downloads)));
         }
-        let _ = self.events.send(Event::Bib(bib_state));
+        #[cfg(feature = "doc")]
+        {
+            let bib_state = bib::status(&self.config, &self.paths);
+            if let BibState::Ready(report) = &bib_state {
+                self.line(LogEntry::Info(format!(
+                    "[BIB] {} entrada(s); {} citekey(s)",
+                    report.entries, report.citekeys
+                )));
+            }
+            let _ = self.events.send(Event::Bib(bib_state));
+        }
     }
 
     fn refresh_async(&self) {
-        let events = self.events.clone();
-        thread::spawn(move || {
-            let _ = events.send(Event::Sys(Load::Loading));
-            let _ = events.send(Event::Sys(Load::Ready(sys::facts())));
-        });
+        #[cfg(feature = "sys")]
+        {
+            let events = self.events.clone();
+            thread::spawn(move || {
+                let _ = events.send(Event::Sys(Load::Loading));
+                let _ = events.send(Event::Sys(Load::Ready(sys::facts())));
+            });
+        }
         let events = self.events.clone();
         let paths = self.paths.clone();
         let root = git_root(&self.config, &self.paths.home);
@@ -347,11 +421,14 @@ impl State {
                 }
             }));
         });
-        let events = self.events.clone();
-        let config = self.config.clone();
-        thread::spawn(move || {
-            let _ = fetch_ai(events, config);
-        });
+        #[cfg(feature = "net")]
+        {
+            let events = self.events.clone();
+            let config = self.config.clone();
+            thread::spawn(move || {
+                let _ = fetch_ai(events, config);
+            });
+        }
     }
 
     fn handle(&mut self, action: Action) {
@@ -376,24 +453,33 @@ impl State {
                 self.refresh_static();
                 self.refresh_async();
             }
+            #[cfg(feature = "pdf")]
             Action::OpenDocument(rel) => self.open_document(rel),
+            #[cfg(feature = "pdf")]
             Action::ReaderPage(page) => self.reader_page(page),
+            #[cfg(feature = "pdf")]
             Action::ReaderZoom(zoom) => self.reader_zoom(zoom),
+            #[cfg(feature = "pdf")]
             Action::ReaderClose => self.reader_close(),
+            #[cfg(feature = "doc")]
             Action::ConvertMarkdown {
                 inputs,
                 options,
                 output,
             } => self.convert_markdown(&inputs, options, output),
+            #[cfg(feature = "doc")]
             Action::DismissConvertPrompt => {
                 let _ = self.events.send(Event::DocProcPromptClear);
             }
+            #[cfg(feature = "doc")]
             Action::PreviewSources { inputs } => self.preview_sources(inputs),
+            #[cfg(feature = "net")]
             Action::DownloadMedia {
                 url,
                 variant,
                 open_after,
             } => self.download_media(&url, variant, open_after),
+            #[cfg(feature = "net")]
             Action::ProbeMedia(url) => self.probe_media(&url),
             Action::OpenPath(path) => self.open_path(&path),
             Action::RevealPath(path) => {
@@ -408,41 +494,59 @@ impl State {
                     self.notice(error.to_string(), Tone::Danger);
                 }
             }
+            #[cfg(feature = "net")]
             Action::AiRefresh => self.refresh_ai(),
+            #[cfg(feature = "net")]
             Action::AiSelectModel(model) => {
                 let _ = self.events.send(Event::AiSelected(Some(model)));
             }
+            #[cfg(feature = "net")]
             Action::AiPull(model) => self.pull_model(model),
+            #[cfg(feature = "net")]
             Action::AiChat {
                 model,
                 message,
                 context,
             } => self.chat(model, message, context),
+            #[cfg(feature = "net")]
             Action::RunTool { name, arguments } => self.run_tool(name, arguments),
+            #[cfg(feature = "net")]
             Action::DenyTool { name, arguments } => self.deny_tool(&name, &arguments),
+            #[cfg(feature = "net")]
             Action::CancelTool => self.cancel_tool(),
+            #[cfg(feature = "net")]
             Action::ToolCompleted {
                 run_id,
                 name,
                 arguments,
                 outcome,
             } => self.tool_completed(run_id, name, arguments, outcome),
+            #[cfg(feature = "net")]
             Action::AiStop => {
                 if let Some(stop) = self.chat_stop.clone() {
                     stop.abort();
                 }
             }
+            #[cfg(feature = "net")]
             Action::SessionNew => self.new_session(),
+            #[cfg(feature = "net")]
             Action::SessionOpen(id) => self.open_session(&id),
+            #[cfg(feature = "net")]
             Action::SessionDelete(id) => self.delete_session(&id),
+            #[cfg(feature = "doc")]
             Action::BibStatus => {
                 let state = bib::status(&self.config, &self.paths);
                 let _ = self.events.send(Event::Bib(state));
             }
+            #[cfg(feature = "doc")]
             Action::BibScan => self.bib_scan(),
+            #[cfg(feature = "doc")]
             Action::BibUse(path) => self.bib_use(path),
+            #[cfg(feature = "net")]
             Action::NetScan(target) => self.scan(target),
+            #[cfg(feature = "net")]
             Action::NetCheck => self.check_internet(),
+            #[cfg(feature = "net")]
             Action::NetCancel => {
                 if let Some(cancel) = &self.net_cancel {
                     cancel.store(true, Ordering::Relaxed);
@@ -456,6 +560,7 @@ impl State {
                 self.git_status();
             }
             Action::RunNative(task) => self.run_native(task),
+            #[cfg(feature = "net")]
             Action::GithubSync(owners) => self.github_sync(&owners),
             Action::CancelJob(id) => {
                 if let Some(cancel) = self.cancels.lock().ok().and_then(|map| map.get(&id).cloned()) {
@@ -465,6 +570,11 @@ impl State {
             Action::ClearOutput => {
                 let _ = self.events.send(Event::ClearOutput);
             }
+            // A lean build has no handler for a capability's actions. They can still arrive
+            // from a stored `last_page`, a drop or a queued message; ignoring one is the
+            // honest answer, and the arm disappears when every capability is compiled.
+            #[cfg(not(all(feature = "net", feature = "pdf", feature = "doc", feature = "sys")))]
+            _ => {}
         }
     }
 
@@ -492,6 +602,7 @@ impl State {
     }
 
     /// Open a PDF from `library/` in the reader.
+    #[cfg(feature = "pdf")]
     fn open_document(&mut self, rel: String) {
         self.reader_rel = Some(rel.clone());
         self.reader_page = 0;
@@ -535,6 +646,7 @@ impl State {
         });
     }
 
+    #[cfg(feature = "pdf")]
     fn reader_page(&mut self, page: usize) {
         let Some(rel) = self.reader_rel.clone() else {
             return;
@@ -543,6 +655,7 @@ impl State {
         self.render_reader_page(rel, page, self.reader_zoom);
     }
 
+    #[cfg(feature = "pdf")]
     fn reader_zoom(&mut self, percent: u16) {
         let zoom = (f32::from(percent) / 100.0).clamp(0.5, 3.0);
         self.reader_zoom = zoom;
@@ -552,6 +665,7 @@ impl State {
     }
 
     /// Download the media a link points at into `downloads/` beside the executable.
+    #[cfg(feature = "net")]
     fn download_media(&mut self, url: &str, variant: Option<usize>, open_after: bool) {
         let folder = self.paths.downloads_dir.clone();
         let paths = self.paths.clone();
@@ -591,6 +705,7 @@ impl State {
     }
 
     /// Inspect a link off the frame: the probe opens sockets and reads a container.
+    #[cfg(feature = "net")]
     fn probe_media(&mut self, url: &str) {
         let events = self.events.clone();
         let url = url.to_owned();
@@ -609,6 +724,7 @@ impl State {
     }
 
     /// Read the queued Markdown for the preview, off the frame.
+    #[cfg(feature = "doc")]
     fn preview_sources(&mut self, inputs: Vec<String>) {
         let events = self.events.clone();
         thread::spawn(move || {
@@ -628,6 +744,7 @@ impl State {
     /// process may not write (a lowered-integrity window, a protected folder, a read-only
     /// drive) refuses the output, and the person is asked where to put the
     /// PDFs instead of reading an error after a conversion that never began.
+    #[cfg(feature = "doc")]
     fn convert_markdown(&mut self, inputs: &[String], options: ConvertOptions, output: Option<String>) {
         let root = output
             .as_deref()
@@ -681,6 +798,7 @@ impl State {
         );
     }
 
+    #[cfg(feature = "pdf")]
     fn reader_close(&mut self) {
         self.reader_rel = None;
         self.reader_page = 0;
@@ -693,6 +811,7 @@ impl State {
         });
     }
 
+    #[cfg(feature = "pdf")]
     fn render_reader_page(&mut self, rel: String, page: usize, zoom: f32) {
         let paths = self.paths.clone();
         let events = self.events.clone();
@@ -764,6 +883,7 @@ impl State {
         id
     }
 
+    #[cfg(feature = "net")]
     fn refresh_ai(&mut self) {
         let events = self.events.clone();
         let config = self.config.clone();
@@ -772,6 +892,7 @@ impl State {
         });
     }
 
+    #[cfg(feature = "net")]
     fn pull_model(&mut self, name: String) {
         let events = self.events.clone();
         let config = self.config.clone();
@@ -800,6 +921,7 @@ impl State {
     }
 
     /// Start a new conversation, keeping the one that was open.
+    #[cfg(feature = "net")]
     fn new_session(&mut self) {
         if self.chat_active.load(Ordering::Relaxed) || self.tool_run.is_some() {
             self.notice("Aguarda a resposta antes de mudar de conversa.", Tone::Warn);
@@ -830,6 +952,7 @@ impl State {
     }
 
     /// Open a stored conversation.
+    #[cfg(feature = "net")]
     fn open_session(&mut self, id: &str) {
         if self.chat_active.load(Ordering::Relaxed) || self.tool_run.is_some() {
             self.notice("Aguarda a resposta antes de mudar de conversa.", Tone::Warn);
@@ -850,6 +973,7 @@ impl State {
     }
 
     /// Delete a stored conversation, keeping the window on a valid one.
+    #[cfg(feature = "net")]
     fn delete_session(&mut self, id: &str) {
         let current = self.current_session_id().as_deref() == Some(id);
         if current && (self.chat_active.load(Ordering::Relaxed) || self.tool_run.is_some()) {
@@ -881,6 +1005,7 @@ impl State {
 
     /// The model that last answered the open conversation, for a tool continuation after a
     /// session is opened or its predecessor deleted.
+    #[cfg(feature = "net")]
     fn adopt_current_model(&mut self) {
         self.chat_model = self.sessions.lock().ok().and_then(|book| {
             book.current()
@@ -889,6 +1014,7 @@ impl State {
     }
 
     /// A fresh identifier from the clock and a counter, so two in one second differ.
+    #[cfg(feature = "net")]
     fn next_session_id(&mut self) -> String {
         loop {
             self.session_seq = self.session_seq.saturating_add(1);
@@ -905,11 +1031,13 @@ impl State {
     }
 
     /// The conversation the window is showing.
+    #[cfg(feature = "net")]
     fn current_session_id(&self) -> Option<String> {
         self.sessions.lock().ok().and_then(|book| book.current.clone())
     }
 
     /// Write the book down. A failure is a line, not a dialog: the next turn tries again.
+    #[cfg(feature = "net")]
     fn save_sessions(&self) {
         let snapshot = self.sessions.lock().ok().map(|book| book.clone());
         if let Some(book) = snapshot
@@ -922,6 +1050,7 @@ impl State {
     }
 
     /// Tell the page what the conversations file now holds.
+    #[cfg(feature = "net")]
     fn send_sessions(&self) {
         if let Ok(book) = self.sessions.lock() {
             let _ = self.events.send(Event::Sessions(book.summaries()));
@@ -929,6 +1058,7 @@ impl State {
     }
 
     /// Replace the page's conversation with the open one.
+    #[cfg(feature = "net")]
     fn send_restore(&self) {
         let restore = self
             .sessions
@@ -947,6 +1077,7 @@ impl State {
     }
 
     /// One question, and the answer streamed back.
+    #[cfg(feature = "net")]
     fn chat(&mut self, model: String, message: String, context: Option<u64>) {
         if self.chat_active.load(Ordering::Relaxed) || self.tool_run.is_some() {
             self.notice("Aguarda a resposta anterior.", Tone::Warn);
@@ -967,6 +1098,7 @@ impl State {
     }
 
     /// Ask the model to answer again, now that a tool result is in the conversation.
+    #[cfg(feature = "net")]
     fn continue_chat(&mut self, model: String) {
         let history = self.history();
         self.stream_turn(
@@ -979,6 +1111,7 @@ impl State {
     }
 
     /// Send one turn and stream the answer, wherever the turn came from.
+    #[cfg(feature = "net")]
     fn stream_turn(&mut self, model: String, message: String, history: Vec<(String, String)>) {
         self.chat_model = Some(model.clone());
         let _ = self.events.send(Event::ChatStart(model.clone()));
@@ -1110,6 +1243,7 @@ impl State {
     }
 
     /// The conversation as the model's message list, tool results included.
+    #[cfg(feature = "net")]
     fn history(&self) -> Vec<(String, String)> {
         let Ok(book) = self.sessions.lock() else {
             return Vec::new();
@@ -1148,6 +1282,7 @@ impl State {
     }
 
     /// The configured system prompt with the tool protocol after it.
+    #[cfg(feature = "net")]
     fn system_prompt(&self) -> String {
         let base = self.config.prompts.system.as_deref().unwrap_or("").trim();
         if base.is_empty() {
@@ -1158,6 +1293,7 @@ impl State {
     }
 
     /// Append a turn to the open conversation, write it down, and tell the page.
+    #[cfg(feature = "net")]
     fn push_turn(&self, turn: ChatTurn) {
         if let Ok(mut book) = self.sessions.lock()
             && let Some(session) = book.current_mut()
@@ -1176,6 +1312,7 @@ impl State {
     /// Run a tool the person approved, on its own thread, and let the model continue when it
     /// finishes. The worker's action loop stays free: Stop and another page's work still run
     /// while a slow folder is being read.
+    #[cfg(feature = "net")]
     fn run_tool(&mut self, name: String, arguments: String) {
         if self.tool_run.is_some() {
             self.notice("Já há uma ferramenta a correr.", Tone::Warn);
@@ -1231,6 +1368,7 @@ impl State {
     }
 
     /// Mark the newest open call as running, and tell the page.
+    #[cfg(feature = "net")]
     fn mark_tool_running(&self, name: &str, arguments: &str) -> bool {
         let mut found = false;
         if let Ok(mut book) = self.sessions.lock()
@@ -1261,6 +1399,7 @@ impl State {
     }
 
     /// A tool finished: resolve its card, and ask the model to answer with the result.
+    #[cfg(feature = "net")]
     fn tool_completed(&mut self, run_id: u64, name: String, arguments: String, outcome: ToolOutcome) {
         if !self.tool_run.as_ref().is_some_and(|run| run.id == run_id) {
             return;
@@ -1278,6 +1417,7 @@ impl State {
 
     /// Stop a running tool. Its thread sees the flag at the next bounded step and its late
     /// result is ignored, because the run identifier no longer matches.
+    #[cfg(feature = "net")]
     fn cancel_tool(&mut self) {
         let Some(run) = self.tool_run.take() else {
             return;
@@ -1292,6 +1432,7 @@ impl State {
     ///
     /// Returns whether an open call was found, so a second click on the same card cannot run
     /// the tool twice.
+    #[cfg(feature = "net")]
     fn resolve_tool(&self, name: &str, arguments: &str, outcome: ToolOutcome) -> bool {
         let mut resolved = false;
         if let Ok(mut book) = self.sessions.lock()
@@ -1324,10 +1465,12 @@ impl State {
     }
 
     /// Refuse a tool the model proposed; the conversation stays where it was.
+    #[cfg(feature = "net")]
     fn deny_tool(&mut self, name: &str, arguments: &str) {
         let _ = self.resolve_tool(name, arguments, ToolOutcome::Denied);
     }
     /// Look for the bibliography managers, off the frame.
+    #[cfg(feature = "doc")]
     fn bib_scan(&mut self) {
         let events = self.events.clone();
         let paths = self.paths.clone();
@@ -1339,6 +1482,7 @@ impl State {
     }
 
     /// Point the bibliography at a `.bib` the scan found.
+    #[cfg(feature = "doc")]
     fn bib_use(&mut self, path: String) {
         self.config.zotero.bib_path = Some(path);
         self.save_config();
@@ -1377,8 +1521,14 @@ impl State {
         use crate::domain::tasks::NativeTask;
         match task {
             NativeTask::Dependencies => self.check_dependencies(),
-            NativeTask::Peripherals => self.check_peripherals(),
-            NativeTask::OllamaCheck => self.check_ollama(),
+            NativeTask::Peripherals => {
+                #[cfg(feature = "sys")]
+                self.check_peripherals();
+            }
+            NativeTask::OllamaCheck => {
+                #[cfg(feature = "net")]
+                self.check_ollama();
+            }
         }
     }
 
@@ -1411,6 +1561,7 @@ impl State {
         });
     }
 
+    #[cfg(feature = "sys")]
     fn check_peripherals(&mut self) {
         let events = self.events.clone();
         self.spawn_job(
@@ -1435,6 +1586,7 @@ impl State {
         );
     }
 
+    #[cfg(feature = "net")]
     fn check_ollama(&self) {
         let events = self.events.clone();
         let config = self.config.clone();
@@ -1452,6 +1604,7 @@ impl State {
         });
     }
 
+    #[cfg(feature = "net")]
     fn github_sync(&mut self, owners: &str) {
         let names: Vec<String> = owners
             .split(|character: char| character == ',' || character.is_whitespace())
@@ -1511,6 +1664,7 @@ impl State {
         });
     }
 
+    #[cfg(feature = "net")]
     fn scan(&mut self, target: String) {
         let target = target.trim().to_owned();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -1576,6 +1730,7 @@ impl State {
     }
 
     /// Run the internet check off the frame: the name lookup and the probes block.
+    #[cfg(feature = "net")]
     fn check_internet(&self) {
         let _ = self.events.send(Event::NetChecking(true));
         let events = self.events.clone();
@@ -1615,11 +1770,13 @@ fn git_root(config: &AppConfig, home: &std::path::Path) -> Option<std::path::Pat
 }
 
 /// The pixel width a page is rendered at, for a zoom.
+#[cfg(feature = "pdf")]
 fn render_width(zoom: f32) -> u32 {
     (760.0 * zoom).clamp(400.0, 2400.0) as u32
 }
 
 /// Read Ollama and tell the window what it found.
+#[cfg(feature = "net")]
 fn fetch_ai(events: mpsc::Sender<Event>, config: AppConfig) -> AiStatus {
     let status = ollama::Client::from_url(&config.ollama.host, config.ollama.allow_remote)
         .and_then(|client| client.status())
@@ -1652,6 +1809,7 @@ fn name_of(value: &str) -> String {
 }
 
 /// The verdict as one sentence: the suite names the bucket and the window writes the words.
+#[cfg(feature = "net")]
 fn verdict_sentence(verdict: vn_net::connectivity::Verdict) -> &'static str {
     match verdict {
         vn_net::connectivity::Verdict::Online => "Ligado à internet.",

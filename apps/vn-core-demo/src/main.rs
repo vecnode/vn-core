@@ -21,6 +21,13 @@
 #![warn(missing_docs)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(unreachable_pub)]
+// A build with a capability off keeps the shared code that capability also uses, and does
+// not construct the variants only it produces. That is the lean template working as
+// designed, not code worth deleting; the full build still has no dead code to report.
+#![cfg_attr(
+    not(all(feature = "net", feature = "pdf", feature = "doc", feature = "sys")),
+    allow(dead_code)
+)]
 // A test asserts by panicking: the crate lints deny a panic in the code that ships, and a
 // test module is not that code.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
@@ -231,10 +238,13 @@ fn diagnose(paths: &Paths, loaded: &store::Loaded) {
         Some(note) => println!("settings: {note}"),
         None => println!("settings: ok"),
     }
+    #[cfg(feature = "net")]
     match host::ollama::Client::from_url(&loaded.config.ollama.host, loaded.config.ollama.allow_remote)
         .and_then(|client| client.status())
     {
         Ok(status) => println!("ollama:  {status:?}"),
         Err(error) => println!("ollama:  {error}"),
     }
+    #[cfg(not(feature = "net"))]
+    println!("ollama:  this build has no network capability");
 }

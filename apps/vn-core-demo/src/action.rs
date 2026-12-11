@@ -4,6 +4,7 @@
 //! thirteen — so the rail, the keyboard, `--page` and the settings file all read one list.
 //! A screen draws and returns [`Action`] values; the shell carries them out.
 
+#[cfg(feature = "doc")]
 use vn_doc::ConvertOptions;
 use vn_ui::icons::Icon;
 
@@ -56,12 +57,19 @@ pub type Page = Screen;
 const SCREENS: &[Screen] = &[
     Screen::Overview,
     Screen::Activity,
+    #[cfg(feature = "pdf")]
     Screen::Documents,
+    #[cfg(feature = "net")]
     Screen::Downloads,
+    #[cfg(feature = "doc")]
     Screen::Process,
+    #[cfg(feature = "net")]
     Screen::Ai,
+    #[cfg(feature = "doc")]
     Screen::Bibliography,
+    #[cfg(feature = "net")]
     Screen::Network,
+    #[cfg(feature = "sys")]
     Screen::System,
     Screen::Tasks,
     Screen::Graph,
@@ -241,6 +249,7 @@ pub enum Action {
     ///
     /// One file is one PDF; several files are one PDF, read in the order they appear. A
     /// folder alone keeps its old meaning: every `.md` under it becomes its own PDF.
+    #[cfg(feature = "doc")]
     ConvertMarkdown {
         /// The files or folders to read, in reading order.
         inputs: Vec<String>,

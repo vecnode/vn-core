@@ -522,6 +522,9 @@ fn ci() -> ExitCode {
     if without_file() != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
+    if without_capabilities() != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
     if test() != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
@@ -589,9 +592,47 @@ fn without_file() -> ExitCode {
     )
 }
 
+/// The kit's optional modules are features, and the claim is that an application can take
+/// only what it paints. A claim nothing compiles is a wish, so the gate builds the kit with
+/// every optional module off, and the reference application with no capability at all.
+fn without_capabilities() -> ExitCode {
+    if step(
+        "vn-ui without modules",
+        &[
+            "clippy",
+            "-p",
+            "vn-ui",
+            "--no-default-features",
+            "--all-targets",
+            "--profile",
+            "ci",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    ) != ExitCode::SUCCESS
+    {
+        return ExitCode::FAILURE;
+    }
+    // No `--all-targets`: the application's tests exercise the capabilities, so they are
+    // compiled by the all-features run below, not by the lean build this check exists for.
+    step(
+        "vn-core-demo lean",
+        &[
+            "clippy",
+            "-p",
+            "vn-core-demo",
+            "--no-default-features",
+            "--profile",
+            "ci",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )
+}
+
 fn test() -> ExitCode {
-    // The application is checked, not tested: linking wgpu for zero tests is the slowest
-    // useful thing the gate could do.
     if step(
         "test",
         &[
@@ -601,6 +642,25 @@ fn test() -> ExitCode {
             "vn-core-demo",
             "--exclude",
             "xtask",
+            "--profile",
+            "ci",
+        ],
+    ) != ExitCode::SUCCESS
+    {
+        return ExitCode::FAILURE;
+    }
+    // The default build of `vn-ui` has no optional module, so the tests of the markdown,
+    // document and node modules are invisible to the run above; the application's tests are
+    // gated by its capabilities for the same reason. One all-features run compiles both.
+    if step(
+        "test all features",
+        &[
+            "test",
+            "-p",
+            "vn-ui",
+            "-p",
+            "vn-core-demo",
+            "--all-features",
             "--profile",
             "ci",
         ],

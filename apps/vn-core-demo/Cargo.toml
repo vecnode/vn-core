@@ -17,28 +17,48 @@ workspace = true
 vn-core = { workspace = true }
 vn-graph = { workspace = true }
 vn-platform = { workspace = true }
-vn-ui = { workspace = true }
+# The canvas is one of the reference application's screens, so its module is always named; the
+# other two are behind the capability that paints them.
+vn-ui = { workspace = true, features = ["nodes"] }
 vn-shell = { workspace = true }
 egui = { workspace = true }
 eframe = { workspace = true }
 log = { workspace = true }
-
-# The product half. `vn-personal` was four crates and an application; its pages, its world and
-# its worker live here now, and these are the shared crates they draw with and read through.
-# `vn-pdf`'s `render` feature is what turns a page's bytes into the picture the reader shows.
-vn-doc = { workspace = true }
-vn-media = { workspace = true }
-vn-net = { workspace = true }
-vn-pdf = { workspace = true, features = ["render"] }
-vn-sys = { workspace = true }
 anyhow = { workspace = true }
+# The Desktop is the operating system's Known Folder, not `$HOME/Desktop`: a redirected or
+# OneDrive profile keeps the real folder somewhere else.
 directories = { workspace = true }
-pulldown-cmark = { workspace = true }
-image = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-toml = { workspace = true }
-url = { workspace = true }
+
+# The product half. Each capability is a feature, so a build can carry the screens it has
+# without compiling the crates the screens it does not have would need. `full` is the whole
+# product; `--no-default-features` is the same window with the reference application's own
+# screens and no product capability at all.
+vn-doc = { workspace = true, optional = true }
+vn-media = { workspace = true, optional = true }
+vn-net = { workspace = true, optional = true }
+# `render` is what turns a page's bytes into the picture the reader shows; the text reader
+# does not need it, but the screen that draws a page does.
+vn-pdf = { workspace = true, features = ["render"], optional = true }
+vn-sys = { workspace = true, optional = true }
+pulldown-cmark = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+
+[features]
+default = ["full"]
+# Everything the product ships with, in one word for an application that wants all of it.
+full = ["net", "pdf", "doc", "sys"]
+# The assistant, the network scan, the downloads and the media inspector. The connectivity
+# report reads the machine's interfaces, so this capability carries `sys` with it.
+net = ["dep:vn-net", "dep:vn-media", "dep:url", "vn-ui/markdown", "sys"]
+# The PDF reader: the text, the rows and the rasterised page.
+pdf = ["dep:vn-pdf", "dep:vn-doc", "vn-ui/document"]
+# Markdown to PDF, the preview, and the bibliography.
+doc = ["dep:vn-doc", "dep:pulldown-cmark", "dep:image", "vn-ui/document"]
+# The machine page: the snapshot, its disks and its peripherals.
+sys = ["dep:vn-sys"]
 
 [dev-dependencies]
 tempfile = { workspace = true }
