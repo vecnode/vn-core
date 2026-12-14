@@ -10,8 +10,8 @@ engine, not the engine's design target.
 an assessment, evidence gates and an ordered plan. A0 then added the conformance harness, the
 measurement baseline and the device protocol; no public engine API changed. See
 [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
-[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). **Current phase:** A0 delivered; A1 is
-next.
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). **Current phase:** A0 delivered; A1
+design recorded in [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md); A1 implementation is next.
 
 The design decision behind everything here:
 
@@ -306,6 +306,9 @@ target independent of queue pressure, and make parameter state readable for a la
 Introduce a public offline render driver that uses the same prepared graph and event semantics
 as a live render. Keep chunking a delivery detail, not a semantic one.
 
+The timing, target-rail, readback, reset and offline-driver semantics are settled in
+[`AUDIO-CONTROL.md`](AUDIO-CONTROL.md); the implementation is the next audio change.
+
 **Exit.** The same graph and schedule produce the same result through direct, split and offline
 rendering; a full queue or a callback boundary cannot lose the final target; invalid, duplicate
 and same-sample inputs have documented outcomes and tests at 44.1, 48 and 96 kHz; the render
@@ -446,7 +449,9 @@ recorded licence decision before it is scheduled. CLAP is the first host adapter
 ## 10. Next step
 
 **A0 is delivered:** the conformance harness, measurement baseline and device protocol are in
-place. **A1** is the next task and the first planned public API change. It must settle the
-sample clock, event ordering and final-state rule, parameter state — including the reset
-behaviour A0 found — and the public offline render path. Until then, file decoding, MIDI and
-plugin hosts should not be scheduled on top of the current block-relative event model.
+place. The A1 design is recorded in [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md): absolute scheduled
+events, a separate final-target rail, target readback, DSP-only reset and the public offline
+driver. The next task is the first A1 implementation slice, the target rail and readback, which
+is also the first planned public API change. Until that slice settles the control path, file
+decoding, MIDI and plugin hosts should not be scheduled on top of the current block-relative
+event model.

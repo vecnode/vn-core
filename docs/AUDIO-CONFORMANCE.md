@@ -153,7 +153,8 @@ The items the plan already assigns, kept in one place so the check map is not re
 it is:
 
 - A1: absolute sample schedule, event ordering and invalid-value rules, final-target guarantee,
-  parameter state, a public offline render driver, and the reset question in §4.
+  parameter state, a public offline render driver, and the reset question in §4. The contract
+  for this phase is [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md).
 - A2: runtime graph replacement, stable identity, node latency and tails, compensation.
 - A3: capture/full duplex, callback timestamps, device recovery, stable identity, measured
   latency, callback allocation guard, hardware rows, a soak.
