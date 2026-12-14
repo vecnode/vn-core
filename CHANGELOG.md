@@ -20,11 +20,20 @@ The suite follows a single workspace version: every crate is released together.
 - **`OutputStatus::peak_left` and `peak_right`** — the output callback records the peak of
   channels 0 and 1 alongside the global peak. A mono stream reports zero on the right; an
   N-channel meter is still out of scope.
+- **`Signal`, `Waveform` and `WAVEFORM`** — a signal generator with sine, triangle, square,
+  sawtooth and white noise, frequency smoothing and the same Nyquist clamp as `Sine`. Square
+  and sawtooth use PolyBLEP at their steps; noise is deterministic and independent per channel.
+  A `WAVEFORM` parameter event crossfades to the new shape; the render path still allocates
+  nothing. `Sine` remains as the smaller sine-only node.
 
 ### Changed
 
+- **The Audio page can change the signal shape while it is playing.** The Sinal card has a
+  waveform picker for the five shapes, and the generator node switches live through the
+  parameter queue instead of rebuilding the graph. The page headings use “sinal” rather than
+  “tom” now that the source is no longer sine-only.
 - **The Audio page's signal has its own start and stop.** `Abrir saída` now opens a silent
-  stream; `Tocar sinal` starts the tone by sending the current gain, and `Parar sinal` sends
+  stream; `Tocar sinal` starts the signal by sending the current gain, and `Parar sinal` sends
   zero without closing the stream. Closing or replacing the stream resets the signal state.
   The buttons, device/rate/buffer selects and frequency/gain sliders now use the kit's controls
   instead of egui's default grey ones.

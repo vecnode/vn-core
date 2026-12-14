@@ -2,6 +2,8 @@
 
 use egui::{RichText, Ui};
 
+use vn_audio::Waveform;
+
 use crate::action::Action;
 use crate::audio::{AudioUi, BUFFER_FRAMES, MeterReading, SAMPLE_RATES};
 use crate::icons::Icon;
@@ -29,10 +31,10 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
         "Motor de áudio",
         Some("vn-audio · cpal"),
         Some(
-            "Um grafo mínimo no motor puro: um seno estéreo entra num ganho e sai para o \
-             dispositivo. O motor é preparado fora do callback; o callback só processa, \
-             converte e publica contadores. Um evento de parâmetro muda o ganho ou a \
-             frequência sem reconstruir o grafo.",
+            "Um grafo mínimo no motor puro: um gerador de sinais estéreo entra num ganho e sai \
+             para o dispositivo. O motor é preparado fora do callback; o callback só processa, \
+             converte e publica contadores. Um evento de parâmetro muda a forma de onda, o \
+             ganho ou a frequência sem reconstruir o grafo.",
         ),
     );
 
@@ -136,7 +138,21 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
         widgets::card(&mut columns[1], |ui| {
             let palette = theme::palette(ui.ctx());
             widgets::micro_label(ui, "sinal", palette.text_4);
-            if widgets::slider_f64(ui, "Frequência", &mut audio.frequency, 55.0, 2_000.0, " Hz", 0) {
+            widgets::micro_label(ui, "forma de onda", palette.text_4);
+            let waveform_options: Vec<(Waveform, String)> = Waveform::ALL
+                .iter()
+                .map(|waveform| (*waveform, waveform_label(*waveform).to_owned()))
+                .collect();
+            if widgets::dropdown(ui, "audio-waveform", &mut audio.waveform, &waveform_options) {
+                audio.push_waveform();
+            }
+            ui.add_space(8.0);
+            let frequency_label = if audio.waveform == Waveform::Noise {
+                "Frequência (ignorada)"
+            } else {
+                "Frequência"
+            };
+            if widgets::slider_f64(ui, frequency_label, &mut audio.frequency, 55.0, 2_000.0, " Hz", 0) {
                 audio.push_frequency();
             }
             if widgets::slider_f64(ui, "Ganho (linear)", &mut audio.gain, 0.0, 0.5, "", 2) {
@@ -190,6 +206,16 @@ fn buffer_label(frames: Option<u32>) -> String {
         || "Predefinição do sistema".to_owned(),
         |frames| format!("{frames} frames"),
     )
+}
+
+fn waveform_label(waveform: Waveform) -> &'static str {
+    match waveform {
+        Waveform::Sine => "Seno",
+        Waveform::Triangle => "Triângulo",
+        Waveform::Square => "Quadrada",
+        Waveform::Sawtooth => "Dente de serra",
+        Waveform::Noise => "Ruído branco",
+    }
 }
 
 fn status_card(ui: &mut Ui, audio: &AudioUi) {
@@ -573,6 +599,8 @@ mod tests {
         });
         assert!(drawn.contains("Motor de áudio"), "{}", drawn.transcript());
         assert!(drawn.contains("Tocar sinal"), "{}", drawn.transcript());
+        assert!(drawn.contains("FORMA DE ONDA"), "{}", drawn.transcript());
+        assert!(drawn.contains("Seno"), "{}", drawn.transcript());
         assert!(drawn.contains("NÍVEL DE SAÍDA"), "{}", drawn.transcript());
         assert!(drawn.contains("fechado"), "{}", drawn.transcript());
     }

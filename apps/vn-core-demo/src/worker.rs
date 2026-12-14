@@ -470,7 +470,7 @@ impl State {
         // new engine is even built, so two streams never hold the device at once.
         self.audio = None;
         let _ = self.events.send(Event::AudioReady(None));
-        let engine = match crate::audio::test_tone_engine(sample_rate) {
+        let engine = match crate::audio::test_signal_engine(sample_rate) {
             Ok(engine) => engine,
             Err(error) => {
                 self.notice(

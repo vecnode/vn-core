@@ -1,4 +1,7 @@
 //! A phase-accumulator sine oscillator with a smoothed frequency parameter.
+//!
+//! This is the sine-only node. [`crate::Signal`] carries triangle, square, sawtooth and noise
+//! as well, with the same frequency smoothing.
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};

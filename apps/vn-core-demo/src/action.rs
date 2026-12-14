@@ -39,7 +39,7 @@ pub enum Screen {
     Graph,
     /// The same graph, drawn and edited.
     Canvas,
-    /// The real-time audio engine, its device and a live test tone.
+    /// The real-time audio engine, its device and a live test signal.
     #[cfg(feature = "audio")]
     Audio,
     /// The application's own log, live.
@@ -129,7 +129,7 @@ impl Screen {
             Self::Graph => "Um grafo de dados tipado: uma ponta, uma ligação, uma avaliação.",
             Self::Canvas => "O mesmo grafo, desenhado: arrastar, ligar, desfazer, avaliar.",
             #[cfg(feature = "audio")]
-            Self::Audio => "Um motor de áudio em tempo real: o tom, o ganho e o dispositivo.",
+            Self::Audio => "Um motor de áudio em tempo real: o sinal, o ganho e o dispositivo.",
             Self::Log => "O que a aplicação escreveu, ao vivo e filtrado pelo módulo.",
             Self::Settings => "A aparência, o Ollama e os caminhos.",
             Self::About => "O que esta aplicação faz, e o que nunca fará.",
@@ -382,7 +382,7 @@ pub enum Action {
     /// Ask the worker to list the machine's output audio devices.
     #[cfg(feature = "audio")]
     AudioRefreshDevices,
-    /// Build the test-tone graph and open an output stream.
+    /// Build the test-signal graph and open an output stream.
     #[cfg(feature = "audio")]
     AudioStart {
         /// The device name to open; `None` is the host default.

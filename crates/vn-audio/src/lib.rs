@@ -9,7 +9,8 @@
 //! - [`Engine`] compiles processors and their connections into an immutable processing order
 //!   and owns every scratch buffer it needs;
 //! - [`Event`] carries a parameter change at a frame offset within the block;
-//! - [`Gain`] and [`Sine`] are the first reference processors.
+//! - [`Gain`], [`Sine`] and [`Signal`] are the first reference processors; `Signal` generates
+//!   sine, triangle, square, sawtooth and deterministic white noise.
 //!
 //! # The real-time contract
 //!
@@ -41,6 +42,7 @@ mod event;
 mod gain;
 mod graph;
 mod processor;
+mod signal;
 mod sine;
 
 pub use block::{InputBlock, OutputBlock};
@@ -49,4 +51,5 @@ pub use event::{Event, NodeId, ParameterId};
 pub use gain::{GAIN, Gain};
 pub use graph::{Engine, EngineBuilder, Source};
 pub use processor::{PrepareContext, ProcessContext, Processor};
+pub use signal::{Signal, WAVEFORM, Waveform};
 pub use sine::{FREQUENCY, Sine};

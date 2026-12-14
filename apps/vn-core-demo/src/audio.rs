@@ -1,20 +1,22 @@
 //! The reference application's tiny audio rig.
 //!
-//! One sine feeds one stereo gain and the graph exposes two output channels. This is not a
-//! product; it is the smallest graph that proves the engine, the device layer and the UI can
-//! share one live parameter path. A real application replaces [`test_tone_engine`] with its
-//! own modules and keeps the same `Engine` / `OutputHandle` arrangement.
+//! One signal generator feeds one stereo gain and the graph exposes two output channels. This
+//! is not a product; it is the smallest graph that proves the engine, the device layer and the
+//! UI can share one live parameter path. A real application replaces [`test_signal_engine`]
+//! with its own modules and keeps the same `Engine` / `OutputHandle` arrangement.
 
 use std::time::Instant;
 
-use vn_audio::{Engine, EngineBuilder, Event, FREQUENCY, GAIN, Gain, NodeId, Sine, Source};
+use vn_audio::{
+    Engine, EngineBuilder, Event, FREQUENCY, GAIN, Gain, NodeId, Signal, Source, WAVEFORM, Waveform,
+};
 use vn_audio_io::{OutputDevice, OutputHandle};
 
 /// How fast the meter's peak-hold mark falls, in dB per second.
 const HOLD_DECAY_DB_PER_SECOND: f64 = 20.0;
 
-/// The sine node's id: it is added first.
-pub const SINE_NODE: NodeId = NodeId::new(0);
+/// The signal-generator node's id: it is added first.
+pub const SIGNAL_NODE: NodeId = NodeId::new(0);
 /// The gain node's id: it is added second.
 pub const GAIN_NODE: NodeId = NodeId::new(1);
 
@@ -31,24 +33,27 @@ pub const SAMPLE_RATES: [u32; 4] = [44_100, 48_000, 96_000, 192_000];
 /// The fixed buffer choices; `None` is the host's own default.
 pub const BUFFER_FRAMES: [Option<u32>; 5] = [None, Some(64), Some(128), Some(256), Some(512)];
 
-/// Build the stereo test-tone graph for `sample_rate`.
+/// Build the stereo test-signal graph for `sample_rate`.
+///
+/// The graph starts with a sine; the page can send a [`WAVEFORM`] event after the stream opens
+/// and the node crossfades to the selected shape. The stream itself opens silent.
 ///
 /// # Errors
 ///
 /// The graph builder refuses an invalid rate or a channel budget it cannot carry; the message
 /// is for the window's notice, not for a log in the callback.
-pub fn test_tone_engine(sample_rate: u32) -> Result<Engine, String> {
+pub fn test_signal_engine(sample_rate: u32) -> Result<Engine, String> {
     let mut builder = EngineBuilder::new(f64::from(sample_rate), MAX_BLOCK_FRAMES, 0, 2)
         .map_err(|error| error.to_string())?;
-    let sine = builder.add(Box::new(Sine::new(2, DEFAULT_FREQUENCY)));
+    let signal = builder.add(Box::new(Signal::new(2, DEFAULT_FREQUENCY, Waveform::Sine)));
     // The stream opens silent. The Audio page sends the gain only when its signal control is
-    // started, so opening the device never starts a tone by itself.
+    // started, so opening the device never starts a signal by itself.
     let gain = builder.add(Box::new(Gain::new(2, 0.0)));
     builder
-        .connect(gain, 0, Source::node(sine, 0))
+        .connect(gain, 0, Source::node(signal, 0))
         .map_err(|error| error.to_string())?;
     builder
-        .connect(gain, 1, Source::node(sine, 1))
+        .connect(gain, 1, Source::node(signal, 1))
         .map_err(|error| error.to_string())?;
     builder
         .connect_output(0, Source::node(gain, 0))
@@ -96,8 +101,10 @@ pub struct AudioUi {
     pub sample_rate: u32,
     /// The requested fixed buffer, or the host's default.
     pub buffer_frames: Option<u32>,
-    /// The sine frequency sent to the engine on the next change.
+    /// The signal-generator frequency sent to the engine on the next change.
     pub frequency: f64,
+    /// The shape the signal generator produces; changing it while playing crossfades.
+    pub waveform: Waveform,
     /// The linear gain sent to the engine on the next change.
     pub gain: f64,
     /// Whether the page's explicit signal control is sounding. The stream can be open while
@@ -123,6 +130,7 @@ impl Default for AudioUi {
             sample_rate: 48_000,
             buffer_frames: None,
             frequency: DEFAULT_FREQUENCY,
+            waveform: Waveform::Sine,
             gain: DEFAULT_GAIN,
             signal_on: false,
             handle: None,
@@ -227,12 +235,13 @@ impl AudioUi {
         self.push_gain();
     }
 
-    /// Send both current control values if a stream is running.
+    /// Send the current control values if a stream is running.
     pub fn push_parameters(&self) {
         if let Some(handle) = &self.handle {
             let gain = if self.signal_on { self.gain } else { 0.0 };
+            let _ = handle.send_event(Event::parameter(SIGNAL_NODE, FREQUENCY, 0, self.frequency));
+            let _ = handle.send_event(Event::parameter(SIGNAL_NODE, WAVEFORM, 0, self.waveform.code()));
             let _ = handle.send_event(Event::parameter(GAIN_NODE, GAIN, 0, gain));
-            let _ = handle.send_event(Event::parameter(SINE_NODE, FREQUENCY, 0, self.frequency));
         }
     }
 
@@ -247,7 +256,14 @@ impl AudioUi {
     /// Send only the frequency, for a slider drag.
     pub fn push_frequency(&self) {
         if let Some(handle) = &self.handle {
-            let _ = handle.send_event(Event::parameter(SINE_NODE, FREQUENCY, 0, self.frequency));
+            let _ = handle.send_event(Event::parameter(SIGNAL_NODE, FREQUENCY, 0, self.frequency));
+        }
+    }
+
+    /// Send only the waveform, for a live shape change.
+    pub fn push_waveform(&self) {
+        if let Some(handle) = &self.handle {
+            let _ = handle.send_event(Event::parameter(SIGNAL_NODE, WAVEFORM, 0, self.waveform.code()));
         }
     }
 }
@@ -259,7 +275,7 @@ mod tests {
 
     #[test]
     fn the_opened_stream_starts_silent() {
-        let mut engine = test_tone_engine(48_000).expect("the test graph");
+        let mut engine = test_signal_engine(48_000).expect("the test graph");
         let mut output = [0.0; 2 * 64];
         engine
             .process(

@@ -17,9 +17,9 @@ Nothing in `vn-audio` knows what a device, a thread, a file or a plugin is.
 
 | Crate | Licence | What it owns |
 | --- | --- | --- |
-| [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, sample-offset parameter events, `Gain` and `Sine`, deterministic tests. No I/O, threads, clocks, files, sockets or `unsafe`. |
+| [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, sample-offset parameter events, `Gain`, `Sine` and a `Signal` generator with sine, triangle, square, sawtooth and noise, deterministic tests. No I/O, threads, clocks, files, sockets or `unsafe`. |
 | [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output streams, output-device enumeration, sample-format conversion, a lock-free event queue, left/right peak, clip, error and overflow diagnostics, and the tiny `Output`/`OutputHandle` split. |
-| `apps/vn-core-demo` | AGPL-3.0-only | The Audio screen and its worker: one sine → stereo gain graph, the kit-styled device and signal controls, and the live meter. |
+| `apps/vn-core-demo` | AGPL-3.0-only | The Audio screen and its worker: one signal generator → stereo gain graph, the kit-styled device and signal controls, and the live meter. |
 
 The two audio crates are the recorded licence exception to the workspace's AGPL-3.0-only rule:
 they carry no application policy and are meant to be reused in other audio software. The
@@ -73,10 +73,17 @@ UI (egui) ── actions / OutputHandle.send_event ──┐
 
 `Abrir saída` opens a stream **silent**: the engine is prepared with gain zero, and `Tocar sinal`
 is the only thing that sends the current gain. `Parar sinal` sends gain zero without closing the
-stream; opening the device never starts a tone by itself, and closing or replacing the stream
+stream; opening the device never starts a signal by itself, and closing or replacing the stream
 clears the signal state. The controls share the kit's language: the device, rate and buffer use
 `vn_ui::widgets::dropdown`, and frequency and gain use `vn_ui::widgets::slider_f64` with the
 same label, accent value badge and track as `vn_ui::widgets::slider`.
+
+The signal generator is a `Signal` node. Its dropdown selects sine, triangle, square, sawtooth
+or white noise; changing it while the stream is open sends a `WAVEFORM` event and the node
+crossfades with a 5 ms one-pole time constant, without rebuilding the graph. White noise is
+deterministic, independent per channel and ignores the frequency parameter. Square and
+sawtooth correct their step discontinuities with PolyBLEP; the triangle uses the continuous
+phase shape.
 
 The output meter implements the widget drawn in
 [`mockups/audio-meter.html`](mockups/audio-meter.html) (rendered beside it as
@@ -121,9 +128,11 @@ on Linux uses rtkit through D-Bus and needs the distribution's D-Bus development
 The tests on this machine were run on Windows with a real S/PDIF endpoint: a 48 kHz stereo
 stream, 2-channel f32, callback buffer reported as 480 frames, zero device errors and a peak
 that matched the gain setting. The Audio page's meter was exercised through the same endpoint:
-opening the stream was silent, `Tocar sinal` showed −21.9 dBFS on both channels, and
-`Parar sinal` let the hold decay back to the −60 dBFS floor. macOS and Linux are compiled by
-the gate but have not had a hardware run in this change; that is a test gap, not a claim.
+opening the stream was silent, `Tocar sinal` showed −21.9 dBFS on both channels,
+`Parar sinal` let the hold decay back to the −60 dBFS floor, and switching the waveform from
+sine to white noise while the signal was running kept the same stream open. macOS and Linux
+are compiled by the gate but have not had a hardware run in this change; that is a test gap,
+not a claim.
 
 ## Dependencies and why
 
@@ -135,7 +144,8 @@ the gate but have not had a hardware run in this change; that is a test gap, not
 
 `fundsp`, `rubato`, `symphonia`, `hound`, `midir` and the plugin adapters remain planned
 dependencies of later milestones; none is used by this slice. The current DSP nodes are small
-on purpose: one oscillator, one gain and the block/graph machinery around them.
+on purpose: one five-waveform signal generator, one gain and the block/graph machinery around
+them.
 
 ## Risks and gaps (what later milestones must close)
 
@@ -175,6 +185,10 @@ on purpose: one oscillator, one gain and the block/graph machinery around them.
     API review.
 15. **Hardware matrix.** Only Windows was exercised by hand for this slice. macOS and Linux
     need a real-device run before the quality claims in the plan are treated as measured.
+16. **The signal generator is a test source, not a synth voice.** Square and sawtooth use
+    first-order PolyBLEP; the triangle is not PolyBLAMP-corrected and nothing is oversampled.
+    There are no envelopes, filters, modulation or stereo placement, and the noise is
+    unfiltered.
 
 ## Non-goals
 
