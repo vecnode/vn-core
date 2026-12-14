@@ -4,8 +4,9 @@ use egui::{RichText, Ui};
 
 use crate::action::Action;
 use crate::audio::{BUFFER_FRAMES, SAMPLE_RATES};
+use crate::icons::Icon;
 use crate::theme;
-use crate::widgets;
+use crate::widgets::{self, ButtonKind};
 use crate::window::Window;
 use crate::world::World;
 
@@ -35,26 +36,22 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
     ui.add_space(4.0);
     ui.columns(2, |columns| {
         widgets::card(&mut columns[0], |ui| {
-            widgets::micro_label(ui, "saída", theme::palette(ui.ctx()).text_4);
-            let devices = audio.devices.clone();
-            let selected = audio
-                .device
-                .clone()
-                .unwrap_or_else(|| "Predefinição do sistema".to_owned());
-            egui::ComboBox::from_id_salt("audio-device")
-                .selected_text(selected)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut audio.device, None, "Predefinição do sistema");
-                    for device in &devices {
+            let palette = theme::palette(ui.ctx());
+            widgets::micro_label(ui, "saída", palette.text_4);
+
+            let device_options: Vec<(Option<String>, String)> =
+                std::iter::once((None, "Predefinição do sistema".to_owned()))
+                    .chain(audio.devices.iter().map(|device| {
                         let label = if device.is_default {
                             format!("{} (predefinição)", device.name)
                         } else {
                             device.name.clone()
                         };
-                        ui.selectable_value(&mut audio.device, Some(device.name.clone()), label);
-                    }
-                });
-            if devices.is_empty() {
+                        (Some(device.name.clone()), label)
+                    }))
+                    .collect();
+            widgets::dropdown(ui, "audio-device", &mut audio.device, &device_options);
+            if audio.devices.is_empty() {
                 widgets::caption(
                     ui,
                     "A lista ainda está vazia. «Atualizar» volta a perguntar ao sistema.",
@@ -62,39 +59,50 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
             }
 
             ui.add_space(8.0);
-            widgets::micro_label(ui, "taxa de amostragem", theme::palette(ui.ctx()).text_4);
-            egui::ComboBox::from_id_salt("audio-rate")
-                .selected_text(format!("{} Hz", audio.sample_rate))
-                .show_ui(ui, |ui| {
-                    for rate in SAMPLE_RATES {
-                        ui.selectable_value(&mut audio.sample_rate, rate, format!("{rate} Hz"));
-                    }
-                });
+            widgets::micro_label(ui, "taxa de amostragem", palette.text_4);
+            let rate_options: Vec<(u32, String)> = SAMPLE_RATES
+                .iter()
+                .map(|rate| (*rate, format!("{rate} Hz")))
+                .collect();
+            widgets::dropdown(ui, "audio-rate", &mut audio.sample_rate, &rate_options);
 
             ui.add_space(8.0);
-            widgets::micro_label(ui, "buffer do sistema", theme::palette(ui.ctx()).text_4);
-            egui::ComboBox::from_id_salt("audio-buffer")
-                .selected_text(buffer_label(audio.buffer_frames))
-                .show_ui(ui, |ui| {
-                    for frames in BUFFER_FRAMES {
-                        ui.selectable_value(&mut audio.buffer_frames, frames, buffer_label(frames));
-                    }
-                });
+            widgets::micro_label(ui, "buffer do sistema", palette.text_4);
+            let buffer_options: Vec<(Option<u32>, String)> = BUFFER_FRAMES
+                .iter()
+                .map(|frames| (*frames, buffer_label(*frames)))
+                .collect();
+            widgets::dropdown(ui, "audio-buffer", &mut audio.buffer_frames, &buffer_options);
 
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
-                if widgets::button_enabled(ui, "Atualizar", !audio.refreshing).clicked() {
+                if widgets::button_with(
+                    ui,
+                    ButtonKind::Ghost,
+                    Some(Icon::Refresh),
+                    "Atualizar",
+                    !audio.refreshing,
+                )
+                .clicked()
+                {
                     audio.refreshing = true;
                     actions.push(Action::AudioRefreshDevices);
                 }
                 let start_label = if audio.starting {
-                    "A iniciar…"
+                    "A abrir…"
                 } else if audio.is_running() {
-                    "Reiniciar"
+                    "Reiniciar saída"
                 } else {
-                    "Iniciar"
+                    "Abrir saída"
                 };
-                if widgets::primary_button_enabled(ui, start_label, !audio.starting).clicked() {
+                let start_kind = if audio.is_running() {
+                    ButtonKind::Secondary
+                } else {
+                    ButtonKind::Primary
+                };
+                if widgets::button_with(ui, start_kind, Some(Icon::Play), start_label, !audio.starting)
+                    .clicked()
+                {
                     audio.starting = true;
                     actions.push(Action::AudioStart {
                         device: audio.device.clone(),
@@ -102,57 +110,76 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
                         buffer_frames: audio.buffer_frames,
                     });
                 }
-                if widgets::button_enabled(ui, "Parar", audio.is_active()).clicked() {
+                if widgets::button_with(
+                    ui,
+                    ButtonKind::Secondary,
+                    Some(Icon::Stop),
+                    "Fechar saída",
+                    audio.is_active(),
+                )
+                .clicked()
+                {
                     actions.push(Action::AudioStop);
                 }
             });
             ui.add_space(4.0);
             widgets::caption(
                 ui,
-                "Alterar dispositivo, taxa ou buffer aplica-se ao reiniciar. O callback \
-                 nunca abre nem fecha o dispositivo.",
+                "Alterar dispositivo, taxa ou buffer aplica-se ao reiniciar. A saída abre \
+                 silenciosa; o callback nunca abre nem fecha o dispositivo.",
             );
         });
 
         widgets::card(&mut columns[1], |ui| {
-            widgets::micro_label(ui, "sinal", theme::palette(ui.ctx()).text_4);
-            if ui
-                .add(
-                    egui::Slider::new(&mut audio.frequency, 55.0..=2_000.0)
-                        .logarithmic(true)
-                        .text("Frequência")
-                        .suffix(" Hz")
-                        .fixed_decimals(1),
-                )
-                .changed()
-            {
+            let palette = theme::palette(ui.ctx());
+            widgets::micro_label(ui, "sinal", palette.text_4);
+            if widgets::slider_f64(ui, "Frequência", &mut audio.frequency, 55.0, 2_000.0, " Hz", 0) {
                 audio.push_frequency();
             }
-            if ui
-                .add(
-                    egui::Slider::new(&mut audio.gain, 0.0..=0.5)
-                        .text("Ganho (linear)")
-                        .fixed_decimals(2),
-                )
-                .changed()
-            {
+            if widgets::slider_f64(ui, "Ganho (linear)", &mut audio.gain, 0.0, 0.5, "", 2) {
                 audio.push_gain();
             }
-            ui.add_space(6.0);
+
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                let (kind, icon, label) = if audio.signal_on {
+                    (ButtonKind::Secondary, Icon::Stop, "Parar sinal")
+                } else {
+                    (ButtonKind::Primary, Icon::Play, "Tocar sinal")
+                };
+                if widgets::button_with(ui, kind, Some(icon), label, audio.is_running()).clicked() {
+                    let next = !audio.signal_on;
+                    audio.set_signal(next);
+                }
+                let state = if audio.signal_on {
+                    "a soar"
+                } else if audio.is_running() {
+                    "em silêncio"
+                } else {
+                    "abre a saída primeiro"
+                };
+                widgets::caption(ui, state);
+            });
+
+            ui.add_space(8.0);
             match &audio.handle {
                 Some(handle) => {
                     let status = handle.status();
                     let peak = status.peak();
                     meter(ui, peak);
-                    widgets::caption(
-                        ui,
-                        &format!(
-                            "pico {:.1} dBFS · {} frames · {} callback(s)",
-                            to_db(peak),
-                            status.frames(),
-                            status.callbacks()
-                        ),
-                    );
+                    if audio.signal_on {
+                        widgets::caption(
+                            ui,
+                            &format!(
+                                "pico {:.1} dBFS · {} frames · {} callback(s)",
+                                to_db(peak),
+                                status.frames(),
+                                status.callbacks()
+                            ),
+                        );
+                    } else {
+                        widgets::caption(ui, "saída aberta em silêncio — toca o sinal para veres o medidor");
+                    }
                 }
                 None => {
                     meter(ui, 0.0);
@@ -164,7 +191,8 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
 
     ui.add_space(8.0);
     widgets::card(ui, |ui| {
-        widgets::micro_label(ui, "estado", theme::palette(ui.ctx()).text_4);
+        let palette = theme::palette(ui.ctx());
+        widgets::micro_label(ui, "estado", palette.text_4);
         if audio.starting {
             widgets::caption(ui, "A abrir o dispositivo e a preparar o motor…");
         }
@@ -193,6 +221,11 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
                                 |frames| format!("{frames} frames"),
                             ),
                         );
+                        info_row(
+                            ui,
+                            "sinal",
+                            if audio.signal_on { "a soar" } else { "em silêncio" },
+                        );
                         info_row(ui, "erros do dispositivo", &status.errors().to_string());
                         info_row(ui, "eventos perdidos", &status.dropped_events().to_string());
                         info_row(ui, "amostras acima de 0 dBFS", &status.clipped().to_string());
@@ -201,11 +234,11 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new(
-                            "O dispositivo relatou um erro. Para o stream e inicia de novo; \
+                            "O dispositivo relatou um erro. Fecha a saída e abre de novo; \
                              esta camada não tenta recuperar dentro do callback.",
                         )
                         .size(theme::CAPTION)
-                        .color(theme::palette(ui.ctx()).warn),
+                        .color(palette.warn),
                     );
                 }
             }
@@ -293,5 +326,6 @@ mod tests {
         });
         assert!(drawn.contains("Motor de áudio"), "{}", drawn.transcript());
         assert!(drawn.contains("Parado"), "{}", drawn.transcript());
+        assert!(drawn.contains("Tocar sinal"), "{}", drawn.transcript());
     }
 }

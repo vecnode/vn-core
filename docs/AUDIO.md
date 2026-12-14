@@ -19,7 +19,7 @@ Nothing in `vn-audio` knows what a device, a thread, a file or a plugin is.
 | --- | --- | --- |
 | [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, sample-offset parameter events, `Gain` and `Sine`, deterministic tests. No I/O, threads, clocks, files, sockets or `unsafe`. |
 | [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output streams, output-device enumeration, sample-format conversion, a lock-free event queue, callback diagnostics and the tiny `Output`/`OutputHandle` split. |
-| `apps/vn-core-demo` | AGPL-3.0-only | The Audio screen and its worker: one sine → stereo gain graph, the device controls and the live meter. |
+| `apps/vn-core-demo` | AGPL-3.0-only | The Audio screen and its worker: one sine → stereo gain graph, the kit-styled device and signal controls, and the live meter. |
 
 The two audio crates are the recorded licence exception to the workspace's AGPL-3.0-only rule:
 they carry no application policy and are meant to be reused in other audio software. The
@@ -68,6 +68,18 @@ UI (egui) ── actions / OutputHandle.send_event ──┐
   canvas and its `Value` evaluator. `vn-audio` does not depend on it. A future bridge may
   compile an authored graph into an audio plan, but a per-value evaluation is not a render
   plan.
+
+### The Audio screen
+
+`Abrir saída` opens a stream **silent**: the engine is prepared with gain zero, and `Tocar sinal`
+is the only thing that sends the current gain. `Parar sinal` sends gain zero without closing the
+stream; opening the device never starts a tone by itself, and closing or replacing the stream
+clears the signal state. The controls share the kit's language: the device, rate and buffer use
+`vn_ui::widgets::dropdown`, and frequency and gain use `vn_ui::widgets::slider_f64` with the
+same label, accent value badge and track as `vn_ui::widgets::slider`. The page keeps a simple
+dB bar while the richer widget is being designed; the proposed stereo peak/hold/clip widget is
+[`mockups/audio-meter.html`](mockups/audio-meter.html) (rendered beside it as
+`audio-meter.png`) and is deliberately **not wired into the page yet**.
 
 ### The real-time promise, and its limits
 

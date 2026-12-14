@@ -216,4 +216,6 @@ gate rather than reaching a screen-reader user.
 - A number that matters is a `figure`, not body text.
 - A table is `widgets::table`, not hand-rolled columns: that is where right alignment,
   empty cells and the header row are decided.
+- A select is `widgets::dropdown` and a decimal slider is `widgets::slider_f64`: egui's
+  neutral-grey controls are not part of the kit's surface language.
 - If a widget is needed by two applications, it moves here; if by one, it stays there.

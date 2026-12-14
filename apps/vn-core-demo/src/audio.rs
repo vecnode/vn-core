@@ -36,7 +36,9 @@ pub fn test_tone_engine(sample_rate: u32) -> Result<Engine, String> {
     let mut builder = EngineBuilder::new(f64::from(sample_rate), MAX_BLOCK_FRAMES, 0, 2)
         .map_err(|error| error.to_string())?;
     let sine = builder.add(Box::new(Sine::new(2, DEFAULT_FREQUENCY)));
-    let gain = builder.add(Box::new(Gain::new(2, DEFAULT_GAIN)));
+    // The stream opens silent. The Audio page sends the gain only when its signal control is
+    // started, so opening the device never starts a tone by itself.
+    let gain = builder.add(Box::new(Gain::new(2, 0.0)));
     builder
         .connect(gain, 0, Source::node(sine, 0))
         .map_err(|error| error.to_string())?;
@@ -76,6 +78,9 @@ pub struct AudioUi {
     pub frequency: f64,
     /// The linear gain sent to the engine on the next change.
     pub gain: f64,
+    /// Whether the page's explicit signal control is sounding. The stream can be open while
+    /// this is false; then the engine's gain target is zero.
+    pub signal_on: bool,
     /// The live stream handle; `None` while stopped.
     pub handle: Option<OutputHandle>,
 }
@@ -92,6 +97,7 @@ impl Default for AudioUi {
             buffer_frames: None,
             frequency: DEFAULT_FREQUENCY,
             gain: DEFAULT_GAIN,
+            signal_on: false,
             handle: None,
         }
     }
@@ -122,24 +128,41 @@ impl AudioUi {
     }
 
     /// Take the stream the worker opened (or its absence) and push the current controls.
+    ///
+    /// A stopped or replaced stream forgets a signal that was sounding; the next stream also
+    /// opens silent and waits for the page's signal control.
     pub fn set_handle(&mut self, handle: Option<OutputHandle>) {
         self.starting = false;
+        if handle.is_none() {
+            self.signal_on = false;
+        }
         self.handle = handle;
         self.push_parameters();
+    }
+
+    /// Start or stop the signal without closing the stream.
+    ///
+    /// The signal can only sound while a stream is open; calling this with no handle leaves
+    /// the page silent and does nothing else.
+    pub fn set_signal(&mut self, on: bool) {
+        self.signal_on = on && self.handle.is_some();
+        self.push_gain();
     }
 
     /// Send both current control values if a stream is running.
     pub fn push_parameters(&self) {
         if let Some(handle) = &self.handle {
-            let _ = handle.send_event(Event::parameter(GAIN_NODE, GAIN, 0, self.gain));
+            let gain = if self.signal_on { self.gain } else { 0.0 };
+            let _ = handle.send_event(Event::parameter(GAIN_NODE, GAIN, 0, gain));
             let _ = handle.send_event(Event::parameter(SINE_NODE, FREQUENCY, 0, self.frequency));
         }
     }
 
-    /// Send only the gain, for a slider drag.
+    /// Send the gain (or silence), for a slider drag or the signal control.
     pub fn push_gain(&self) {
         if let Some(handle) = &self.handle {
-            let _ = handle.send_event(Event::parameter(GAIN_NODE, GAIN, 0, self.gain));
+            let gain = if self.signal_on { self.gain } else { 0.0 };
+            let _ = handle.send_event(Event::parameter(GAIN_NODE, GAIN, 0, gain));
         }
     }
 
@@ -148,5 +171,32 @@ impl AudioUi {
         if let Some(handle) = &self.handle {
             let _ = handle.send_event(Event::parameter(SINE_NODE, FREQUENCY, 0, self.frequency));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vn_audio::{InputBlock, OutputBlock};
+
+    #[test]
+    fn the_opened_stream_starts_silent() {
+        let mut engine = test_tone_engine(48_000).expect("the test graph");
+        let mut output = [0.0; 2 * 64];
+        engine
+            .process(
+                InputBlock::empty(64),
+                OutputBlock::new(&mut output, 2, 64, 64),
+                &[],
+            )
+            .expect("a prepared block");
+        assert!(output.iter().all(|sample| sample.abs() < 1e-12));
+    }
+
+    #[test]
+    fn the_signal_cannot_sound_without_an_open_stream() {
+        let mut audio = AudioUi::default();
+        audio.set_signal(true);
+        assert!(!audio.signal_on);
     }
 }

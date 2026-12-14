@@ -859,6 +859,86 @@ pub fn switch(ui: &mut Ui, on: bool, label: &str) -> bool {
     response.clicked()
 }
 
+/// A select box in the suite's language.
+///
+/// The button is the same surface, border and corner as the other controls, and the open
+/// list uses the page surface instead of egui's neutral grey. The options are `(value, label)`
+/// pairs; the label of the selected value is what the button shows. Returns whether the
+/// selection changed.
+///
+/// The value type is compared with `PartialEq` and cloned only when an option is chosen, so
+/// an option list can carry `String` device names or small `Copy` enums.
+pub fn dropdown<T>(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    selected: &mut T,
+    options: &[(T, String)],
+) -> bool
+where
+    T: Clone + PartialEq,
+{
+    let theme = theme::theme(ui.ctx());
+    let palette = theme.palette;
+    let selected_text = options
+        .iter()
+        .find(|(value, _)| value == selected)
+        .map(|(_, label)| label.clone())
+        .unwrap_or_default();
+    let mut changed = false;
+    ui.scope(|ui| {
+        let visuals = &mut ui.style_mut().visuals;
+        visuals.window_fill = palette.surface;
+        visuals.window_stroke = Stroke::new(1.0, palette.border);
+        visuals.window_corner_radius = theme::radius();
+        visuals.menu_corner_radius = theme::radius();
+        let widgets = &mut visuals.widgets;
+        widgets.inactive.weak_bg_fill = palette.surface_2;
+        widgets.hovered.weak_bg_fill = palette.surface_3;
+        widgets.active.weak_bg_fill = palette.surface_3;
+        widgets.open.weak_bg_fill = palette.surface_3;
+        widgets.inactive.bg_fill = palette.surface_2;
+        widgets.hovered.bg_fill = palette.surface_3;
+        widgets.active.bg_fill = palette.surface_3;
+        widgets.open.bg_fill = palette.surface_3;
+        widgets.inactive.bg_stroke = Stroke::new(1.0, palette.border_2);
+        widgets.hovered.bg_stroke = Stroke::new(1.0, palette.accent_border);
+        widgets.active.bg_stroke = Stroke::new(1.0, palette.accent_border);
+        widgets.open.bg_stroke = Stroke::new(1.0, palette.accent_border);
+        widgets.inactive.fg_stroke = Stroke::new(1.0, palette.text_2);
+        widgets.hovered.fg_stroke = Stroke::new(1.0, palette.text);
+        widgets.active.fg_stroke = Stroke::new(1.0, palette.text);
+        widgets.open.fg_stroke = Stroke::new(1.0, palette.text);
+        for widget in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+        ] {
+            widget.corner_radius = theme::radius();
+        }
+        egui::ComboBox::from_id_salt(id)
+            .width(ui.available_width())
+            .truncate()
+            .selected_text(
+                RichText::new(selected_text)
+                    .size(theme::BODY_SMALL)
+                    .color(palette.text_2),
+            )
+            .show_ui(ui, |ui| {
+                for (value, label) in options {
+                    changed |= ui
+                        .selectable_value(
+                            selected,
+                            value.clone(),
+                            RichText::new(label).size(theme::BODY_SMALL).color(palette.text_2),
+                        )
+                        .changed();
+                }
+            });
+    });
+    changed
+}
+
 /// A slider in the switch's language: a label, the value in the accent, and a track wide
 /// enough to place a value on.
 ///
@@ -995,6 +1075,158 @@ pub fn slider(ui: &mut Ui, label: &str, value: &mut u16, min: u16, max: u16, suf
     }
     response
         .widget_info(|| egui::WidgetInfo::slider(true, f64::from(*value), format!("{label}: {value_text}")));
+    if hot || response.has_focus() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    changed
+}
+
+/// A decimal slider in the same language as [`slider`].
+///
+/// The value is printed in the accent badge with `decimals` places, the track is linear
+/// between `min` and `max`, and the pointer and keyboard steps quantise to the displayed
+/// precision. The caller owns the value; the return value says whether it changed.
+pub fn slider_f64(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f64,
+    min: f64,
+    max: f64,
+    suffix: &str,
+    decimals: usize,
+) -> bool {
+    let palette = palette(ui.ctx());
+    let decimals = decimals.min(6);
+    if !value.is_finite() {
+        *value = min;
+    }
+    let span = max - min;
+    let span = if span.is_finite() && span > 0.0 { span } else { 1.0 };
+    let width = ui.available_width().max(120.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 52.0), Sense::click_and_drag());
+    let mut changed = false;
+
+    ui.painter().text(
+        egui::pos2(rect.left(), rect.top() + 1.0),
+        egui::Align2::LEFT_TOP,
+        label,
+        FontId::proportional(theme::BODY_SMALL),
+        palette.text_2,
+    );
+    let value_text = format!("{:.*}{}", decimals, *value, suffix);
+    let value_galley = ui.painter().layout_no_wrap(
+        value_text.clone(),
+        FontId::new(theme::CAPTION, egui::FontFamily::Monospace),
+        palette.accent,
+    );
+    let badge_width = value_galley.size().x + 18.0;
+    let badge = Rect::from_min_size(
+        egui::pos2(rect.right() - badge_width, rect.top() - 1.0),
+        Vec2::new(badge_width, 21.0),
+    );
+    ui.painter()
+        .rect_filled(badge, theme::radius_small(), palette.accent_bg);
+    ui.painter().galley(
+        egui::pos2(
+            badge.center().x - value_galley.size().x / 2.0,
+            badge.center().y - value_galley.size().y / 2.0,
+        ),
+        value_galley,
+        palette.accent,
+    );
+
+    let track_y = rect.top() + 33.0;
+    let track = Rect::from_min_max(
+        egui::pos2(rect.left() + 2.0, track_y - 3.0),
+        egui::pos2(rect.right() - 2.0, track_y + 3.0),
+    );
+    let fraction = if span > 0.0 {
+        ((*value - min) / span).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    ui.painter().rect_filled(track, 3.0, palette.surface_3);
+    let knob_x = track.left() + track.width() * fraction;
+    let filled = Rect::from_min_max(track.min, egui::pos2(knob_x, track.max.y));
+    ui.painter().rect_filled(filled, 3.0, palette.accent);
+    let hot = response.hovered() || response.dragged();
+    let radius = if hot { 9.0 } else { 7.5 };
+    ui.painter()
+        .circle_filled(egui::pos2(knob_x, track_y), radius, Color32::WHITE);
+    ui.painter().circle_stroke(
+        egui::pos2(knob_x, track_y),
+        radius,
+        Stroke::new(2.0, palette.accent),
+    );
+    ui.painter().text(
+        egui::pos2(track.left(), rect.bottom() - 1.0),
+        egui::Align2::LEFT_BOTTOM,
+        min.to_string(),
+        FontId::proportional(theme::MICRO),
+        palette.text_4,
+    );
+    ui.painter().text(
+        egui::pos2(track.right(), rect.bottom() - 1.0),
+        egui::Align2::RIGHT_BOTTOM,
+        max.to_string(),
+        FontId::proportional(theme::MICRO),
+        palette.text_4,
+    );
+
+    let step = 10_f64.powi(-(decimals as i32));
+    if (response.clicked() || response.dragged())
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        let fraction = ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0);
+        let raw = min + f64::from(fraction) * span;
+        let next = ((raw / step).round() * step).clamp(min, max);
+        if (next - *value).abs() > 1e-12 {
+            *value = next;
+            changed = true;
+        }
+    }
+    if response.clicked() {
+        response.request_focus();
+    }
+    if response.has_focus() {
+        let mut delta = 0.0_f64;
+        ui.input(|input| {
+            if input.key_pressed(egui::Key::ArrowLeft) || input.key_pressed(egui::Key::ArrowDown) {
+                delta -= step;
+            }
+            if input.key_pressed(egui::Key::ArrowRight) || input.key_pressed(egui::Key::ArrowUp) {
+                delta += step;
+            }
+            if input.key_pressed(egui::Key::PageDown) {
+                delta -= step * 10.0;
+            }
+            if input.key_pressed(egui::Key::PageUp) {
+                delta += step * 10.0;
+            }
+            if input.key_pressed(egui::Key::Home) {
+                delta = min - *value;
+            }
+            if input.key_pressed(egui::Key::End) {
+                delta = max - *value;
+            }
+        });
+        if delta != 0.0 {
+            let next = (*value + delta).clamp(min, max);
+            if (next - *value).abs() > 1e-12 {
+                *value = next;
+                changed = true;
+            }
+        }
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            theme::radius_small(),
+            Stroke::new(1.0, palette.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response.widget_info(|| egui::WidgetInfo::slider(true, *value, format!("{label}: {value_text}")));
     if hot || response.has_focus() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -1916,6 +2148,37 @@ mod tests {
         output.textures_delta.clear();
         assert!(!switched);
         assert_eq!(amount, 22);
+        assert!(output.shapes.len() >= 4, "both painted: {}", output.shapes.len());
+    }
+
+    #[test]
+    fn the_dropdown_and_decimal_slider_keep_the_callers_state() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        theme::apply(&ctx, true);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(420.0, 240.0));
+        let mut choice = 1_u8;
+        let options = [
+            (0_u8, "silent".to_owned()),
+            (1_u8, "tone".to_owned()),
+            (2_u8, "noise".to_owned()),
+        ];
+        let mut gain = 0.25_f64;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                let changed = dropdown(ui, "choice", &mut choice, &options);
+                assert!(!changed, "no pointer, no change");
+                let changed = slider_f64(ui, "gain", &mut gain, 0.0, 0.5, "", 2);
+                assert!(!changed, "no pointer, no change");
+            },
+        );
+        output.textures_delta.clear();
+        assert_eq!(choice, 1);
+        assert_eq!(gain, 0.25);
         assert!(output.shapes.len() >= 4, "both painted: {}", output.shapes.len());
     }
 

@@ -2,6 +2,28 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased
+
+### Added
+
+- **`vn_ui::widgets::dropdown`** — a select box in the kit's palette, border and corner radius;
+  the open list uses the page surface instead of egui's neutral grey. It returns whether the
+  selection changed and keeps the caller as the owner of the value.
+- **`vn_ui::widgets::slider_f64`** — the decimal sibling of `slider`: the same label, accent
+  value badge, track and keyboard steps, with a configurable number of decimal places. The
+  Audio page uses both controls for its device, rate, buffer, frequency and gain.
+- **Audio meter mockup** — `docs/mockups/audio-meter.html` and its rendered PNG: a proposed
+  stereo peak / peak-hold / clip widget in the kit's tokens, light and dark, with its state
+  variants. It is a design proposal and is not wired into the page.
+
+### Changed
+
+- **The Audio page's signal has its own start and stop.** `Abrir saída` now opens a silent
+  stream; `Tocar sinal` starts the tone by sending the current gain, and `Parar sinal` sends
+  zero without closing the stream. Closing or replacing the stream resets the signal state.
+  The buttons, device/rate/buffer selects and frequency/gain sliders now use the kit's controls
+  instead of egui's default grey ones.
+
 ## 0.4.6 — capabilities as modules and the audio foundation (2026-12-14)
 
 ### Added
