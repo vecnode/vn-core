@@ -12,9 +12,14 @@ The suite follows a single workspace version: every crate is released together.
 - **`vn_ui::widgets::slider_f64`** — the decimal sibling of `slider`: the same label, accent
   value badge, track and keyboard steps, with a configurable number of decimal places. The
   Audio page uses both controls for its device, rate, buffer, frequency and gain.
-- **Audio meter mockup** — `docs/mockups/audio-meter.html` and its rendered PNG: a proposed
-  stereo peak / peak-hold / clip widget in the kit's tokens, light and dark, with its state
-  variants. It is a design proposal and is not wired into the page.
+- **The Audio screen's stereo output meter** — the page now draws the widget designed in
+  `docs/mockups/audio-meter.html` (the files remain as the design reference): a −60 to 0 dBFS
+  scale for each channel, a peak hold that falls at 20 dB/s, a state pill for closed, silent,
+  playing and clip, and a latched clip count with a `limpar` link. The hold and the latch live
+  on the UI side; the callback adds only the peak atomics.
+- **`OutputStatus::peak_left` and `peak_right`** — the output callback records the peak of
+  channels 0 and 1 alongside the global peak. A mono stream reports zero on the right; an
+  N-channel meter is still out of scope.
 
 ### Changed
 

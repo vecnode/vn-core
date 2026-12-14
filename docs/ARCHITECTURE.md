@@ -292,8 +292,10 @@ or clock. `Event::Parameter` changes a node parameter at a frame offset inside t
 rate and channel count, builds the typed stream for every sample format it handles, moves the
 engine into the callback and starts the stream. The callback drains a bounded `rtrb` queue of
 events, splits callbacks longer than the prepared block, converts planar `f64` to the device's
-interleaved format, and updates atomics on `OutputStatus`. `OutputHandle` gives the control side
-only that queue, those atomics and a clone of `OutputInfo`; the cpal stream stays on its owner.
+interleaved format, and updates the left/right/global peak and counter atomics on
+`OutputStatus`. The Audio page draws its stereo meter from those peaks; the peak hold and clip
+latch stay on the control side. `OutputHandle` gives the control side only that queue, those
+atomics and a clone of `OutputInfo`; the cpal stream stays on its owner.
 The first slice is output-only, exact-rate, baseline-backend and has no dither; the full risk
 and non-goal list is in [`AUDIO.md`](AUDIO.md).
 

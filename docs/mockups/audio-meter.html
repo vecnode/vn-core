@@ -306,12 +306,12 @@
 </head>
 <body>
 <div class="sheet">
-  <div class="kicker">Mockup · proposta</div>
+  <div class="kicker">Mockup · referência</div>
   <h1>Medidor de saída de áudio</h1>
   <p class="lead">
-    Uma proposta para o widget que substitui a barra simples da página Áudio. O desenho usa os
-    tokens do kit — superfície, hairline, azul de acento, mono para os números e o pill de estado
-    — e mostra o pico dos dois canais, o pico retido e o clip. Ainda não está ligado à página.
+    O desenho que a página Áudio passou a usar. Os tokens do kit — superfície, hairline, azul de
+    acento, mono para os números e o pill de estado — dão o pico dos dois canais, o pico retido
+    e o clip. Este ficheiro fica como referência da escala, dos estados e da composição.
   </p>
 
   <div class="grid">
@@ -532,16 +532,16 @@
       </ul>
     </div>
     <div>
-      <h2>O que o motor precisa de dar</h2>
+      <h2>O que o motor passou a dar</h2>
       <ul>
-        <li>O <code>OutputStatus</code> actual guarda um pico global. O widget pede o pico por canal (L/R) em cada callback.</li>
-        <li>Retenção e decaimento podem viver no controlador e ser pintados a 30 Hz; não entram no callback.</li>
-        <li>O clip usa o contador de amostras acima de 0 dBFS que já existe; ficaria latched até ao próximo “limpar”.</li>
+        <li>O <code>OutputStatus</code> expõe agora <code>peak_left</code> e <code>peak_right</code> (além do pico global); o medidor usa os dois canais.</li>
+        <li>Retenção e decaimento vivem no controlador e são pintados a 30 Hz; o callback ficou só com as leituras atómicas.</li>
+        <li>O clip usa o contador de amostras acima de 0 dBFS; o latch é limpo pelo link <code>limpar</code>.</li>
         <li>Os contadores de frames, callbacks e erros continuam na página; o meter mostra só o sinal.</li>
       </ul>
     </div>
   </div>
-  <p class="disclaimer">Mockup estático para aprovação. O widget real ainda não foi implementado; a barra simples actual continua na página.</p>
+  <p class="disclaimer">Referência de desenho. A implementação vive em apps/vn-core-demo/src/pages/audio.rs; o comportamento verificável está em docs/AUDIO.md.</p>
 </div>
 </body>
 </html>

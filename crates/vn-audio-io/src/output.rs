@@ -337,6 +337,8 @@ fn render<T>(
     status.record_dropped_events(dropped);
 
     let mut peak = 0.0_f64;
+    let mut left_peak = 0.0_f64;
+    let mut right_peak = 0.0_f64;
     let mut clipped = 0_u64;
     let mut started = 0_usize;
     while started < frames {
@@ -373,6 +375,12 @@ fn render<T>(
                 if absolute > peak {
                     peak = absolute;
                 }
+                if channel == 0 && absolute > left_peak {
+                    left_peak = absolute;
+                }
+                if channel == 1 && absolute > right_peak {
+                    right_peak = absolute;
+                }
                 if absolute > 1.0 {
                     clipped = clipped.saturating_add(1);
                 }
@@ -385,7 +393,7 @@ fn render<T>(
         started = chunk_end;
     }
 
-    status.store_peak(peak, clipped);
+    status.store_peaks(peak, left_peak, right_peak, clipped);
     status.record_callback(frames as u64);
 }
 

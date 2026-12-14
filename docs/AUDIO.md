@@ -18,7 +18,7 @@ Nothing in `vn-audio` knows what a device, a thread, a file or a plugin is.
 | Crate | Licence | What it owns |
 | --- | --- | --- |
 | [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, sample-offset parameter events, `Gain` and `Sine`, deterministic tests. No I/O, threads, clocks, files, sockets or `unsafe`. |
-| [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output streams, output-device enumeration, sample-format conversion, a lock-free event queue, callback diagnostics and the tiny `Output`/`OutputHandle` split. |
+| [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output streams, output-device enumeration, sample-format conversion, a lock-free event queue, left/right peak, clip, error and overflow diagnostics, and the tiny `Output`/`OutputHandle` split. |
 | `apps/vn-core-demo` | AGPL-3.0-only | The Audio screen and its worker: one sine → stereo gain graph, the kit-styled device and signal controls, and the live meter. |
 
 The two audio crates are the recorded licence exception to the workspace's AGPL-3.0-only rule:
@@ -76,10 +76,16 @@ is the only thing that sends the current gain. `Parar sinal` sends gain zero wit
 stream; opening the device never starts a tone by itself, and closing or replacing the stream
 clears the signal state. The controls share the kit's language: the device, rate and buffer use
 `vn_ui::widgets::dropdown`, and frequency and gain use `vn_ui::widgets::slider_f64` with the
-same label, accent value badge and track as `vn_ui::widgets::slider`. The page keeps a simple
-dB bar while the richer widget is being designed; the proposed stereo peak/hold/clip widget is
+same label, accent value badge and track as `vn_ui::widgets::slider`.
+
+The output meter implements the widget drawn in
 [`mockups/audio-meter.html`](mockups/audio-meter.html) (rendered beside it as
-`audio-meter.png`) and is deliberately **not wired into the page yet**.
+`audio-meter.png`): the device layer publishes a left and a right peak for the last callback,
+the page draws a stereo −60 to 0 dBFS scale with a peak hold that falls at 20 dB/s, a state pill
+and a latched clip count with a `limpar` link. The hold and the clip latch live on the control
+side; the callback adds only the two peak atomics to the stores it already makes. The frames,
+callback and error counters stay in the Estado card. The mockup files remain the design
+reference, not a second implementation.
 
 ### The real-time promise, and its limits
 
@@ -114,8 +120,10 @@ on Linux uses rtkit through D-Bus and needs the distribution's D-Bus development
 
 The tests on this machine were run on Windows with a real S/PDIF endpoint: a 48 kHz stereo
 stream, 2-channel f32, callback buffer reported as 480 frames, zero device errors and a peak
-that matched the gain setting. macOS and Linux are compiled by the gate but have not had a
-hardware run in this change; that is a test gap, not a claim.
+that matched the gain setting. The Audio page's meter was exercised through the same endpoint:
+opening the stream was silent, `Tocar sinal` showed −21.9 dBFS on both channels, and
+`Parar sinal` let the hold decay back to the −60 dBFS floor. macOS and Linux are compiled by
+the gate but have not had a hardware run in this change; that is a test gap, not a claim.
 
 ## Dependencies and why
 
@@ -154,7 +162,9 @@ on purpose: one oscillator, one gain and the block/graph machinery around them.
    adapter; it has not been built.
 10. **No VST2.** Old licensing and no clean modern path; not a goal.
 11. **No channel layout or downmix policy.** Channels are flat counts; a 5.1 file cannot ask
-    for a specific layout. A surround configuration is a later interface.
+    for a specific layout. A surround configuration is a later interface. The output meter is
+    stereo only: `OutputStatus` exposes peaks for channels 0 and 1 plus the global peak, so an
+    N-channel meter needs a per-channel array and is not part of this slice.
 12. **No engine/IO no-allocation guard around the device callback itself.** The engine render
     path has one; the callback's conversion path is reviewed and simple, but the guard test
     starts at the engine, not at cpal's callback closure.

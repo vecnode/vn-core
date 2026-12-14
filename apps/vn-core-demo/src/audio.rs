@@ -5,8 +5,13 @@
 //! share one live parameter path. A real application replaces [`test_tone_engine`] with its
 //! own modules and keeps the same `Engine` / `OutputHandle` arrangement.
 
+use std::time::Instant;
+
 use vn_audio::{Engine, EngineBuilder, Event, FREQUENCY, GAIN, Gain, NodeId, Sine, Source};
 use vn_audio_io::{OutputDevice, OutputHandle};
+
+/// How fast the meter's peak-hold mark falls, in dB per second.
+const HOLD_DECAY_DB_PER_SECOND: f64 = 20.0;
 
 /// The sine node's id: it is added first.
 pub const SINE_NODE: NodeId = NodeId::new(0);
@@ -54,11 +59,28 @@ pub fn test_tone_engine(sample_rate: u32) -> Result<Engine, String> {
     builder.build().map_err(|error| error.to_string())
 }
 
+/// One reading of the meter, already smoothed for display.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeterReading {
+    /// The left channel's peak in the most recent callback.
+    pub left: f64,
+    /// The right channel's peak in the most recent callback.
+    pub right: f64,
+    /// The left channel's held peak, falling at 20 dB per second.
+    pub hold_left: f64,
+    /// The right channel's held peak, falling at 20 dB per second.
+    pub hold_right: f64,
+    /// Samples above full scale since the clip latch was last cleared.
+    pub clipped: u64,
+    /// Whether a clip has happened since the latch was last cleared.
+    pub clip_latched: bool,
+}
+
 /// What the Audio page controls and shows.
 ///
 /// The engine state lives in the worker and the audio callback; this struct holds only the
-/// controls and the handle that publishes their changes. A render test can build its default
-/// without opening a device.
+/// controls, the handle that publishes their changes, and the meter's UI-side hold/clip
+/// state. A render test can build its default without opening a device.
 pub struct AudioUi {
     /// Output devices the worker last listed.
     pub devices: Vec<OutputDevice>,
@@ -83,6 +105,11 @@ pub struct AudioUi {
     pub signal_on: bool,
     /// The live stream handle; `None` while stopped.
     pub handle: Option<OutputHandle>,
+    hold_left: f64,
+    hold_right: f64,
+    clip_mark: u64,
+    clip_latched: bool,
+    meter_updated: Option<Instant>,
 }
 
 impl Default for AudioUi {
@@ -99,6 +126,11 @@ impl Default for AudioUi {
             gain: DEFAULT_GAIN,
             signal_on: false,
             handle: None,
+            hold_left: 0.0,
+            hold_right: 0.0,
+            clip_mark: 0,
+            clip_latched: false,
+            meter_updated: None,
         }
     }
 }
@@ -136,8 +168,54 @@ impl AudioUi {
         if handle.is_none() {
             self.signal_on = false;
         }
+        self.hold_left = 0.0;
+        self.hold_right = 0.0;
+        self.clip_mark = 0;
+        self.clip_latched = false;
+        self.meter_updated = None;
         self.handle = handle;
         self.push_parameters();
+    }
+
+    /// Read the meter's current peaks, held peaks and clip latch.
+    ///
+    /// The per-channel peaks come from the callback's `OutputStatus`; the hold and the clip
+    /// latch are UI-side. The hold falls at 20 dB per second between draws, so it is computed
+    /// from the elapsed time rather than from an assumed frame rate. Returns `None` when no
+    /// stream is open.
+    pub fn meter_reading(&mut self) -> Option<MeterReading> {
+        let (left, right, total_clipped) = {
+            let handle = self.handle.as_ref()?;
+            let status = handle.status();
+            (status.peak_left(), status.peak_right(), status.clipped())
+        };
+        let now = Instant::now();
+        let elapsed = self
+            .meter_updated
+            .map_or(0.0, |then| now.duration_since(then).as_secs_f64());
+        self.meter_updated = Some(now);
+        let decay = 10_f64.powf(-HOLD_DECAY_DB_PER_SECOND * elapsed / 20.0);
+        self.hold_left = (self.hold_left * decay).max(left);
+        self.hold_right = (self.hold_right * decay).max(right);
+        if total_clipped > self.clip_mark {
+            self.clip_latched = true;
+        }
+        Some(MeterReading {
+            left,
+            right,
+            hold_left: self.hold_left,
+            hold_right: self.hold_right,
+            clipped: total_clipped.saturating_sub(self.clip_mark),
+            clip_latched: self.clip_latched,
+        })
+    }
+
+    /// Clear the clip latch without changing the stream or the cumulative clip counter.
+    pub fn clear_clip(&mut self) {
+        if let Some(handle) = &self.handle {
+            self.clip_mark = handle.status().clipped();
+            self.clip_latched = false;
+        }
     }
 
     /// Start or stop the signal without closing the stream.
