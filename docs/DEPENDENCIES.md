@@ -35,6 +35,11 @@ headers and does not pull in the compressed-debug-section decoders the suite nev
 (447 → 450 is `vn-signature`, `object` and `vn-binary`). `vn-graph` needs only `vn-core`, so it
 adds its own entry and no package (450 → 451).
 
+The audio foundation in 0.4.6 adds `cpal` and `rtrb` to the lockfile, plus the test-only
+`assert_no_alloc`. They are the first dependencies that require a system development package
+on Linux (ALSA); that cost is deliberate and named in [`AUDIO.md`](AUDIO.md). The example
+screens are opt-in, so an application that disables the `audio` feature does not compile them.
+
 ## What was removed, and why
 
 | Removed | Was used for | Replaced by |
@@ -67,6 +72,9 @@ system in a way the standard library does not expose, or is cryptography:
 | `sysinfo` | One snapshot of OS, memory, cores and uptime. | Per-platform `/proc`, `sysctl`, `GlobalMemoryStatusEx` calls: FFI, `unsafe`, and four implementations to get wrong. `sysinfo` is pure Rust and lives in its own crate so only an application that asks for it compiles it. |
 | `zip`, `flate2`, `zlib-rs` | Reading the archive the suite's own releases are, with every path and budget checked. | A hand-written zip reader: a security surface where zip64, data descriptors and a lying header each get their own bug, and a second refusal list to review. The `zip` crate is MIT, and its default features are off: `deflate` is the only method the suite reads and `aes`, `bzip2`, `lzma` and `zstd` stay uncompiled. |
 | `miniz_oxide` | Inflating a PDF `FlateDecode` stream, through the **bounded** API. | A hand-written inflater, or a C zlib. `miniz_oxide` is pure Rust (MIT / Zlib / Apache-2.0), already in the graph, and its `decompress_to_vec_*_with_limit` is the function that closes the decompression-bomb defect the shared reader inherited. |
+| `cpal` | One output stream on WASAPI, CoreAudio and ALSA, with device enumeration and event callbacks. Its FFI is the `unsafe` the audio path needs; our crates remain `unsafe`-free. | Three backends and their hand-written FFI is exactly the wheel this project should not invent. It lives in its own crate so only an application with the audio feature compiles it. |
+| `rtrb` | The wait-free SPSC queue from a control thread to the callback. | A hand-written lock-free ring buffer with its own memory-ordering proof. The queue is not the interesting product. |
+| `assert_no_alloc` | Test-only guard that makes the render path fail if it calls the allocator. | A test harness, not a release dependency; a hand-written guard would need a global allocator and `unsafe` in our own test code. |
 | `tempfile` | Test-only temporary directories. | Not in any release binary. |
 
 ## Rules for adding one

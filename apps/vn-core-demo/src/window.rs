@@ -202,6 +202,9 @@ pub struct Window {
     pub download_open_after: bool,
     /// Whether the downloader's rules are open in a modal.
     pub download_info: bool,
+    /// The Audio page's controls and its live stream handle.
+    #[cfg(feature = "audio")]
+    pub audio: crate::audio::AudioUi,
 }
 
 impl Window {
@@ -318,6 +321,8 @@ impl Window {
             download_variant: None,
             download_open_after: false,
             download_info: false,
+            #[cfg(feature = "audio")]
+            audio: crate::audio::AudioUi::default(),
         }
     }
 

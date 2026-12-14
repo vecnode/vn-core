@@ -1,0 +1,746 @@
+//! The compiled, fixed-order engine.
+//!
+//! Building is explicit: nodes are added in order, each input is wired to an output of an
+//! earlier node or to an external input, and the output channels are wired the same way. The
+//! finished [`Engine`] owns every block buffer and every node, and [`Engine::process`] needs
+//! no allocator in exchange for the block views and events it is given.
+
+use crate::block::{InputBlock, OutputBlock};
+use crate::error::{GraphError, RenderError};
+use crate::event::{Event, NodeId};
+use crate::processor::{PrepareContext, ProcessContext, Processor};
+
+/// How many parameter events one node can receive in one block.
+///
+/// The vector is preallocated in [`EngineBuilder::build`]. An overflow is dropped and counted
+/// in [`Engine::dropped_events`], never waited on or allocated for on the audio thread.
+const NODE_EVENT_CAPACITY: usize = 256;
+
+/// Where one input reads from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// One channel of the caller's input block.
+    Input {
+        /// The zero-based external input channel.
+        channel: usize,
+    },
+    /// One output channel of a node.
+    Node {
+        /// The producing node.
+        node: NodeId,
+        /// The zero-based output channel of that node.
+        channel: usize,
+    },
+}
+
+impl Source {
+    /// One channel of the caller's input block.
+    #[must_use]
+    pub const fn input(channel: usize) -> Self {
+        Self::Input { channel }
+    }
+
+    /// One output channel of a node.
+    #[must_use]
+    pub const fn node(node: NodeId, channel: usize) -> Self {
+        Self::Node { node, channel }
+    }
+}
+
+struct BuilderNode {
+    processor: Box<dyn Processor>,
+    inputs: usize,
+    outputs: usize,
+    sources: Vec<Option<Source>>,
+}
+
+/// Builds one immutable graph.
+///
+/// A node may only read an earlier node's output, so insertion order is the processing order
+/// and a cycle is refused when the connection is made. The engine does not reorder nodes or
+/// insert latency compensation; those are future engine features, not hidden work.
+pub struct EngineBuilder {
+    sample_rate: f64,
+    max_block_frames: usize,
+    input_channels: usize,
+    output_channels: usize,
+    nodes: Vec<BuilderNode>,
+    outputs: Vec<Option<Source>>,
+}
+
+impl EngineBuilder {
+    /// Start a graph for `sample_rate` Hz, blocks of at most `max_block_frames`, and the
+    /// declared external input and output channel counts.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError::InvalidSampleRate`] for a non-finite or non-positive rate and
+    /// [`GraphError::InvalidBlockFrames`] for an empty maximum block.
+    pub fn new(
+        sample_rate: f64,
+        max_block_frames: usize,
+        input_channels: usize,
+        output_channels: usize,
+    ) -> Result<Self, GraphError> {
+        if !sample_rate.is_finite() || sample_rate <= 0.0 {
+            return Err(GraphError::InvalidSampleRate(sample_rate));
+        }
+        if max_block_frames == 0 {
+            return Err(GraphError::InvalidBlockFrames(max_block_frames));
+        }
+        Ok(Self {
+            sample_rate,
+            max_block_frames,
+            input_channels,
+            output_channels,
+            nodes: Vec::new(),
+            outputs: vec![None; output_channels],
+        })
+    }
+
+    /// Add a processor and return the id that addresses it.
+    ///
+    /// The id is this node's insertion index. The processor's channel counts are read once,
+    /// here, and are expected not to change.
+    pub fn add(&mut self, processor: Box<dyn Processor>) -> NodeId {
+        let inputs = processor.input_channels();
+        let outputs = processor.output_channels();
+        let id = NodeId::new(self.nodes.len());
+        self.nodes.push(BuilderNode {
+            processor,
+            inputs,
+            outputs,
+            sources: vec![None; inputs],
+        });
+        id
+    }
+
+    fn validate_source(
+        nodes: &[BuilderNode],
+        input_channels: usize,
+        target: Option<NodeId>,
+        source: Source,
+    ) -> Result<(), GraphError> {
+        match source {
+            Source::Input { channel } => {
+                if channel < input_channels {
+                    Ok(())
+                } else {
+                    Err(GraphError::UnknownInputChannel { channel })
+                }
+            }
+            Source::Node { node, channel } => {
+                let Some(source_node) = nodes.get(node.get()) else {
+                    return Err(GraphError::UnknownNode(node));
+                };
+                if let Some(target) = target
+                    && node.get() >= target.get()
+                {
+                    return Err(GraphError::SourceNotEarlier { target, source: node });
+                }
+                if channel < source_node.outputs {
+                    Ok(())
+                } else {
+                    Err(GraphError::UnknownNodeOutput {
+                        node,
+                        output: channel,
+                    })
+                }
+            }
+        }
+    }
+
+    /// Connect one input of a node to a source.
+    ///
+    /// A later connection replaces an earlier one. The source must be an earlier node's
+    /// output or one of the declared external input channels.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed [`GraphError`] for an unknown node, an input or output that does not
+    /// exist, an external channel outside the declared count, or a source that is not earlier
+    /// than the target.
+    pub fn connect(&mut self, target: NodeId, input: usize, source: Source) -> Result<(), GraphError> {
+        let Some(node) = self.nodes.get(target.get()) else {
+            return Err(GraphError::UnknownNode(target));
+        };
+        if input >= node.inputs {
+            return Err(GraphError::UnknownNodeInput { node: target, input });
+        }
+        Self::validate_source(&self.nodes, self.input_channels, Some(target), source)?;
+        let Some(node) = self.nodes.get_mut(target.get()) else {
+            return Err(GraphError::UnknownNode(target));
+        };
+        let Some(slot) = node.sources.get_mut(input) else {
+            return Err(GraphError::UnknownNodeInput { node: target, input });
+        };
+        *slot = Some(source);
+        Ok(())
+    }
+
+    /// Connect one graph output channel to a source.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed [`GraphError`] for a channel outside the declared output count or a
+    /// source that does not exist.
+    pub fn connect_output(&mut self, channel: usize, source: Source) -> Result<(), GraphError> {
+        if channel >= self.output_channels {
+            return Err(GraphError::UnknownOutputChannel { channel });
+        }
+        Self::validate_source(&self.nodes, self.input_channels, None, source)?;
+        let Some(slot) = self.outputs.get_mut(channel) else {
+            return Err(GraphError::UnknownOutputChannel { channel });
+        };
+        *slot = Some(source);
+        Ok(())
+    }
+
+    /// Validate every connection, preallocate every node, call [`Processor::prepare`], and
+    /// return the immutable-order engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns an unconnected input or output, or a node whose scratch buffer cannot be
+    /// sized. Preparation is off the audio thread and may allocate.
+    pub fn build(self) -> Result<Engine, GraphError> {
+        let Self {
+            sample_rate,
+            max_block_frames,
+            input_channels,
+            output_channels,
+            nodes: builders,
+            outputs: output_slots,
+        } = self;
+
+        let mut outputs = Vec::with_capacity(output_channels);
+        for (channel, slot) in output_slots.into_iter().enumerate() {
+            let Some(source) = slot else {
+                return Err(GraphError::UnconnectedOutput { channel });
+            };
+            outputs.push(source);
+        }
+
+        let prepare = PrepareContext {
+            sample_rate,
+            max_block_frames,
+        };
+        let mut nodes = Vec::with_capacity(builders.len());
+        for (index, builder) in builders.into_iter().enumerate() {
+            let id = NodeId::new(index);
+            let mut sources = Vec::with_capacity(builder.inputs);
+            for input in 0..builder.inputs {
+                let Some(source) = builder.sources.get(input).copied().flatten() else {
+                    return Err(GraphError::UnconnectedInput { node: id, input });
+                };
+                sources.push(source);
+            }
+            let channels = builder
+                .inputs
+                .checked_add(builder.outputs)
+                .ok_or(GraphError::NodeChannelsOverflow { node: id })?;
+            let length = channels
+                .checked_mul(max_block_frames)
+                .ok_or(GraphError::NodeChannelsOverflow { node: id })?;
+            let mut processor = builder.processor;
+            processor.prepare(&prepare);
+            nodes.push(Node {
+                id,
+                processor,
+                inputs: builder.inputs,
+                outputs: builder.outputs,
+                sources,
+                io: vec![0.0; length],
+                events: Vec::with_capacity(NODE_EVENT_CAPACITY),
+            });
+        }
+
+        Ok(Engine {
+            sample_rate,
+            max_block_frames,
+            input_channels,
+            output_channels,
+            nodes,
+            outputs,
+            frame_position: 0,
+            dropped_events: 0,
+        })
+    }
+}
+
+struct Node {
+    id: NodeId,
+    processor: Box<dyn Processor>,
+    inputs: usize,
+    outputs: usize,
+    sources: Vec<Source>,
+    io: Vec<f64>,
+    events: Vec<Event>,
+}
+
+impl Node {
+    fn output_slice(&self, channel: usize, stride: usize, frames: usize) -> Option<&[f64]> {
+        if channel >= self.outputs {
+            return None;
+        }
+        let start = self
+            .inputs
+            .checked_mul(stride)?
+            .checked_add(channel.checked_mul(stride)?)?;
+        let end = start.checked_add(frames)?;
+        self.io.get(start..end)
+    }
+}
+
+/// A built graph with every buffer it needs.
+///
+/// The engine is `Send` (every processor is) and is meant to be moved to the audio thread
+/// after [`EngineBuilder::build`] returns. It is not intended to be shared between threads.
+/// One engine processes one block at a time; callers on one audio thread need no lock.
+pub struct Engine {
+    sample_rate: f64,
+    max_block_frames: usize,
+    input_channels: usize,
+    output_channels: usize,
+    nodes: Vec<Node>,
+    outputs: Vec<Source>,
+    frame_position: u64,
+    dropped_events: u64,
+}
+
+impl core::fmt::Debug for Engine {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Engine")
+            .field("sample_rate", &self.sample_rate)
+            .field("max_block_frames", &self.max_block_frames)
+            .field("input_channels", &self.input_channels)
+            .field("output_channels", &self.output_channels)
+            .field("nodes", &self.nodes.len())
+            .field("frame_position", &self.frame_position)
+            .field("dropped_events", &self.dropped_events)
+            .finish()
+    }
+}
+
+impl Engine {
+    /// The sample rate the engine was built for.
+    #[must_use]
+    pub fn sample_rate(&self) -> f64 {
+        self.sample_rate
+    }
+
+    /// The largest block [`Self::process`] accepts.
+    #[must_use]
+    pub fn max_block_frames(&self) -> usize {
+        self.max_block_frames
+    }
+
+    /// The number of external input channels the engine expects.
+    #[must_use]
+    pub fn input_channels(&self) -> usize {
+        self.input_channels
+    }
+
+    /// The number of output channels the engine writes.
+    #[must_use]
+    pub fn output_channels(&self) -> usize {
+        self.output_channels
+    }
+
+    /// The absolute frame at which the next block starts.
+    #[must_use]
+    pub fn frame_position(&self) -> u64 {
+        self.frame_position
+    }
+
+    /// How many nodes the engine owns.
+    #[must_use]
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Parameter events dropped because a node's per-block event buffer was full.
+    #[must_use]
+    pub fn dropped_events(&self) -> u64 {
+        self.dropped_events
+    }
+
+    /// Reset every node and the engine's frame counter. This is off the audio thread and
+    /// frees nothing; it is how a render is restarted deterministically.
+    pub fn reset(&mut self) {
+        for node in &mut self.nodes {
+            node.processor.reset();
+        }
+        self.frame_position = 0;
+        self.dropped_events = 0;
+    }
+
+    /// Render one block.
+    ///
+    /// `inputs` and `outputs` must have the channel counts the builder declared, the same
+    /// frame count, and fit their backing data. Events are filtered to each node; an event
+    /// for a frame outside this block is ignored, and more than the per-node capacity is
+    /// dropped and counted.
+    ///
+    /// # Errors
+    ///
+    /// The block is refused before any node runs when its shape is wrong. A successful call
+    /// advances [`frame_position`](Self::frame_position) by the frame count.
+    pub fn process(
+        &mut self,
+        inputs: InputBlock<'_>,
+        mut outputs: OutputBlock<'_>,
+        events: &[Event],
+    ) -> Result<(), RenderError> {
+        let frames = inputs.frames();
+        if outputs.frames() != frames {
+            return Err(RenderError::FramesMismatch {
+                inputs: frames,
+                outputs: outputs.frames(),
+            });
+        }
+        if frames > self.max_block_frames {
+            return Err(RenderError::BlockTooLong {
+                frames,
+                max_frames: self.max_block_frames,
+            });
+        }
+        if inputs.channels() != self.input_channels {
+            return Err(RenderError::InputChannels {
+                expected: self.input_channels,
+                got: inputs.channels(),
+            });
+        }
+        if outputs.channels() != self.output_channels {
+            return Err(RenderError::OutputChannels {
+                expected: self.output_channels,
+                got: outputs.channels(),
+            });
+        }
+        if !inputs.is_valid() {
+            return Err(RenderError::InvalidInputBlock);
+        }
+        if !outputs.is_valid() {
+            return Err(RenderError::InvalidOutputBlock);
+        }
+        if frames == 0 {
+            return Ok(());
+        }
+
+        let stride = self.max_block_frames;
+        let sample_rate = self.sample_rate;
+        let frame_position = self.frame_position;
+        let context = ProcessContext {
+            sample_rate,
+            frame: frame_position,
+            block_frames: frames,
+        };
+        let mut dropped = 0_u64;
+
+        for index in 0..self.nodes.len() {
+            let (earlier, later) = self.nodes.split_at_mut(index);
+            let Some(node) = later.first_mut() else {
+                return Err(RenderError::InvalidGraph);
+            };
+            let earlier: &[Node] = earlier;
+
+            for port in 0..node.inputs {
+                let Some(source) = node.sources.get(port).copied() else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                let Some(start) = port.checked_mul(stride) else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                let Some(end) = start.checked_add(frames) else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                let Some(destination) = node.io.get_mut(start..end) else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                match source {
+                    Source::Input { channel } => {
+                        let Some(sample) = inputs.channel(channel) else {
+                            return Err(RenderError::InvalidGraph);
+                        };
+                        if sample.len() != frames {
+                            return Err(RenderError::InvalidGraph);
+                        }
+                        destination.copy_from_slice(sample);
+                    }
+                    Source::Node {
+                        node: source_node,
+                        channel,
+                    } => {
+                        let Some(source_node) = earlier.get(source_node.get()) else {
+                            return Err(RenderError::InvalidGraph);
+                        };
+                        let Some(sample) = source_node.output_slice(channel, stride, frames) else {
+                            return Err(RenderError::InvalidGraph);
+                        };
+                        destination.copy_from_slice(sample);
+                    }
+                }
+            }
+
+            node.events.clear();
+            for event in events {
+                if event.node() != node.id || event.frame() as usize >= frames {
+                    continue;
+                }
+                if node.events.len() < NODE_EVENT_CAPACITY {
+                    node.events.push(*event);
+                } else {
+                    dropped = dropped.saturating_add(1);
+                }
+            }
+
+            let Some(input_length) = node.inputs.checked_mul(stride) else {
+                return Err(RenderError::InvalidGraph);
+            };
+            let (input_region, output_region) = node.io.split_at_mut(input_length);
+            let Some(output_length) = node.outputs.checked_mul(stride) else {
+                return Err(RenderError::InvalidGraph);
+            };
+            let Some(output_region) = output_region.get_mut(..output_length) else {
+                return Err(RenderError::InvalidGraph);
+            };
+            output_region.fill(0.0);
+            let input_block = InputBlock::new(input_region, node.inputs, stride, frames);
+            let output_block = OutputBlock::new(output_region, node.outputs, stride, frames);
+            node.processor
+                .process(&context, input_block, output_block, &node.events);
+        }
+
+        for channel in 0..self.output_channels {
+            let Some(source) = self.outputs.get(channel).copied() else {
+                return Err(RenderError::InvalidGraph);
+            };
+            let Some(destination) = outputs.channel_mut(channel) else {
+                return Err(RenderError::InvalidOutputBlock);
+            };
+            match source {
+                Source::Input { channel } => {
+                    let Some(sample) = inputs.channel(channel) else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    if sample.len() != frames {
+                        return Err(RenderError::InvalidGraph);
+                    }
+                    destination.copy_from_slice(sample);
+                }
+                Source::Node {
+                    node: source_node,
+                    channel,
+                } => {
+                    let Some(source_node) = self.nodes.get(source_node.get()) else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    let Some(sample) = source_node.output_slice(channel, stride, frames) else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    destination.copy_from_slice(sample);
+                }
+            }
+        }
+
+        self.frame_position = self.frame_position.saturating_add(frames as u64);
+        self.dropped_events = self.dropped_events.saturating_add(dropped);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gain::{GAIN, Gain};
+    use crate::sine::{FREQUENCY, Sine};
+
+    fn chain() -> Engine {
+        let mut builder = EngineBuilder::new(48_000.0, 64, 0, 1).unwrap();
+        let sine = builder.add(Box::new(Sine::new(1, 1_000.0).with_smoothing_seconds(0.0)));
+        let gain = builder.add(Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)));
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        builder.build().unwrap()
+    }
+
+    fn process(engine: &mut Engine, frames: usize, events: &[Event]) -> Vec<f64> {
+        let mut output = vec![0.0; frames];
+        engine
+            .process(
+                InputBlock::empty(frames),
+                OutputBlock::new(&mut output, 1, frames, frames),
+                events,
+            )
+            .unwrap();
+        output
+    }
+
+    #[test]
+    fn a_chain_renders_and_an_event_reaches_the_addressed_node() {
+        let mut builder = EngineBuilder::new(48_000.0, 64, 0, 1).unwrap();
+        let sine = builder.add(Box::new(Sine::new(1, 1_000.0).with_smoothing_seconds(0.0)));
+        let gain = builder.add(Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)));
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+        let event = Event::parameter(gain, GAIN, 2, 0.25);
+        let output = process(&mut engine, 4, &[event]);
+        let reference = process(&mut chain(), 4, &[]);
+        assert_eq!(&output[0..2], &reference[0..2]);
+        assert!((output[2] - reference[2] * 0.5).abs() < 1e-12);
+        assert!((output[3] - reference[3] * 0.5).abs() < 1e-12);
+        assert_eq!(engine.frame_position(), 4);
+    }
+
+    #[test]
+    fn an_external_input_can_reach_an_output_through_a_node() {
+        let mut builder = EngineBuilder::new(48_000.0, 4, 1, 1).unwrap();
+        let gain = builder.add(Box::new(Gain::new(1, 0.25).with_smoothing_seconds(0.0)));
+        builder.connect(gain, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+        let input = [1.0, 2.0, 3.0, 4.0];
+        let mut output = [0.0; 4];
+        engine
+            .process(
+                InputBlock::new(&input, 1, 4, 4),
+                OutputBlock::new(&mut output, 1, 4, 4),
+                &[],
+            )
+            .unwrap();
+        assert_eq!(output, [0.25, 0.5, 0.75, 1.0]);
+    }
+
+    #[test]
+    fn building_refuses_open_inputs_outputs_and_later_sources() {
+        let mut builder = EngineBuilder::new(48_000.0, 4, 0, 1).unwrap();
+        let gain = builder.add(Box::new(Gain::new(1, 1.0)));
+        assert_eq!(
+            builder.connect(gain, 0, Source::node(gain, 0)),
+            Err(GraphError::SourceNotEarlier {
+                target: gain,
+                source: gain
+            })
+        );
+        assert_eq!(builder.connect_output(0, Source::node(gain, 0)), Ok(()));
+        assert_eq!(
+            builder.build().unwrap_err(),
+            GraphError::UnconnectedInput { node: gain, input: 0 }
+        );
+
+        let mut builder = EngineBuilder::new(48_000.0, 4, 0, 1).unwrap();
+        let _ = builder.add(Box::new(Sine::new(1, 440.0)));
+        assert_eq!(
+            builder.build().unwrap_err(),
+            GraphError::UnconnectedOutput { channel: 0 }
+        );
+    }
+
+    #[test]
+    fn graph_refusals_are_typed() {
+        let mut builder = EngineBuilder::new(48_000.0, 4, 0, 1).unwrap();
+        let a = builder.add(Box::new(Sine::new(1, 440.0)));
+        let b = builder.add(Box::new(Gain::new(1, 1.0)));
+        assert_eq!(
+            builder.connect(NodeId::new(99), 0, Source::input(0)),
+            Err(GraphError::UnknownNode(NodeId::new(99)))
+        );
+        assert_eq!(
+            builder.connect(b, 1, Source::node(a, 0)),
+            Err(GraphError::UnknownNodeInput { node: b, input: 1 })
+        );
+        assert_eq!(
+            builder.connect(b, 0, Source::node(a, 3)),
+            Err(GraphError::UnknownNodeOutput { node: a, output: 3 })
+        );
+        assert_eq!(
+            builder.connect(b, 0, Source::input(2)),
+            Err(GraphError::UnknownInputChannel { channel: 2 })
+        );
+        assert_eq!(
+            builder.connect_output(1, Source::node(a, 0)),
+            Err(GraphError::UnknownOutputChannel { channel: 1 })
+        );
+    }
+
+    #[test]
+    fn bad_blocks_are_refused_before_the_nodes_run() {
+        let mut engine = chain();
+        let mut output = [0.0; 8];
+        assert_eq!(
+            engine.process(
+                InputBlock::new(&[0.0; 8], 1, 8, 8),
+                OutputBlock::new(&mut output, 1, 8, 8),
+                &[]
+            ),
+            Err(RenderError::InputChannels { expected: 0, got: 1 })
+        );
+        assert_eq!(
+            engine.process(
+                InputBlock::empty(100),
+                OutputBlock::new(&mut [0.0; 100], 1, 100, 100),
+                &[]
+            ),
+            Err(RenderError::BlockTooLong {
+                frames: 100,
+                max_frames: 64
+            })
+        );
+        assert_eq!(
+            engine.process(
+                InputBlock::empty(4),
+                OutputBlock::new(&mut [0.0; 8], 1, 8, 8),
+                &[]
+            ),
+            Err(RenderError::FramesMismatch {
+                inputs: 4,
+                outputs: 8
+            })
+        );
+        assert_eq!(engine.frame_position(), 0);
+    }
+
+    #[test]
+    fn an_event_overflow_is_counted_not_waiting() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)));
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+        let events: Vec<Event> = (0..(NODE_EVENT_CAPACITY + 3))
+            .map(|_| Event::parameter(gain, GAIN, 0, 0.25))
+            .collect();
+        let _ = process(&mut engine, 8, &events);
+        assert_eq!(engine.dropped_events(), 3);
+    }
+
+    #[test]
+    fn reset_rewinds_both_the_clock_and_every_node() {
+        let mut engine = chain();
+        let first = process(&mut engine, 4, &[]);
+        let _ = process(&mut engine, 4, &[]);
+        engine.reset();
+        assert_eq!(engine.frame_position(), 0);
+        let again = process(&mut engine, 4, &[]);
+        assert_eq!(first, again);
+    }
+
+    #[test]
+    fn a_generator_event_and_a_gain_event_are_independent() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = builder.add(Box::new(Sine::new(1, 1_000.0).with_smoothing_seconds(0.0)));
+        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+        let events = [
+            Event::parameter(gain, GAIN, 0, 0.5),
+            Event::parameter(sine, FREQUENCY, 2, 500.0),
+        ];
+        let output = process(&mut engine, 4, &events);
+        assert!(output.iter().all(|sample| sample.is_finite()));
+    }
+}

@@ -4,9 +4,9 @@
 //! in machine-checkable form:
 //!
 //! - **no unsafe** anywhere in the workspace sources;
-//! - **no side effects in the pure and drawing crates** — `vn-core`, `vn-ui` and `vn-graph`
-//!   may not name the filesystem, a process, a socket or a sleeping thread, which is what
-//!   makes "pure" and "real-time" checkable rather than aspirational;
+//! - **no side effects in the pure and drawing crates** — `vn-core`, `vn-ui`, `vn-graph` and
+//!   `vn-audio` may not name the filesystem, a process, a socket or a sleeping thread, which
+//!   is what makes "pure" and "real-time" checkable rather than aspirational;
 //! - **no socket in the reference application's graph** — proven with `cargo tree`, since
 //!   the lockfile necessarily contains `vn-net`'s dependencies when `vn-net` is a member.
 //!
@@ -23,8 +23,9 @@ use std::time::Instant;
 /// `vn-pdf`, `vn-doc` and `vn-docker` are pure in the same sense as `vn-core`: one takes
 /// bytes and returns pages, another takes Markdown and returns pages, the last takes
 /// strings and returns an argv, and an application's file and process policy stays in
-/// the application.
-const PURE_CRATES: [&str; 8] = [
+/// the application. `vn-audio` takes a prepared graph and blocks and returns samples; its
+/// device layer is the separate `vn-audio-io`.
+const PURE_CRATES: [&str; 9] = [
     "vn-core",
     "vn-doc",
     "vn-ui",
@@ -33,6 +34,7 @@ const PURE_CRATES: [&str; 8] = [
     "vn-graph",
     "vn-signature",
     "vn-binary",
+    "vn-audio",
 ];
 
 /// Crates that may not touch the filesystem, a process or a socket, but may own threads.
@@ -353,8 +355,9 @@ fn notices_page() -> String {
     let mut page = String::new();
     page.push_str("# Third-party notices\n\n");
     page.push_str(
-        "The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE). This page lists\n\
-         the third-party crates the lockfile resolves, with the licence each one declares. The\n\
+        "The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE) — except the\n\
+         audio crates `vn-audio` and `vn-audio-io`, which are MIT. This page lists the\n\
+         third-party crates the lockfile resolves, with the licence each one declares. The\n\
          four applications inherit this lockfile, so a dependency added here appears in their\n\
          notices too. The list is conservative: it includes the crates only the tests use. The\n\
          two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font License\n\

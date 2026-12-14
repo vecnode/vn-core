@@ -1,9 +1,10 @@
 # Third-party notices
 
-`vn-core` is under the GNU Affero General Public License v3.0 or later. It uses the
-following third-party work. The list covers the direct dependencies at 0.1.0; the full
-transitive set is pinned in `Cargo.lock`, and `deny.toml` is the licence allow-list a
-`cargo deny check` would apply (the tool is not required to build or run the suite).
+`vn-core` is under the GNU Affero General Public License v3.0 or later, except the audio
+crates `vn-audio` and `vn-audio-io`, which are MIT. It uses the following third-party work.
+The full transitive set is pinned in `Cargo.lock`, and `deny.toml` is the licence allow-list a
+`cargo deny check` would apply (the tool is not required to build or run the suite). The
+authoritative generated list is [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md).
 
 `vn-core` itself has **no dependencies**: the logger, the folder policy and the format
 helpers that would otherwise be third-party crates are implemented in `vn-platform` on the
@@ -30,6 +31,9 @@ standard library, so an application that only needs the vocabulary inherits noth
 | `rustls` (transitive) | Apache-2.0 OR ISC OR MIT | TLS for `ureq` |
 | `ring` (transitive) | ISC-style | the cryptography behind rustls |
 | `rustls-platform-verifier` (transitive) | MIT OR Apache-2.0 | the operating system's certificate store |
+| `cpal` | Apache-2.0 | WASAPI/CoreAudio/ALSA output streams for the audio layer |
+| `rtrb` | MIT OR Apache-2.0 | the lock-free control queue into the audio callback |
+| `assert_no_alloc` (tests only) | BSD-1-Clause | fails a test if the audio render path allocates |
 
 ## Typefaces
 

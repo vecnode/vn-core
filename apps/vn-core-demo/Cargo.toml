@@ -35,6 +35,10 @@ serde_json = { workspace = true }
 # without compiling the crates the screens it does not have would need. `full` is the whole
 # product; `--no-default-features` is the same window with the reference application's own
 # screens and no product capability at all.
+# The audio engine and its device layer are one capability: a build without it never compiles
+# cpal, the system audio backend or the audio worker.
+vn-audio = { workspace = true, optional = true }
+vn-audio-io = { workspace = true, optional = true }
 vn-doc = { workspace = true, optional = true }
 vn-media = { workspace = true, optional = true }
 vn-net = { workspace = true, optional = true }
@@ -49,7 +53,9 @@ url = { workspace = true, optional = true }
 [features]
 default = ["full"]
 # Everything the product ships with, in one word for an application that wants all of it.
-full = ["net", "pdf", "doc", "sys"]
+full = ["net", "pdf", "doc", "sys", "audio"]
+# The real-time audio engine: the test tone, its device page and the device worker.
+audio = ["dep:vn-audio", "dep:vn-audio-io"]
 # The assistant, the network scan, the downloads and the media inspector. The connectivity
 # report reads the machine's interfaces, so this capability carries `sys` with it.
 net = ["dep:vn-net", "dep:vn-media", "dep:url", "vn-ui/markdown", "sys"]
@@ -62,3 +68,4 @@ sys = ["dep:vn-sys"]
 
 [dev-dependencies]
 tempfile = { workspace = true }
+vn-ui-test = { workspace = true }

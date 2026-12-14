@@ -1,4 +1,4 @@
-//! The fifteen screens.
+//! The screens.
 //!
 //! A page draws and returns what it wants done. It never writes: the shell carries the
 //! actions out and the next frame draws the result.
@@ -13,6 +13,8 @@
 //! which module is missing instead of drawing a page that would be empty forever.
 
 mod apps;
+#[cfg(feature = "audio")]
+mod audio;
 pub mod demo;
 mod home;
 #[cfg(feature = "net")]
@@ -64,6 +66,8 @@ pub fn show(
         Screen::Tasks => tools::tasks(window, ui, world),
         Screen::Graph => demo::graph(ui, state),
         Screen::Canvas => crate::canvas_page::show(ui, state.graph),
+        #[cfg(feature = "audio")]
+        Screen::Audio => audio::show(window, ui, world),
         // The live log is drawn by the window itself, over `vn_shell::logs::Logs`: it is the
         // same view the Log screen has always shown, and it belongs to the shell.
         Screen::Log => Vec::new(),

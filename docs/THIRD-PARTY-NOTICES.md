@@ -1,7 +1,8 @@
 # Third-party notices
 
-The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE). This page lists
-the third-party crates the lockfile resolves, with the licence each one declares. The
+The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE) — except the
+audio crates `vn-audio` and `vn-audio-io`, which are MIT. This page lists the
+third-party crates the lockfile resolves, with the licence each one declares. The
 four applications inherit this lockfile, so a dependency added here appears in their
 notices too. The list is conservative: it includes the crates only the tests use. The
 two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font License
@@ -9,32 +10,34 @@ two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font Lic
 
 ## Totals
 
-547 third-party crates are resolved by `Cargo.lock`, for every platform the suite
+564 third-party crates are resolved by `Cargo.lock`, for every platform the suite
 builds for. This page is generated: `cargo xtask notices` rewrites it and
 `cargo xtask notices-check` fails the gate when it is stale.
 
 | Licence expression | Crates |
 |---|---:|
-| `MIT OR Apache-2.0` | 231 |
-| `MIT` | 102 |
+| `MIT OR Apache-2.0` | 234 |
+| `MIT` | 103 |
 | `Apache-2.0 OR MIT` | 91 |
-| `MIT/Apache-2.0` | 21 |
+| `MIT/Apache-2.0` | 22 |
 | `Unicode-3.0` | 18 |
-| `Apache-2.0` | 13 |
-| `Zlib OR Apache-2.0 OR MIT` | 11 |
+| `Zlib OR Apache-2.0 OR MIT` | 15 |
+| `Apache-2.0` | 14 |
 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | 7 |
 | `BSD-3-Clause` | 6 |
 | `MIT OR Apache-2.0 OR Zlib` | 6 |
+| `Apache-2.0/MIT` | 5 |
 | `Unlicense OR MIT` | 4 |
 | `Zlib` | 4 |
 | `BSD-3-Clause OR Apache-2.0` | 3 |
 | `ISC` | 3 |
 | `Apache-2.0 OR ISC OR MIT` | 2 |
-| `Apache-2.0/MIT` | 2 |
 | `BSD-2-Clause OR Apache-2.0 OR MIT` | 2 |
+| `BSD-2-Clause OR MIT OR Apache-2.0` | 2 |
 | `BSD-3-Clause OR MIT OR Apache-2.0` | 2 |
 | `BSL-1.0` | 2 |
 | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` | 2 |
+| `MPL-2.0` | 2 |
 | `Unlicense/MIT` | 2 |
 | `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0` | 1 |
 | `(MIT OR Apache-2.0) AND Unicode-3.0` | 1 |
@@ -42,13 +45,13 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `Apache-2.0 AND ISC` | 1 |
 | `Apache-2.0 AND MIT` | 1 |
 | `Apache-2.0 OR GPL-2.0-only` | 1 |
+| `BSD-1-Clause` | 1 |
 | `BSD-3-Clause AND MIT` | 1 |
 | `BSD-3-Clause/MIT` | 1 |
 | `CDLA-Permissive-2.0` | 1 |
 | `MIT / Apache-2.0` | 1 |
 | `MIT OR Apache-2.0 OR BSD-1-Clause` | 1 |
 | `MIT OR Zlib OR Apache-2.0` | 1 |
-| `MPL-2.0` | 1 |
 
 ## Every crate
 
@@ -71,6 +74,8 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `alloc-no-stdlib` | 2.0.4 | BSD-3-Clause |
 | `alloc-stdlib` | 0.2.4 | BSD-3-Clause |
 | `allocator-api2` | 0.2.21 | MIT OR Apache-2.0 |
+| `alsa` | 0.11.0 | Apache-2.0/MIT |
+| `alsa-sys` | 0.4.0 | MIT |
 | `android-activity` | 0.6.1 | MIT OR Apache-2.0 |
 | `android-properties` | 0.2.2 | MIT |
 | `android_system_properties` | 0.1.6 | MIT OR Apache-2.0 |
@@ -79,6 +84,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `arrayvec` | 0.7.8 | MIT OR Apache-2.0 |
 | `as-raw-xcb-connection` | 1.0.1 | MIT OR Apache-2.0 |
 | `ash` | 0.38.0+1.3.281 | MIT OR Apache-2.0 |
+| `assert_no_alloc` | 1.1.2 | BSD-1-Clause |
 | `async-broadcast` | 0.7.2 | MIT OR Apache-2.0 |
 | `async-channel` | 2.5.0 | Apache-2.0 OR MIT |
 | `async-executor` | 1.14.0 | Apache-2.0 OR MIT |
@@ -93,6 +99,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `atspi` | 0.29.0 | Apache-2.0 OR MIT |
 | `atspi-common` | 0.13.0 | Apache-2.0 OR MIT |
 | `atspi-proxies` | 0.13.0 | Apache-2.0 OR MIT |
+| `audio_thread_priority` | 0.35.1 | MPL-2.0 |
 | `autocfg` | 1.5.1 | Apache-2.0 OR MIT |
 | `base16ct` | 1.0.0 | Apache-2.0 OR MIT |
 | `base64` | 0.23.1 | MIT OR Apache-2.0 |
@@ -136,6 +143,8 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `core-foundation-sys` | 0.8.7 | MIT OR Apache-2.0 |
 | `core-graphics` | 0.23.2 | MIT OR Apache-2.0 |
 | `core-graphics-types` | 0.1.3 | MIT OR Apache-2.0 |
+| `coreaudio-rs` | 0.14.2 | MIT/Apache-2.0 |
+| `cpal` | 0.18.2 | Apache-2.0 |
 | `cpubits` | 0.1.1 | MIT OR Apache-2.0 |
 | `cpufeatures` | 0.3.1 | MIT OR Apache-2.0 |
 | `crc32fast` | 1.5.3 | MIT OR Apache-2.0 |
@@ -149,6 +158,8 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `cursor-icon` | 1.2.0 | MIT OR Apache-2.0 OR Zlib |
 | `curve25519-dalek` | 5.1.0 | BSD-3-Clause |
 | `curve25519-dalek-derive` | 0.1.1 | MIT/Apache-2.0 |
+| `dasp_sample` | 0.11.0 | MIT OR Apache-2.0 |
+| `dbus` | 0.6.5 | Apache-2.0/MIT |
 | `der` | 0.8.3 | Apache-2.0 OR MIT |
 | `digest` | 0.11.3 | MIT OR Apache-2.0 |
 | `directories` | 6.0.0 | MIT OR Apache-2.0 |
@@ -272,6 +283,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `khronos_api` | 3.1.0 | Apache-2.0 |
 | `kurbo` | 0.13.1 | Apache-2.0 OR MIT |
 | `libc` | 0.2.189 | MIT OR Apache-2.0 |
+| `libdbus-sys` | 0.2.7 | Apache-2.0/MIT |
 | `libloading` | 0.8.9 | ISC |
 | `libm` | 0.2.16 | MIT |
 | `libredox` | 0.1.25 | MIT |
@@ -282,6 +294,8 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `litrs` | 1.0.0 | MIT OR Apache-2.0 |
 | `lock_api` | 0.4.14 | MIT OR Apache-2.0 |
 | `log` | 0.4.34 | MIT OR Apache-2.0 |
+| `mach2` | 0.4.3 | BSD-2-Clause OR MIT OR Apache-2.0 |
+| `mach2` | 0.6.0 | BSD-2-Clause OR MIT OR Apache-2.0 |
 | `memchr` | 2.8.3 | Unlicense OR MIT |
 | `memmap2` | 0.9.11 | MIT OR Apache-2.0 |
 | `memoffset` | 0.9.1 | MIT |
@@ -296,6 +310,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `nohash-hasher` | 0.2.0 | Apache-2.0 OR MIT |
 | `nom` | 8.0.0 | MIT |
 | `ntapi` | 0.4.3 | Apache-2.0 OR MIT |
+| `num-derive` | 0.4.2 | MIT OR Apache-2.0 |
 | `num-traits` | 0.2.19 | MIT OR Apache-2.0 |
 | `num_enum` | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
 | `num_enum_derive` | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
@@ -304,8 +319,12 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `objc2` | 0.6.4 | MIT |
 | `objc2-app-kit` | 0.2.2 | MIT |
 | `objc2-app-kit` | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| `objc2-audio-toolbox` | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| `objc2-avf-audio` | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | `objc2-cloud-kit` | 0.2.2 | MIT |
 | `objc2-contacts` | 0.2.2 | MIT |
+| `objc2-core-audio` | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| `objc2-core-audio-types` | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | `objc2-core-data` | 0.2.2 | MIT |
 | `objc2-core-foundation` | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | `objc2-core-graphics` | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
@@ -398,6 +417,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `rfc6979` | 0.6.0 | Apache-2.0 OR MIT |
 | `ring` | 0.17.14 | Apache-2.0 AND ISC |
 | `rsa` | 0.10.0 | MIT OR Apache-2.0 |
+| `rtrb` | 0.4.1 | MIT OR Apache-2.0 |
 | `rustc-hash` | 1.1.0 | Apache-2.0/MIT |
 | `rustc-hash` | 2.1.3 | Apache-2.0 OR MIT |
 | `rustc_version` | 0.4.1 | MIT OR Apache-2.0 |

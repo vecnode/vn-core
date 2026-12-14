@@ -86,6 +86,7 @@ interface is clear and at least two applications need it; not yet built), **down
 | Charts | finance, ranger and personal draw by hand | `chart`: `LineChart`, `BarChart`, `Sparkline`, `ChartStyle`; borrowed data, bounded, theme colours | `vn-ui` |
 | Window geometry | the four applications remembered the screen but not the window | `geometry`: `WindowGeometry`, `GeometryLimits`, `resolved`, `WindowState`, `GeometryPrefs`, `native_options_with_geometry` | `vn-shell` |
 | Dataflow graph model and engine | the editor needs a headless graph; no downstream consumer yet | `vn-graph`: `NodeId`/`PinId`/`LinkId`, typed pins, one wire per input, fan-out, cycles refused with their path, `Limits`, deterministic `BTreeMap` indexes; `Value`, `Params`, `NodeSpec`/`NodeRegistry`, `Plan`, `Evaluator`, `Report`, `Budget` | `vn-graph` |
+| Real-time audio engine | no downstream audio application exists yet; the reference application is the first consumer and the two audio crates are the recorded platform exception | `vn-audio`: planar blocks, `Processor`, a compiled DAG, sample-offset parameter events, gain/sine and the allocator-free render test; `vn-audio-io`: cpal output, the lock-free control queue, format conversion and status counters | `vn-audio`, `vn-audio-io` |
 
 ## Admitted (the demo is the first consumer)
 
@@ -104,6 +105,7 @@ next port is the API review.
 | Area | Why it is admitted now | Shape it should take |
 | --- | --- | --- |
 | **Node editor** | The kit has no canvas. The demo is the first surface, and a canvas is where a paint regression hides. | `vn-ui::nodes`: pan/zoom, culling, hit testing, selection, wire dragging, a palette, an inspector and an accessible outline; theme tokens only, no I/O. |
+| **Audio foundation** | The engine is generic and MIT-licensed so audio applications can reuse it; the reference application's Audio screen is the first consumer. The exception is recorded, and the risks/non-goals are in [`AUDIO.md`](AUDIO.md). | `vn-audio` (pure, allocation-free render) and `vn-audio-io` (the only crate that opens a device); a real second audio application is the API review. |
 
 ## Next (interface clear, two consumers)
 

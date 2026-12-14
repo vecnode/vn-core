@@ -481,6 +481,10 @@ impl App {
             Event::Dependencies(found) => self.world.dependencies = Some(found),
             #[cfg(feature = "sys")]
             Event::Peripherals(devices) => self.world.peripherals = Some(devices),
+            #[cfg(feature = "audio")]
+            Event::AudioDevices(devices) => self.pages.audio.set_devices(devices),
+            #[cfg(feature = "audio")]
+            Event::AudioReady(handle) => self.pages.audio.set_handle(handle),
             Event::ClearOutput => self.world.output.clear(),
         }
     }
@@ -703,7 +707,13 @@ impl App {
         // The worker cannot wake the frame by itself: a channel receive is not an egui event.
         // Polling four times a second while busy, once a second when quiet, keeps the window
         // current without animating it; a streamed answer needs a faster clock than that.
-        let interval = if self.world.ai.chat.is_writing() {
+        // The audio meter is the one live view; while a stream runs the page asks for frames
+        // often enough to move, and when it stops the window returns to its quiet cadence.
+        #[cfg(feature = "audio")]
+        let audio_active = self.pages.audio.is_active();
+        #[cfg(not(feature = "audio"))]
+        let audio_active = false;
+        let interval = if audio_active || self.world.ai.chat.is_writing() {
             Duration::from_millis(33)
         } else if busy || self.started.elapsed() < Duration::from_secs(3) {
             Duration::from_millis(120)

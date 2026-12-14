@@ -1,0 +1,204 @@
+//! Gain with a sample-rate-independent, one-pole level smoother.
+
+use crate::block::{InputBlock, OutputBlock};
+use crate::event::{Event, ParameterId};
+use crate::processor::{PrepareContext, ProcessContext, Processor};
+
+/// The gain parameter: a linear amplitude, where `1.0` is unity.
+pub const GAIN: ParameterId = ParameterId::new(0);
+
+/// A linear gain stage.
+///
+/// The level moves toward a new target with a one-pole smoother so that a changed knob does
+/// not click. The default time constant is 10 ms; [`Self::with_smoothing_seconds`] changes it
+/// and `0.0` makes a change immediate. A parameter event is applied at its frame offset, and
+/// every channel shares the same target while keeping its own smoother state.
+#[derive(Debug)]
+pub struct Gain {
+    channels: usize,
+    smoothing_seconds: f64,
+    coefficient: f64,
+    current: Vec<f64>,
+    target: f64,
+}
+
+impl Gain {
+    /// A gain over `channels` channels (at least one) starting at `gain`.
+    ///
+    /// A non-finite starting value becomes silence instead of poisoning the mixer.
+    #[must_use]
+    pub fn new(channels: usize, gain: f64) -> Self {
+        let target = if gain.is_finite() { gain } else { 0.0 };
+        let channels = channels.max(1);
+        Self {
+            channels,
+            smoothing_seconds: 0.010,
+            coefficient: 1.0,
+            current: Vec::new(),
+            target,
+        }
+    }
+
+    /// Set the smoother's time constant in seconds. Zero disables smoothing.
+    #[must_use]
+    pub fn with_smoothing_seconds(mut self, seconds: f64) -> Self {
+        self.smoothing_seconds = seconds.max(0.0);
+        self
+    }
+}
+
+impl Processor for Gain {
+    fn input_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn output_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn prepare(&mut self, context: &PrepareContext) {
+        self.coefficient = if self.smoothing_seconds <= 0.0 {
+            1.0
+        } else {
+            1.0 - (-1.0 / (self.smoothing_seconds * context.sample_rate)).exp()
+        };
+        self.current.resize(self.channels, 0.0);
+        self.current.fill(self.target);
+    }
+
+    fn reset(&mut self) {
+        self.current.fill(self.target);
+    }
+
+    fn process(
+        &mut self,
+        _context: &ProcessContext,
+        inputs: InputBlock<'_>,
+        mut outputs: OutputBlock<'_>,
+        events: &[Event],
+    ) {
+        let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        for channel in 0..channels {
+            let Some(input) = inputs.channel(channel) else {
+                continue;
+            };
+            let Some(output) = outputs.channel_mut(channel) else {
+                continue;
+            };
+            let Some(current) = self.current.get_mut(channel) else {
+                continue;
+            };
+
+            let mut state = *current;
+            let mut target = self.target;
+            let mut event_index = 0_usize;
+            for (frame, slot) in output.iter_mut().enumerate() {
+                while let Some(event) = events.get(event_index) {
+                    if event.frame() as usize > frame {
+                        break;
+                    }
+                    match *event {
+                        Event::Parameter { parameter, value, .. } => {
+                            if parameter == GAIN && value.is_finite() {
+                                target = value;
+                                if self.coefficient >= 1.0 {
+                                    state = target;
+                                }
+                            }
+                        }
+                    }
+                    event_index += 1;
+                }
+                *slot = input.get(frame).copied().unwrap_or(0.0) * state;
+                state += (target - state) * self.coefficient;
+            }
+            *current = state;
+            self.target = target;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn context() -> ProcessContext {
+        ProcessContext {
+            sample_rate: 48_000.0,
+            frame: 0,
+            block_frames: 8,
+        }
+    }
+
+    #[test]
+    fn an_event_changes_the_gain_at_its_frame() {
+        let mut gain = Gain::new(1, 0.25).with_smoothing_seconds(0.0);
+        gain.prepare(&PrepareContext {
+            sample_rate: 48_000.0,
+            max_block_frames: 8,
+        });
+        let input = [1.0; 8];
+        let mut output = [0.0; 8];
+        let event = Event::parameter(crate::NodeId::new(0), GAIN, 2, 0.5);
+        gain.process(
+            &context(),
+            InputBlock::new(&input, 1, 8, 8),
+            OutputBlock::new(&mut output, 1, 8, 8),
+            &[event],
+        );
+        assert_eq!(output[0], 0.25);
+        assert_eq!(output[1], 0.25);
+        assert_eq!(output[2], 0.5);
+        assert_eq!(output[3], 0.5);
+    }
+
+    #[test]
+    fn a_non_finite_or_unknown_event_cannot_poison_the_level() {
+        let mut gain = Gain::new(1, 0.5).with_smoothing_seconds(0.0);
+        gain.prepare(&PrepareContext {
+            sample_rate: 48_000.0,
+            max_block_frames: 4,
+        });
+        let input = [1.0; 4];
+        let mut output = [0.0; 4];
+        let node = crate::NodeId::new(0);
+        let events = [
+            Event::parameter(node, GAIN, 0, f64::NAN),
+            Event::parameter(node, ParameterId::new(9), 1, 2.0),
+        ];
+        gain.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: 4,
+            },
+            InputBlock::new(&input, 1, 4, 4),
+            OutputBlock::new(&mut output, 1, 4, 4),
+            &events,
+        );
+        assert!(output.iter().all(|sample| *sample == 0.5));
+    }
+
+    #[test]
+    fn every_channel_receives_the_same_gain_change() {
+        let mut gain = Gain::new(2, 1.0).with_smoothing_seconds(0.0);
+        gain.prepare(&PrepareContext {
+            sample_rate: 48_000.0,
+            max_block_frames: 4,
+        });
+        let event = Event::parameter(crate::NodeId::new(0), GAIN, 1, 0.25);
+        let mut flat = [0.0; 8];
+        gain.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: 4,
+            },
+            InputBlock::new(&[1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0], 2, 4, 4),
+            OutputBlock::new(&mut flat, 2, 4, 4),
+            &[event],
+        );
+        assert_eq!(&flat[0..4], &[1.0, 0.25, 0.25, 0.25]);
+        assert_eq!(&flat[4..8], &[2.0, 0.5, 0.5, 0.5]);
+    }
+}

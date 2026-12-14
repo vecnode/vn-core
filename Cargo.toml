@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
+  "crates/vn-audio",
+  "crates/vn-audio-io",
   "crates/vn-binary",
   "crates/vn-core",
   "crates/vn-docker",
@@ -53,6 +55,8 @@ redundant_else = "warn"
 semicolon_if_nothing_returned = "warn"
 
 [workspace.dependencies]
+vn-audio = { path = "crates/vn-audio" }
+vn-audio-io = { path = "crates/vn-audio-io" }
 vn-binary = { path = "crates/vn-binary" }
 vn-core = { path = "crates/vn-core" }
 vn-docker = { path = "crates/vn-docker" }

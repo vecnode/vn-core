@@ -27,6 +27,8 @@ use crate::domain::state::{
 use crate::domain::state::{ChatRole, ToolCallView};
 #[cfg(feature = "pdf")]
 use crate::domain::state::{ReaderDocument, RenderedPage};
+#[cfg(feature = "audio")]
+use vn_audio_io::Output;
 use vn_core::output::LogEntry;
 #[cfg(feature = "doc")]
 use vn_doc::ConvertOptions;
@@ -192,6 +194,12 @@ pub enum Event {
     /// What the peripheral check found.
     #[cfg(feature = "sys")]
     Peripherals(Vec<vn_sys::devices::Device>),
+    /// The output audio devices the host currently lists.
+    #[cfg(feature = "audio")]
+    AudioDevices(Vec<vn_audio_io::OutputDevice>),
+    /// A live stream handle, or `None` when the stream stopped or could not start.
+    #[cfg(feature = "audio")]
+    AudioReady(Option<vn_audio_io::OutputHandle>),
     /// Forget the activity log.
     ClearOutput,
 }
@@ -261,6 +269,8 @@ struct State {
     reader_page: usize,
     #[cfg(feature = "pdf")]
     reader_zoom: f32,
+    #[cfg(feature = "audio")]
+    audio: Option<Output>,
 }
 
 /// How long one tool call may run before the card says it timed out.
@@ -331,6 +341,8 @@ fn run(
         reader_page: 0,
         #[cfg(feature = "pdf")]
         reader_zoom: 1.0,
+        #[cfg(feature = "audio")]
+        audio: None,
     };
     let mut state = state;
     #[cfg(feature = "net")]
@@ -431,11 +443,80 @@ impl State {
         }
     }
 
+    #[cfg(feature = "audio")]
+    fn refresh_audio_devices(&self) {
+        let devices = match vn_audio_io::output_devices() {
+            Ok(devices) => devices,
+            Err(error) => {
+                self.notice(
+                    format!("Não foi possível listar os dispositivos de áudio: {error}"),
+                    Tone::Danger,
+                );
+                Vec::new()
+            }
+        };
+        let _ = self.events.send(Event::AudioDevices(devices));
+    }
+
+    #[cfg(feature = "audio")]
+    fn stop_audio(&mut self) {
+        self.audio = None;
+        let _ = self.events.send(Event::AudioReady(None));
+    }
+
+    #[cfg(feature = "audio")]
+    fn start_audio(&mut self, device: Option<String>, sample_rate: u32, buffer_frames: Option<u32>) {
+        // A start replaces the old stream. Dropping it stops the device callback before the
+        // new engine is even built, so two streams never hold the device at once.
+        self.audio = None;
+        let _ = self.events.send(Event::AudioReady(None));
+        let engine = match crate::audio::test_tone_engine(sample_rate) {
+            Ok(engine) => engine,
+            Err(error) => {
+                self.notice(
+                    format!("Não foi possível construir o motor de áudio: {error}"),
+                    Tone::Danger,
+                );
+                return;
+            }
+        };
+        let request = vn_audio_io::Request {
+            device,
+            sample_rate,
+            buffer_frames,
+        };
+        match Output::start(request, engine) {
+            Ok(output) => {
+                let handle = output.handle();
+                let info = handle.info().clone();
+                self.audio = Some(output);
+                let _ = self.events.send(Event::AudioReady(Some(handle)));
+                self.line(LogEntry::Info(format!(
+                    "[AUDIO] {} · {} Hz · {} canal(is) · {}",
+                    info.device, info.sample_rate, info.channels, info.sample_format
+                )));
+            }
+            Err(error) => {
+                self.notice(format!("Não foi possível iniciar o áudio: {error}"), Tone::Danger);
+            }
+        }
+    }
+
     fn handle(&mut self, action: Action) {
         match action {
             // The reference application's own demonstrations are carried out by the frame,
             // where the job board and the graph document live, not by the worker.
             Action::ClearFinished | Action::SaveGraph => {}
+            #[cfg(feature = "audio")]
+            Action::AudioRefreshDevices => self.refresh_audio_devices(),
+            #[cfg(feature = "audio")]
+            Action::AudioStart {
+                device,
+                sample_rate,
+                buffer_frames,
+            } => self.start_audio(device, sample_rate, buffer_frames),
+            #[cfg(feature = "audio")]
+            Action::AudioStop => self.stop_audio(),
             Action::SetPage(page) => {
                 self.config.ui.last_page = page.slug().to_owned();
                 let _ = store::save(&self.paths, &self.config);
