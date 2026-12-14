@@ -283,9 +283,12 @@ buffers. `Processor` is one stateful unit; its channel counts are fixed at const
 in insertion order, refuses a source that is not earlier than its target, fills every scratch
 buffer and calls `prepare`; `Engine::process` then renders a block with no allocator, lock, file
 or clock. `Event::Parameter` changes a node parameter at a frame offset inside the block, and
-`Gain`, `Sine` and `Signal` are the reference smooth nodes; `Signal` adds triangle, square,
-sawtooth and noise and crossfades between shapes. The ABI-shaped guarantees are checked by the
-`assert_no_alloc` test binary, not only by review. `vn-audio` deliberately does not depend on
+`Gain`, `Sine` and `Signal` are the reference smooth nodes; `Signal` covers ten source shapes,
+including three noise colors, DC, impulse and a logarithmic sweep, and crossfades between
+shapes. `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` form the reference voice
+and signal chain; each node declares its controls through `Processor::parameters()`. The
+ABI-shaped guarantees are checked by the `assert_no_alloc` test binary, including the full
+two-voice chain, not only by review. `vn-audio` deliberately does not depend on
 `vn-graph`: the value graph is an authoring model, not a block scheduler.
 
 `vn-audio-io` is the only crate that opens an audio device. `output_devices` lists cpal outputs.

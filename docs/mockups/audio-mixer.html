@@ -725,13 +725,13 @@
   <header class="sheet-head">
     <h1>Página Áudio — mixer, pan e filtro</h1>
     <p class="lead">
-      Proposta para a próxima etapa do motor: dois canais de fonte, ganho e pan por canal, uma
-      soma no mixer, bloqueador DC e um filtro de barramento. O desenho usa os tokens do kit; a
-      implementação do motor e da página vem depois da aprovação.
+      Desenho aprovado para a página Áudio: dois canais de fonte, ganho e pan por canal, uma
+      soma no mixer, bloqueador DC e um filtro de barramento. O desenho usa os tokens do kit; o
+      envelope ADSR, os novos ruídos/calibração e o filtro de ruído foram acrescentados depois.
     </p>
   </header>
 
-  <section class="page" aria-label="Proposta da página Áudio">
+  <section class="page" aria-label="Mockup da página Áudio">
     <header class="page-head">
       <h2 class="page-title">Áudio</h2>
       <p class="page-subtitle">Um motor de áudio em tempo real: fontes, mixer, filtro e dispositivo.</p>
@@ -742,7 +742,7 @@
       <span class="section-meta">vn-audio · cpal</span>
     </div>
     <p class="section-desc">
-      Dois canais de fonte, cada um com a sua forma de onda, frequência, ganho e pan, entram no
+      Dois canais, cada um com a sua fonte, frequência, ganho e pan, entram no
       mixer; um bloqueador DC e um filtro de um polo ou biquad ficam no barramento mestre. O
       callback só processa, converte e publica contadores.
     </p>
@@ -952,7 +952,7 @@
 
   <div class="sheet-notes">
     <div>
-      <h2>O que o desenho propõe</h2>
+      <h2>O que o desenho propôs</h2>
       <ul>
         <li>Dois canais completos: cada um tem fonte, frequência, ganho e pan antes da soma.</li>
         <li>O pan tem centro fixo e mostra <code>C</code>, <code>L n</code> ou <code>R n</code>; o ganho é apresentado em dB.</li>
@@ -961,16 +961,16 @@
       </ul>
     </div>
     <div>
-      <h2>Para a implementação</h2>
+      <h2>Como foi implementado</h2>
       <ul>
-        <li>O motor deve aceitar N canais de mistura; a página mostra dois nesta proposta.</li>
-        <li>Nomes, limites, unidades e escolhas vêm dos descritores de parâmetro, não de listas fixas nesta página.</li>
-        <li>O ganho em dB é uma apresentação; o parâmetro de ganho do motor continua linear.</li>
-        <li>O envelope ADSR, os novos tipos de ruído/calibração e o filtro de ruído entram nos mesmos canais numa fase seguinte; este mockup não os mostra.</li>
+        <li>O motor aceita N canais de mistura; a página mostra dois.</li>
+        <li>Nomes, limites, unidades e escolhas vêm dos descritores de parâmetro do motor; a página não mantém listas fixas.</li>
+        <li>O ganho em dB é o parâmetro dos canais e do mestre; o nó converte-o para amplitude linear.</li>
+        <li>O envelope ADSR, os novos tipos de ruído/calibração e o filtro de ruído foram acrescentados depois deste desenho; este mockup preserva a composição aprovada do mixer e do filtro.</li>
       </ul>
     </div>
   </div>
-  <p class="disclaimer">Mockup estático para aprovação. A página e o motor ainda não têm esta cadeia; a página Áudio actual continua a usar um único gerador de sinal.</p>
+  <p class="disclaimer">Desenho aprovado e implementado na página Áudio. Este ficheiro preserva o mockup do mixer, pan e filtro; o ADSR e as novas fontes foram acrescentados na mesma página.</p>
 </div>
 </body>
 </html>

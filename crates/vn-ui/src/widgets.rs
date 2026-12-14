@@ -1233,6 +1233,205 @@ pub fn slider_f64(
     changed
 }
 
+/// A decimal slider on a logarithmic track.
+///
+/// The value is printed in the accent badge, the pointer maps linearly in `ln(value)` between
+/// `min` and `max`, and the track labels its endpoints plus every power of ten between them.
+/// This is the frequency-like control: `20 Hz` to `20 kHz` gets useful resolution at the low
+/// end rather than a single pixel for the whole audible bass range. `min` must be positive;
+/// an unusable range leaves the value alone and draws nothing. The caller owns the value and
+/// the return value says whether it changed.
+pub fn slider_log_f64(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f64,
+    min: f64,
+    max: f64,
+    suffix: &str,
+    decimals: usize,
+) -> bool {
+    if !min.is_finite() || !max.is_finite() || min <= 0.0 || max <= min {
+        return false;
+    }
+    let palette = palette(ui.ctx());
+    let decimals = decimals.min(6);
+    if !value.is_finite() {
+        *value = min;
+    }
+    *value = value.clamp(min, max);
+    let width = ui.available_width().max(120.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 58.0), Sense::click_and_drag());
+    let mut changed = false;
+
+    ui.painter().text(
+        egui::pos2(rect.left(), rect.top() + 1.0),
+        egui::Align2::LEFT_TOP,
+        label,
+        FontId::proportional(theme::BODY_SMALL),
+        palette.text_2,
+    );
+    let value_text = format!("{:.*}{}", decimals, *value, suffix);
+    let value_galley = ui.painter().layout_no_wrap(
+        value_text.clone(),
+        FontId::new(theme::CAPTION, egui::FontFamily::Monospace),
+        palette.accent,
+    );
+    let badge_width = value_galley.size().x + 18.0;
+    let badge = Rect::from_min_size(
+        egui::pos2(rect.right() - badge_width, rect.top() - 1.0),
+        Vec2::new(badge_width, 21.0),
+    );
+    ui.painter()
+        .rect_filled(badge, theme::radius_small(), palette.accent_bg);
+    ui.painter().galley(
+        egui::pos2(
+            badge.center().x - value_galley.size().x / 2.0,
+            badge.center().y - value_galley.size().y / 2.0,
+        ),
+        value_galley,
+        palette.accent,
+    );
+
+    let track_y = rect.top() + 31.0;
+    let track = Rect::from_min_max(
+        egui::pos2(rect.left() + 2.0, track_y - 3.0),
+        egui::pos2(rect.right() - 2.0, track_y + 3.0),
+    );
+    let fraction = log_fraction(*value, min, max);
+    ui.painter().rect_filled(track, 3.0, palette.surface_3);
+    let knob_x = track.left() + track.width() * fraction as f32;
+    let filled = Rect::from_min_max(track.min, egui::pos2(knob_x, track.max.y));
+    ui.painter().rect_filled(filled, 3.0, palette.accent);
+    let hot = response.hovered() || response.dragged();
+    let radius = if hot { 9.0 } else { 7.5 };
+    ui.painter()
+        .circle_filled(egui::pos2(knob_x, track_y), radius, Color32::WHITE);
+    ui.painter().circle_stroke(
+        egui::pos2(knob_x, track_y),
+        radius,
+        Stroke::new(2.0, palette.accent),
+    );
+
+    let mut ticks = Vec::new();
+    ticks.push(min);
+    let mut power = 10_f64.powi(min.log10().ceil() as i32);
+    while power < max {
+        if power > min {
+            ticks.push(power);
+        }
+        power *= 10.0;
+    }
+    ticks.push(max);
+    for (index, tick) in ticks.iter().enumerate() {
+        let x = track.left() + track.width() * log_fraction(*tick, min, max) as f32;
+        ui.painter().line_segment(
+            [
+                egui::pos2(x, track.bottom() + 2.0),
+                egui::pos2(x, track.bottom() + 5.0),
+            ],
+            Stroke::new(1.0, palette.border_2),
+        );
+        let alignment = if index + 1 == ticks.len() {
+            egui::Align2::RIGHT_TOP
+        } else if index == 0 {
+            egui::Align2::LEFT_TOP
+        } else {
+            egui::Align2::CENTER_TOP
+        };
+        ui.painter().text(
+            egui::pos2(x, track.bottom() + 6.0),
+            alignment,
+            log_tick_label(*tick),
+            FontId::new(theme::MICRO, egui::FontFamily::Monospace),
+            palette.text_4,
+        );
+    }
+
+    let step = 10_f64.powi(-(decimals as i32));
+    if (response.clicked() || response.dragged())
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        let fraction = ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64;
+        let raw = min * (max / min).powf(fraction);
+        let next = ((raw / step).round() * step).clamp(min, max);
+        if (next - *value).abs() > 1e-12 {
+            *value = next;
+            changed = true;
+        }
+    }
+    if response.clicked() {
+        response.request_focus();
+    }
+    if response.has_focus() {
+        let current_fraction = log_fraction(*value, min, max);
+        let mut target_fraction = current_fraction;
+        let mut use_target = false;
+        ui.input(|input| {
+            if input.key_pressed(egui::Key::ArrowLeft) || input.key_pressed(egui::Key::ArrowDown) {
+                target_fraction -= 0.005;
+                use_target = true;
+            }
+            if input.key_pressed(egui::Key::ArrowRight) || input.key_pressed(egui::Key::ArrowUp) {
+                target_fraction += 0.005;
+                use_target = true;
+            }
+            if input.key_pressed(egui::Key::PageDown) {
+                target_fraction -= 0.05;
+                use_target = true;
+            }
+            if input.key_pressed(egui::Key::PageUp) {
+                target_fraction += 0.05;
+                use_target = true;
+            }
+            if input.key_pressed(egui::Key::Home) {
+                target_fraction = 0.0;
+                use_target = true;
+            }
+            if input.key_pressed(egui::Key::End) {
+                target_fraction = 1.0;
+                use_target = true;
+            }
+        });
+        if use_target {
+            let raw = min * (max / min).powf(target_fraction.clamp(0.0, 1.0));
+            let next = ((raw / step).round() * step).clamp(min, max);
+            if (next - *value).abs() > 1e-12 {
+                *value = next;
+                changed = true;
+            }
+        }
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            theme::radius_small(),
+            Stroke::new(1.0, palette.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response.widget_info(|| egui::WidgetInfo::slider(true, *value, format!("{label}: {value_text}")));
+    if hot || response.has_focus() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    changed
+}
+
+fn log_fraction(value: f64, min: f64, max: f64) -> f64 {
+    if value <= 0.0 || max <= min || min <= 0.0 {
+        return 0.0;
+    }
+    ((value.ln() - min.ln()) / (max / min).ln()).clamp(0.0, 1.0)
+}
+
+fn log_tick_label(value: f64) -> String {
+    let rounded = value.round();
+    if (value - rounded).abs() < 1e-9 && rounded >= 1_000.0 {
+        format!("{}k", rounded / 1_000.0)
+    } else {
+        format!("{rounded}")
+    }
+}
+
 /// A secondary button, sized like the ones in the design.
 ///
 /// The fill lives in the widget's *visuals* rather than in a `Button::fill`, which is
@@ -2149,6 +2348,39 @@ mod tests {
         assert!(!switched);
         assert_eq!(amount, 22);
         assert!(output.shapes.len() >= 4, "both painted: {}", output.shapes.len());
+    }
+
+    #[test]
+    fn the_log_slider_maps_a_positive_range_and_keeps_idle_state() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        theme::apply(&ctx, true);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(420.0, 240.0));
+        let mut cutoff = 800.0_f64;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                let changed = slider_log_f64(ui, "cutoff", &mut cutoff, 20.0, 20_000.0, " Hz", 0);
+                assert!(!changed, "no pointer, no change");
+            },
+        );
+        output.textures_delta.clear();
+        assert_eq!(cutoff, 800.0);
+        assert!(
+            output.shapes.len() >= 4,
+            "the slider painted: {}",
+            output.shapes.len()
+        );
+        assert_eq!(log_fraction(20.0, 20.0, 20_000.0), 0.0);
+        assert_eq!(log_fraction(20_000.0, 20.0, 20_000.0), 1.0);
+        let middle = (20.0_f64 * 20_000.0).sqrt();
+        assert!((log_fraction(middle, 20.0, 20_000.0) - 0.5).abs() < 1e-12);
+        assert_eq!(log_tick_label(20.0), "20");
+        assert_eq!(log_tick_label(1_000.0), "1k");
+        assert_eq!(log_tick_label(20_000.0), "20k");
     }
 
     #[test]

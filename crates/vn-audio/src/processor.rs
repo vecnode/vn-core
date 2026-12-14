@@ -2,6 +2,7 @@
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::event::Event;
+use crate::parameter::ParameterDescriptor;
 
 /// What a processor is told once, off the audio thread, before it is called for the first
 /// time.
@@ -45,6 +46,15 @@ pub trait Processor: Send {
     /// Called once by the engine builder on the thread that builds the graph. It may allocate.
     /// It must not be called from the audio callback.
     fn prepare(&mut self, context: &PrepareContext);
+
+    /// The parameter descriptors this node declares, in the node's own order.
+    ///
+    /// A host uses these to draw a generic editor and an automation lane. The default is no
+    /// parameters, so a processor that uses none can leave the method alone and a third-party
+    /// processor may add metadata without breaking the trait.
+    fn parameters(&self) -> &'static [ParameterDescriptor] {
+        &[]
+    }
 
     /// Return to the state the node was prepared in, without changing sample rate or block
     /// size. This is called off the audio thread; it must not allocate.

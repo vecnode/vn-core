@@ -11,7 +11,10 @@ The suite follows a single workspace version: every crate is released together.
   selection changed and keeps the caller as the owner of the value.
 - **`vn_ui::widgets::slider_f64`** — the decimal sibling of `slider`: the same label, accent
   value badge, track and keyboard steps, with a configurable number of decimal places. The
-  Audio page uses both controls for its device, rate, buffer, frequency and gain.
+  Audio page uses these controls for its device, rate, buffer and parameter surfaces.
+- **`vn_ui::widgets::slider_log_f64`** — a logarithmic decimal slider with endpoint and
+  decade tick labels, pointer and keyboard control, and the same palette and value badge. The
+  Audio page's filter cutoff uses it so the audible low end gets more than a pixel of travel.
 - **The Audio screen's stereo output meter** — the page now draws the widget designed in
   `docs/mockups/audio-meter.html` (the files remain as the design reference): a −60 to 0 dBFS
   scale for each channel, a peak hold that falls at 20 dB/s, a state pill for closed, silent,
@@ -20,27 +23,43 @@ The suite follows a single workspace version: every crate is released together.
 - **`OutputStatus::peak_left` and `peak_right`** — the output callback records the peak of
   channels 0 and 1 alongside the global peak. A mono stream reports zero on the right; an
   N-channel meter is still out of scope.
-- **`Signal`, `Waveform` and `WAVEFORM`** — a signal generator with sine, triangle, square,
-  sawtooth and white noise, frequency smoothing and the same Nyquist clamp as `Sine`. Square
-  and sawtooth use PolyBLEP at their steps; noise is deterministic and independent per channel.
-  A `WAVEFORM` parameter event crossfades to the new shape; the render path still allocates
-  nothing. `Sine` remains as the smaller sine-only node.
-- **Audio mixer page mockup** — `docs/mockups/audio-mixer.html` (with dark and light renders)
-  proposes the next Audio page: two source channels, per-channel gain and pan, a mixer sum, a DC
-  blocker and one-pole/biquad master filter. It is a design proposal; the engine and the page do
-  not implement it yet.
+- **`Signal`, `Waveform` and `WAVEFORM`** — the generator now covers ten source shapes: sine,
+  triangle (two-point PolyBLAMP), square and sawtooth (PolyBLEP), deterministic white, pink and
+  brown noise, DC, a one-sample impulse and a repeating 20 Hz–20 kHz logarithmic sweep. Frequency
+  smooths the pitch, the noise filter cutoff or the impulse rate as appropriate; `Dc` and `Sweep`
+  ignore it. A `WAVEFORM` parameter event crossfades to the new shape; the render path still
+  allocates nothing. `Sine` remains as the smaller sine-only node.
+- **`Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter`** — the reference voice and
+  signal chain. `Envelope` is a sample-accurate ADSR over the audio signal; `ChannelStrip` is a
+  smoothed gain in dB plus a stereo balance; `Mixer` sums any number of stereo channels and
+  applies a master gain; `DcBlocker` is a 10 Hz high-pass with a click-free bypass; `Filter` has
+  off/low-pass/high-pass/band-pass/notch responses, one-pole or topology-preserving biquad
+  forms, logarithmic cutoff, Q, and smoothed cutoff/Q/form/type transitions.
+- **Engine-owned parameter descriptors** — `ParameterDescriptor`, `ParameterChoice`,
+  `ParameterKind`, `ParameterScale` and `ParameterFormat`, with `Processor::parameters()` and a
+  `PARAMETERS` declaration per reference node. A descriptor carries the page label, unit,
+  default, range and choice labels; the Audio page and future automation read the same data.
+- **Audio measurement tests under `vn-audio/tests`** — a shared DFT/FFT harness in `common/`,
+  plus tests for sine harmonics, PolyBLAMP alias reduction, noise slopes, the noise filter,
+  calibration sources, gain/pan, mixer sums, one-pole/biquad cutoff and stopband responses at
+  44.1–96 kHz, the DC blocker, ADSR timing, smoothed gain changes and metadata consistency. The
+  `assert_no_alloc` binary now also drives the full two-voice chain with parameter events.
+- **The Audio page's two-voice chain** — the approved mixer mockup is implemented: two channel
+  strips with source, ADSR, gain and pan; a mixer with master gain and the transport; a DC
+  blocker; a master filter with a log cutoff; a metadata-driven editor; and the existing stereo
+  meter. The source picker, ADSR, gain, pan, master, DC switch, filter type/form/cutoff/Q and
+  their labels and ranges all come from engine descriptors.
 
 ### Changed
 
-- **The Audio page can change the signal shape while it is playing.** The Sinal card has a
-  waveform picker for the five shapes, and the generator node switches live through the
-  parameter queue instead of rebuilding the graph. The page headings use “sinal” rather than
-  “tom” now that the source is no longer sine-only.
-- **The Audio page's signal has its own start and stop.** `Abrir saída` now opens a silent
-  stream; `Tocar sinal` starts the signal by sending the current gain, and `Parar sinal` sends
-  zero without closing the stream. Closing or replacing the stream resets the signal state.
-  The buttons, device/rate/buffer selects and frequency/gain sliders now use the kit's controls
-  instead of egui's default grey ones.
+- **The Audio page now shows the signal chain.** The single source and gain card is replaced by
+  two channel strips, a mixer with master gain and the transport, a master filter card and the
+  DC blocker. The transport opens the voice gates and lets the ADSR release finish instead of
+  muting a final gain.
+- **The Audio page's controls are descriptor-driven.** The label, range, unit and choice labels
+  for every node parameter come from `vn-audio`; the page no longer owns a second copy of the
+  waveform list, filter types or numeric bounds. The gain is shown in dB, pan keeps its centre
+  tick and L/R value, and the filter cutoff uses the kit's logarithmic slider.
 
 ## 0.4.6 — capabilities as modules and the audio foundation (2026-12-14)
 

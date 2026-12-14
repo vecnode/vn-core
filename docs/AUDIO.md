@@ -1,9 +1,9 @@
 # Audio
 
-Status: **first slice, 0.4.6 — engine, one output path, one reference screen.** This page is the
-contract for the audio work and the honest list of what is still a gap. Music applications are
-not a domain of `vn-core`; the engine and the device layer are reusable parts, and the
-reference application's Audio screen is their first consumer.
+Status: **engine, one output path, one reference Audio screen.** This page is the contract for
+the audio work and the honest list of what is still a gap. Music applications are not a domain
+of `vn-core`; the engine and the device layer are reusable parts, and the reference
+application's Audio screen is their first consumer.
 
 The design decision behind everything here:
 
@@ -17,9 +17,9 @@ Nothing in `vn-audio` knows what a device, a thread, a file or a plugin is.
 
 | Crate | Licence | What it owns |
 | --- | --- | --- |
-| [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, sample-offset parameter events, `Gain`, `Sine` and a `Signal` generator with sine, triangle, square, sawtooth and noise, deterministic tests. No I/O, threads, clocks, files, sockets or `unsafe`. |
+| [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, sample-offset parameter events, engine-owned parameter descriptors, and the reference nodes `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` (plus the smaller `Gain` and `Sine`). `Signal` covers sine, triangle, square, sawtooth, three deterministic noise colors, DC, impulse and a logarithmic sweep. No I/O, threads, clocks, files, sockets or `unsafe`. |
 | [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output streams, output-device enumeration, sample-format conversion, a lock-free event queue, left/right peak, clip, error and overflow diagnostics, and the tiny `Output`/`OutputHandle` split. |
-| `apps/vn-core-demo` | AGPL-3.0-only | The Audio screen and its worker: one signal generator → stereo gain graph, the kit-styled device and signal controls, and the live meter. |
+| `apps/vn-core-demo` | AGPL-3.0-only | The Audio screen and its worker: two `Signal → Envelope → ChannelStrip` voices into a `Mixer`, `DcBlocker` and `Filter`, metadata-driven controls, the kit-styled device and signal controls, and the live meter. |
 
 The two audio crates are the recorded licence exception to the workspace's AGPL-3.0-only rule:
 they carry no application policy and are meant to be reused in other audio software. The
@@ -71,35 +71,90 @@ UI (egui) ── actions / OutputHandle.send_event ──┐
 
 ### The Audio screen
 
-`Abrir saída` opens a stream **silent**: the engine is prepared with gain zero, and `Tocar sinal`
-is the only thing that sends the current gain. `Parar sinal` sends gain zero without closing the
-stream; opening the device never starts a signal by itself, and closing or replacing the stream
-clears the signal state. The controls share the kit's language: the device, rate and buffer use
-`vn_ui::widgets::dropdown`, and frequency and gain use `vn_ui::widgets::slider_f64` with the
-same label, accent value badge and track as `vn_ui::widgets::slider`.
+`Abrir saída` opens a stream **silent**: both voice envelopes are prepared with their gates
+closed, and `Tocar sinal` is the only thing that opens them. `Parar sinal` closes both gates and
+lets the envelopes release without closing the stream; opening the device never starts a signal
+by itself, and closing or replacing the stream clears the signal state. The page lays out two
+voices above a mixer. Each voice has `Fonte`, `Frequência`, an `Envelope` group, `Ganho` in dB
+and `Pan`; the master row has `Ganho` and the transport; the filter card has the DC-blocker
+switch, type, form, logarithmic cutoff and Q; the meter is the stereo meter described below.
 
-The signal generator is a `Signal` node. Its dropdown selects sine, triangle, square, sawtooth
-or white noise; changing it while the stream is open sends a `WAVEFORM` event and the node
-crossfades with a 5 ms one-pole time constant, without rebuilding the graph. White noise is
-deterministic, independent per channel and ignores the frequency parameter. Square and
-sawtooth correct their step discontinuities with PolyBLEP; the triangle uses the continuous
-phase shape.
+The signal, envelope, strip, mixer, DC blocker and filter are `vn-audio` nodes. A channel is
+`Signal → Envelope → ChannelStrip`; the two channels enter a `Mixer` whose master gain is the
+second knob on the master row, then a `DcBlocker` and a `Filter` before the output. The source
+covers sine, triangle (two-point PolyBLAMP), square and sawtooth (PolyBLEP), deterministic white,
+pink and brown noise, DC, a one-sample impulse and a repeating 20 Hz–20 kHz logarithmic sine
+sweep. Frequency is the pitch for the tonal shapes, the impulse rate for `Impulse`, the cutoff
+of a one-pole noise filter for the three noise colors, and ignored for `Dc` and `Sweep`; a
+caption says so when a source ignores it. A `WAVEFORM` event crossfades between shapes with a
+5 ms one-pole.
 
-The output meter implements the widget drawn in
+The channel strip applies a smoothed gain in dB and a stereo balance: centre is unity on both
+sides and moving toward a side attenuates the other. The mixer sums the two stereo channels
+without normalisation and applies a smoothed master gain. The DC blocker is a 10 Hz high-pass
+with a click-free bypass. The filter has `Desligado`, low-pass, high-pass, band-pass and notch
+responses, a one-pole or topology-preserving biquad form (band and notch always use the
+biquad), a logarithmic cutoff and a Q for the biquad; cutoff, Q, form and response all move
+through short crossfades. The ADSR times are milliseconds: attack rises to full scale, decay
+falls to the sustain percentage and release falls to zero from the current level; the sustain
+level glides when it changes.
+
+Every control's label, unit, range, default and choice list comes from `vn-audio` itself:
+`Signal::PARAMETERS`, `Envelope::PARAMETERS`, `ChannelStrip::PARAMETERS`,
+`Mixer::PARAMETERS`, `DcBlocker::PARAMETERS` and `Filter::PARAMETERS` (also reachable through
+`Processor::parameters()`). `AudioUi` initialises its defaults from those descriptors, and the
+page's number, log, pan, choice and switch controls are generic over a descriptor: the layout
+is bespoke, the parameter surface is not. The log cutoff uses `vn_ui::widgets::slider_log_f64`;
+the other numeric controls use `slider_f64`, the pan control keeps its centre tick and L/R
+value, and choices and switches use the kit's dropdown and switch.
+
+The page's output meter implements the widget drawn in
 [`mockups/audio-meter.html`](mockups/audio-meter.html) (rendered beside it as
 `audio-meter.png`): the device layer publishes a left and a right peak for the last callback,
 the page draws a stereo −60 to 0 dBFS scale with a peak hold that falls at 20 dB/s, a state pill
 and a latched clip count with a `limpar` link. The hold and the clip latch live on the control
 side; the callback adds only the two peak atomics to the stores it already makes. The frames,
-callback and error counters stay in the Estado card. The mockup files remain the design
-reference, not a second implementation.
+callback and error counters stay in the Estado card.
+
+The approved [`mockups/audio-mixer.html`](mockups/audio-mixer.html) remains the design
+reference for the two-channel mixer, pan and master filter. The page adds the ADSR group, the
+wider source list and the metadata-driven controls that were approved after that mockup.
+
+### Measurements
+
+The audio tests live in `crates/vn-audio/tests/` and share the rendering and measurement helpers
+in `common/mod.rs`. They drive only the public engine API and contain no platform code, so the
+same test binaries run on Windows, macOS and Linux.
+
+- `sources.rs` measures a sine's harmonic residual, the alias power of the triangle before and
+  after PolyBLAMP, the spectral slope of white, pink and brown noise, the high-band change from
+  the noise filter's frequency, DC and impulse positions, and the zero-crossing-rate rise of the
+  sweep. At 48 kHz the white, pink and brown slopes are measured at about 0, −3.2 and −6.1
+  dB/octave; the triangle's alias power at 5 and 10 kHz is at least 8 dB below the naive shape.
+- `processing.rs` measures per-channel gain and pan, the mixer sum and master gain, one-pole and
+  biquad low-pass/high-pass/band-pass/notch responses at cutoff, the biquad stopband, the DC
+  blocker and its bypass, the ADSR levels at sample-accurate times, and a smoothed gain change.
+  The filter cutoff response is also measured at 44.1 and 96 kHz. The cutoff responses land at
+  −3.01 dB, the test's stopband is below 0.2 amplitude and its passband above 0.95.
+- `parameters.rs` checks that every reference processor declares self-consistent metadata, that
+  its ids match the event constants, and that the page labels, units, ranges and choice labels
+  are the engine's values.
+- `no_alloc.rs` runs the render path under `assert_no_alloc`: a gain, a signal generator and the
+  full two-voice mixer/filter chain with parameter events over 64 consecutive blocks.
+
+The tests deliberately do not assert wall-clock throughput; the gate runs an unoptimised test
+profile, so a timer would measure the machine rather than the engine. The real-time contract is
+checked by the allocation guard and by bounded block/event work, not by a benchmark threshold.
+The CI workflow runs the same gate on Ubuntu, Windows and macOS, so these tests are compiled
+and run on all three platforms.
 
 ### The real-time promise, and its limits
 
 `unsafe_code = "forbid"` is enforced for every source file we write. `vn-audio` is in the
 purity audit (`xtask audit`), so its production code cannot name a filesystem, process, socket
 or sleeping thread. The render path's allocation-free promise is tested by a separate
-`assert_no_alloc` test binary around 64 consecutive blocks.
+`assert_no_alloc` test binary: a gain, a signal generator and the full two-voice
+mixer/filter chain with parameter events all render consecutive blocks under the guard.
 
 It is a *memory-safety* promise, not by itself a real-time guarantee:
 
@@ -125,14 +180,13 @@ build needs the ALSA development headers; this is not a pure-cargo build there. 
 PipeWire and PulseAudio are not enabled in the default feature set yet. Optional `realtime-dbus`
 on Linux uses rtkit through D-Bus and needs the distribution's D-Bus development package.
 
-The tests on this machine were run on Windows with a real S/PDIF endpoint: a 48 kHz stereo
-stream, 2-channel f32, callback buffer reported as 480 frames, zero device errors and a peak
-that matched the gain setting. The Audio page's meter was exercised through the same endpoint:
-opening the stream was silent, `Tocar sinal` showed −21.9 dBFS on both channels,
-`Parar sinal` let the hold decay back to the −60 dBFS floor, and switching the waveform from
-sine to white noise while the signal was running kept the same stream open. macOS and Linux
-are compiled by the gate but have not had a hardware run in this change; that is a test gap,
-not a claim.
+An earlier single-generator slice was exercised on this machine through a real S/PDIF endpoint:
+a 48 kHz stereo stream, 2-channel f32, callback buffer reported as 480 frames, zero device
+errors and a peak that matched the gain setting. That run validated the device layer and the
+stereo meter; the Audio page's current two-voice envelope/mixer/filter graph and its
+descriptor-driven controls have engine-level measurements and render tests but have not had a
+new hardware run on that endpoint. macOS and Linux are compiled by the gate and the audio tests
+are platform-neutral, but no hardware run in this change; that is a test gap, not a claim.
 
 ## Dependencies and why
 
@@ -143,9 +197,10 @@ not a claim.
 | `assert_no_alloc` 1.1 (tests only) | BSD-1-Clause | Fails a test if the render path calls the allocator. It is not linked into a playing build. |
 
 `fundsp`, `rubato`, `symphonia`, `hound`, `midir` and the plugin adapters remain planned
-dependencies of later milestones; none is used by this slice. The current DSP nodes are small
-on purpose: one five-waveform signal generator, one gain and the block/graph machinery around
-them.
+dependencies of later milestones; none is used by this slice. The current DSP is still small on
+purpose: one signal generator, one ADSR envelope, one stereo channel strip, one stereo mixer,
+one DC blocker and one stereo filter. There is no oscillator bank, modulation matrix,
+resampler or plugin host behind them.
 
 ## Risks and gaps (what later milestones must close)
 
@@ -185,10 +240,13 @@ them.
     API review.
 15. **Hardware matrix.** Only Windows was exercised by hand for this slice. macOS and Linux
     need a real-device run before the quality claims in the plan are treated as measured.
-16. **The signal generator is a test source, not a synth voice.** Square and sawtooth use
-    first-order PolyBLEP; the triangle is not PolyBLAMP-corrected and nothing is oversampled.
-    There are no envelopes, filters, modulation or stereo placement, and the noise is
-    unfiltered.
+16. **The reference voice is a test voice, not a synth.** It has one ADSR per source, a
+    smoothed stereo channel strip, a mixer and a filter, but no voice allocation, oscillator
+    bank, LFO or modulation matrix, and no oversampling beyond the first-order PolyBLEP and
+    two-point PolyBLAMP corrections. The calibration sweep is a fixed 5 s 20 Hz–20 kHz
+    logarithm, the noise filter is one-pole only and the parameter descriptors do not yet feed
+    an automation lane or a plugin adapter. The page is a container for a handful of fixed
+    nodes, not a general signal-chain editor.
 
 ## Non-goals
 
@@ -202,13 +260,11 @@ them.
 
 ## Next
 
-The next slice is the signal chain drawn in
-[`mockups/audio-mixer.html`](mockups/audio-mixer.html) (rendered as `audio-mixer.png` and
-`audio-mixer-light.png`): two source channels, per-channel gain and pan, a mixer sum, a DC
-blocker and one-pole/biquad filters. It is a design only; neither the engine nor the Audio page
-implements it yet. After that come pink/brown noise and calibration sources, a band-limited
-triangle (PolyBLAMP or oversampling) with ADSR and smooth modulation, and engine-owned
-parameter descriptors.
+The signal chain from the approved [`mockups/audio-mixer.html`](mockups/audio-mixer.html) is now
+implemented, together with the ADSR voice, the extra noise and calibration sources, the
+noise filter and the engine-owned parameter descriptors. The tests above are the quality
+gate for that slice; the open gaps at the end of the previous section are the honest boundary
+of what it does not yet do.
 
 The M3 slice then decodes and plays a file on a worker thread through the same engine, adds
 MIDI input with timestamps from the stream clock, introduces `rubato` for the rate mismatch,

@@ -1,29 +1,41 @@
 //! The reference application's tiny audio rig.
 //!
-//! One signal generator feeds one stereo gain and the graph exposes two output channels. This
-//! is not a product; it is the smallest graph that proves the engine, the device layer and the
-//! UI can share one live parameter path. A real application replaces [`test_signal_engine`]
-//! with its own modules and keeps the same `Engine` / `OutputHandle` arrangement.
+//! Two source voices feed a strip each, then a mixer, a DC blocker and a filter. This is not a
+//! product; it is the smallest graph that proves the engine, the device layer and the UI can
+//! share one live parameter path. A real application replaces [`test_signal_engine`] with its
+//! own modules and keeps the same `Engine` / `OutputHandle` arrangement.
 
 use std::time::Instant;
 
 use vn_audio::{
-    Engine, EngineBuilder, Event, FREQUENCY, GAIN, Gain, NodeId, Signal, Source, WAVEFORM, Waveform,
+    ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope, Event,
+    FILTER_FORM, FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, MASTER_GAIN_DB, Mixer, NodeId, PAN,
+    ParameterDescriptor, ParameterId, Q, RELEASE, SUSTAIN, Signal, Source, WAVEFORM, Waveform,
 };
 use vn_audio_io::{OutputDevice, OutputHandle};
 
 /// How fast the meter's peak-hold mark falls, in dB per second.
 const HOLD_DECAY_DB_PER_SECOND: f64 = 20.0;
 
-/// The signal-generator node's id: it is added first.
-pub const SIGNAL_NODE: NodeId = NodeId::new(0);
-/// The gain node's id: it is added second.
-pub const GAIN_NODE: NodeId = NodeId::new(1);
+/// The source A node's id.
+pub const SIGNAL_A_NODE: NodeId = NodeId::new(0);
+/// The source B node's id.
+pub const SIGNAL_B_NODE: NodeId = NodeId::new(1);
+/// The voice A envelope node's id.
+pub const ENVELOPE_A_NODE: NodeId = NodeId::new(2);
+/// The voice B envelope node's id.
+pub const ENVELOPE_B_NODE: NodeId = NodeId::new(3);
+/// The mixer channel A strip's id.
+pub const STRIP_A_NODE: NodeId = NodeId::new(4);
+/// The mixer channel B strip's id.
+pub const STRIP_B_NODE: NodeId = NodeId::new(5);
+/// The mixer sum node's id.
+pub const MIXER_NODE: NodeId = NodeId::new(6);
+/// The DC blocker node's id.
+pub const DC_NODE: NodeId = NodeId::new(7);
+/// The master filter node's id.
+pub const FILTER_NODE: NodeId = NodeId::new(8);
 
-/// The frequency the engine starts with until the window sends its controls.
-pub const DEFAULT_FREQUENCY: f64 = 440.0;
-/// A deliberately modest starting level; the page can raise it.
-pub const DEFAULT_GAIN: f64 = 0.08;
 /// The largest block the engine is prepared for. cpal may hand the callback more than this;
 /// the device layer chunks it, so this is not a device-buffer setting.
 pub const MAX_BLOCK_FRAMES: usize = 256;
@@ -33,10 +45,28 @@ pub const SAMPLE_RATES: [u32; 4] = [44_100, 48_000, 96_000, 192_000];
 /// The fixed buffer choices; `None` is the host's own default.
 pub const BUFFER_FRAMES: [Option<u32>; 5] = [None, Some(64), Some(128), Some(256), Some(512)];
 
+fn default_of(parameters: &'static [ParameterDescriptor], id: ParameterId) -> f64 {
+    parameters
+        .iter()
+        .find(|parameter| parameter.id == id)
+        .map_or(0.0, |parameter| parameter.default)
+}
+
+fn connect_stereo(builder: &mut EngineBuilder, target: NodeId, source: NodeId) -> Result<(), String> {
+    for channel in 0..2 {
+        builder
+            .connect(target, channel, Source::node(source, channel))
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 /// Build the stereo test-signal graph for `sample_rate`.
 ///
-/// The graph starts with a sine; the page can send a [`WAVEFORM`] event after the stream opens
-/// and the node crossfades to the selected shape. The stream itself opens silent.
+/// Source A and source B each pass through an ADSR voice and a gain/pan strip, are summed by
+/// the mixer, then pass the DC blocker and the master filter. The two voice gates start
+/// closed, so the device opens silent; the page opens the gates with its signal control. All
+/// other controls start at the value their parameter descriptor declares.
 ///
 /// # Errors
 ///
@@ -45,23 +75,94 @@ pub const BUFFER_FRAMES: [Option<u32>; 5] = [None, Some(64), Some(128), Some(256
 pub fn test_signal_engine(sample_rate: u32) -> Result<Engine, String> {
     let mut builder = EngineBuilder::new(f64::from(sample_rate), MAX_BLOCK_FRAMES, 0, 2)
         .map_err(|error| error.to_string())?;
-    let signal = builder.add(Box::new(Signal::new(2, DEFAULT_FREQUENCY, Waveform::Sine)));
-    // The stream opens silent. The Audio page sends the gain only when its signal control is
-    // started, so opening the device never starts a signal by itself.
-    let gain = builder.add(Box::new(Gain::new(2, 0.0)));
-    builder
-        .connect(gain, 0, Source::node(signal, 0))
-        .map_err(|error| error.to_string())?;
-    builder
-        .connect(gain, 1, Source::node(signal, 1))
-        .map_err(|error| error.to_string())?;
-    builder
-        .connect_output(0, Source::node(gain, 0))
-        .map_err(|error| error.to_string())?;
-    builder
-        .connect_output(1, Source::node(gain, 1))
-        .map_err(|error| error.to_string())?;
+
+    let frequency = default_of(Signal::PARAMETERS, FREQUENCY);
+    let waveform = Waveform::from_code(default_of(Signal::PARAMETERS, WAVEFORM)).unwrap_or(Waveform::Sine);
+    let signal_a = builder.add(Box::new(Signal::new(2, frequency, waveform)));
+    let signal_b = builder.add(Box::new(Signal::new(2, frequency, waveform)));
+
+    let envelope_a = builder.add(Box::new(Envelope::new(2)));
+    let envelope_b = builder.add(Box::new(Envelope::new(2)));
+    connect_stereo(&mut builder, envelope_a, signal_a)?;
+    connect_stereo(&mut builder, envelope_b, signal_b)?;
+
+    let gain_db = default_of(ChannelStrip::PARAMETERS, GAIN_DB);
+    let pan = default_of(ChannelStrip::PARAMETERS, PAN);
+    let strip_a = builder.add(Box::new(ChannelStrip::new(gain_db, pan)));
+    let strip_b = builder.add(Box::new(ChannelStrip::new(gain_db, pan)));
+    connect_stereo(&mut builder, strip_a, envelope_a)?;
+    connect_stereo(&mut builder, strip_b, envelope_b)?;
+
+    let mixer = builder.add(Box::new(Mixer::new(
+        2,
+        default_of(Mixer::PARAMETERS, MASTER_GAIN_DB),
+    )));
+    for (input, (node, channel)) in [(strip_a, 0), (strip_a, 1), (strip_b, 0), (strip_b, 1)]
+        .into_iter()
+        .enumerate()
+    {
+        builder
+            .connect(mixer, input, Source::node(node, channel))
+            .map_err(|error| error.to_string())?;
+    }
+
+    let dc = builder.add(Box::new(DcBlocker::new(2)));
+    connect_stereo(&mut builder, dc, mixer)?;
+    let filter = builder.add(Box::new(
+        Filter::new(2)
+            .with_type(default_of(Filter::PARAMETERS, FILTER_TYPE))
+            .with_form(default_of(Filter::PARAMETERS, FILTER_FORM))
+            .with_cutoff(default_of(Filter::PARAMETERS, CUTOFF))
+            .with_q(default_of(Filter::PARAMETERS, Q)),
+    ));
+    connect_stereo(&mut builder, filter, dc)?;
+
+    for channel in 0..2 {
+        builder
+            .connect_output(channel, Source::node(filter, channel))
+            .map_err(|error| error.to_string())?;
+    }
     builder.build().map_err(|error| error.to_string())
+}
+
+/// The controls for one source/mixer channel.
+///
+/// Every value is in the unit its parameter descriptor declares: the waveform is a
+/// [`WAVEFORM`] code, attack, decay and release are milliseconds, sustain is a percentage,
+/// gain is decibels and pan is a stereo-balance percentage.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChannelUi {
+    /// The selected source shape (`WAVEFORM` value).
+    pub waveform: f64,
+    /// The oscillator, noise-filter or impulse-rate frequency in hertz.
+    pub frequency: f64,
+    /// The ADSR attack time in milliseconds.
+    pub attack_ms: f64,
+    /// The ADSR decay time in milliseconds.
+    pub decay_ms: f64,
+    /// The ADSR sustain level in percent.
+    pub sustain_percent: f64,
+    /// The ADSR release time in milliseconds.
+    pub release_ms: f64,
+    /// The channel gain in decibels.
+    pub gain_db: f64,
+    /// The channel balance in percent: -100 is hard left, +100 hard right.
+    pub pan_percent: f64,
+}
+
+impl Default for ChannelUi {
+    fn default() -> Self {
+        Self {
+            waveform: default_of(Signal::PARAMETERS, WAVEFORM),
+            frequency: default_of(Signal::PARAMETERS, FREQUENCY),
+            attack_ms: default_of(Envelope::PARAMETERS, ATTACK),
+            decay_ms: default_of(Envelope::PARAMETERS, DECAY),
+            sustain_percent: default_of(Envelope::PARAMETERS, SUSTAIN),
+            release_ms: default_of(Envelope::PARAMETERS, RELEASE),
+            gain_db: default_of(ChannelStrip::PARAMETERS, GAIN_DB),
+            pan_percent: default_of(ChannelStrip::PARAMETERS, PAN),
+        }
+    }
 }
 
 /// One reading of the meter, already smoothed for display.
@@ -101,14 +202,24 @@ pub struct AudioUi {
     pub sample_rate: u32,
     /// The requested fixed buffer, or the host's default.
     pub buffer_frames: Option<u32>,
-    /// The signal-generator frequency sent to the engine on the next change.
-    pub frequency: f64,
-    /// The shape the signal generator produces; changing it while playing crossfades.
-    pub waveform: Waveform,
-    /// The linear gain sent to the engine on the next change.
-    pub gain: f64,
+    /// Channel A's source, voice and strip controls.
+    pub channel_a: ChannelUi,
+    /// Channel B's source, voice and strip controls.
+    pub channel_b: ChannelUi,
+    /// The mixer's master gain in decibels.
+    pub master_gain_db: f64,
+    /// Whether the DC blocker is engaged.
+    pub dc_enabled: bool,
+    /// The filter response code from the engine's `TYPE_CHOICES`.
+    pub filter_type: f64,
+    /// The filter form: `0` is one pole, `1` is biquad.
+    pub filter_form: f64,
+    /// The filter cutoff in hertz.
+    pub filter_cutoff_hz: f64,
+    /// The filter quality factor.
+    pub filter_q: f64,
     /// Whether the page's explicit signal control is sounding. The stream can be open while
-    /// this is false; then the engine's gain target is zero.
+    /// this is false; then both voice gates are closed.
     pub signal_on: bool,
     /// The live stream handle; `None` while stopped.
     pub handle: Option<OutputHandle>,
@@ -129,9 +240,14 @@ impl Default for AudioUi {
             starting: false,
             sample_rate: 48_000,
             buffer_frames: None,
-            frequency: DEFAULT_FREQUENCY,
-            waveform: Waveform::Sine,
-            gain: DEFAULT_GAIN,
+            channel_a: ChannelUi::default(),
+            channel_b: ChannelUi::default(),
+            master_gain_db: default_of(Mixer::PARAMETERS, MASTER_GAIN_DB),
+            dc_enabled: default_of(DcBlocker::PARAMETERS, ENABLED) >= 0.5,
+            filter_type: default_of(Filter::PARAMETERS, FILTER_TYPE),
+            filter_form: default_of(Filter::PARAMETERS, FILTER_FORM),
+            filter_cutoff_hz: default_of(Filter::PARAMETERS, CUTOFF),
+            filter_q: default_of(Filter::PARAMETERS, Q),
             signal_on: false,
             handle: None,
             hold_left: 0.0,
@@ -232,39 +348,41 @@ impl AudioUi {
     /// the page silent and does nothing else.
     pub fn set_signal(&mut self, on: bool) {
         self.signal_on = on && self.handle.is_some();
-        self.push_gain();
+        let gate = if self.signal_on { 1.0 } else { 0.0 };
+        self.send_parameter(ENVELOPE_A_NODE, GATE, gate);
+        self.send_parameter(ENVELOPE_B_NODE, GATE, gate);
+    }
+
+    /// Send one parameter value at the next block boundary, if a stream is open.
+    pub fn send_parameter(&self, node: NodeId, parameter: ParameterId, value: f64) {
+        if let Some(handle) = &self.handle {
+            let _ = handle.send_event(Event::parameter(node, parameter, 0, value));
+        }
     }
 
     /// Send the current control values if a stream is running.
     pub fn push_parameters(&self) {
-        if let Some(handle) = &self.handle {
-            let gain = if self.signal_on { self.gain } else { 0.0 };
-            let _ = handle.send_event(Event::parameter(SIGNAL_NODE, FREQUENCY, 0, self.frequency));
-            let _ = handle.send_event(Event::parameter(SIGNAL_NODE, WAVEFORM, 0, self.waveform.code()));
-            let _ = handle.send_event(Event::parameter(GAIN_NODE, GAIN, 0, gain));
-        }
+        self.push_channel(SIGNAL_A_NODE, ENVELOPE_A_NODE, STRIP_A_NODE, &self.channel_a);
+        self.push_channel(SIGNAL_B_NODE, ENVELOPE_B_NODE, STRIP_B_NODE, &self.channel_b);
+        self.send_parameter(MIXER_NODE, MASTER_GAIN_DB, self.master_gain_db);
+        self.send_parameter(DC_NODE, ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
+        self.send_parameter(FILTER_NODE, FILTER_TYPE, self.filter_type);
+        self.send_parameter(FILTER_NODE, FILTER_FORM, self.filter_form);
+        self.send_parameter(FILTER_NODE, CUTOFF, self.filter_cutoff_hz);
+        self.send_parameter(FILTER_NODE, Q, self.filter_q);
     }
 
-    /// Send the gain (or silence), for a slider drag or the signal control.
-    pub fn push_gain(&self) {
-        if let Some(handle) = &self.handle {
-            let gain = if self.signal_on { self.gain } else { 0.0 };
-            let _ = handle.send_event(Event::parameter(GAIN_NODE, GAIN, 0, gain));
-        }
-    }
-
-    /// Send only the frequency, for a slider drag.
-    pub fn push_frequency(&self) {
-        if let Some(handle) = &self.handle {
-            let _ = handle.send_event(Event::parameter(SIGNAL_NODE, FREQUENCY, 0, self.frequency));
-        }
-    }
-
-    /// Send only the waveform, for a live shape change.
-    pub fn push_waveform(&self) {
-        if let Some(handle) = &self.handle {
-            let _ = handle.send_event(Event::parameter(SIGNAL_NODE, WAVEFORM, 0, self.waveform.code()));
-        }
+    fn push_channel(&self, signal: NodeId, envelope: NodeId, strip: NodeId, channel: &ChannelUi) {
+        self.send_parameter(signal, FREQUENCY, channel.frequency);
+        self.send_parameter(signal, WAVEFORM, channel.waveform);
+        let gate = if self.signal_on { 1.0 } else { 0.0 };
+        self.send_parameter(envelope, GATE, gate);
+        self.send_parameter(envelope, ATTACK, channel.attack_ms);
+        self.send_parameter(envelope, DECAY, channel.decay_ms);
+        self.send_parameter(envelope, SUSTAIN, channel.sustain_percent);
+        self.send_parameter(envelope, RELEASE, channel.release_ms);
+        self.send_parameter(strip, GAIN_DB, channel.gain_db);
+        self.send_parameter(strip, PAN, channel.pan_percent);
     }
 }
 
@@ -292,5 +410,59 @@ mod tests {
         let mut audio = AudioUi::default();
         audio.set_signal(true);
         assert!(!audio.signal_on);
+    }
+
+    #[test]
+    fn the_test_graph_sounds_after_both_gates_open() {
+        let mut engine = test_signal_engine(48_000).expect("the test graph");
+        let mut output = [0.0; 2 * 64];
+        let events = [
+            Event::parameter(ENVELOPE_A_NODE, GATE, 0, 1.0),
+            Event::parameter(ENVELOPE_B_NODE, GATE, 0, 1.0),
+        ];
+        let mut peak = 0.0_f64;
+        for _ in 0..200 {
+            engine
+                .process(
+                    InputBlock::empty(64),
+                    OutputBlock::new(&mut output, 2, 64, 64),
+                    &events,
+                )
+                .expect("a prepared block");
+            peak = peak.max(output.iter().fold(0.0, |peak, sample| peak.max(sample.abs())));
+        }
+        assert!(peak > 1e-4, "the full graph stayed silent: peak {peak}");
+    }
+
+    #[test]
+    fn the_graph_has_the_expected_nodes_and_nodes_are_in_insertion_order() {
+        let engine = test_signal_engine(48_000).expect("the test graph");
+        assert_eq!(engine.node_count(), 9);
+        assert_eq!(SIGNAL_A_NODE.get(), 0);
+        assert_eq!(ENVELOPE_A_NODE.get(), 2);
+        assert_eq!(STRIP_A_NODE.get(), 4);
+        assert_eq!(FILTER_NODE.get(), 8);
+    }
+
+    #[test]
+    fn the_page_defaults_come_from_the_parameter_descriptors() {
+        let audio = AudioUi::default();
+        assert_eq!(
+            audio.channel_a.frequency,
+            default_of(Signal::PARAMETERS, FREQUENCY)
+        );
+        assert_eq!(
+            audio.channel_a.gain_db,
+            default_of(ChannelStrip::PARAMETERS, GAIN_DB)
+        );
+        assert_eq!(
+            audio.channel_a.attack_ms,
+            default_of(Envelope::PARAMETERS, ATTACK)
+        );
+        assert_eq!(
+            audio.master_gain_db,
+            default_of(Mixer::PARAMETERS, MASTER_GAIN_DB)
+        );
+        assert_eq!(audio.filter_cutoff_hz, default_of(Filter::PARAMETERS, CUTOFF));
     }
 }

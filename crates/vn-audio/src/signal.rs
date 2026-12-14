@@ -1,15 +1,101 @@
-//! A multi-waveform signal generator with a smoothed frequency and a crossfaded waveform.
+//! A multi-waveform, noise and calibration signal generator.
+
+use std::f64::consts::TAU;
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
+use crate::parameter::{
+    ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale,
+};
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 use crate::sine::FREQUENCY;
+use crate::smooth;
 
-/// The waveform parameter. Its value is a [`Waveform::code`].
+/// The source parameter. Its value is a [`Waveform::code`].
 pub const WAVEFORM: ParameterId = ParameterId::new(1);
 
-const WAVEFORM_COUNT: usize = 5;
+const WAVEFORM_COUNT: usize = 10;
 const DEFAULT_NOISE_SEED: u64 = 0x5EED_A11D_C0DE_1234;
+/// The low end of the repeating calibration sweep, in hertz.
+pub const SWEEP_START_HZ: f64 = 20.0;
+/// The nominal high end of the repeating calibration sweep, in hertz. It is clamped below
+/// Nyquist at prepare time.
+pub const SWEEP_END_HZ: f64 = 20_000.0;
+/// The duration of one calibration sweep, in seconds.
+pub const SWEEP_SECONDS: f64 = 5.0;
+
+const WAVEFORM_CHOICES: &[ParameterChoice] = &[
+    ParameterChoice {
+        value: 0.0,
+        label: "Seno",
+    },
+    ParameterChoice {
+        value: 1.0,
+        label: "Triângulo",
+    },
+    ParameterChoice {
+        value: 2.0,
+        label: "Quadrada",
+    },
+    ParameterChoice {
+        value: 3.0,
+        label: "Dente de serra",
+    },
+    ParameterChoice {
+        value: 4.0,
+        label: "Ruído branco",
+    },
+    ParameterChoice {
+        value: 5.0,
+        label: "Ruído rosa",
+    },
+    ParameterChoice {
+        value: 6.0,
+        label: "Ruído castanho",
+    },
+    ParameterChoice {
+        value: 7.0,
+        label: "DC",
+    },
+    ParameterChoice {
+        value: 8.0,
+        label: "Impulso",
+    },
+    ParameterChoice {
+        value: 9.0,
+        label: "Varrimento",
+    },
+];
+
+/// The parameters this node declares.
+pub const PARAMETERS: &[ParameterDescriptor] = &[
+    ParameterDescriptor {
+        id: FREQUENCY,
+        name: "Frequência",
+        unit: "Hz",
+        default: 440.0,
+        min: 55.0,
+        max: 2_000.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: WAVEFORM,
+        name: "Fonte",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 9.0,
+        kind: ParameterKind::Choice,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: WAVEFORM_CHOICES,
+    },
+];
 
 /// The shapes a [`Signal`] can generate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -17,14 +103,31 @@ pub enum Waveform {
     /// A sine: the first harmonic only.
     #[default]
     Sine,
-    /// A triangle with peaks at ±1 and no step discontinuity.
+    /// A triangle with peaks at ±1, band-limited with a two-point PolyBLAMP correction.
+    /// The correction is inward and adds no output latency; high frequencies are slightly
+    /// rounded, which is the expected B-spline droop of the method.
     Triangle,
     /// A square with a step at each half cycle, band-limited with PolyBLEP.
     Square,
     /// A rising sawtooth with a step at the phase wrap, band-limited with PolyBLEP.
     Sawtooth,
-    /// Deterministic white noise, independent per channel. Frequency does not affect it.
+    /// Deterministic white noise, independent per channel. Frequency sets the cutoff of a
+    /// one-pole low-pass after the noise source; a cutoff of zero silences it.
     Noise,
+    /// Deterministic pink noise, independent per channel, with the same frequency-controlled
+    /// one-pole low-pass as [`Waveform::Noise`].
+    Pink,
+    /// Deterministic brown noise, independent per channel, with the same frequency-controlled
+    /// one-pole low-pass as [`Waveform::Noise`].
+    Brown,
+    /// A constant +1.0. Frequency is ignored.
+    Dc,
+    /// A one-sample +1.0 impulse at every cycle of the frequency parameter. Frequency is the
+    /// impulse rate in impulses per second.
+    Impulse,
+    /// A repeating logarithmic sine sweep. Frequency is ignored; the sweep is bounded by
+    /// [`SWEEP_START_HZ`], [`SWEEP_END_HZ`], and [`SWEEP_SECONDS`].
+    Sweep,
 }
 
 impl Waveform {
@@ -35,6 +138,11 @@ impl Waveform {
         Self::Square,
         Self::Sawtooth,
         Self::Noise,
+        Self::Pink,
+        Self::Brown,
+        Self::Dc,
+        Self::Impulse,
+        Self::Sweep,
     ];
 
     /// The numeric value a [`WAVEFORM`] event uses for this shape.
@@ -46,7 +154,24 @@ impl Waveform {
             Self::Square => 2.0,
             Self::Sawtooth => 3.0,
             Self::Noise => 4.0,
+            Self::Pink => 5.0,
+            Self::Brown => 6.0,
+            Self::Dc => 7.0,
+            Self::Impulse => 8.0,
+            Self::Sweep => 9.0,
         }
+    }
+
+    /// Whether this shape is one of the noise colors.
+    #[must_use]
+    pub const fn is_noise(self) -> bool {
+        matches!(self, Self::Noise | Self::Pink | Self::Brown)
+    }
+
+    /// Whether the frequency parameter affects this shape.
+    #[must_use]
+    pub const fn uses_frequency(self) -> bool {
+        !matches!(self, Self::Dc | Self::Sweep)
     }
 
     /// Decode a [`WAVEFORM`] event value; fractions round to the nearest shape.
@@ -64,6 +189,11 @@ impl Waveform {
             2 => Some(Self::Square),
             3 => Some(Self::Sawtooth),
             4 => Some(Self::Noise),
+            5 => Some(Self::Pink),
+            6 => Some(Self::Brown),
+            7 => Some(Self::Dc),
+            8 => Some(Self::Impulse),
+            9 => Some(Self::Sweep),
             _ => None,
         }
     }
@@ -75,22 +205,29 @@ impl Waveform {
             Self::Square => 2,
             Self::Sawtooth => 3,
             Self::Noise => 4,
+            Self::Pink => 5,
+            Self::Brown => 6,
+            Self::Dc => 7,
+            Self::Impulse => 8,
+            Self::Sweep => 9,
         }
     }
 }
 
-/// A signal generator that copies the same tonal waveform to every output channel.
+/// A signal generator that copies the same waveform to every output channel.
 ///
-/// Sine, triangle, square and sawtooth share one phase accumulator, a smoothed frequency and
-/// the same Nyquist clamp as [`crate::Sine`]. Square and sawtooth correct their step
-/// discontinuities with PolyBLEP; the triangle is the continuous phase-domain shape, with no
-/// PolyBLAMP correction. Noise is deterministic white noise, independent per channel, and
-/// ignores the frequency parameter.
+/// Sine, triangle, square and sawtooth share a phase accumulator, a smoothed frequency and
+/// the same Nyquist clamp as [`crate::Sine`]. Square and sawtooth use PolyBLEP; the triangle
+/// uses a two-point PolyBLAMP correction. White, pink and brown noise are deterministic and
+/// independent per channel.
+/// The frequency controls a one-pole low-pass on each noise color, so it has a real effect
+/// for noise rather than being ignored. An impulse repeats at the frequency rate; `DC` and
+/// the fixed logarithmic sweep ignore it. The sweep is baked into the node with a
+/// phase-continuous repeat so it is a usable latency and filter test source.
 ///
 /// A [`WAVEFORM`] event changes the shape through a short one-pole crossfade so a live switch
 /// does not click. The crossfade lives on the node's own state; no allocation happens while
-/// rendering. The phase is a `f64` cycle accumulator and frequency smoothing is per sample,
-/// matching [`crate::Sine`].
+/// rendering.
 #[derive(Debug)]
 pub struct Signal {
     channels: usize,
@@ -106,9 +243,24 @@ pub struct Signal {
     waveform_coefficient: f64,
     noise_seed: u64,
     noise: Vec<u64>,
+    pink_state: Vec<[f64; 3]>,
+    brown_state: Vec<f64>,
+    noise_low: Vec<[f64; 3]>,
+    sweep_start: f64,
+    sweep_ratio: f64,
+    sweep_samples: u64,
+    sweep_phase: f64,
+    sweep_frequency: f64,
+    sweep_remaining: u64,
+    initial_sweep_start: f64,
+    initial_sweep_ratio: f64,
+    initial_sweep_samples: u64,
 }
 
 impl Signal {
+    /// The parameters this node declares.
+    pub const PARAMETERS: &'static [ParameterDescriptor] = PARAMETERS;
+
     /// A signal over `channels` channels (at least one), starting with `waveform`.
     ///
     /// A non-finite or negative frequency is held at zero; a later frequency event can still
@@ -123,10 +275,7 @@ impl Signal {
         let channels = channels.max(1);
         let mut mix = [0.0; WAVEFORM_COUNT];
         mix[waveform.index()] = 1.0;
-        let noise = (0..channels)
-            .map(|channel| channel_seed(DEFAULT_NOISE_SEED, channel))
-            .collect();
-        Self {
+        let mut signal = Self {
             channels,
             target: frequency,
             current: frequency,
@@ -139,8 +288,22 @@ impl Signal {
             waveform_fade_seconds: 0.005,
             waveform_coefficient: 1.0,
             noise_seed: DEFAULT_NOISE_SEED,
-            noise,
-        }
+            noise: Vec::new(),
+            pink_state: Vec::new(),
+            brown_state: Vec::new(),
+            noise_low: Vec::new(),
+            sweep_start: SWEEP_START_HZ,
+            sweep_ratio: 1.0,
+            sweep_samples: 1,
+            sweep_phase: 0.0,
+            sweep_frequency: SWEEP_START_HZ,
+            sweep_remaining: 1,
+            initial_sweep_start: SWEEP_START_HZ,
+            initial_sweep_ratio: 1.0,
+            initial_sweep_samples: 1,
+        };
+        signal.reset_noise();
+        signal
     }
 
     /// Set the frequency smoother's time constant in seconds. Zero disables smoothing.
@@ -158,13 +321,11 @@ impl Signal {
         self
     }
 
-    /// Set the white-noise seed used by [`Waveform::Noise`].
+    /// Set the noise seed used by the noise waveforms.
     #[must_use]
     pub fn with_seed(mut self, seed: u64) -> Self {
         self.noise_seed = seed;
-        self.noise = (0..self.channels)
-            .map(|channel| channel_seed(seed, channel))
-            .collect();
+        self.reset_noise();
         self
     }
 
@@ -184,6 +345,21 @@ impl Signal {
         for (channel, state) in self.noise.iter_mut().enumerate() {
             *state = channel_seed(self.noise_seed, channel);
         }
+        self.pink_state.resize(self.channels, [0.0; 3]);
+        self.pink_state.fill([0.0; 3]);
+        self.brown_state.resize(self.channels, 0.0);
+        self.brown_state.fill(0.0);
+        self.noise_low.resize(self.channels, [0.0; 3]);
+        self.noise_low.fill([0.0; 3]);
+    }
+
+    fn reset_sweep(&mut self) {
+        self.sweep_start = self.initial_sweep_start;
+        self.sweep_ratio = self.initial_sweep_ratio;
+        self.sweep_samples = self.initial_sweep_samples;
+        self.sweep_phase = 0.0;
+        self.sweep_frequency = self.sweep_start;
+        self.sweep_remaining = self.sweep_samples;
     }
 }
 
@@ -196,13 +372,36 @@ impl Processor for Signal {
         self.channels
     }
 
+    fn parameters(&self) -> &'static [ParameterDescriptor] {
+        PARAMETERS
+    }
+
     fn prepare(&mut self, context: &PrepareContext) {
-        self.coefficient = smoothing_coefficient(self.smoothing_seconds, context.sample_rate);
-        self.waveform_coefficient = smoothing_coefficient(self.waveform_fade_seconds, context.sample_rate);
-        self.maximum_frequency = context.sample_rate * 0.45;
+        self.coefficient = smooth::coefficient(self.smoothing_seconds, context.sample_rate);
+        self.waveform_coefficient = smooth::coefficient(self.waveform_fade_seconds, context.sample_rate);
+        self.maximum_frequency = if context.sample_rate.is_finite() && context.sample_rate > 0.0 {
+            context.sample_rate * 0.45
+        } else {
+            0.0
+        };
         self.target = self.target.clamp(0.0, self.maximum_frequency);
         self.current = self.target;
         self.phase = 0.0;
+        let sweep_start = SWEEP_START_HZ.min(self.maximum_frequency);
+        let sweep_end = SWEEP_END_HZ.min(self.maximum_frequency).max(sweep_start);
+        let sweep_samples = if context.sample_rate.is_finite() && context.sample_rate > 0.0 {
+            (SWEEP_SECONDS * context.sample_rate).round().max(1.0) as u64
+        } else {
+            1
+        };
+        self.initial_sweep_start = sweep_start;
+        self.initial_sweep_samples = sweep_samples;
+        self.initial_sweep_ratio = if sweep_start > 0.0 {
+            (sweep_end / sweep_start).powf(1.0 / sweep_samples as f64)
+        } else {
+            1.0
+        };
+        self.reset_sweep();
         self.snap_waveform();
         self.reset_noise();
     }
@@ -212,6 +411,7 @@ impl Processor for Signal {
         self.phase = 0.0;
         self.snap_waveform();
         self.reset_noise();
+        self.reset_sweep();
     }
 
     fn process(
@@ -230,6 +430,9 @@ impl Processor for Signal {
         let starting_target = self.target;
         let starting_waveform = self.waveform;
         let starting_mix = self.mix;
+        let starting_sweep_phase = self.sweep_phase;
+        let starting_sweep_frequency = self.sweep_frequency;
+        let starting_sweep_remaining = self.sweep_remaining;
         for channel in 0..channels {
             let Some(output) = outputs.channel_mut(channel) else {
                 continue;
@@ -244,6 +447,12 @@ impl Processor for Signal {
                 .get(channel)
                 .copied()
                 .unwrap_or_else(|| channel_seed(self.noise_seed, channel));
+            let mut pink = self.pink_state.get(channel).copied().unwrap_or([0.0; 3]);
+            let mut brown = self.brown_state.get(channel).copied().unwrap_or(0.0);
+            let mut noise_low = self.noise_low.get(channel).copied().unwrap_or([0.0; 3]);
+            let mut sweep_phase = starting_sweep_phase;
+            let mut sweep_frequency = starting_sweep_frequency;
+            let mut sweep_remaining = starting_sweep_remaining;
             let mut event_index = 0_usize;
             for (frame, slot) in output.iter_mut().enumerate() {
                 while let Some(event) = events.get(event_index) {
@@ -269,8 +478,21 @@ impl Processor for Signal {
                     event_index += 1;
                 }
                 current += (target - current) * self.coefficient;
-                phase += current / context.sample_rate;
+                let dt = current / context.sample_rate;
+                phase += dt;
+                let wrapped = phase >= 1.0;
                 phase -= phase.floor();
+
+                sweep_phase += sweep_frequency / context.sample_rate;
+                sweep_phase -= sweep_phase.floor();
+                sweep_remaining = sweep_remaining.saturating_sub(1);
+                if sweep_remaining == 0 {
+                    sweep_frequency = self.sweep_start;
+                    sweep_remaining = self.sweep_samples;
+                } else {
+                    sweep_frequency *= self.sweep_ratio;
+                }
+
                 let target_index = target_waveform.index();
                 for (index, weight) in mix.iter_mut().enumerate() {
                     let goal = if index == target_index { 1.0 } else { 0.0 };
@@ -279,14 +501,44 @@ impl Processor for Signal {
                         *weight = goal;
                     }
                 }
-                let dt = current / context.sample_rate;
-                let noise = next_noise(&mut noise_state);
+
+                let noise_needed = target_waveform.is_noise() || mix[4] > 0.0 || mix[5] > 0.0 || mix[6] > 0.0;
+                let mut noise_values = [0.0; 3];
+                if noise_needed {
+                    let white = next_noise(&mut noise_state);
+                    let pink_raw = pink_noise(&mut pink, white);
+                    let brown_raw = brown_noise(&mut brown, white);
+                    let alpha = smooth::low_pass_alpha(current, context.sample_rate);
+                    noise_low[0] += alpha * (white - noise_low[0]);
+                    noise_low[1] += alpha * (pink_raw - noise_low[1]);
+                    noise_low[2] += alpha * (brown_raw - noise_low[2]);
+                    noise_values = noise_low;
+                }
+
                 let mut value = 0.0;
                 for (index, weight) in mix.iter().enumerate() {
                     if *weight == 0.0 {
                         continue;
                     }
-                    value += *weight * shape(Waveform::ALL[index], phase, dt, noise);
+                    let shape = match Waveform::ALL[index] {
+                        Waveform::Sine => (TAU * phase).sin(),
+                        Waveform::Triangle => triangle(phase, dt),
+                        Waveform::Square => square(phase, dt),
+                        Waveform::Sawtooth => sawtooth(phase, dt),
+                        Waveform::Noise => noise_values[0],
+                        Waveform::Pink => noise_values[1],
+                        Waveform::Brown => noise_values[2],
+                        Waveform::Dc => 1.0,
+                        Waveform::Impulse => {
+                            if wrapped {
+                                1.0
+                            } else {
+                                0.0
+                            }
+                        }
+                        Waveform::Sweep => (TAU * sweep_phase).sin(),
+                    };
+                    value += *weight * shape;
                 }
                 *slot = value;
             }
@@ -295,29 +547,57 @@ impl Processor for Signal {
             self.target = target;
             self.waveform = target_waveform;
             self.mix = mix;
+            self.sweep_phase = sweep_phase;
+            self.sweep_frequency = sweep_frequency;
+            self.sweep_remaining = sweep_remaining;
             if let Some(state) = self.noise.get_mut(channel) {
                 *state = noise_state;
+            }
+            if let Some(state) = self.pink_state.get_mut(channel) {
+                *state = pink;
+            }
+            if let Some(state) = self.brown_state.get_mut(channel) {
+                *state = brown;
+            }
+            if let Some(state) = self.noise_low.get_mut(channel) {
+                *state = noise_low;
             }
         }
     }
 }
 
-fn smoothing_coefficient(seconds: f64, sample_rate: f64) -> f64 {
-    if !seconds.is_finite() || seconds <= 0.0 || !sample_rate.is_finite() || sample_rate <= 0.0 {
-        1.0
+fn triangle(phase: f64, dt: f64) -> f64 {
+    let naive = if phase < 0.5 {
+        4.0 * phase - 1.0
     } else {
-        1.0 - (-1.0 / (seconds * sample_rate)).exp()
+        3.0 - 4.0 * phase
+    };
+    if dt <= 0.0 || !dt.is_finite() {
+        return naive;
     }
-}
-
-fn shape(waveform: Waveform, phase: f64, dt: f64, noise: f64) -> f64 {
-    match waveform {
-        Waveform::Sine => (std::f64::consts::TAU * phase).sin(),
-        Waveform::Triangle => 4.0 * (phase - 0.5).abs() - 1.0,
-        Waveform::Square => square(phase, dt),
-        Waveform::Sawtooth => sawtooth(phase, dt),
-        Waveform::Noise => noise,
-    }
+    // Two-point PolyBLAMP: integrate the PolyBLEP step correction once. The two cubic
+    // pieces meet at 1/6 at a corner and vanish one sample from it, so the correction is
+    // inward and needs no delay line. The slope changes by +8dt at the trough (phase 0)
+    // and -8dt at the peak (phase 0.5).
+    let trough = if phase < dt {
+        let x = phase / dt;
+        (1.0 - x).powi(3) / 6.0
+    } else if phase > 1.0 - dt {
+        let x = (phase + dt - 1.0) / dt;
+        x.powi(3) / 6.0
+    } else {
+        0.0
+    };
+    let peak = if (0.5..0.5 + dt).contains(&phase) {
+        let x = (phase - 0.5) / dt;
+        (1.0 - x).powi(3) / 6.0
+    } else if (0.5 - dt..0.5).contains(&phase) {
+        let x = (phase + dt - 0.5) / dt;
+        x.powi(3) / 6.0
+    } else {
+        0.0
+    };
+    naive + 8.0 * dt * trough - 8.0 * dt * peak
 }
 
 fn square(phase: f64, dt: f64) -> f64 {
@@ -350,6 +630,18 @@ fn poly_blep(phase: f64, dt: f64) -> f64 {
     }
 }
 
+fn pink_noise(state: &mut [f64; 3], white: f64) -> f64 {
+    state[0] = 0.99765 * state[0] + white * 0.099_046;
+    state[1] = 0.96300 * state[1] + white * 0.296_516_4;
+    state[2] = 0.57000 * state[2] + white * 1.052_691_3;
+    ((state[0] + state[1] + state[2] + white * 0.1848) * 0.2).clamp(-1.0, 1.0)
+}
+
+fn brown_noise(state: &mut f64, white: f64) -> f64 {
+    *state = 0.999 * *state + 0.02 * white;
+    (*state).clamp(-1.0, 1.0)
+}
+
 /// The first XorShift64* value for one channel. A zero state would stay zero, so it is
 /// replaced by one; two channels of one generator get different streams.
 fn channel_seed(seed: u64, channel: usize) -> u64 {
@@ -379,7 +671,6 @@ fn next_noise(state: &mut u64) -> f64 {
 mod tests {
     use super::*;
     use crate::{NodeId, Sine};
-    use std::f64::consts::TAU;
 
     fn prepared(waveform: Waveform, frequency: f64) -> Signal {
         let mut signal = Signal::new(1, frequency, waveform)
@@ -426,7 +717,7 @@ mod tests {
     }
 
     #[test]
-    fn every_waveform_is_finite_and_stays_in_range() {
+    fn every_waveform_is_finite_and_stays_bounded() {
         for frequency in [1_000.0, 20_000.0] {
             for waveform in Waveform::ALL {
                 let mut signal = prepared(waveform, frequency);
@@ -447,7 +738,7 @@ mod tests {
                 );
                 assert!(
                     output.iter().all(|sample| sample.abs() <= 1.0 + 1e-9),
-                    "a sample outside ±1 in {waveform:?} at {frequency} Hz"
+                    "a sample outside the bound in {waveform:?} at {frequency} Hz"
                 );
             }
         }
@@ -519,10 +810,10 @@ mod tests {
 
     #[test]
     fn noise_is_deterministic_and_independent_per_channel() {
-        let mut first = Signal::new(2, 0.0, Waveform::Noise)
+        let mut first = Signal::new(2, 2_000.0, Waveform::Noise)
             .with_waveform_fade_seconds(0.0)
             .with_seed(0x1234);
-        let mut second = Signal::new(2, 0.0, Waveform::Noise)
+        let mut second = Signal::new(2, 2_000.0, Waveform::Noise)
             .with_waveform_fade_seconds(0.0)
             .with_seed(0x1234);
         for signal in [&mut first, &mut second] {
@@ -592,6 +883,6 @@ mod tests {
         assert_eq!(Waveform::from_code(2.4), Some(Waveform::Square));
         assert_eq!(Waveform::from_code(f64::NAN), None);
         assert_eq!(Waveform::from_code(-1.0), None);
-        assert_eq!(Waveform::from_code(5.0), None);
+        assert_eq!(Waveform::from_code(10.0), None);
     }
 }

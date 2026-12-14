@@ -2,10 +2,26 @@
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
+use crate::parameter::{ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale};
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 
 /// The gain parameter: a linear amplitude, where `1.0` is unity.
 pub const GAIN: ParameterId = ParameterId::new(0);
+
+/// The parameters this node declares.
+pub const PARAMETERS: &[ParameterDescriptor] = &[ParameterDescriptor {
+    id: GAIN,
+    name: "Ganho",
+    unit: "",
+    default: 1.0,
+    min: 0.0,
+    max: 2.0,
+    kind: ParameterKind::Number,
+    scale: ParameterScale::Linear,
+    precision: 2,
+    format: ParameterFormat::Plain,
+    choices: &[],
+}];
 
 /// A linear gain stage.
 ///
@@ -23,6 +39,9 @@ pub struct Gain {
 }
 
 impl Gain {
+    /// The parameters this node declares.
+    pub const PARAMETERS: &'static [ParameterDescriptor] = PARAMETERS;
+
     /// A gain over `channels` channels (at least one) starting at `gain`.
     ///
     /// A non-finite starting value becomes silence instead of poisoning the mixer.
@@ -54,6 +73,10 @@ impl Processor for Gain {
 
     fn output_channels(&self) -> usize {
         self.channels
+    }
+
+    fn parameters(&self) -> &'static [ParameterDescriptor] {
+        PARAMETERS
     }
 
     fn prepare(&mut self, context: &PrepareContext) {
