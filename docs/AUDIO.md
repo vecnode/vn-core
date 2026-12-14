@@ -202,10 +202,17 @@ them.
 
 ## Next
 
-The next slice is the one the plan calls M3: decode and play a file on a worker thread through
-the same engine, add MIDI input with timestamps from the stream clock, introduce `rubato` for
-the rate mismatch, add a public offline render/WAV path, then PDC and parameter metadata.
-After that comes the adapter crates for CLAP/VST3 (M4) and the platform/backend work (ASIO,
-exclusive mode, PipeWire/JACK, dither, soak and hardware matrix). Each should land with its own
-row in this page's gaps list and its own tests; nothing here counts as finished because a
-crate compiles.
+The next slice is the signal chain drawn in
+[`mockups/audio-mixer.html`](mockups/audio-mixer.html) (rendered as `audio-mixer.png` and
+`audio-mixer-light.png`): two source channels, per-channel gain and pan, a mixer sum, a DC
+blocker and one-pole/biquad filters. It is a design only; neither the engine nor the Audio page
+implements it yet. After that come pink/brown noise and calibration sources, a band-limited
+triangle (PolyBLAMP or oversampling) with ADSR and smooth modulation, and engine-owned
+parameter descriptors.
+
+The M3 slice then decodes and plays a file on a worker thread through the same engine, adds
+MIDI input with timestamps from the stream clock, introduces `rubato` for the rate mismatch,
+adds a public offline render/WAV path, then PDC. After that comes the adapter crates for
+CLAP/VST3 (M4) and the platform/backend work (ASIO, exclusive mode, PipeWire/JACK, dither, soak
+and hardware matrix). Each should land with its own row in this page's gaps list and its own
+tests; nothing here counts as finished because a crate compiles.

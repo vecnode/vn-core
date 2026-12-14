@@ -25,6 +25,10 @@ The suite follows a single workspace version: every crate is released together.
   and sawtooth use PolyBLEP at their steps; noise is deterministic and independent per channel.
   A `WAVEFORM` parameter event crossfades to the new shape; the render path still allocates
   nothing. `Sine` remains as the smaller sine-only node.
+- **Audio mixer page mockup** — `docs/mockups/audio-mixer.html` (with dark and light renders)
+  proposes the next Audio page: two source channels, per-channel gain and pan, a mixer sum, a DC
+  blocker and one-pole/biquad master filter. It is a design proposal; the engine and the page do
+  not implement it yet.
 
 ### Changed
 
