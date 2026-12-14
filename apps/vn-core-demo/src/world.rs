@@ -3,7 +3,9 @@
 //! The shell builds this from the world and from the events a worker reports; a page
 //! reads it and returns an [`crate::action::Action`]. A render test can build one by hand.
 
+#[cfg(feature = "doc")]
 use crate::domain::docproc::ConvertReport;
+#[cfg(feature = "doc")]
 use crate::domain::docproc::SourcePreview;
 use crate::domain::settings::AppConfig;
 use crate::domain::state::{
@@ -105,6 +107,7 @@ impl OutputState {
 }
 
 /// The network page.
+#[cfg(feature = "net")]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NetView {
     /// The target field.
@@ -178,6 +181,7 @@ pub struct World {
     /// The git repositories.
     pub git: Load<GitReport>,
     /// The network scan.
+    #[cfg(feature = "net")]
     pub net: NetView,
     /// `library/`.
     pub library: Load<LibraryState>,
@@ -186,10 +190,13 @@ pub struct World {
     /// The Desktop downloads.
     pub downloads: Load<DownloadsState>,
     /// The last Markdown-to-PDF run.
+    #[cfg(feature = "doc")]
     pub docproc: Load<ConvertReport>,
     /// The Markdown the preview is laid out from, as the worker read it.
+    #[cfg(feature = "doc")]
     pub docproc_source: Load<SourcePreview>,
     /// A conversion that needs a folder the operating system will accept.
+    #[cfg(feature = "doc")]
     pub docproc_prompt: Option<crate::domain::docproc::FolderPrompt>,
     /// The media downloader.
     pub download: DownloadView,
@@ -198,6 +205,7 @@ pub struct World {
     /// The programs the dependency check found, when it has run.
     pub dependencies: Option<Vec<crate::domain::dependencies::Dependency>>,
     /// The peripherals the check found, when it has run.
+    #[cfg(feature = "sys")]
     pub peripherals: Option<Vec<vn_sys::devices::Device>>,
     /// The configuration.
     pub settings: AppConfig,
@@ -224,16 +232,21 @@ impl Default for World {
             bib_libraries: Load::Unknown,
             system: Load::Unknown,
             git: Load::Unknown,
+            #[cfg(feature = "net")]
             net: NetView::default(),
             library: Load::Unknown,
             reader: ReaderView::default(),
             downloads: Load::Unknown,
+            #[cfg(feature = "doc")]
             docproc: Load::Unknown,
+            #[cfg(feature = "doc")]
             docproc_source: Load::Unknown,
+            #[cfg(feature = "doc")]
             docproc_prompt: None,
             download: DownloadView::default(),
             probe: Load::Unknown,
             dependencies: None,
+            #[cfg(feature = "sys")]
             peripherals: None,
             settings: AppConfig::default(),
             paths: PathsView::default(),

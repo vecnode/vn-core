@@ -14,10 +14,10 @@ OSS cross-platform pure Rust application template.
 
 It is two things:
 
-1. **fourteen crates** — the foundation an application in the suite builds on;
+1. **sixteen crates** — the foundation an application in the suite builds on;
 2. **one reference application** — `vn-core-demo`, a complete desktop app that exercises
    every shared capability and is the template a new `vn-*` application starts from. It is
-   also the product the ported pages run in: fifteen screens over the same chrome, the
+   also the product the ported pages run in: sixteen screens over the same chrome, the
    worker that fills them and the host half that reads the machine.
 
 
@@ -32,6 +32,8 @@ It is two things:
 | **`vn-media`** | The media reader: an HTML player scan that says why a page names nothing, HLS master and media playlists, safe naming and caps, the downloader that writes through a part file, and a bounded `Range` probe with an ISO-BMFF box walk. The socket is a `Fetch` seam the caller implements. | `url` |
 | **`vn-docker`** | Docker as data: validated container and image identifiers, one argv per allowed operation (`ps`, `inspect`, `logs`, `stats`, `start`, `stop`, `restart`, `rm`, `rmi`), and total parsers for the CLI's JSON. No `run`, `exec`, `prune` or shell. | `serde_json` |
 | **`vn-graph`** | The headless dataflow model and its engine: nodes, typed pins, links, kinds, values, parameters, a deterministic plan, a bounded evaluation and a report — plus a versioned document (`GraphFile`, schema 1) behind an optional `file` feature. One wire per input, fan-out from an output, cycles refused with their path, every budget and id exhaustion a typed error. No UI, no I/O, no clock. | `vn-core`, `serde` (optional) |
+| **`vn-audio`** | The pure real-time audio engine: planar blocks, the `Processor` contract, an insertion-ordered compiled graph, sample-offset parameter events, gain and sine. `Engine::process` allocates nothing, and an `assert_no_alloc` test guards it. No I/O, clock, file, socket or `unsafe`. **MIT.** | none |
+| **`vn-audio-io`** | The device layer: cpal output streams, output-device listing, sample-format conversion, a lock-free event queue, and live peak/error/overflow counters. It never allocates or locks inside the callback. **MIT.** | `vn-audio`, `cpal`, `rtrb` |
 | **`vn-pdf`** | A bounded PDF **text** reader: the object graph, object streams and xref streams, the page tree, bounded FlateDecode, `/ToUnicode` and the WinAnsi/MacRoman/Standard encodings with `/Differences`, positioned runs and rows. No renderer. One dependency (`miniz_oxide`), no I/O, no `unsafe`. | `miniz_oxide` |
 | **`vn-signature`** | Body signatures as data: the hex vocabulary under a `Limits`, a match under a `Budget`, and `.ndb` lines that report their bad lines instead of disabling the library. No I/O, no `unsafe`. | `vn-core` |
 | **`vn-binary`** | The shape of an executable from its header: format, sections, writable-and-executable count, imports, entropy and appended bytes, with an import hash for a family. | `object` |
@@ -55,6 +57,8 @@ vn-docker  (strings → an argv; only serde_json — no vn-* dependency)
 vn-graph  (a graph → values; only vn-core)
 vn-signature  (a database → signatures; only vn-core, for Problems)
 vn-binary  (a header → structure; only object)
+vn-audio  (blocks → a prepared render plan; no vn-* dependency, no I/O)
+vn-audio-io  (a prepared engine → a running cpal stream; vn-audio, cpal, rtrb)
 ```
 
 ## What an application supplies
@@ -93,13 +97,13 @@ Depend on an exact tag, never a branch:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.5", package = "vn-core" }
-vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.5", package = "vn-doc" }
-vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.5", package = "vn-media" }
-vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.5", package = "vn-net" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.5", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.5", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.5", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-core" }
+vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-doc" }
+vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-media" }
+vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-net" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-shell" }
 ```
 
 ## Running it
@@ -122,8 +126,12 @@ than tens of minutes.
 - **The core is independent.** No crate under `crates/` depends on the reference
   application, and `cargo xtask audit` proves it with `cargo tree` for every crate. The
   example implements the interfaces; it does not define them.
-- **Pure Rust, no `unsafe`.** `unsafe_code = "forbid"` in every crate, plus a textual
-  audit over all sources.
+- **No `unsafe` in our code.** `unsafe_code = "forbid"` in every crate, plus a textual
+  audit over all sources. The audio device layer's FFI lives inside `cpal`, behind its safe
+  API; that is what makes sound possible without the workspace writing `unsafe`.
+- **A render path with no allocator.** `vn-audio` compiles the graph and every scratch
+  buffer before the stream starts; `Engine::process` allocates nothing and a test asserts it
+  with `assert_no_alloc`. The device callback's conversion path adds no allocation either.
 - **No telemetry, no network by default.** `vn-core`, `vn-platform`, `vn-ui`, `vn-ui-test`
   and `vn-shell` contain no socket. `vn-net` is the only crate that opens one, and the
   audit proves the reference application's dependency graph does not contain it.
@@ -158,6 +166,7 @@ cargo. There is no installer and no signing.
 | --- | --- |
 | [`docs/PLAN.md`](docs/PLAN.md) | what this repository is, the survey behind it, and the architecture |
 | [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) | the current wave: the graph model, the canvas and the Graph screen |
+| [`docs/AUDIO.md`](docs/AUDIO.md) | the audio engine's contract, its dependencies, the delivered slice, and the risks and non-goals still open |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |
 | [`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) | what the core should be next: the real-time-safe modules, and the three classes that admit one |
@@ -181,12 +190,16 @@ with the "or later" application stated in the notice). Copyright (C) 2026 vecnod
   distribute, or offer to others over a network, must carry its source under the same
   licence. The four applications built on it are under the same licence for the same
   reason: the suite is not to become a closed product on somebody else's bench.
+- **The audio crates are MIT.** `vn-audio` and `vn-audio-io` carry their own MIT licence in
+  their crate folders so they can be reused without the AGPL; the reference application and
+  the rest of the foundation remain AGPL. See [`docs/AUDIO.md`](docs/AUDIO.md).
 - **No `unsafe`** in anything this repository writes: `unsafe_code = "forbid"` is in the
   workspace lint table and `cargo xtask audit` checks the sources. Operating-system access
-  goes through safe crates.
-- **No C build dependency** in the default build. The crates and the reference application
-  are Rust; the window is `egui`/`eframe`, the cryptography is `ring`, and no C or C++
-  compiler is needed to build on a supported platform.
+  goes through safe crates; the audio layer's FFI is inside `cpal`.
+- **No C compiler in the default build.** The crates and the reference application are
+  Rust; the window is `egui`/`eframe` and the audio device calls are `cpal`'s FFI. On Linux
+  the baseline audio backend still needs the ALSA development headers and library at build
+  time; ASIO, which would need its own SDK and LLVM, is not in the default build.
 - **Third-party work keeps its own licence.** The crate tree, with licences, is in
   [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md); the full transitive set is pinned in
   `Cargo.lock` and [`deny.toml`](deny.toml) is the allow-list a `cargo deny check` applies.

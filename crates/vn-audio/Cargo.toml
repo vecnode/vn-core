@@ -1,0 +1,24 @@
+[package]
+name = "vn-audio"
+version.workspace = true
+edition.workspace = true
+# The audio crates are MIT while the application and the rest of the foundation remain
+# AGPL-3.0-only. They contain no application policy and are meant to be reusable.
+license = "MIT"
+rust-version.workspace = true
+repository.workspace = true
+description = "The suite's pure real-time audio engine: blocks, processors, a compiled graph, events and parameters"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+# A test-only allocator guard. The render path has no allocator, and this is the harness that
+# fails the build's tests if that promise regresses. The crate is not linked into anything
+# that plays audio.
+assert_no_alloc = "1.1.2"

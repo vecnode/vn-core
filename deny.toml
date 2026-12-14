@@ -22,6 +22,8 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    # The test-only real-time allocator guard in vn-audio (assert_no_alloc).
+    "BSD-1-Clause",
     "ISC",
     "Zlib",
     "Unicode-3.0",

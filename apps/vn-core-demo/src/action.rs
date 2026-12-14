@@ -4,6 +4,7 @@
 //! thirteen — so the rail, the keyboard, `--page` and the settings file all read one list.
 //! A screen draws and returns [`Action`] values; the shell carries them out.
 
+#[cfg(feature = "doc")]
 use vn_doc::ConvertOptions;
 use vn_ui::icons::Icon;
 
@@ -38,6 +39,9 @@ pub enum Screen {
     Graph,
     /// The same graph, drawn and edited.
     Canvas,
+    /// The real-time audio engine, its device and a live test tone.
+    #[cfg(feature = "audio")]
+    Audio,
     /// The application's own log, live.
     Log,
     /// Preferences.
@@ -56,16 +60,25 @@ pub type Page = Screen;
 const SCREENS: &[Screen] = &[
     Screen::Overview,
     Screen::Activity,
+    #[cfg(feature = "pdf")]
     Screen::Documents,
+    #[cfg(feature = "net")]
     Screen::Downloads,
+    #[cfg(feature = "doc")]
     Screen::Process,
+    #[cfg(feature = "net")]
     Screen::Ai,
+    #[cfg(feature = "doc")]
     Screen::Bibliography,
+    #[cfg(feature = "net")]
     Screen::Network,
+    #[cfg(feature = "sys")]
     Screen::System,
     Screen::Tasks,
     Screen::Graph,
     Screen::Canvas,
+    #[cfg(feature = "audio")]
+    Screen::Audio,
     Screen::Log,
     Screen::Settings,
     Screen::About,
@@ -91,6 +104,8 @@ impl Screen {
             Self::Tasks => "Tarefas",
             Self::Graph => "Grafo",
             Self::Canvas => "Tela",
+            #[cfg(feature = "audio")]
+            Self::Audio => "Áudio",
             Self::Log => "Registo",
             Self::Settings => "Definições",
             Self::About => "Sobre",
@@ -113,6 +128,8 @@ impl Screen {
             Self::Tasks => "As verificações nativas e os trabalhos em curso.",
             Self::Graph => "Um grafo de dados tipado: uma ponta, uma ligação, uma avaliação.",
             Self::Canvas => "O mesmo grafo, desenhado: arrastar, ligar, desfazer, avaliar.",
+            #[cfg(feature = "audio")]
+            Self::Audio => "Um motor de áudio em tempo real: o tom, o ganho e o dispositivo.",
             Self::Log => "O que a aplicação escreveu, ao vivo e filtrado pelo módulo.",
             Self::Settings => "A aparência, o Ollama e os caminhos.",
             Self::About => "O que esta aplicação faz, e o que nunca fará.",
@@ -127,6 +144,8 @@ impl Screen {
             Self::Documents | Self::Downloads | Self::Process => "Aplicações",
             Self::Ai | Self::Bibliography | Self::Network | Self::System | Self::Tasks => "Ferramentas",
             Self::Graph | Self::Canvas => "Suite",
+            #[cfg(feature = "audio")]
+            Self::Audio => "Suite",
             Self::Log | Self::Settings | Self::About => "Apoio",
         }
     }
@@ -147,6 +166,8 @@ impl Screen {
             Self::Tasks => "tasks",
             Self::Graph => "graph",
             Self::Canvas => "canvas",
+            #[cfg(feature = "audio")]
+            Self::Audio => "audio",
             Self::Log => "log",
             Self::Settings => "settings",
             Self::About => "about",
@@ -169,6 +190,8 @@ impl Screen {
             Self::Tasks => Icon::Checklist,
             Self::Graph => Icon::Grid,
             Self::Canvas => Icon::Network,
+            #[cfg(feature = "audio")]
+            Self::Audio => Icon::Plug,
             Self::Log => Icon::Rows,
             Self::Settings => Icon::Sliders,
             Self::About => Icon::Info,
@@ -241,6 +264,7 @@ pub enum Action {
     ///
     /// One file is one PDF; several files are one PDF, read in the order they appear. A
     /// folder alone keeps its old meaning: every `.md` under it becomes its own PDF.
+    #[cfg(feature = "doc")]
     ConvertMarkdown {
         /// The files or folders to read, in reading order.
         inputs: Vec<String>,
@@ -355,6 +379,22 @@ pub enum Action {
     // without a domain.
     /// Write the graph document.
     SaveGraph,
+    /// Ask the worker to list the machine's output audio devices.
+    #[cfg(feature = "audio")]
+    AudioRefreshDevices,
+    /// Build the test-tone graph and open an output stream.
+    #[cfg(feature = "audio")]
+    AudioStart {
+        /// The device name to open; `None` is the host default.
+        device: Option<String>,
+        /// The sample rate the engine is prepared for.
+        sample_rate: u32,
+        /// A fixed buffer size, or the host's own default.
+        buffer_frames: Option<u32>,
+    },
+    /// Stop the moving stream, keeping the page's controls.
+    #[cfg(feature = "audio")]
+    AudioStop,
 }
 
 #[cfg(test)]
@@ -380,6 +420,6 @@ mod tests {
     #[test]
     fn the_rail_and_the_keyboard_use_one_order() {
         assert_eq!(Screen::ALL, <Screen as vn_ui::screen::Screen>::ALL);
-        assert_eq!(Screen::ALL.len(), 15);
+        assert_eq!(Screen::ALL.len(), 15 + usize::from(cfg!(feature = "audio")));
     }
 }

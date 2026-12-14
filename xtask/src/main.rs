@@ -4,9 +4,9 @@
 //! in machine-checkable form:
 //!
 //! - **no unsafe** anywhere in the workspace sources;
-//! - **no side effects in the pure and drawing crates** — `vn-core`, `vn-ui` and `vn-graph`
-//!   may not name the filesystem, a process, a socket or a sleeping thread, which is what
-//!   makes "pure" and "real-time" checkable rather than aspirational;
+//! - **no side effects in the pure and drawing crates** — `vn-core`, `vn-ui`, `vn-graph` and
+//!   `vn-audio` may not name the filesystem, a process, a socket or a sleeping thread, which
+//!   is what makes "pure" and "real-time" checkable rather than aspirational;
 //! - **no socket in the reference application's graph** — proven with `cargo tree`, since
 //!   the lockfile necessarily contains `vn-net`'s dependencies when `vn-net` is a member.
 //!
@@ -23,8 +23,9 @@ use std::time::Instant;
 /// `vn-pdf`, `vn-doc` and `vn-docker` are pure in the same sense as `vn-core`: one takes
 /// bytes and returns pages, another takes Markdown and returns pages, the last takes
 /// strings and returns an argv, and an application's file and process policy stays in
-/// the application.
-const PURE_CRATES: [&str; 8] = [
+/// the application. `vn-audio` takes a prepared graph and blocks and returns samples; its
+/// device layer is the separate `vn-audio-io`.
+const PURE_CRATES: [&str; 9] = [
     "vn-core",
     "vn-doc",
     "vn-ui",
@@ -33,6 +34,7 @@ const PURE_CRATES: [&str; 8] = [
     "vn-graph",
     "vn-signature",
     "vn-binary",
+    "vn-audio",
 ];
 
 /// Crates that may not touch the filesystem, a process or a socket, but may own threads.
@@ -353,8 +355,9 @@ fn notices_page() -> String {
     let mut page = String::new();
     page.push_str("# Third-party notices\n\n");
     page.push_str(
-        "The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE). This page lists\n\
-         the third-party crates the lockfile resolves, with the licence each one declares. The\n\
+        "The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE) — except the\n\
+         audio crates `vn-audio` and `vn-audio-io`, which are MIT. This page lists the\n\
+         third-party crates the lockfile resolves, with the licence each one declares. The\n\
          four applications inherit this lockfile, so a dependency added here appears in their\n\
          notices too. The list is conservative: it includes the crates only the tests use. The\n\
          two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font License\n\
@@ -522,6 +525,9 @@ fn ci() -> ExitCode {
     if without_file() != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
+    if without_capabilities() != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
     if test() != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
@@ -589,9 +595,47 @@ fn without_file() -> ExitCode {
     )
 }
 
+/// The kit's optional modules are features, and the claim is that an application can take
+/// only what it paints. A claim nothing compiles is a wish, so the gate builds the kit with
+/// every optional module off, and the reference application with no capability at all.
+fn without_capabilities() -> ExitCode {
+    if step(
+        "vn-ui without modules",
+        &[
+            "clippy",
+            "-p",
+            "vn-ui",
+            "--no-default-features",
+            "--all-targets",
+            "--profile",
+            "ci",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    ) != ExitCode::SUCCESS
+    {
+        return ExitCode::FAILURE;
+    }
+    // No `--all-targets`: the application's tests exercise the capabilities, so they are
+    // compiled by the all-features run below, not by the lean build this check exists for.
+    step(
+        "vn-core-demo lean",
+        &[
+            "clippy",
+            "-p",
+            "vn-core-demo",
+            "--no-default-features",
+            "--profile",
+            "ci",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )
+}
+
 fn test() -> ExitCode {
-    // The application is checked, not tested: linking wgpu for zero tests is the slowest
-    // useful thing the gate could do.
     if step(
         "test",
         &[
@@ -601,6 +645,25 @@ fn test() -> ExitCode {
             "vn-core-demo",
             "--exclude",
             "xtask",
+            "--profile",
+            "ci",
+        ],
+    ) != ExitCode::SUCCESS
+    {
+        return ExitCode::FAILURE;
+    }
+    // The default build of `vn-ui` has no optional module, so the tests of the markdown,
+    // document and node modules are invisible to the run above; the application's tests are
+    // gated by its capabilities for the same reason. One all-features run compiles both.
+    if step(
+        "test all features",
+        &[
+            "test",
+            "-p",
+            "vn-ui",
+            "-p",
+            "vn-core-demo",
+            "--all-features",
             "--profile",
             "ci",
         ],

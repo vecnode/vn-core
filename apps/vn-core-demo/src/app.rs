@@ -313,16 +313,22 @@ impl App {
             Event::Sys(load) => self.world.system = load,
             Event::Git(load) => self.world.git = load,
             Event::Library(load) => self.world.library = load,
+            #[cfg(feature = "pdf")]
             Event::ReaderDoc(load) => self.world.reader.doc = load,
+            #[cfg(feature = "pdf")]
             Event::ReaderImage { page, zoom, image } => {
                 self.world.reader.page = page;
                 self.world.reader.zoom = zoom;
                 self.world.reader.image = image;
             }
             Event::Downloads(load) => self.world.downloads = load,
+            #[cfg(feature = "doc")]
             Event::DocProc(load) => self.world.docproc = load,
+            #[cfg(feature = "doc")]
             Event::DocProcSource(load) => self.world.docproc_source = load,
+            #[cfg(feature = "doc")]
             Event::DocProcPrompt(prompt) => self.world.docproc_prompt = Some(*prompt),
+            #[cfg(feature = "doc")]
             Event::DocProcPromptClear => self.world.docproc_prompt = None,
             Event::DownloadStarted => {
                 self.world.download.running = true;
@@ -371,6 +377,7 @@ impl App {
                 self.world.ai.chat.restore(turns, usage);
                 self.world.ai.trimmed = 0;
             }
+            #[cfg(feature = "net")]
             Event::Sessions(list) => {
                 self.world.ai.current_session = list
                     .iter()
@@ -441,6 +448,7 @@ impl App {
                 self.config = self.world.settings.clone();
                 self.pages.apply_config(&self.world.settings);
             }
+            #[cfg(feature = "net")]
             Event::Net {
                 lines,
                 hosts,
@@ -450,24 +458,33 @@ impl App {
                 self.world.net.hosts = hosts;
                 self.world.net.running = running;
             }
+            #[cfg(feature = "net")]
             Event::NetHost(host) => {
                 if !self.world.net.hosts.iter().any(|seen| seen.host == host.host) {
                     self.world.net.hosts.push(host);
                 }
             }
+            #[cfg(feature = "net")]
             Event::NetLine(line) => {
                 self.world.net.lines.push(line);
                 if self.world.net.lines.len() > 2_000 {
                     self.world.net.lines.drain(0..500);
                 }
             }
+            #[cfg(feature = "net")]
             Event::NetChecking(checking) => self.world.net.checking = checking,
+            #[cfg(feature = "net")]
             Event::NetCheck(report) => {
                 self.world.net.checking = false;
                 self.world.net.internet = Some(report);
             }
             Event::Dependencies(found) => self.world.dependencies = Some(found),
+            #[cfg(feature = "sys")]
             Event::Peripherals(devices) => self.world.peripherals = Some(devices),
+            #[cfg(feature = "audio")]
+            Event::AudioDevices(devices) => self.pages.audio.set_devices(devices),
+            #[cfg(feature = "audio")]
+            Event::AudioReady(handle) => self.pages.audio.set_handle(handle),
             Event::ClearOutput => self.world.output.clear(),
         }
     }
@@ -510,6 +527,7 @@ impl App {
     /// A drop is a request to work on those files, so the page switches: dropping a document
     /// and staying on the network scan would hide the thing the person just did. Only
     /// Markdown files and folders are taken; anything else is one sentence, not silence.
+    #[cfg(feature = "doc")]
     fn accept_dropped(&mut self, context: &egui::Context) {
         let dropped = context.input(|input| input.raw.dropped_files.clone());
         if dropped.is_empty() {
@@ -582,6 +600,7 @@ impl App {
         for event in self.jobs.pump() {
             self.record(event);
         }
+        #[cfg(feature = "doc")]
         self.accept_dropped(ui.ctx());
         self.shortcuts(ui);
 
@@ -626,7 +645,9 @@ impl App {
                 .and_then(|index| counts[index])
         };
         let ollama = self.world.ai.status.is_up();
-        let busy = running > 0 || self.world.busy() || self.world.net.running || self.world.ai.busy;
+        let busy = running > 0 || self.world.busy() || self.world.ai.busy;
+        #[cfg(feature = "net")]
+        let busy = busy || self.world.net.running;
         let status = move |ui: &mut egui::Ui| status(ui, uptime, running, ollama);
         let view = View {
             badges: Some(&badges),
@@ -686,7 +707,13 @@ impl App {
         // The worker cannot wake the frame by itself: a channel receive is not an egui event.
         // Polling four times a second while busy, once a second when quiet, keeps the window
         // current without animating it; a streamed answer needs a faster clock than that.
-        let interval = if self.world.ai.chat.is_writing() {
+        // The audio meter is the one live view; while a stream runs the page asks for frames
+        // often enough to move, and when it stops the window returns to its quiet cadence.
+        #[cfg(feature = "audio")]
+        let audio_active = self.pages.audio.is_active();
+        #[cfg(not(feature = "audio"))]
+        let audio_active = false;
+        let interval = if audio_active || self.world.ai.chat.is_writing() {
             Duration::from_millis(33)
         } else if busy || self.started.elapsed() < Duration::from_secs(3) {
             Duration::from_millis(120)

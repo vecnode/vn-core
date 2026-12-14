@@ -1,0 +1,89 @@
+//! Typed failures from opening or driving an output stream.
+
+use core::fmt;
+
+/// Why an output stream or a device query failed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Error {
+    /// The host has no default output device.
+    NoOutputDevice,
+    /// The named output device is not in the host's current list.
+    UnknownDevice(String),
+    /// The host refused to list its devices.
+    DeviceQuery(String),
+    /// The host has no config for this channel count and sample rate.
+    UnsupportedConfig {
+        /// The requested channels.
+        channels: usize,
+        /// The requested sample rate.
+        sample_rate: u32,
+    },
+    /// The host offered a sample format this layer does not convert to.
+    UnsupportedSampleFormat(String),
+    /// The engine's output channel count cannot be opened.
+    InvalidChannelCount(usize),
+    /// Zero sample rate cannot open a stream.
+    InvalidSampleRate(u32),
+    /// A zero-frame fixed buffer cannot open a stream.
+    InvalidBufferFrames(u32),
+    /// The engine was built for a different sample rate than the requested stream.
+    EngineSampleRate {
+        /// What the engine was prepared for.
+        engine: f64,
+        /// What the stream was asked for.
+        requested: u32,
+    },
+    /// The engine reads external inputs; this layer only opens output-only streams.
+    EngineHasInputChannels(usize),
+    /// cpal refused to build the stream.
+    BuildStream(String),
+    /// cpal refused to start the stream.
+    StartStream(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoOutputDevice => write!(formatter, "this machine has no output audio device"),
+            Self::UnknownDevice(name) => write!(formatter, "no output device named {name}"),
+            Self::DeviceQuery(reason) => write!(formatter, "the audio devices could not be listed: {reason}"),
+            Self::UnsupportedConfig {
+                channels,
+                sample_rate,
+            } => write!(
+                formatter,
+                "the output device supports no {channels}-channel {sample_rate} Hz format"
+            ),
+            Self::UnsupportedSampleFormat(format) => {
+                write!(
+                    formatter,
+                    "the output device offered an unsupported sample format: {format}"
+                )
+            }
+            Self::InvalidChannelCount(channels) => {
+                write!(
+                    formatter,
+                    "an engine with {channels} output channels cannot open a stream"
+                )
+            }
+            Self::InvalidSampleRate(rate) => write!(formatter, "a {rate} Hz stream cannot be opened"),
+            Self::InvalidBufferFrames(frames) => {
+                write!(formatter, "a fixed buffer of {frames} frames cannot be opened")
+            }
+            Self::EngineSampleRate { engine, requested } => write!(
+                formatter,
+                "the engine is prepared for {engine} Hz but the stream was asked for {requested} Hz"
+            ),
+            Self::EngineHasInputChannels(channels) => write!(
+                formatter,
+                "the engine has {channels} external input channel(s); output-only streams cannot feed them"
+            ),
+            Self::BuildStream(reason) => write!(formatter, "the output stream could not be built: {reason}"),
+            Self::StartStream(reason) => {
+                write!(formatter, "the output stream could not be started: {reason}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {}

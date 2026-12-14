@@ -46,6 +46,12 @@ jobs:
           shared-key: vn-core-${{ matrix.os }}
           cache-on-failure: true
 
+      # cpal's Linux backend links ALSA. The audio feature is part of `full`, so the gate
+      # compiles it; this is the one system package the baseline audio build needs.
+      - name: System audio headers (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+
       - name: Gate
         run: cargo xtask ci
 

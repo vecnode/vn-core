@@ -268,7 +268,11 @@ fn list_directory(path: &Path, cancel: &AtomicBool) -> Result<String, Failure> {
     }
     let entries = std::fs::read_dir(path)
         .map_err(|error| Failure::Message(format!("não consegui listar {}: {error}", path.display())))?;
-    let mut rows = Vec::new();
+    // Keep the sorted first MAX_ENTRIES while reading, rather than stopping at the first
+    // MAX_ENTRIES+1 that read_dir happens to yield: directory order is filesystem-defined,
+    // and the cap must name the same first entries on Windows, macOS and Linux.
+    let mut rows: Vec<(String, String, &'static str, u64)> = Vec::new();
+    let mut truncated = false;
     for entry in entries.flatten() {
         if stopped(cancel) {
             return Err(Failure::Cancelled);
@@ -283,16 +287,15 @@ fn list_directory(path: &Path, cancel: &AtomicBool) -> Result<String, Failure> {
             _ => "ficheiro",
         };
         let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
-        rows.push((name, kind, size));
+        rows.push((name.to_lowercase(), name, kind, size));
+        rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         if rows.len() > MAX_ENTRIES {
-            break;
+            rows.truncate(MAX_ENTRIES);
+            truncated = true;
         }
     }
-    rows.sort_by_key(|row| row.0.to_lowercase());
-    let truncated = rows.len() > MAX_ENTRIES;
-    rows.truncate(MAX_ENTRIES);
     let mut text = format!("{}\n", path.display());
-    for (name, kind, size) in rows {
+    for (_, name, kind, size) in rows {
         if kind == "pasta" {
             text.push_str(&format!("  {name}/  ({kind})\n"));
         } else {

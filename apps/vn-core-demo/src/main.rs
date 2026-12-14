@@ -2,14 +2,14 @@
 //!
 //! It is deliberately complete: it launches the way every application in the suite launches
 //! (data folder, single instance, log, preferences, brand), draws the shared chrome with
-//! fifteen screens, runs background work through the job board, and keeps a graph document
+//! sixteen screens, runs background work through the job board, and keeps a graph document
 //! and a preferences file on disk.
 //!
 //! The thirteen product screens are the ported `vn-personal`: a window for documents,
 //! downloads, Markdown conversion, a local model, the bibliography, the network and the
-//! machine. The six of the reference application — the graph, the canvas, the job board, the
-//! log — stay, because they are the suite's own vocabulary running, and a foundation with no
-//! application is a foundation nobody has tested.
+//! machine. The reference application's own screens — the graph, the canvas, the audio
+//! engine, the job board, the log — stay, because they are the suite's own vocabulary
+//! running, and a foundation with no application is a foundation nobody has tested.
 //!
 //! The flags are the ones a window needs to be photographed and diagnosed, and nothing else:
 //! `--page <slug>`, `--theme light|dark`, `--version`, `--diagnose`. There is no subcommand,
@@ -21,12 +21,27 @@
 #![warn(missing_docs)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(unreachable_pub)]
+// A build with a capability off keeps the shared code that capability also uses, and does
+// not construct the variants only it produces. That is the lean template working as
+// designed, not code worth deleting; the full build still has no dead code to report.
+#![cfg_attr(
+    not(all(
+        feature = "net",
+        feature = "pdf",
+        feature = "doc",
+        feature = "sys",
+        feature = "audio"
+    )),
+    allow(dead_code)
+)]
 // A test asserts by panicking: the crate lints deny a panic in the code that ships, and a
 // test module is not that code.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod action;
 mod app;
+#[cfg(feature = "audio")]
+mod audio;
 mod canvas_page;
 mod chat;
 mod domain;
@@ -231,10 +246,13 @@ fn diagnose(paths: &Paths, loaded: &store::Loaded) {
         Some(note) => println!("settings: {note}"),
         None => println!("settings: ok"),
     }
+    #[cfg(feature = "net")]
     match host::ollama::Client::from_url(&loaded.config.ollama.host, loaded.config.ollama.allow_remote)
         .and_then(|client| client.status())
     {
         Ok(status) => println!("ollama:  {status:?}"),
         Err(error) => println!("ollama:  {error}"),
     }
+    #[cfg(not(feature = "net"))]
+    println!("ollama:  this build has no network capability");
 }

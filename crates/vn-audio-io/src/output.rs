@@ -1,0 +1,442 @@
+//! Opening one output stream, and the handle the control side keeps.
+
+use std::cmp::Ordering as CmpOrdering;
+use std::fmt;
+use std::sync::{Arc, Mutex};
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{
+    BufferSize, Device, FromSample, Stream, StreamConfig, SupportedStreamConfig, SupportedStreamConfigRange,
+};
+use rtrb::{Consumer, Producer, RingBuffer};
+use vn_audio::{Engine, Event, InputBlock, NodeId, OutputBlock, ParameterId};
+
+use crate::error::Error;
+use crate::status::OutputStatus;
+
+/// How many parameter events may wait for the callback.
+const QUEUE_CAPACITY: usize = 256;
+
+/// How many queued events one callback drains at most. The rest wait for the next callback;
+/// the callback never spins or grows a buffer to catch up.
+const MAX_CALLBACK_EVENTS: usize = 128;
+
+/// The array initialiser for an event slot that is overwritten before it is read.
+const SILENT_EVENT: Event =
+    Event::parameter(NodeId::new(usize::MAX), ParameterId::new(u16::MAX), u32::MAX, 0.0);
+
+/// The device and format to open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Request {
+    /// An output device name from [`output_devices`](crate::output_devices); `None` takes the
+    /// host's current default.
+    pub device: Option<String>,
+    /// The sample rate the engine was prepared for.
+    pub sample_rate: u32,
+    /// A fixed callback buffer size, or `None` for the host's default.
+    pub buffer_frames: Option<u32>,
+}
+
+/// The negotiated device format, as the control side sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputInfo {
+    /// The device that was opened.
+    pub device: String,
+    /// The requested and prepared sample rate.
+    pub sample_rate: u32,
+    /// The number of interleaved channels.
+    pub channels: usize,
+    /// The cpal sample format name the device accepted.
+    pub sample_format: String,
+    /// The backend's current estimate of frames per callback, when it can report one.
+    pub buffer_frames: Option<u32>,
+}
+
+/// A control-side handle to a running stream.
+///
+/// Cloning is cheap. [`send_event`](Self::send_event) is safe to call from the UI thread: it
+/// takes a short control-side lock around the lock-free producer, never a lock the audio
+/// callback uses. The audio callback only reads its own consumer and the atomics in
+/// [`status`](Self::status).
+#[derive(Clone)]
+pub struct OutputHandle {
+    events: Arc<Mutex<Producer<Event>>>,
+    status: Arc<OutputStatus>,
+    info: OutputInfo,
+}
+
+impl fmt::Debug for OutputHandle {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("OutputHandle")
+            .field("info", &self.info)
+            .field("status", &self.status)
+            .finish()
+    }
+}
+
+impl OutputHandle {
+    /// Queue one parameter event for the audio callback.
+    ///
+    /// Returns `false` when the bounded queue is full or its lock is poisoned. A full queue
+    /// drops the newest control change instead of blocking the UI or the device thread.
+    #[must_use]
+    pub fn send_event(&self, event: Event) -> bool {
+        let Ok(mut queue) = self.events.lock() else {
+            return false;
+        };
+        queue.push(event).is_ok()
+    }
+
+    /// The live counters. A snapshot may straddle a callback's updates.
+    #[must_use]
+    pub fn status(&self) -> &OutputStatus {
+        self.status.as_ref()
+    }
+
+    /// The negotiated device format.
+    #[must_use]
+    pub fn info(&self) -> &OutputInfo {
+        &self.info
+    }
+}
+
+/// A running output stream. Dropping it stops the device callback.
+///
+/// The stream is created on a control thread and stays on that thread; the handle is what
+/// goes anywhere else. Dropping on the thread that created it is the usual contract for a
+/// cpal stream and is what the reference application's worker does.
+pub struct Output {
+    _stream: Stream,
+    handle: OutputHandle,
+}
+
+impl fmt::Debug for Output {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Output")
+            .field("info", self.info())
+            .field("status", self.handle.status())
+            .finish()
+    }
+}
+
+impl Output {
+    /// Open an output stream and start it with `engine`.
+    ///
+    /// The engine is moved into the callback. It must be prepared for `request.sample_rate`,
+    /// have no external input channels, and have at least one output channel. The callback
+    /// raises the host's thread priority through cpal's `realtime` feature where the backend
+    /// supports it.
+    ///
+    /// # Errors
+    ///
+    /// The engine's shape is checked before any device is opened. A missing device, an
+    /// unsupported channel count or rate, an unhandled sample format and a refused stream are
+    /// typed [`Error`] variants. A device error after this returns is counted on the handle,
+    /// not returned here.
+    pub fn start(request: Request, engine: Engine) -> Result<Self, Error> {
+        if request.sample_rate == 0 {
+            return Err(Error::InvalidSampleRate(0));
+        }
+        if let Some(0) = request.buffer_frames {
+            return Err(Error::InvalidBufferFrames(0));
+        }
+        if engine.input_channels() > 0 {
+            return Err(Error::EngineHasInputChannels(engine.input_channels()));
+        }
+        let channels = engine.output_channels();
+        if channels == 0 || u16::try_from(channels).is_err() {
+            return Err(Error::InvalidChannelCount(channels));
+        }
+        if (engine.sample_rate() - f64::from(request.sample_rate)).abs() > 1e-6 {
+            return Err(Error::EngineSampleRate {
+                engine: engine.sample_rate(),
+                requested: request.sample_rate,
+            });
+        }
+
+        let host = cpal::default_host();
+        let device = select_device(&host, request.device.as_deref())?;
+        let selected = select_config(&device, channels, request.sample_rate)?;
+        let format = selected.sample_format();
+        let mut config = selected.config();
+        config.buffer_size = match request.buffer_frames {
+            Some(frames) => BufferSize::Fixed(frames),
+            None => BufferSize::Default,
+        };
+
+        let (producer, consumer) = RingBuffer::<Event>::new(QUEUE_CAPACITY);
+        let status = Arc::new(OutputStatus::default());
+        let stream = match format {
+            cpal::SampleFormat::F32 => build::<f32>(&device, config, engine, consumer, Arc::clone(&status))?,
+            cpal::SampleFormat::F64 => build::<f64>(&device, config, engine, consumer, Arc::clone(&status))?,
+            cpal::SampleFormat::I8 => build::<i8>(&device, config, engine, consumer, Arc::clone(&status))?,
+            cpal::SampleFormat::I16 => build::<i16>(&device, config, engine, consumer, Arc::clone(&status))?,
+            cpal::SampleFormat::I32 => build::<i32>(&device, config, engine, consumer, Arc::clone(&status))?,
+            cpal::SampleFormat::I64 => build::<i64>(&device, config, engine, consumer, Arc::clone(&status))?,
+            cpal::SampleFormat::U8 => build::<u8>(&device, config, engine, consumer, Arc::clone(&status))?,
+            cpal::SampleFormat::U16 => build::<u16>(&device, config, engine, consumer, Arc::clone(&status))?,
+            cpal::SampleFormat::U32 => build::<u32>(&device, config, engine, consumer, Arc::clone(&status))?,
+            cpal::SampleFormat::U64 => build::<u64>(&device, config, engine, consumer, Arc::clone(&status))?,
+            cpal::SampleFormat::I24 => {
+                build::<cpal::I24>(&device, config, engine, consumer, Arc::clone(&status))?
+            }
+            cpal::SampleFormat::U24 => {
+                build::<cpal::U24>(&device, config, engine, consumer, Arc::clone(&status))?
+            }
+            other => return Err(Error::UnsupportedSampleFormat(format!("{other}"))),
+        };
+
+        stream
+            .play()
+            .map_err(|error| Error::StartStream(error.to_string()))?;
+        let info = OutputInfo {
+            device: device.to_string(),
+            sample_rate: request.sample_rate,
+            channels,
+            sample_format: format!("{format}"),
+            buffer_frames: stream.buffer_size().ok(),
+        };
+        Ok(Self {
+            _stream: stream,
+            handle: OutputHandle {
+                events: Arc::new(Mutex::new(producer)),
+                status,
+                info,
+            },
+        })
+    }
+
+    /// A cloneable control handle for the running stream.
+    #[must_use]
+    pub fn handle(&self) -> OutputHandle {
+        self.handle.clone()
+    }
+
+    /// The negotiated device format.
+    #[must_use]
+    pub fn info(&self) -> &OutputInfo {
+        self.handle.info()
+    }
+}
+
+fn select_device(host: &cpal::Host, wanted: Option<&str>) -> Result<Device, Error> {
+    if let Some(name) = wanted {
+        let devices = host
+            .output_devices()
+            .map_err(|error| Error::DeviceQuery(error.to_string()))?;
+        for device in devices {
+            if device.to_string() == name {
+                return Ok(device);
+            }
+        }
+        Err(Error::UnknownDevice(name.to_owned()))
+    } else {
+        host.default_output_device().ok_or(Error::NoOutputDevice)
+    }
+}
+
+fn select_config(device: &Device, channels: usize, sample_rate: u32) -> Result<SupportedStreamConfig, Error> {
+    let requested_channels = u16::try_from(channels).map_err(|_| Error::InvalidChannelCount(channels))?;
+    let configs = device
+        .supported_output_configs()
+        .map_err(|error| Error::DeviceQuery(error.to_string()))?;
+    let mut best: Option<SupportedStreamConfigRange> = None;
+    for range in configs {
+        if range.channels() != requested_channels || !range.contains_rate(sample_rate) {
+            continue;
+        }
+        best = Some(match best {
+            Some(current) if range.cmp_default_heuristics(&current) == CmpOrdering::Greater => range,
+            Some(current) => current,
+            None => range,
+        });
+    }
+    let Some(range) = best else {
+        return Err(Error::UnsupportedConfig {
+            channels,
+            sample_rate,
+        });
+    };
+    range
+        .try_with_sample_rate(sample_rate)
+        .ok_or(Error::UnsupportedConfig {
+            channels,
+            sample_rate,
+        })
+}
+
+fn build<T>(
+    device: &Device,
+    config: StreamConfig,
+    mut engine: Engine,
+    mut queue: Consumer<Event>,
+    status: Arc<OutputStatus>,
+) -> Result<Stream, Error>
+where
+    T: cpal::SizedSample + FromSample<f64> + Send + 'static,
+{
+    let channels = engine.output_channels();
+    let max_block = engine.max_block_frames();
+    let length = channels
+        .checked_mul(max_block)
+        .ok_or_else(|| Error::BuildStream("the engine's output buffer size overflows".to_owned()))?;
+    let mut scratch = vec![0.0_f64; length];
+    let errors = Arc::clone(&status);
+    device
+        .build_output_stream::<T, _, _>(
+            config,
+            move |data, _info| {
+                render(&mut engine, &mut queue, &mut scratch, &status, data);
+            },
+            move |_error| errors.record_error(),
+            None,
+        )
+        .map_err(|error| Error::BuildStream(error.to_string()))
+}
+
+fn render<T>(
+    engine: &mut Engine,
+    queue: &mut Consumer<Event>,
+    scratch: &mut [f64],
+    status: &OutputStatus,
+    data: &mut [T],
+) where
+    T: FromSample<f64>,
+{
+    let channels = engine.output_channels();
+    if channels == 0 {
+        return;
+    }
+    let frames = data.len() / channels;
+    if frames == 0 || frames * channels != data.len() {
+        status.record_error();
+        return;
+    }
+    let max_block = engine.max_block_frames();
+    if scratch.len() < channels * max_block {
+        status.record_error();
+        return;
+    }
+
+    let mut drained = [SILENT_EVENT; MAX_CALLBACK_EVENTS];
+    let mut drained_count = 0_usize;
+    let mut dropped = 0_u64;
+    while drained_count < MAX_CALLBACK_EVENTS {
+        let Ok(event) = queue.pop() else {
+            break;
+        };
+        if event.frame() as usize >= frames {
+            dropped = dropped.saturating_add(1);
+            continue;
+        }
+        drained[drained_count] = event;
+        drained_count += 1;
+    }
+    status.record_dropped_events(dropped);
+
+    let mut peak = 0.0_f64;
+    let mut clipped = 0_u64;
+    let mut started = 0_usize;
+    while started < frames {
+        let chunk_frames = (frames - started).min(max_block);
+        let chunk_end = started.saturating_add(chunk_frames);
+        let mut chunk_events = [SILENT_EVENT; MAX_CALLBACK_EVENTS];
+        let mut chunk_event_count = 0_usize;
+        for event in &drained[..drained_count] {
+            let offset = event.frame() as usize;
+            if offset >= started && offset < chunk_end {
+                chunk_events[chunk_event_count] = event.with_frame((offset - started) as u32);
+                chunk_event_count += 1;
+            }
+        }
+
+        let result = engine.process(
+            InputBlock::empty(chunk_frames),
+            OutputBlock::new(&mut scratch[..], channels, max_block, chunk_frames),
+            &chunk_events[..chunk_event_count],
+        );
+        if result.is_err() {
+            status.record_error();
+            break;
+        }
+
+        for frame in 0..chunk_frames {
+            for channel in 0..channels {
+                let sample = scratch
+                    .get(channel * max_block + frame)
+                    .copied()
+                    .filter(|sample| sample.is_finite())
+                    .unwrap_or(0.0);
+                let absolute = sample.abs();
+                if absolute > peak {
+                    peak = absolute;
+                }
+                if absolute > 1.0 {
+                    clipped = clipped.saturating_add(1);
+                }
+                let index = (started + frame) * channels + channel;
+                if let Some(slot) = data.get_mut(index) {
+                    *slot = T::from_sample_(sample);
+                }
+            }
+        }
+        started = chunk_end;
+    }
+
+    status.store_peak(peak, clipped);
+    status.record_callback(frames as u64);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vn_audio::{EngineBuilder, Gain, Source};
+
+    #[test]
+    fn engine_shape_is_checked_before_a_device_is_opened() {
+        let mut builder = EngineBuilder::new(44_100.0, 64, 0, 1).unwrap();
+        let sine = builder.add(Box::new(vn_audio::Sine::new(1, 440.0)));
+        let gain = builder.add(Box::new(Gain::new(1, 0.25)));
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let engine = builder.build().unwrap();
+        assert_eq!(
+            Output::start(
+                Request {
+                    device: None,
+                    sample_rate: 48_000,
+                    buffer_frames: None,
+                },
+                engine
+            )
+            .unwrap_err(),
+            Error::EngineSampleRate {
+                engine: 44_100.0,
+                requested: 48_000
+            }
+        );
+    }
+
+    #[test]
+    fn an_input_engine_is_refused_before_device_work() {
+        let mut builder = EngineBuilder::new(48_000.0, 64, 1, 1).unwrap();
+        let gain = builder.add(Box::new(Gain::new(1, 0.25)));
+        builder.connect(gain, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let engine = builder.build().unwrap();
+        assert_eq!(
+            Output::start(
+                Request {
+                    device: None,
+                    sample_rate: 48_000,
+                    buffer_frames: None,
+                },
+                engine
+            )
+            .unwrap_err(),
+            Error::EngineHasInputChannels(1)
+        );
+    }
+}

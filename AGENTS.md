@@ -27,6 +27,8 @@ and a `Brand`. Nothing domain-specific belongs here.
 
 ```
 crates/
+  vn-audio/       pure real-time audio engine — blocks, processors, graph, no I/O (MIT)
+  vn-audio-io/    cpal output layer — the only crate that opens an audio device (MIT)
   vn-core/        pure primitives — no I/O, no clock, no threads
   vn-docker/      Docker as data — identifiers, argv, JSON parsers, no I/O
   vn-graph/       the headless dataflow graph — nodes, typed pins, links, no I/O
@@ -39,9 +41,9 @@ crates/
   vn-shell/       eframe shell — launch, chrome, screens, prefs, jobs
 apps/
   vn-core-demo/   the reference application: the template to copy, and the product that
-                  runs every crate — fifteen screens, the worker, the host half
+                  runs every crate — sixteen screens, the worker, the host half
 assets/fonts/     Inter (x2), JetBrains Mono + OFL licences
-docs/             PLAN, PLAN-NODES, ARCHITECTURE, UI, screenshots
+docs/             PLAN, PLAN-NODES, AUDIO, ARCHITECTURE, UI, screenshots
 xtask/            the repository's own commands
 ```
 
@@ -64,9 +66,19 @@ xtask/            the repository's own commands
 ## Constraints
 
 - **`unsafe_code = "forbid"` stays.** Never introduce `unsafe`, including in a test.
-- **The layering stays.** `vn-core`, `vn-ui`, `vn-pdf`, `vn-docker` and `vn-graph` may not
-  name `std::fs`, `std::process`, `std::net` or `thread::sleep`; `vn-shell` may not name the
-  first three. `xtask audit` enforces it; do not add a check that only the audit would miss.
+- **The layering stays.** `vn-core`, `vn-ui`, `vn-pdf`, `vn-docker`, `vn-graph` and
+  `vn-audio` may not name `std::fs`, `std::process`, `std::net` or `thread::sleep`; `vn-shell`
+  may not name the first three. `xtask audit` enforces it; do not add a check that only the
+  audit would miss. `vn-audio-io` is the only crate that opens an audio device; keep `cpal`
+  behind it rather than making the engine depend on it.
+- **Audio's licence exception is intentional.** `vn-audio` and `vn-audio-io` are MIT while the
+  rest of the workspace is AGPL-3.0-only. Keep new audio crates MIT unless a deliberate licence
+  review says otherwise, and do not link a copyleft-only audio dependency into them by
+  accident. The reason, the risks and the non-goals are in [`docs/AUDIO.md`](docs/AUDIO.md).
+- **An audio render path must not allocate, lock, log or block.** The engine's contract and its
+  `assert_no_alloc` test are the check; a processor that can call the allocator, a mutex or a
+  file belongs off the audio callback. A device callback is not a place for error recovery:
+  count the error and let the control side rebuild.
 - **`vn-net` stays separate.** Do not move the HTTP client behind a feature of a crate the
   no-network applications depend on: a disabled optional dependency still appears in
   `Cargo.lock`, and their audits read the graph.
@@ -83,7 +95,8 @@ xtask/            the repository's own commands
 - **A change that only one downstream application needs belongs in that application**, not
   here. Add a crate only when at least two of them need it, or when a deliberate exception
   is recorded in [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) §4 and the changelog; `vn-graph`
-  is the first such exception.
+  is the first such exception, and the audio foundation is the second, recorded in
+  [`docs/AUDIO.md`](docs/AUDIO.md).
 
 ## Releases
 

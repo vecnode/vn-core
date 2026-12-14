@@ -15,6 +15,8 @@ vn-pdf  (bytes → pages; miniz_oxide is its only dependency — no vn-* crate)
 vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* crate)
 vn-graph  (a graph → values; vn-core is its only dependency — no egui)
 vn-ui::nodes  (the canvas; vn-graph and egui, and nothing else)
+vn-audio  (blocks → a prepared render plan; no dependency, no I/O)
+vn-audio-io  (a prepared engine → a cpal stream; vn-audio, cpal, rtrb)
 ```
 
 | Rule | Why it exists | How it is enforced |
@@ -26,12 +28,31 @@ vn-ui::nodes  (the canvas; vn-graph and egui, and nothing else)
 | The application is never a dependency | The core is independent; the example implements it | `xtask audit`: every core crate's `cargo tree` must be free of `vn-core-demo` |
 | `vn-ui` depends on `egui` but not `eframe` | A drawing crate can be exercised headlessly; a window cannot | Manifest |
 | `vn-graph` is pure and headless | The dataflow model must be testable without a window, a file or a clock, and the canvas may depend on it | `xtask audit` (`PURE_CRATES`) and the manifest |
+| `vn-audio` is pure and allocation-free on the render path | A device callback cannot allocate, lock or wait, and the graph must be testable without a device | `xtask audit` (`PURE_CRATES`), `unsafe_code = "forbid"`, and the `assert_no_alloc` render test |
+| `vn-audio-io` is the only crate that opens audio devices | The engine must not know cpal, and an application without the audio feature must not link it | Manifest; the reference application's `audio` feature owns the optional dependency |
 | `vn-ui::nodes` depends on `vn-graph` | The canvas edits the model; it must not own a second copy that can disagree | Manifest and code review |
 | `vn-shell` is the only crate that depends on `eframe` | One window, one event loop, one place where the frame is owned | Manifest |
+| A module that carries a dependency is a **feature** | An application that paints cards should not compile a PDF layout engine, a Markdown parser or a dataflow model it never calls. Off by default, so the cost is named at the call site | `xtask` builds `vn-ui` with no features and the reference application with no capability |
+| A capability that opens a socket stays a **crate** | A disabled optional dependency still appears in `Cargo.lock`, and the no-network audit reads the graph | `vn-net` is never a feature of a crate a no-network application depends on |
 | No crate ships `unsafe` | The suite's safety claim | `unsafe_code = "forbid"` in every crate plus a textual audit |
 
 `vn-ui-test` depends only on `egui`, so `vn-ui` (or an application) can use it as a
 dev-dependency without a cycle.
+
+**The module contract.** Three shapes, one rule each:
+
+- a pure module with no dependency lives in `vn-core` and costs a second to compile;
+- a module that needs a dependency is a module plus an optional dependency plus a feature,
+  off by default (`vn_ui::markdown`, `vn_ui::document`, `vn_ui::nodes`, `vn_pdf`'s `render`,
+  `vn_platform`'s `archive`, `vn_graph`'s `file`);
+- anything that opens a socket is its own crate, never a feature.
+
+The reference application is the same rule at the product level: `net`, `pdf`, `doc`, `sys`
+and `audio` are features, `full` is all five, and `--no-default-features` is a window with
+the suite's own screens and no product capability. `xtask` compiles both, so a capability
+that quietly becomes mandatory fails the gate rather than a downstream build. The audio
+feature is what brings `cpal` and the device layer into the application; it is not a feature
+of a crate that promises to be pure.
 
 ## 2. The crates
 
@@ -247,6 +268,40 @@ The crate is pure: no egui, no file, no clock and no thread. It is in the purity
 that `serde` is optional is compiled rather than asserted. The application owns the evaluator
 that gives its kinds meaning, and the canvas draws what the model holds.
 
+`memo` is the second executor: `Memo` keeps each node's last key and outputs, and
+`evaluate_memo` reuses a node when its kind, label, parameters and input values are unchanged.
+The key is compared by equality, not by a hash, because a collision would reuse a value the
+node never produced. Caching is opt-in per node through `Evaluator::cacheable`, whose default
+is `false`: the key cannot see `Env`, so a node that reads the clock must be able to refuse.
+A canvas that used to re-run every node on every edit now re-runs the dirty branch.
+
+### 2.3g `vn-audio` and `vn-audio-io` — sound as blocks and a device
+
+`vn-audio` is the pure engine. `InputBlock` and `OutputBlock` are planar views over caller-owned
+buffers. `Processor` is one stateful unit; its channel counts are fixed at construction, and
+`prepare` is the one method that may allocate. `EngineBuilder` takes nodes, inputs and outputs
+in insertion order, refuses a source that is not earlier than its target, fills every scratch
+buffer and calls `prepare`; `Engine::process` then renders a block with no allocator, lock, file
+or clock. `Event::Parameter` changes a node parameter at a frame offset inside the block, and
+`Gain`/`Sine` are the reference smooth nodes. The ABI-shaped guarantees are checked by the
+`assert_no_alloc` test binary, not only by review. `vn-audio` deliberately does not depend on
+`vn-graph`: the value graph is an authoring model, not a block scheduler.
+
+`vn-audio-io` is the only crate that opens an audio device. `output_devices` lists cpal outputs.
+`Output::start(request, engine)` checks the engine's shape, selects a cpal config for the exact
+rate and channel count, builds the typed stream for every sample format it handles, moves the
+engine into the callback and starts the stream. The callback drains a bounded `rtrb` queue of
+events, splits callbacks longer than the prepared block, converts planar `f64` to the device's
+interleaved format, and updates atomics on `OutputStatus`. `OutputHandle` gives the control side
+only that queue, those atomics and a clone of `OutputInfo`; the cpal stream stays on its owner.
+The first slice is output-only, exact-rate, baseline-backend and has no dither; the full risk
+and non-goal list is in [`AUDIO.md`](AUDIO.md).
+
+The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in
+[`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio` and `vn-audio-io` are admitted as a
+deliberate platform exception to the two-consumer rule: the reference application is the first
+consumer, the shape is generic, and the first real audio application is the API review.
+
 ### 2.4 `vn-ui` — the kit
 
 | Module | Contract |
@@ -266,6 +321,11 @@ The visual customisation of a whole application is the `Brand` value; the theme 
 resolves to is a `Copy` value too, so an application that needs different numbers builds
 a `Theme` and installs it with `apply_theme`. The neutral tokens, the spacing, the type
 scale and the contrast tests are shared.
+
+Three modules are features and **off by default**: `markdown` (the parser beside the
+drawing), `document` (the PDF layout, through `vn-doc`) and `nodes` (the canvas, through
+`vn-graph`). `kit` enables all three; an application enables what it paints, and `xtask`
+compiles the crate with none of them.
 
 Colour is a contract, not a taste: every text pair clears WCAG AA (4.5:1) in both modes,
 and a control boundary and the scroll handle clear 3:1. Four accent families are tested in
@@ -298,8 +358,8 @@ focusable with Tab and activated by Enter or Space — the row is painted, but i
 picture. It persists a screen slug and the palette.
 
 The rail scrolls and its foot does not: a product's page list grows, a window keeps its
-minimum height, and the two meet in a `ScrollArea` around the rows, so a fifteenth screen is
-reachable rather than painted past the bottom of the window.
+minimum height, and the two meet in a `ScrollArea` around the rows, so a screen beyond the
+fold is reachable rather than painted past the bottom of the window.
 
 `jobs::Jobs` is the background-work board: `spawn` returns a `JobId` before the thread
 starts, progress and outcome arrive as events, the worker calls `request_repaint`, a panic
@@ -365,8 +425,11 @@ The UI thread never blocks: it draws, drains channels and returns. Anything slow
 asks the context to repaint because a channel receive cannot wake egui by itself.
 
 The promise is checkable rather than aspirational: `xtask audit` refuses `thread::sleep`,
-`std::fs`, `std::process` and `std::net` in `vn-core` and `vn-ui`, and the first three in
-`vn-shell`.
+`std::fs`, `std::process` and `std::net` in `vn-core`, `vn-ui` and `vn-audio`, and the first
+three in `vn-shell`. The audio callback is a stricter contract than "does not touch a file":
+`vn-audio`'s render path is checked by the `assert_no_alloc` test binary, and the device callback
+is written so it has no allocator, lock, log or blocking call of its own. The reference
+application's audio work is owned by the worker thread; the UI holds only an `OutputHandle`.
 
 ## 5. Files and data
 
@@ -384,9 +447,9 @@ The promise is checkable rather than aspirational: `xtask audit` refuses `thread
 `cargo xtask audit` runs seven checks, and `cargo xtask ci` runs them after the tests:
 
 1. **unsafe** — no `unsafe ` in any crate or application source;
-2. **layers** — `vn-core`, `vn-ui`, `vn-pdf`, `vn-graph` and the other parser-shaped crates
-   name no filesystem, process, socket or sleeping thread; `vn-shell` names no filesystem,
-   process or socket (test modules are excluded);
+2. **layers** — `vn-core`, `vn-ui`, `vn-pdf`, `vn-graph`, `vn-audio` and the other
+   parser-shaped crates name no filesystem, process, socket or sleeping thread; `vn-shell`
+   names no filesystem, process or socket (test modules are excluded);
 3. **network** — `cargo tree -p vn-core-demo` contains no HTTP/TLS crate;
 4. **independence** — no core crate's `cargo tree` contains the reference application;
 5. **text** — no mojibake in a source or document;

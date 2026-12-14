@@ -1,11 +1,12 @@
-//! The configuration file's schema, its defaults and its TOML round trip.
+//! The configuration file's schema, its defaults and its JSON round trip.
 //!
-//! The file lives at `<config_dir>/vn/config.toml` and predates this port; every new
-//! table is `#[serde(default)]` so an installation from the CLI era keeps opening. The
-//! loader in `vnp-host` never rewrites an existing file.
+//! Every table is `#[serde(default)]`, so a file written by an older build — including the
+//! `config.toml` of the CLI era, once migrated — keeps opening. The loader in `vnp-host`
+//! never rewrites an existing file.
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "doc")]
 use vn_doc::{ConvertOptions, LinkColour, Orientation, Paper, Template, TextAlign};
 
 /// The whole configuration file.
@@ -30,6 +31,7 @@ pub struct AppConfig {
     #[serde(default)]
     pub git: GitConfig,
     /// The Markdown converter's template and its overrides.
+    #[cfg(feature = "doc")]
     #[serde(default)]
     pub doc: DocConfig,
 }
@@ -178,6 +180,7 @@ pub enum BrowserPreference {
 ///
 /// The template is stored by name, so a configuration file written by one version keeps
 /// opening in the next; a template this build does not know falls back to the reading one.
+#[cfg(feature = "doc")]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DocConfig {
     /// The page template.
@@ -270,12 +273,14 @@ const fn default_scale() -> u16 {
     100
 }
 
+#[cfg(feature = "doc")]
 impl Default for DocConfig {
     fn default() -> Self {
         Self::from_options(&ConvertOptions::default())
     }
 }
 
+#[cfg(feature = "doc")]
 impl DocConfig {
     /// The conversion the configuration describes.
     #[must_use]
@@ -360,27 +365,6 @@ impl DocConfig {
     }
 }
 
-impl AppConfig {
-    /// Parse a configuration file.
-    ///
-    /// # Errors
-    ///
-    /// The TOML parser's message, with the file's own line number, when the text is not a
-    /// configuration file this build understands.
-    pub fn from_toml(text: &str) -> Result<Self, String> {
-        toml::from_str(text).map_err(|error| error.to_string())
-    }
-
-    /// Render the configuration file.
-    ///
-    /// # Errors
-    ///
-    /// A serialisation error, which for this schema cannot happen.
-    pub fn to_toml(&self) -> Result<String, String> {
-        toml::to_string_pretty(self).map_err(|error| error.to_string())
-    }
-}
-
 /// The prompt a fresh installation starts with.
 ///
 /// It is only written into a *new* `config.toml`; an existing file is never rewritten, so
@@ -401,19 +385,12 @@ mod tests {
 
     #[test]
     fn an_old_config_without_the_new_tables_still_parses() {
-        let old = r#"
-[ollama]
-host = "http://127.0.0.1:11434"
-model = "llama3.2"
-stream = true
-
-[sessions]
-dir = "C:\\Users\\me\\sessions"
-
-[prompts]
-system = "be brief"
-"#;
-        let config = AppConfig::from_toml(old).unwrap();
+        let old = r#"{
+            "ollama": {"host": "http://127.0.0.1:11434", "model": "llama3.2", "stream": true},
+            "sessions": {"dir": "C:\\Users\\me\\sessions"},
+            "prompts": {"system": "be brief"}
+        }"#;
+        let config: AppConfig = serde_json::from_str(old).expect("an old config");
         assert_eq!(config.ollama.model, "llama3.2");
         assert_eq!(config.ui.theme, Theme::Light);
         assert_eq!(config.zotero.data_dir, None);
@@ -421,14 +398,17 @@ system = "be brief"
         assert_eq!(config.git.root, "");
         assert_eq!(config.git.label(), "~/dev");
         // A file written before the converter had templates opens on Fólio.
-        assert_eq!(config.doc.template, Template::Folio);
-        assert_eq!(config.doc.paper, Paper::A4);
-        assert_eq!(config.doc.body, 11);
+        #[cfg(feature = "doc")]
+        {
+            assert_eq!(config.doc.template, Template::Folio);
+            assert_eq!(config.doc.paper, Paper::A4);
+            assert_eq!(config.doc.body, 11);
+        }
     }
 
     #[test]
     fn a_minimal_config_is_a_config() {
-        let config = AppConfig::from_toml("").unwrap();
+        let config: AppConfig = serde_json::from_str("{}").expect("an empty object");
         assert_eq!(config.ollama.host, "http://127.0.0.1:11434");
         assert!(!config.ollama.allow_remote);
     }
@@ -438,8 +418,8 @@ system = "be brief"
         let mut config = AppConfig::default();
         config.ui.theme = Theme::Dark;
         config.ui.last_page = "apps".to_owned();
-        let text = config.to_toml().unwrap();
-        let back = AppConfig::from_toml(&text).unwrap();
+        let text = serde_json::to_string(&config).expect("serialise");
+        let back: AppConfig = serde_json::from_str(&text).expect("parse");
         assert_eq!(back.ui.theme, Theme::Dark);
         assert_eq!(back.ui.last_page, "apps");
     }
@@ -448,28 +428,31 @@ system = "be brief"
     fn the_git_root_round_trips_and_empty_means_the_default() {
         let mut config = AppConfig::default();
         config.git.root = "D:\\work".to_owned();
-        let back = AppConfig::from_toml(&config.to_toml().unwrap()).unwrap();
+        let text = serde_json::to_string(&config).expect("serialise");
+        let back: AppConfig = serde_json::from_str(&text).expect("parse");
         assert_eq!(back.git.root, "D:\\work");
         assert_eq!(back.git.label(), "D:\\work");
         config.git.root = "  ".to_owned();
         assert_eq!(config.git.label(), "~/dev");
     }
 
+    #[cfg(feature = "doc")]
     #[test]
     fn the_document_choice_round_trips_through_the_file() {
         let config = AppConfig {
             doc: DocConfig::from_options(&ConvertOptions::for_template(Template::Report)),
             ..AppConfig::default()
         };
-        let text = config.to_toml().unwrap();
-        assert!(text.contains("template = \"report\""), "{text}");
-        let back = AppConfig::from_toml(&text).unwrap();
+        let text = serde_json::to_string(&config).expect("serialise");
+        assert!(text.contains("\"template\":\"report\""), "{text}");
+        let back: AppConfig = serde_json::from_str(&text).expect("parse");
         assert_eq!(back.doc.template, Template::Report);
         assert_eq!(back.doc.body, 10, "the report's body size is kept");
         assert_eq!(back.doc.margin, 22);
         assert!(back.doc.page_numbers);
     }
 
+    #[cfg(feature = "doc")]
     #[test]
     fn the_alignment_and_the_three_gaps_round_trip() {
         let mut options = ConvertOptions::for_template(Template::Report);
@@ -481,7 +464,8 @@ system = "be brief"
             doc: DocConfig::from_options(&options),
             ..AppConfig::default()
         };
-        let back = AppConfig::from_toml(&config.to_toml().unwrap()).unwrap();
+        let text = serde_json::to_string(&config).expect("serialise");
+        let back: AppConfig = serde_json::from_str(&text).expect("parse");
         assert_eq!(back.doc.align, Some(TextAlign::Center));
         assert_eq!(back.doc.item_gap, Some(7));
         assert_eq!(back.doc.paragraph_gap, Some(9));
@@ -493,15 +477,18 @@ system = "be brief"
         assert_eq!(again.heading_before_pt, 21);
     }
 
+    #[cfg(feature = "doc")]
     #[test]
     fn a_document_with_no_alignment_follows_its_template_not_the_enum_default() {
         // A file written before these keys existed has none of them. The template decides:
         // Fólio justifies, and falling back to `TextAlign::default()` would silently set
         // every reading document ragged.
-        let folio = AppConfig::from_toml("[doc]\ntemplate = \"folio\"\n").unwrap();
+        let folio: AppConfig =
+            serde_json::from_str("{\"doc\":{\"template\":\"folio\"}}").expect("a folio config");
         assert_eq!(folio.doc.align, None);
         assert_eq!(folio.doc.to_options().align, TextAlign::Justified);
-        let report = AppConfig::from_toml("[doc]\ntemplate = \"report\"\n").unwrap();
+        let report: AppConfig =
+            serde_json::from_str("{\"doc\":{\"template\":\"report\"}}").expect("a report config");
         assert_eq!(report.doc.to_options().align, TextAlign::Left);
         // And the gaps come from the template's own numbers.
         let options = folio.doc.to_options();
@@ -510,6 +497,7 @@ system = "be brief"
         assert_eq!(options.heading_before_pt, 18);
     }
 
+    #[cfg(feature = "doc")]
     #[test]
     fn the_options_a_config_describes_carry_its_flow() {
         let doc = DocConfig {

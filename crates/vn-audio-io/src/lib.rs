@@ -1,0 +1,41 @@
+//! The suite's audio device layer.
+//!
+//! [`Output::start`] takes a prepared [`vn_audio::Engine`], opens one output stream through
+//! [cpal](https://docs.rs/cpal), and moves the engine into the callback. The callback drains a
+//! lock-free queue of [`vn_audio::Event`]s, renders in sub-blocks no larger than the engine's
+//! prepared maximum, converts the planar `f64` result to the negotiated device format, and
+//! publishes a few atomics for meters and diagnostics. It never allocates, locks, logs, opens
+//! a file or waits for another thread.
+//!
+//! # What it is honest about
+//!
+//! - **Output only.** Capture and full-duplex streams are not implemented yet; an engine with
+//!   external input channels is refused.
+//! - **No sample-rate conversion.** The engine must already be built for the requested rate.
+//!   A device that does not expose that rate is an error, not a silent resample.
+//! - **No exclusive-mode or ASIO backend in this layer yet.** It uses cpal's baseline host:
+//!   WASAPI (shared) on Windows, CoreAudio on macOS, ALSA on Linux. JACK/PipeWire/PulseAudio
+//!   and ASIO are later, separately licensed/platform features.
+//! - **No dither.** Integer device formats are converted with `dasp_sample`'s scaling; a
+//!   transparent dither for integer output belongs to the next quality milestone.
+//! - **Device errors are counted, not healed.** A device change or unlinking increments the
+//!   error count; the control side stops and rebuilds. It never tries to re-open a device from
+//!   the callback.
+//!
+//! The engine ready to run is built on a control thread; [`Output`] is created off the UI
+//! thread for the same reason. The handle it returns is cheap to clone and can publish
+//! parameter events from the UI while the callback consumes them.
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+#![allow(unreachable_pub)]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+mod device;
+mod error;
+mod output;
+mod status;
+
+pub use device::{OutputDevice, output_devices};
+pub use error::Error;
+pub use output::{Output, OutputHandle, OutputInfo, Request};
+pub use status::OutputStatus;

@@ -1,0 +1,30 @@
+[package]
+name = "vn-audio-io"
+version.workspace = true
+edition.workspace = true
+# The audio crates are MIT while the application and the rest of the foundation remain
+# AGPL-3.0-only. The device layer carries no application policy.
+license = "MIT"
+rust-version.workspace = true
+repository.workspace = true
+description = "The suite's audio device layer: cpal output streams, lock-free parameter events and honest overload counters"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# On Linux, `rtkit` through D-Bus needs the distribution's D-Bus development files. It is an
+# explicit feature rather than the default so a minimal desktop image can still build.
+realtime-dbus = ["cpal/realtime-dbus"]
+
+[dependencies]
+vn-audio = { workspace = true }
+# The baseline device stack: WASAPI on Windows, CoreAudio on macOS, ALSA on Linux. ASIO,
+# JACK, PipeWire and PulseAudio remain opt-in platform work in later milestones.
+cpal = { version = "0.18.2", default-features = false, features = ["realtime"] }
+# The one queue the callback reads. Its producer stays on the control side; the audio callback
+# never takes the mutex that wraps it.
+rtrb = "0.4.1"

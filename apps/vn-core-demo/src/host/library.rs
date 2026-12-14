@@ -12,6 +12,7 @@ use crate::host::paths::Paths;
 /// Counting a page needs the page tree, and a very large file would make every refresh read
 /// hundreds of megabytes to fill one column. Above this the table says `—`, which is honest;
 /// opening the document still shows the real count.
+#[cfg(feature = "pdf")]
 const MAX_COUNT_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Scan the library.
@@ -86,7 +87,10 @@ fn walk(root: &Path, folder: &Path, portal: &Portal, docs: &mut Vec<LibraryDoc>,
         let (year, author, title) = derive_title(stem);
         let override_entry = portal.get(&relative);
         let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
+        #[cfg(feature = "pdf")]
         let pages = count_pages(&path, size);
+        #[cfg(not(feature = "pdf"))]
+        let pages = None;
         let folder_name = relative
             .rsplit_once('/')
             .map_or_else(String::new, |(folder, _)| folder.to_owned());
@@ -118,6 +122,7 @@ fn walk(root: &Path, folder: &Path, portal: &Portal, docs: &mut Vec<LibraryDoc>,
 ///
 /// `vn-pdf` walks the page tree and, with the text budget at zero, does not collect a word
 /// of it. A file that is too large, or that the reader refuses, has no count to show.
+#[cfg(feature = "pdf")]
 fn count_pages(path: &Path, size: u64) -> Option<u32> {
     if size == 0 || size > MAX_COUNT_BYTES {
         return None;
@@ -132,7 +137,7 @@ fn count_pages(path: &Path, size: u64) -> Option<u32> {
     u32::try_from(document.pages.len()).ok()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "pdf"))]
 mod tests {
     use super::*;
 

@@ -10,9 +10,10 @@
 //! scale, the widget vocabulary, the icon set, the fonts, the modal surface, the charts and
 //! the node canvas — is here and identical across the suite.
 //!
-//! [`nodes`] is the exception to "the kit draws data the application owns": it edits the graph
-//! it is given, which is why it borrows a [`vn_graph::Graph`] for one call rather than storing
-//! one. It still does no I/O: the document is the application's `JsonFile`.
+//! The node canvas (`nodes`, behind the `nodes` feature) is the exception to "the kit draws
+//! data the application owns": it edits the graph it is given, which is why it borrows a
+//! `vn_graph::Graph` for one call rather than storing one. It still does no I/O: the document
+//! is the application's `JsonFile`.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -21,12 +22,15 @@
 pub mod brand;
 pub mod chart;
 pub mod code;
+#[cfg(feature = "document")]
 pub mod document;
 pub mod fonts;
 pub mod icons;
 pub mod labels;
+#[cfg(feature = "markdown")]
 pub mod markdown;
 pub mod modal;
+#[cfg(feature = "nodes")]
 pub mod nodes;
 pub mod screen;
 pub mod theme;
