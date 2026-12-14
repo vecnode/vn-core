@@ -181,7 +181,9 @@ cargo. There is no installer and no signing.
 | --- | --- |
 | [`docs/PLAN.md`](docs/PLAN.md) | what this repository is, the survey behind it, and the architecture |
 | [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) | the current wave: the graph model, the canvas and the Graph screen |
-| [`docs/AUDIO.md`](docs/AUDIO.md) | the audio engine's contract, its dependencies, the delivered signal chain and meter, the measurement tests, and the risks and non-goals still open |
+| [`docs/AUDIO.md`](docs/AUDIO.md) | the audio engine's contract, evidence, A0–A6 plan, dependencies, delivered signal chain and non-goals |
+| [`docs/AUDIO-CONFORMANCE.md`](docs/AUDIO-CONFORMANCE.md) | the audio conformance harness, contract check map and first measurement baseline |
+| [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |
 | [`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) | what the core should be next: the real-time-safe modules, and the three classes that admit one |

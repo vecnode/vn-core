@@ -7,7 +7,10 @@
 
 use std::f64::consts::TAU;
 
-use vn_audio::{Engine, Event, InputBlock, OutputBlock, PrepareContext, ProcessContext, Processor};
+use vn_audio::{
+    ChannelStrip, DcBlocker, Engine, EngineBuilder, Envelope, Event, Filter, InputBlock, Mixer, NodeId,
+    OutputBlock, PrepareContext, ProcessContext, Processor, Signal, Source, Waveform,
+};
 
 /// The sample rate every measurement test runs at unless it says otherwise.
 pub const SAMPLE_RATE: f64 = 48_000.0;
@@ -22,7 +25,142 @@ pub fn prepare(processor: &mut dyn Processor, sample_rate: f64, max_block_frames
     });
 }
 
-/// Render an engine in blocks, passing external inputs and events at global frame offsets.
+/// The identity of every node in [`full_chain_engine`].
+///
+/// The conformance tests address parameters through these ids rather than repeating the
+/// fixture's insertion order. The ids are still engine-local insertion indexes; keeping them
+/// here makes the fixture's one order explicit while it exists.
+#[derive(Debug, Clone, Copy)]
+pub struct FullChainNodes {
+    /// The first voice's signal source.
+    pub signal_a: NodeId,
+    /// The first voice's envelope.
+    pub envelope_a: NodeId,
+    /// The first voice's gain and pan.
+    pub strip_a: NodeId,
+    /// The second voice's signal source.
+    pub signal_b: NodeId,
+    /// The second voice's envelope.
+    pub envelope_b: NodeId,
+    /// The second voice's gain and pan.
+    pub strip_b: NodeId,
+    /// The four-input stereo mixer.
+    pub mixer: NodeId,
+    /// The stereo DC blocker.
+    pub dc: NodeId,
+    /// The final stereo filter.
+    pub filter: NodeId,
+}
+
+/// The representative two-voice chain used by the conformance and allocation harnesses.
+///
+/// It covers a generator, an envelope, a channel strip, a mixer, a DC blocker and a filter:
+/// every stateful reference node and every smoothing path in one graph. Building it twice
+/// with different preparation sizes is deliberate; a conforming graph is expected to make
+/// the sample result independent of how the caller partitions the work.
+pub fn full_chain_engine(sample_rate: f64, max_block_frames: usize) -> (Engine, FullChainNodes) {
+    let mut builder = EngineBuilder::new(sample_rate, max_block_frames, 0, 2).unwrap();
+
+    let signal_a = builder.add(Box::new(Signal::new(2, 440.0, Waveform::Pink)));
+    let envelope_a = builder.add(Box::new(Envelope::new(2)));
+    builder.connect(envelope_a, 0, Source::node(signal_a, 0)).unwrap();
+    builder.connect(envelope_a, 1, Source::node(signal_a, 1)).unwrap();
+    let strip_a = builder.add(Box::new(ChannelStrip::new(-12.0, -25.0)));
+    builder.connect(strip_a, 0, Source::node(envelope_a, 0)).unwrap();
+    builder.connect(strip_a, 1, Source::node(envelope_a, 1)).unwrap();
+
+    let signal_b = builder.add(Box::new(Signal::new(2, 880.0, Waveform::Noise)));
+    let envelope_b = builder.add(Box::new(Envelope::new(2)));
+    builder.connect(envelope_b, 0, Source::node(signal_b, 0)).unwrap();
+    builder.connect(envelope_b, 1, Source::node(signal_b, 1)).unwrap();
+    let strip_b = builder.add(Box::new(ChannelStrip::new(-18.0, 20.0)));
+    builder.connect(strip_b, 0, Source::node(envelope_b, 0)).unwrap();
+    builder.connect(strip_b, 1, Source::node(envelope_b, 1)).unwrap();
+
+    let mixer = builder.add(Box::new(Mixer::new(2, -6.0)));
+    for (input, (node, channel)) in [(strip_a, 0), (strip_a, 1), (strip_b, 0), (strip_b, 1)]
+        .into_iter()
+        .enumerate()
+    {
+        builder
+            .connect(mixer, input, Source::node(node, channel))
+            .unwrap();
+    }
+    let dc = builder.add(Box::new(DcBlocker::new(2)));
+    builder.connect(dc, 0, Source::node(mixer, 0)).unwrap();
+    builder.connect(dc, 1, Source::node(mixer, 1)).unwrap();
+    let filter = builder.add(Box::new(
+        Filter::new(2)
+            .with_type(1.0)
+            .with_form(1.0)
+            .with_cutoff(800.0)
+            .with_q(0.71),
+    ));
+    builder.connect(filter, 0, Source::node(dc, 0)).unwrap();
+    builder.connect(filter, 1, Source::node(dc, 1)).unwrap();
+    builder.connect_output(0, Source::node(filter, 0)).unwrap();
+    builder.connect_output(1, Source::node(filter, 1)).unwrap();
+
+    let nodes = FullChainNodes {
+        signal_a,
+        envelope_a,
+        strip_a,
+        signal_b,
+        envelope_b,
+        strip_b,
+        mixer,
+        dc,
+        filter,
+    };
+    (builder.build().unwrap(), nodes)
+}
+
+/// Render an engine with an explicit partition of the frames into blocks.
+///
+/// Events are supplied at **global** frame offsets and are rebased to each block before the
+/// engine sees them. This is the test-side offline driver: no device, clock or callback takes
+/// part, and the caller chooses every block boundary. It does not reset the engine. For a
+/// comparison after parameter events, build a fresh graph: `Engine::reset` does not currently
+/// restore parameter targets written by those events.
+pub fn render_engine_with_blocks(
+    engine: &mut Engine,
+    inputs: &[Vec<f64>],
+    blocks: &[usize],
+    events: &[Event],
+) -> Vec<Vec<f64>> {
+    assert_eq!(inputs.len(), engine.input_channels());
+    assert!(!blocks.is_empty());
+    let frames: usize = blocks.iter().sum();
+    let max_block = engine.max_block_frames();
+    assert!(blocks.iter().all(|&count| count > 0 && count <= max_block));
+    for channel in inputs {
+        assert!(channel.len() >= frames);
+    }
+    let channels = engine.output_channels();
+    let mut output = vec![vec![0.0; frames]; channels];
+    let mut scratch_in = vec![0.0; inputs.len() * max_block];
+    let mut scratch_out = vec![0.0; channels * max_block];
+    let mut start = 0;
+    for &count in blocks {
+        for (index, channel) in inputs.iter().enumerate() {
+            let offset = index * max_block;
+            scratch_in[offset..offset + count].copy_from_slice(&channel[start..start + count]);
+        }
+        let block_events = events_in_block(events, start, count);
+        let input_block = InputBlock::new(&scratch_in, inputs.len(), max_block, count);
+        let output_block = OutputBlock::new(&mut scratch_out, channels, max_block, count);
+        engine.process(input_block, output_block, &block_events).unwrap();
+        for (channel, target) in output.iter_mut().enumerate() {
+            let offset = channel * max_block;
+            target[start..start + count].copy_from_slice(&scratch_out[offset..offset + count]);
+        }
+        start += count;
+    }
+    output
+}
+
+/// Render an engine in fixed-size blocks, passing external inputs and events at global frame
+/// offsets.
 ///
 /// Tests allocate their own buffers; the render path itself does not, which is covered by the
 /// allocation guard in `no_alloc.rs`.
@@ -33,34 +171,15 @@ pub fn render_engine(
     block_frames: usize,
     events: &[Event],
 ) -> Vec<Vec<f64>> {
-    assert_eq!(inputs.len(), engine.input_channels());
     assert!(block_frames > 0);
-    assert!(block_frames <= engine.max_block_frames());
-    for channel in inputs {
-        assert!(channel.len() >= frames);
+    let blocks: Vec<usize> = (0..frames)
+        .step_by(block_frames)
+        .map(|start| block_frames.min(frames - start))
+        .collect();
+    if blocks.is_empty() {
+        return vec![Vec::new(); engine.output_channels()];
     }
-    let channels = engine.output_channels();
-    let mut output = vec![vec![0.0; frames]; channels];
-    let mut scratch_in = vec![0.0; inputs.len() * block_frames];
-    let mut scratch_out = vec![0.0; channels * block_frames];
-    let mut start = 0;
-    while start < frames {
-        let count = block_frames.min(frames - start);
-        for (index, channel) in inputs.iter().enumerate() {
-            let offset = index * block_frames;
-            scratch_in[offset..offset + count].copy_from_slice(&channel[start..start + count]);
-        }
-        let block_events = events_in_block(events, start, count);
-        let input_block = InputBlock::new(&scratch_in, inputs.len(), block_frames, count);
-        let output_block = OutputBlock::new(&mut scratch_out, channels, block_frames, count);
-        engine.process(input_block, output_block, &block_events).unwrap();
-        for (channel, target) in output.iter_mut().enumerate() {
-            let offset = channel * block_frames;
-            target[start..start + count].copy_from_slice(&scratch_out[offset..offset + count]);
-        }
-        start += count;
-    }
-    output
+    render_engine_with_blocks(engine, inputs, &blocks, events)
 }
 
 /// Render one processor directly, using the same global-frame event convention as
