@@ -43,6 +43,14 @@ The suite follows a single workspace version: every crate is released together.
 - **The gate compiles both extremes**: `vn-ui` with no features, the demo with no
   capability, and an all-features test run for the modules and tests those builds hide.
 
+### Fixed
+
+- **A directory listing takes the sorted first 200 entries, not whichever 200 the filesystem
+  returned first.** `list_directory` used to stop reading once it had 201 entries and sort
+  only those, so macOS could omit names the Windows and Linux runs included. It now keeps the
+  alphabetically first 200 while reading; the capped list and the “há mais” marker are the
+  same on every filesystem.
+
 ### Upgrading
 
 - An application that uses `vn_ui::markdown`, `vn_ui::document` or `vn_ui::nodes` must enable
