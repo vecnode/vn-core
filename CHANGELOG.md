@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## 0.4.6 — capabilities as modules (2026-12-11)
+## 0.4.6 — capabilities as modules and the audio foundation (2026-12-14)
 
 ### Added
 
