@@ -13,7 +13,8 @@ use vn_audio::{
     Engine, GraphPlan, InputBlock, InstallOptions, NodeKey, OutputBlock, ParameterId, ScheduledEvent,
 };
 
-use crate::error::{Error, PublishError};
+use crate::device::DeviceSelection;
+use crate::error::{Error, PublishError, StreamError, StreamFailure, StreamSource};
 use crate::status::OutputStatus;
 use crate::targets::{ParameterHandle, TargetReader};
 
@@ -93,9 +94,10 @@ const SILENT_EVENT: ScheduledEvent =
 /// The device and format to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
-    /// An output device name from [`output_devices`](crate::output_devices); `None` takes the
-    /// host's current default.
-    pub device: Option<String>,
+    /// How to choose the output device. [`DeviceSelection::Default`] takes the host's current
+    /// default; [`DeviceSelection::Id`] selects the stable backend identity; a display name is
+    /// the visible fallback for a backend that exposes no identity.
+    pub device: DeviceSelection,
     /// The sample rate the engine was prepared for.
     pub sample_rate: u32,
     /// A fixed callback buffer size, or `None` for the host's default.
@@ -241,6 +243,22 @@ impl OutputHandle {
     pub fn info(&self) -> &OutputInfo {
         &self.info
     }
+
+    /// The most recent classified stream error, if any.
+    #[must_use]
+    pub fn last_error(&self) -> Option<StreamFailure> {
+        self.status.last_error()
+    }
+
+    /// A typed stream error that suggests a control-side stop and rebuild.
+    ///
+    /// When this returns `Some`, the control side should drop its [`Output`] (which stops the
+    /// callback) and build a new engine and stream. The callback only records the reason and
+    /// never reopens a device.
+    #[must_use]
+    pub fn recovery_needed(&self) -> Option<StreamFailure> {
+        self.status.recovery_needed()
+    }
 }
 
 /// A running output stream. Dropping it stops the device callback.
@@ -251,6 +269,7 @@ impl OutputHandle {
 pub struct Output {
     _stream: Stream,
     handle: OutputHandle,
+    request: Request,
 }
 
 impl fmt::Debug for Output {
@@ -299,7 +318,7 @@ impl Output {
         }
 
         let host = cpal::default_host();
-        let device = select_device(&host, request.device.as_deref())?;
+        let device = select_device(&host, &request.device)?;
         let selected = select_config(&device, channels, request.sample_rate)?;
         let format = selected.sample_format();
         let mut config = selected.config();
@@ -346,7 +365,26 @@ impl Output {
                 status,
                 info,
             },
+            request,
         })
+    }
+
+    /// Stop this stream and open a replacement from the control side.
+    ///
+    /// The old stream is dropped first, which stops its callback before the replacement opens,
+    /// so the device is not held twice. The caller supplies a fresh engine because the old one
+    /// moved into the callback. This is a control-side operation; it is never called from a
+    /// callback. A control side that sees [`OutputHandle::recovery_needed`] uses this after it
+    /// has built the replacement engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same typed errors as [`Output::start`] if the replacement cannot open. The old
+    /// stream is already stopped in that case.
+    pub fn restart(self, engine: Engine) -> Result<Self, Error> {
+        let request = self.request.clone();
+        drop(self);
+        Self::start(request, engine)
     }
 
     /// A cloneable control handle for the running stream.
@@ -362,19 +400,35 @@ impl Output {
     }
 }
 
-pub(crate) fn select_device(host: &cpal::Host, wanted: Option<&str>) -> Result<Device, Error> {
-    if let Some(name) = wanted {
-        let devices = host
-            .output_devices()
-            .map_err(|error| Error::DeviceQuery(error.to_string()))?;
-        for device in devices {
-            if device.to_string() == name {
-                return Ok(device);
+pub(crate) fn select_device(host: &cpal::Host, wanted: &DeviceSelection) -> Result<Device, Error> {
+    match wanted {
+        DeviceSelection::Default => host.default_output_device().ok_or(Error::NoOutputDevice),
+        DeviceSelection::Name(name) => {
+            let devices = host
+                .output_devices()
+                .map_err(|error| Error::DeviceQuery(error.to_string()))?;
+            for device in devices {
+                if device.to_string() == name.as_str() {
+                    return Ok(device);
+                }
             }
+            Err(Error::UnknownDevice(name.clone()))
         }
-        Err(Error::UnknownDevice(name.to_owned()))
-    } else {
-        host.default_output_device().ok_or(Error::NoOutputDevice)
+        DeviceSelection::Id(id) => {
+            let devices = host
+                .output_devices()
+                .map_err(|error| Error::DeviceQuery(error.to_string()))?;
+            for device in devices {
+                if device
+                    .id()
+                    .ok()
+                    .is_some_and(|candidate| candidate.to_string() == id.as_str())
+                {
+                    return Ok(device);
+                }
+            }
+            Err(Error::UnknownDeviceId(id.clone()))
+        }
     }
 }
 
@@ -490,7 +544,9 @@ where
                     data,
                 );
             },
-            move |_error| errors.record_error(),
+            move |error| {
+                errors.record_stream_error(StreamSource::Output, StreamError::from_cpal(error.kind()));
+            },
             None,
         )
         .map_err(|error| Error::BuildStream(error.to_string()))
@@ -1482,7 +1538,7 @@ mod tests {
         assert_eq!(
             Output::start(
                 Request {
-                    device: None,
+                    device: DeviceSelection::Default,
                     sample_rate: 48_000,
                     buffer_frames: None,
                 },
@@ -1506,7 +1562,7 @@ mod tests {
         assert_eq!(
             Output::start(
                 Request {
-                    device: None,
+                    device: DeviceSelection::Default,
                     sample_rate: 48_000,
                     buffer_frames: None,
                 },

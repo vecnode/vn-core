@@ -13,7 +13,15 @@ fn main() {
     match rx.recv() {
         Ok(Ok(devices)) => {
             for device in devices {
-                println!("{} default={}", device.name, device.is_default);
+                println!(
+                    "{} id={:?} driver={:?} default={} input={} output={}",
+                    device.name,
+                    device.id,
+                    device.driver,
+                    device.is_default,
+                    device.supports_input,
+                    device.supports_output
+                );
             }
         }
         Ok(Err(error)) => eprintln!("{error}"),

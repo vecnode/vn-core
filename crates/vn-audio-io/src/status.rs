@@ -6,9 +6,11 @@
 //! zero rather than read back as a NaN meter. The left and right peaks are channels 0 and 1;
 //! the global peak is the maximum across every channel.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use vn_audio::Tail;
+
+use crate::error::{StreamError, StreamFailure, StreamSource};
 
 /// The host's most recent output-callback instants, in nanoseconds on that stream's clock.
 ///
@@ -59,6 +61,8 @@ pub struct OutputStatus {
     input_callback_nanos: AtomicU64,
     input_capture_nanos: AtomicU64,
     input_timing_valid: AtomicBool,
+    last_error_source: AtomicU8,
+    last_error_kind: AtomicU8,
 }
 
 impl OutputStatus {
@@ -208,6 +212,27 @@ impl OutputStatus {
         self.input_errors.load(Ordering::Relaxed)
     }
 
+    /// The most recent classified stream error, or `None` before any stream error.
+    #[must_use]
+    pub fn last_error(&self) -> Option<StreamFailure> {
+        let source = StreamSource::from_code(self.last_error_source.load(Ordering::Acquire))?;
+        let kind = StreamError::from_code(self.last_error_kind.load(Ordering::Relaxed))?;
+        Some(StreamFailure { source, kind })
+    }
+
+    /// The most recent stream error that suggests a control-side stop and rebuild.
+    ///
+    /// This is a decision aid, not an automatic action. The control side may drop its `Output`
+    /// or `Duplex` (which stops the callback) and build a new engine and stream. The callback
+    /// only records the error and never opens a device. A `DeviceChanged` observation is
+    /// reported by [`last_error`](Self::last_error) but is not included here; the owner decides
+    /// whether to follow a default-device change.
+    #[must_use]
+    pub fn recovery_needed(&self) -> Option<StreamFailure> {
+        self.last_error()
+            .filter(|failure| failure.kind.suggests_rebuild())
+    }
+
     pub(crate) fn store_peaks(&self, peak: f64, left: f64, right: f64, clipped: u64) {
         let finite = |value: f64| {
             if value.is_finite() { value.abs() } else { 0.0 }
@@ -227,6 +252,19 @@ impl OutputStatus {
 
     pub(crate) fn record_error(&self) {
         self.errors.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn record_stream_error(&self, source: StreamSource, kind: StreamError) {
+        self.last_error_kind.store(kind.code(), Ordering::Relaxed);
+        self.last_error_source.store(source.code(), Ordering::Release);
+        match source {
+            StreamSource::Output => {
+                self.errors.fetch_add(1, Ordering::Relaxed);
+            }
+            StreamSource::Input => {
+                self.input_errors.fetch_add(1, Ordering::Relaxed);
+            }
+        }
     }
 
     pub(crate) fn store_output_timing(&self, callback_nanos: u64, playback_nanos: u64) {
@@ -331,6 +369,56 @@ mod tests {
         assert_eq!(status.peak(), 0.0);
         assert_eq!(status.peak_left(), 0.0);
         assert_eq!(status.peak_right(), 0.0);
+    }
+
+    #[test]
+    fn stream_errors_are_classified_and_recovery_is_advice_only() {
+        let status = OutputStatus::default();
+        assert_eq!(status.last_error(), None);
+        assert_eq!(status.recovery_needed(), None);
+
+        status.record_stream_error(StreamSource::Output, StreamError::DeviceNotAvailable);
+        assert_eq!(status.errors(), 1);
+        assert_eq!(
+            status.last_error(),
+            Some(StreamFailure {
+                source: StreamSource::Output,
+                kind: StreamError::DeviceNotAvailable,
+            })
+        );
+        assert_eq!(
+            status.recovery_needed(),
+            Some(StreamFailure {
+                source: StreamSource::Output,
+                kind: StreamError::DeviceNotAvailable,
+            })
+        );
+
+        status.record_stream_error(StreamSource::Input, StreamError::Xrun);
+        assert_eq!(status.input_errors(), 1);
+        assert_eq!(
+            status.last_error(),
+            Some(StreamFailure {
+                source: StreamSource::Input,
+                kind: StreamError::Xrun,
+            })
+        );
+        assert_eq!(status.recovery_needed(), None);
+
+        status.record_stream_error(StreamSource::Output, StreamError::DeviceChanged);
+        assert_eq!(status.errors(), 2);
+        assert_eq!(
+            status.last_error(),
+            Some(StreamFailure {
+                source: StreamSource::Output,
+                kind: StreamError::DeviceChanged,
+            })
+        );
+        assert_eq!(
+            status.recovery_needed(),
+            None,
+            "a route change is reported but the owner decides whether to follow it"
+        );
     }
 
     #[test]

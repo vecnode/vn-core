@@ -1,10 +1,10 @@
 # Audio conformance and measurement
 
-**Status (2026-12-15).** Current through A2 delivery, the A3.4 callback-guard slice and A3.1
-capture and clock; A3.2 identity, default change and recovery is the next slice. This page
-defines the terms the audio tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks
-that exist, and records the current measurement baseline. A missing check is named with the
-phase that owns it; it is not quietly treated as covered.
+**Status (2026-12-15).** Current through A2 delivery, the A3.4 callback-guard slice, A3.1
+capture and clock and A3.2 identity and recovery; A3.3 measured latency is the next slice. This
+page defines the terms the audio tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to
+checks that exist, and records the current measurement baseline. A missing check is named with
+the phase that owns it; it is not quietly treated as covered.
 
 A0 added a test-side conformance driver, a dependency-free benchmark, and this record. A1
 slice 1 adds the target rail, compiled parameter map, readback, the DSP-only reset rule and
@@ -108,6 +108,12 @@ The A3.1 slice adds [`crates/vn-audio-io/src/duplex.rs`](../crates/vn-audio-io/s
 input conversion for every handled format and ring overrun/underrun tests under the guard, a
 full-duplex render over the input ring, partition invariance at 44.1, 48 and 96 kHz, shape
 refusals before device work, and separate input/output timing observations on `OutputStatus`.
+A3.2 adds the device-surface tests in
+[`crates/vn-audio-io/src/device.rs`](../crates/vn-audio-io/src/device.rs),
+[`error.rs`](../crates/vn-audio-io/src/error.rs) and
+[`status.rs`](../crates/vn-audio-io/src/status.rs): identity-first default matching with a
+visible name fallback, the typed device-selection and cpal kind/interface mapping, classification
+of every cpal error kind, and the recovery advice for each class.
 
 [`tests/conformance.rs`](../crates/vn-audio/tests/conformance.rs) also renders the same full
 chain with the same targets and absolute schedule through one direct block, a mixed partition and
@@ -140,7 +146,7 @@ existing unit test, an integration test, an audit, or the record in this page.
 | Graph lifecycle | `graph.rs` checks unique `NodeKey` refusal and key lookup after a compiled slot moves; `control.rs` checks the key-sorted map; `graph.rs` also covers `GraphPlan` install, timeline survival, pending-key rejection, the equal-gain fade, retired-plan return, cut-time processor retention, a latency/tail contract refusal and the fade-versus-cut click test. `no_alloc.rs` guards install and fade, including 256 alternating cut/fade installs with every retired plan reclaimed. `conformance.rs` compares direct, split and offline renders around an install at three rates. `output.rs` and `targets.rs` cover the adapter replacement/return queues, target resend after install and the fixed target table. The Audio page tests cover the engine strip, signal flow, ADSR curves, prepared graph and transition labels; the app tests the summary and replacement plan. | None known inside A2; the device callback and recovery are **A3**. |
 | Latency | `graph.rs` covers known-delay serial, parallel and multichannel alignment, path-latency overflow, tail chain/branch/source/unbounded aggregation, the IIR filter's unbounded declaration, and the retained latency/tail contract. `NodeInfo` and `OutputStatus` expose the compiled value; `output.rs` publishes it from the callback. | The device's measured round trip. **A3**; contract in [`AUDIO-A2.md`](AUDIO-A2.md). |
 | Render path | `no_alloc.rs` covers selected built-in chains, targets and scheduled events with the full fixture; the `vn-audio-io` guard covers the callback render function, queue drain, target path, schedule, conversion, a saturated queue over a 2,000-callback run, every handled output format, every handled input format, the input ring overrun/underrun paths and the full-duplex render. `xtask audit` covers our source boundary. | The cpal closure itself, a real-device callback, recovery and the trusted third-party boundary. **A3** (the cpal driver guard is added then; the trust issue is a permanent boundary). |
-| Device | `vn-audio-io` unit tests check shape, rate and ring refusal before a device opens; the A3.1 tests cover the input ring, both overload paths, partition invariance at three rates and separate per-stream timing observations; the protocol is recorded. | Stable identity, default-change recovery, a real device clock relation, measured latency and a real hardware row. **A3.2–A3.5**; contract in [`AUDIO-A3.md`](AUDIO-A3.md). |
+| Device | `vn-audio-io` unit tests check shape, rate and ring refusal before a device opens; the A3.1 tests cover the input ring, both overload paths, partition invariance at three rates and separate per-stream timing observations; the A3.2 tests cover typed selection, identity-first default matching with a name fallback, structured metadata mapping, every classified stream error and the recovery advice; `restart` is the control-side stop/open operation; the protocol is recorded. | A real device clock relation, measured latency, the hardware unplug/replug/default-change rows and a real hardware row. **A3.3–A3.5**; contract in [`AUDIO-A3.md`](AUDIO-A3.md). |
 | Rate conversion | No check. | The explicit adapter, its quality and its latency. **A4.** |
 | Diagnostics | `status.rs` unit tests cover finite peaks, clip, frame, error, dropped-event, input overrun/underrun and separate input/output timing observations; `output.rs` tests late-event and full-queue counting. | A named observation window for every value under real devices and a peak that is not missed between UI frames where such a claim is made. **A3.** |
 | Evidence | The existing DSP tests, `conformance.rs` including the plan-install comparison, the benchmark including the compensated-parallel row, the repeated-install soak and this record. | A performance budget, a hardware matrix and a 24-hour soak. **A3** and later. |
@@ -239,9 +245,9 @@ it is:
   compensation, the direct/split/offline install comparison, the 256-install allocation-guarded
   soak and the compensated-parallel benchmark row are recorded above and in
   [`AUDIO-A2.md`](AUDIO-A2.md).
-- A3: in progress. A3.1 capture and clock and the A3.4 callback-guard slice are delivered;
-  device identity, default change and recovery, measured latency, the remaining guard work,
-  hardware rows and soak remain. The contract, decisions and slice plan are in
+- A3: in progress. A3.1 capture and clock, A3.2 identity and recovery and the A3.4
+  callback-guard slice are delivered; measured latency, the remaining guard work, hardware
+  rows and soak remain. The contract, decisions and slice plan are in
   [`AUDIO-A3.md`](AUDIO-A3.md).
 - A4: bounded file decode/encode and explicit sample-rate conversion.
 - A5: MIDI, transport/tempo, automation and the CLAP-first host adapter; VST3 after a licence

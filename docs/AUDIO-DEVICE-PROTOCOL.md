@@ -1,8 +1,8 @@
 # Audio device test protocol
 
-**Status (2026-12-15).** Current through A2 delivery, the A3.4 callback-guard slice and A3.1
-capture and clock; A3.2 identity, default change and recovery is the next slice. This page
-defines how a device run is made and recorded. It claims no device support by existing: a
+**Status (2026-12-15).** Current through A2 delivery, the A3.4 callback-guard slice, A3.1
+capture and clock and A3.2 identity and recovery; A3.3 measured latency is the next slice. This
+page defines how a device run is made and recorded. It claims no device support by existing: a
 support claim is a set of completed rows. The current tree has no completed row; the one
 earlier hardware observation is recorded at the end and does not satisfy this protocol.
 
@@ -120,9 +120,9 @@ Run each case and record which one applies:
 
 **Pass.** Stream loss is visible in the counters, the application remains responsive, recovery
 uses the control side rather than the audio callback, and the reopened stream reports its new
-format. A3.2 provides the control-side recovery path; until that slice and its hardware rows,
-these cases are expected to record a known failure or to be marked **not run**, and they become
-pass/fail rows in A3.
+format. A3.2 provides classified stream errors, a typed selection and the control-side
+`restart` operation; these cases still need their hardware rows and remain **not run** until
+A3.5, when they become pass/fail rows.
 
 ### 3.5 Latency
 

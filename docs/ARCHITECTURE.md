@@ -321,12 +321,18 @@ in a later sub-block or callback. `Duplex::start` adds an input stream on the sa
 engine with external input channels: the input callback converts into a bounded, preallocated
 ring, and the output callback owns the engine timeline and consumes that ring. Overruns and
 underruns are counted; each stream records its own callback and capture/playback instants, and
-the two stream clocks are not assumed to share an origin. The Audio page draws its stereo meter
-from those peaks; the peak hold and clip latch stay on the control side. `OutputHandle` gives
-the control side the target handle, that queue, those atomics and a clone of `OutputInfo`;
-`DuplexHandle` adds the input format and the shared status. The cpal stream stays on its owner.
-The layer is exact-rate, baseline-backend and has no dither, no stable device identity, no
-recovery and no measured latency; the full risk and non-goal list is in
+the two stream clocks are not assumed to share an origin. Device selection is typed
+(`DeviceSelection::Default`, `Name` or `Id`); `output_devices` exposes the backend identity where
+available with structured metadata and a default flag that prefers identity over display name.
+Stream error callbacks classify cpal `ErrorKind` into `StreamError` and record the last
+`StreamFailure`; `OutputStatus` and the handles expose `last_error` and `recovery_needed`, and
+`Output::restart`/`Duplex::restart` stop the old stream and open a replacement on the control
+side without the callback reopening a device. The Audio page draws its stereo meter from those
+peaks; the peak hold and clip latch stay on the control side. `OutputHandle` gives the control
+side the target handle, that queue, those atomics and a clone of `OutputInfo`; `DuplexHandle`
+adds the input format and the shared status. The cpal stream stays on its owner. The layer is
+exact-rate, baseline-backend and has no dither, no clock calibration, no measured latency and no
+completed hardware recovery row; the full risk and non-goal list is in
 [`AUDIO.md`](AUDIO.md).
 
 The current audio section describes A1, the delivered A2 and the in-progress A3. The A2 split —
@@ -337,9 +343,9 @@ split, block-boundary install, cut/fade, cut-time processor retention, the adapt
 replacement/return queues, stable-key target carry, node latency/tail metadata, compile-time
 compensation, the click test, the rebuilt Audio page and the A2 conformance/measurement are
 delivered. A3 device truth is in progress in [`AUDIO-A3.md`](AUDIO-A3.md) with its first
-callback-guard slice and A3.1 capture and clock delivered, with A3.2 identity and recovery
-next. The platform order and cpal audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); no
-device row is claimed yet.
+callback-guard slice, A3.1 capture and clock and A3.2 identity and recovery delivered, with
+A3.3 measured latency next. The platform order and cpal audit are in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); no device row is claimed yet.
 
 The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in
 [`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio` and `vn-audio-io` are admitted as a

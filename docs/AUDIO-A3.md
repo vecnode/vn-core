@@ -1,11 +1,11 @@
 # Audio A3 — device truth
 
 **Status (2026-12-15).** In progress. The A3.0 decisions are recorded in section 3; the
-platform-neutral A3.4 allocation-guard slice and **A3.1 capture and clock** are delivered. A3.2
-identity, default change and recovery is the next slice; A3.3 measured latency and A3.5
-hardware rows and soak follow. The cpal capability audit is recorded in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8. This page is the contract for that phase and the
-order in which it is earned. The platform order is in
+platform-neutral A3.4 allocation-guard slice, **A3.1 capture and clock** and **A3.2 identity,
+default change and recovery** are delivered. A3.3 measured latency is the next slice; the
+remaining guard work and A3.5 hardware rows and soak follow. The cpal capability audit is
+recorded in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8. This page is the contract for that
+phase and the order in which it is earned. The platform order is in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure and evidence rules are in
 [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
@@ -32,10 +32,18 @@ The tree has a cpal-backed output path and a full-duplex path:
 - The callback render body is allocation-guarded, including through the A2 plan
   install/return path, the A3.4 saturated-queue, long-run and every-format tests, and the A3.1
   input conversion and full-duplex render over the ring.
-- Device errors are counted but not classified or healed. Devices are selected by display
-  name, which is not guaranteed unique. There is no stable device identity, no recovery, no
-  clock calibration and no measured round-trip latency. Each stream's timestamps are recorded
-  separately and the report starts with the clock relation unmeasured.
+- [`device.rs`](../crates/vn-audio-io/src/device.rs) lists output devices with a typed
+  `DeviceSelection` (default, name or identity), stable backend identity where available,
+  structured manufacturer/driver/kind/interface/address metadata, direction support and a
+  deterministic default match (identity first, display name fallback).
+- Stream error callbacks classify cpal `ErrorKind` into `StreamError` and record the last
+  `StreamFailure` (source and kind) plus the per-stream error count. `OutputStatus::last_error`,
+  `OutputStatus::recovery_needed`, and the matching handle methods expose the typed reason.
+  `Output::restart` and `Duplex::restart` stop the old stream and open a replacement on the
+  control side; the callback never opens a device.
+- There is no clock calibration, no measured round-trip latency and no completed hardware row.
+  Each stream's timestamps are recorded separately and the report starts with the clock
+  relation unmeasured.
 
 The cpal 0.18.2 audit found the dependencies the adapter already carries can expose stable
 `DeviceId`s, structured descriptions, input streams, per-stream callback/capture/playback
@@ -124,7 +132,7 @@ run.
 counted and does not allocate, block or panic; the clock rule in section 3 is implemented and
 tested at the ring and callback level; the engine remains single-rate.
 
-### A3.2 — identity, default change and recovery
+### A3.2 — identity, default change and recovery (delivered 2026-12-15)
 
 Expose stable device identity and structured description where cpal provides them, select with a
 typed choice (default, name or identity), and make the fallback explicit. Classify stream errors
@@ -132,10 +140,19 @@ by `ErrorKind` and expose a typed reason to the control side. Add a control-side
 procedure that stops the old stream and opens a new one, without the callback touching a device.
 A default-device change is observed and reported; the owner decides whether to follow it.
 
-**Tests.** Identity formatting and selection fallback at the pure-data layer; error
-classification and status counters; a simulated error causes the control-side restart path to
-stop and replace rather than reopen in the callback; stream-release checks; no lock or
-allocation on the audio side. The real unplug/replug and default-change cases are hardware rows.
+**Delivered.** `DeviceSelection::{Default, Name, Id}` is the request type for both `Output` and
+`Duplex`; `OutputDevice` exposes the backend identity, manufacturer, driver, typed kind and
+interface, address, direction support and a default flag that prefers identity over display
+name. `select_device` resolves the typed choice or returns `UnknownDeviceId`/`UnknownDevice`.
+The output and input error callbacks classify every cpal `ErrorKind` into `StreamError` and
+record the last `StreamFailure` with its source; `OutputStatus` and both handles expose
+`last_error` and `recovery_needed`. `Output::restart` and `Duplex::restart` drop the old
+stream(s) before opening a replacement, on the control side, with a fresh engine; the callback
+only records. `DeviceChanged` is reported but not in `recovery_needed`, so a default-device
+change is followed only by an owner decision. The pure-data tests cover identity-first default
+matching, name fallback, typed selection, the cpal kind/interface mapping, every error-kind
+classification and the recovery advice. Hardware unplug/replug and default-change rows remain
+A3.5; the real stream-release check is a hardware check.
 
 **Exit.** A lost, changed or failed stream is visible and recoverable without the callback
 reopening a device or leaking a stream; an application can select a device by identity and can
@@ -218,9 +235,13 @@ At 44.1, 48 and 96 kHz where the claim depends on the rate:
     recorded.
 
 **Delivered for the platform-neutral portion:** A3.1 covers items 1–4, the input half of 7 and
-the ring path of 8; the full-duplex partition test runs at 44.1, 48 and 96 kHz. Items 5–6, the
-remaining saturation/long-device-run work, item 9's unchanged suites and every hardware row
-remain for the following slices. The gate keeps no wall-clock threshold.
+the ring path of 8; the full-duplex partition test runs at 44.1, 48 and 96 kHz. A3.2 covers
+items 5–6 at the type and status layer: typed identity selection, the identity-first default
+match with a visible name fallback, classified stream errors, and the control-side `restart`
+operation that drops the old stream before opening a replacement. Item 7's verified-relation
+half, the remaining saturation/long-device-run work, every hardware row and the stream-release
+check under a real device remain for the following slices. Item 9's unchanged suites stay
+green. The gate keeps no wall-clock threshold.
 
 ## 6. Implementation order
 
@@ -229,9 +250,10 @@ remain for the following slices. The gate keeps no wall-clock threshold.
    matrix are recorded.
 2. **A3.1 capture and clock — delivered.** The input conversion, bounded ring, full-duplex
    callback, timestamp observation and overload counters.
-3. **A3.2 identity and recovery — next.** Device identity as a typed selection, typed error
-   observation and the control-side restart procedure.
-4. **A3.3 measured latency.** The per-stream observations and loopback measurement procedure.
+3. **A3.2 identity and recovery — delivered.** Device identity as a typed selection, structured
+   metadata, typed error observation and the control-side `restart` procedure.
+4. **A3.3 measured latency — next.** The per-stream observations and loopback measurement
+   procedure, with the clock relation reported rather than inferred.
 5. **A3.4 guard and stress — first slice and A3.1 capture guard delivered.** Extend the guard
    to the remaining saturation cases and the long device run.
 6. **A3.5 hardware rows and soak.** Earn the first per-platform rows and the 24-hour record.

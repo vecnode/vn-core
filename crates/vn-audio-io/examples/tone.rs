@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use vn_audio::{EngineBuilder, Gain, NodeKey, Sine, Source};
-use vn_audio_io::{Output, Request};
+use vn_audio_io::{DeviceSelection, Output, Request};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sample_rate = 48_000_u32;
@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let output = Output::start(
         Request {
-            device: None,
+            device: DeviceSelection::Default,
             sample_rate,
             buffer_frames: Some(128),
         },

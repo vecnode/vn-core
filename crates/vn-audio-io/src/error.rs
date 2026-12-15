@@ -9,6 +9,8 @@ pub enum Error {
     NoOutputDevice,
     /// The named output device is not in the host's current list.
     UnknownDevice(String),
+    /// The device identity is not in the host's current list.
+    UnknownDeviceId(String),
     /// The host refused to list its devices.
     DeviceQuery(String),
     /// The host has no config for this channel count and sample rate.
@@ -84,6 +86,7 @@ impl fmt::Display for Error {
         match self {
             Self::NoOutputDevice => write!(formatter, "this machine has no output audio device"),
             Self::UnknownDevice(name) => write!(formatter, "no output device named {name}"),
+            Self::UnknownDeviceId(id) => write!(formatter, "no audio device with identity {id}"),
             Self::DeviceQuery(reason) => write!(formatter, "the audio devices could not be listed: {reason}"),
             Self::UnsupportedConfig {
                 channels,
@@ -169,6 +172,156 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// A stream error classified from the host's error kind.
+///
+/// This is an observation for the control side, not a recovery policy. The callback records the
+/// kind on [`crate::OutputStatus`] and returns; it never reopens a device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamError {
+    /// The device is temporarily busy.
+    DeviceBusy,
+    /// The active audio route changed; the host may have rerouted the stream.
+    DeviceChanged,
+    /// The selected device is no longer available.
+    DeviceNotAvailable,
+    /// The audio host or server is no longer available.
+    HostUnavailable,
+    /// The host reported invalid input.
+    InvalidInput,
+    /// The host denied access to the device.
+    PermissionDenied,
+    /// The host refused a real-time scheduling promotion.
+    RealtimeDenied,
+    /// An operating-system resource limit was reached.
+    ResourceExhausted,
+    /// The stream configuration is no longer valid.
+    StreamInvalidated,
+    /// The requested stream configuration is not supported.
+    UnsupportedConfig,
+    /// The requested operation is not supported.
+    UnsupportedOperation,
+    /// A buffer underrun or overrun occurred.
+    Xrun,
+    /// The backend returned an error it did not classify further.
+    BackendError,
+    /// An error this layer does not classify further.
+    Other,
+}
+
+impl StreamError {
+    /// Classify one cpal error kind without losing the typed reason.
+    pub(crate) fn from_cpal(kind: cpal::ErrorKind) -> Self {
+        match kind {
+            cpal::ErrorKind::DeviceBusy => Self::DeviceBusy,
+            cpal::ErrorKind::DeviceChanged => Self::DeviceChanged,
+            cpal::ErrorKind::DeviceNotAvailable => Self::DeviceNotAvailable,
+            cpal::ErrorKind::HostUnavailable => Self::HostUnavailable,
+            cpal::ErrorKind::InvalidInput => Self::InvalidInput,
+            cpal::ErrorKind::PermissionDenied => Self::PermissionDenied,
+            cpal::ErrorKind::RealtimeDenied => Self::RealtimeDenied,
+            cpal::ErrorKind::ResourceExhausted => Self::ResourceExhausted,
+            cpal::ErrorKind::StreamInvalidated => Self::StreamInvalidated,
+            cpal::ErrorKind::UnsupportedConfig => Self::UnsupportedConfig,
+            cpal::ErrorKind::UnsupportedOperation => Self::UnsupportedOperation,
+            cpal::ErrorKind::Xrun => Self::Xrun,
+            cpal::ErrorKind::BackendError => Self::BackendError,
+            _ => Self::Other,
+        }
+    }
+
+    /// Whether a control-side stop and rebuild is a reasonable response.
+    ///
+    /// This is advice, not an automatic action: the owner decides. `DeviceChanged` is reported
+    /// but does not itself require a rebuild; the host may have rerouted the stream. A
+    /// default-device change is followed only by a control-side decision.
+    #[must_use]
+    pub fn suggests_rebuild(self) -> bool {
+        matches!(
+            self,
+            Self::DeviceBusy
+                | Self::DeviceNotAvailable
+                | Self::HostUnavailable
+                | Self::PermissionDenied
+                | Self::ResourceExhausted
+                | Self::StreamInvalidated
+        )
+    }
+
+    pub(crate) fn code(self) -> u8 {
+        match self {
+            Self::DeviceBusy => 1,
+            Self::DeviceChanged => 2,
+            Self::DeviceNotAvailable => 3,
+            Self::HostUnavailable => 4,
+            Self::InvalidInput => 5,
+            Self::PermissionDenied => 6,
+            Self::RealtimeDenied => 7,
+            Self::ResourceExhausted => 8,
+            Self::StreamInvalidated => 9,
+            Self::UnsupportedConfig => 10,
+            Self::UnsupportedOperation => 11,
+            Self::Xrun => 12,
+            Self::BackendError => 13,
+            Self::Other => 14,
+        }
+    }
+
+    pub(crate) fn from_code(code: u8) -> Option<Self> {
+        match code {
+            1 => Some(Self::DeviceBusy),
+            2 => Some(Self::DeviceChanged),
+            3 => Some(Self::DeviceNotAvailable),
+            4 => Some(Self::HostUnavailable),
+            5 => Some(Self::InvalidInput),
+            6 => Some(Self::PermissionDenied),
+            7 => Some(Self::RealtimeDenied),
+            8 => Some(Self::ResourceExhausted),
+            9 => Some(Self::StreamInvalidated),
+            10 => Some(Self::UnsupportedConfig),
+            11 => Some(Self::UnsupportedOperation),
+            12 => Some(Self::Xrun),
+            13 => Some(Self::BackendError),
+            14 => Some(Self::Other),
+            _ => None,
+        }
+    }
+}
+
+/// Which stream a stream error came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamSource {
+    /// The output stream.
+    Output,
+    /// The input stream.
+    Input,
+}
+
+impl StreamSource {
+    pub(crate) fn code(self) -> u8 {
+        match self {
+            Self::Output => 1,
+            Self::Input => 2,
+        }
+    }
+
+    pub(crate) fn from_code(code: u8) -> Option<Self> {
+        match code {
+            1 => Some(Self::Output),
+            2 => Some(Self::Input),
+            _ => None,
+        }
+    }
+}
+
+/// The most recent classified stream error and which stream reported it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamFailure {
+    /// The stream that reported the error.
+    pub source: StreamSource,
+    /// The classified reason.
+    pub kind: StreamError,
+}
+
 /// Why a control-side plan publication was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublishError {
@@ -198,3 +351,60 @@ impl fmt::Display for PublishError {
 }
 
 impl std::error::Error for PublishError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_cpal_error_kind_is_classified_and_round_trips() {
+        let cases = [
+            (cpal::ErrorKind::DeviceBusy, StreamError::DeviceBusy),
+            (cpal::ErrorKind::DeviceChanged, StreamError::DeviceChanged),
+            (
+                cpal::ErrorKind::DeviceNotAvailable,
+                StreamError::DeviceNotAvailable,
+            ),
+            (cpal::ErrorKind::HostUnavailable, StreamError::HostUnavailable),
+            (cpal::ErrorKind::InvalidInput, StreamError::InvalidInput),
+            (cpal::ErrorKind::PermissionDenied, StreamError::PermissionDenied),
+            (cpal::ErrorKind::RealtimeDenied, StreamError::RealtimeDenied),
+            (cpal::ErrorKind::ResourceExhausted, StreamError::ResourceExhausted),
+            (cpal::ErrorKind::StreamInvalidated, StreamError::StreamInvalidated),
+            (cpal::ErrorKind::UnsupportedConfig, StreamError::UnsupportedConfig),
+            (
+                cpal::ErrorKind::UnsupportedOperation,
+                StreamError::UnsupportedOperation,
+            ),
+            (cpal::ErrorKind::Xrun, StreamError::Xrun),
+            (cpal::ErrorKind::BackendError, StreamError::BackendError),
+            (cpal::ErrorKind::Other, StreamError::Other),
+        ];
+        for (cpal_kind, expected) in cases {
+            let classified = StreamError::from_cpal(cpal_kind);
+            assert_eq!(classified, expected);
+            assert_eq!(StreamError::from_code(classified.code()), Some(expected));
+        }
+        assert_eq!(StreamError::from_code(0), None);
+        assert_eq!(StreamError::from_code(u8::MAX), None);
+    }
+
+    #[test]
+    fn rebuild_advice_is_conservative_and_never_automatic() {
+        assert!(StreamError::DeviceNotAvailable.suggests_rebuild());
+        assert!(StreamError::StreamInvalidated.suggests_rebuild());
+        assert!(!StreamError::DeviceChanged.suggests_rebuild());
+        assert!(!StreamError::RealtimeDenied.suggests_rebuild());
+        assert!(!StreamError::Xrun.suggests_rebuild());
+        assert!(!StreamError::Other.suggests_rebuild());
+        assert_eq!(
+            StreamSource::from_code(StreamSource::Output.code()),
+            Some(StreamSource::Output)
+        );
+        assert_eq!(
+            StreamSource::from_code(StreamSource::Input.code()),
+            Some(StreamSource::Input)
+        );
+        assert_eq!(StreamSource::from_code(0), None);
+    }
+}

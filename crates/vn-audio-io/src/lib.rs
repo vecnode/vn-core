@@ -16,6 +16,13 @@
 //! its own callback and capture/playback instants on [`OutputStatus`]; the two stream clocks are
 //! not assumed to share an origin.
 //!
+//! Device selection is typed ([`DeviceSelection`]): a default device, a display name, or a
+//! stable backend identity backed by structured metadata from [`output_devices`]. Stream error
+//! callbacks classify cpal's error kind into [`StreamError`] and record the last
+//! [`StreamFailure`]; [`OutputStatus::last_error`] and [`OutputStatus::recovery_needed`] expose
+//! the typed reason, and [`Output::restart`]/[`Duplex::restart`] stop the old stream and open a
+//! replacement on the control side. The callback only records; it never opens a device.
+//!
 //! # What it is honest about
 //!
 //! - **Output and full-duplex; no capture-only public stream yet.** [`Output`] is output-only
@@ -62,8 +69,8 @@ mod output;
 mod status;
 mod targets;
 
-pub use device::{OutputDevice, output_devices};
+pub use device::{DeviceKind, DeviceSelection, InterfaceKind, OutputDevice, output_devices};
 pub use duplex::{ClockRelation, Duplex, DuplexHandle, DuplexInfo, DuplexRequest, InputInfo};
-pub use error::{Error, PublishError};
+pub use error::{Error, PublishError, StreamError, StreamFailure, StreamSource};
 pub use output::{Output, OutputHandle, OutputInfo, Request};
 pub use status::{InputTiming, OutputStatus, OutputTiming};

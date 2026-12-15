@@ -18,7 +18,8 @@ use cpal::{
 use rtrb::{Producer, RingBuffer};
 use vn_audio::{Engine, GraphPlan, InstallOptions, ParameterId, ScheduledEvent};
 
-use crate::error::{Error, PublishError};
+use crate::device::DeviceSelection;
+use crate::error::{Error, PublishError, StreamError, StreamFailure, StreamSource};
 use crate::output::{
     InputFeed, OutputHandle, OutputInfo, OutputStreamParts, QUEUE_CAPACITY, REPLACEMENT_CAPACITY,
     RETIRED_CAPACITY, Replacement, instant_nanos, open_output_stream, select_config, select_device,
@@ -29,9 +30,8 @@ use crate::targets::ParameterHandle;
 /// The device, rate, buffer and ring size for one full-duplex stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DuplexRequest {
-    /// An output device name from [`output_devices`](crate::output_devices); the input stream
-    /// opens on the same device. `None` takes the host's current default.
-    pub device: Option<String>,
+    /// How to choose the device. The input stream opens on the same device.
+    pub device: DeviceSelection,
     /// The sample rate the engine was prepared for. Both streams use it.
     pub sample_rate: u32,
     /// A fixed callback buffer size, or `None` for the host's default. Both streams use it.
@@ -166,6 +166,21 @@ impl DuplexHandle {
     pub fn input_info(&self) -> &InputInfo {
         &self.info.input
     }
+
+    /// The most recent classified stream error, if any.
+    #[must_use]
+    pub fn last_error(&self) -> Option<StreamFailure> {
+        self.output.last_error()
+    }
+
+    /// A typed stream error that suggests a control-side stop and rebuild.
+    ///
+    /// When this returns `Some`, the control side should drop its [`Duplex`] (which stops both
+    /// callbacks) and build a new engine and stream. Neither callback opens a device.
+    #[must_use]
+    pub fn recovery_needed(&self) -> Option<StreamFailure> {
+        self.output.recovery_needed()
+    }
 }
 
 /// A running full-duplex stream. Dropping it stops both device callbacks.
@@ -176,6 +191,7 @@ pub struct Duplex {
     _input: Stream,
     _output: Stream,
     handle: DuplexHandle,
+    request: DuplexRequest,
 }
 
 impl fmt::Debug for Duplex {
@@ -256,7 +272,7 @@ impl Duplex {
             })?;
 
         let host = cpal::default_host();
-        let device = select_device(&host, request.device.as_deref())?;
+        let device = select_device(&host, &request.device)?;
         let output_selected = select_config(&device, output_channels, request.sample_rate)?;
         let input_selected = select_input_config(&device, input_channels, request.sample_rate)?;
         let output_format = output_selected.sample_format();
@@ -339,7 +355,26 @@ impl Duplex {
             _input: input_stream,
             _output: output_stream,
             handle,
+            request,
         })
+    }
+
+    /// Stop both streams and open a replacement from the control side.
+    ///
+    /// Both old streams are dropped first, which stops their callbacks before the replacement
+    /// opens. The caller supplies a fresh engine because the old one moved into the output
+    /// callback. This is a control-side operation; neither callback opens a device. A control
+    /// side that sees [`DuplexHandle::recovery_needed`] uses this after it has built the
+    /// replacement engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same typed errors as [`Duplex::start`] if the replacement cannot open. The old
+    /// streams are already stopped in that case.
+    pub fn restart(self, engine: Engine) -> Result<Self, Error> {
+        let request = self.request.clone();
+        drop(self);
+        Self::start(request, engine)
     }
 
     /// A cloneable control handle for the running streams.
@@ -435,7 +470,9 @@ where
                 status.store_input_timing(instant_nanos(timing.callback), instant_nanos(timing.capture));
                 push_frames::<T>(data, channels, &mut producer, &status);
             },
-            move |_error| errors.record_input_error(),
+            move |error| {
+                errors.record_stream_error(StreamSource::Input, StreamError::from_cpal(error.kind()));
+            },
             None,
         )
         .map_err(|error| Error::BuildInputStream(error.to_string()))
@@ -568,7 +605,7 @@ mod tests {
             .unwrap();
         let engine = builder.build().unwrap();
         let request = |input_ring_frames| DuplexRequest {
-            device: None,
+            device: DeviceSelection::Default,
             sample_rate: 48_000,
             buffer_frames: None,
             input_ring_frames,

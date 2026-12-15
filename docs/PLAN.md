@@ -17,8 +17,8 @@ order and cpal audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). A2 is deli
 bounded queues and fixed stable-key target table, node latency/tail metadata and the rebuilt
 Audio page are in the tree, with the A2 conformance and measurement in
 [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). A3 is in progress: its first callback-guard
-slice and A3.1 capture and clock are delivered, and A3.2 identity and recovery is the next
-slice.
+slice, A3.1 capture and clock and A3.2 identity and recovery are delivered, and A3.3 measured
+latency is the next slice.
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,

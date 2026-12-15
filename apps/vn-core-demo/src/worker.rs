@@ -482,7 +482,7 @@ impl State {
             }
         };
         let request = vn_audio_io::Request {
-            device,
+            device: device.into(),
             sample_rate,
             buffer_frames,
         };

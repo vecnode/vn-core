@@ -62,6 +62,14 @@ The suite follows a single workspace version: every crate is released together.
   negotiated formats, ring size and an unmeasured clock relation. `InputTiming`/`OutputTiming`
   and the input counters are on `OutputStatus`. `Output` remains output-only; no capture-only
   public stream is added.
+- **A3.2 identity, default change and recovery** — `Request::device` and `DuplexRequest::device`
+  take a typed `DeviceSelection` (default, name or stable identity). `OutputDevice` exposes the
+  backend identity where available, its manufacturer, driver, typed kind and interface, address,
+  direction support and a default flag that prefers identity over display name. Stream error
+  callbacks classify every cpal `ErrorKind` into `StreamError` and record the last
+  `StreamFailure`; `OutputStatus` and both handles expose `last_error` and `recovery_needed`.
+  `Output::restart` and `Duplex::restart` stop the old stream and open a replacement on the
+  control side. `DeviceChanged` is reported but is not a rebuild suggestion.
 
 ### Changed
 
@@ -84,6 +92,11 @@ The suite follows a single workspace version: every crate is released together.
   `Event`; use the key for `ScheduledEvent`, `ParameterTarget`, `ParameterInfo`,
   `Engine::parameter_value` and `OutputHandle::set_parameter`. A duplicate key is a build
   error, and an event or target for a key the current plan does not declare is refused.
+- `Request::device` and `DuplexRequest::device` now take `DeviceSelection` rather than an
+  optional display name. Replace `None` with `DeviceSelection::Default` and `Some(name)` with
+  `DeviceSelection::Name(name)` (or use `DeviceSelection::from(option)`); select a stable
+  backend identity with `DeviceSelection::Id(id)`. A backend with no identity is selected by
+  name and reports `id: None` in `output_devices`.
 
 ## 0.4.7 — audio A1, the Audio screen and the evidence baseline (2026-12-15)
 
