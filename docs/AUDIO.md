@@ -1,29 +1,30 @@
 # Audio
 
 **Status (2026-12-15).** A0–A2 are delivered and A3 is in progress. The 0.4.6 release introduced
-the audio foundation, 0.4.7 delivered A1, and the development line carries the delivered A2 and
-the delivered A3 slices. The tree has ADSR voices, a mixer, a DC blocker, a filter, more signal
-sources and parameter descriptors; the lossless target rail, readback, the absolute
-scheduled-event timeline and the public offline render driver; stable `NodeKey` identity, the
-prepared `GraphPlan`/`Engine` split, block-boundary install with cut or equal-gain fade,
-cut-time processor retention, adapter-owned replacement/return queues, stable-key target carry,
-node latency and tail metadata, compiled path alignment and compensation, and the rebuilt Audio
-page. **Current phase: A3, device truth** — capture and full duplex, callback timestamps, device
-recovery, stable identity, measured latency and the first hardware rows. The delivered A3
-slices guard the complete callback stress path (a saturated event queue, a 2,000-callback run
-and every handled output format), deliver A3.1 capture and clock (`Duplex` pairs an input and
-output stream on one device over a bounded ring, with overrun/underrun counters and separate
-per-stream timestamp observations), deliver A3.2 identity, default change and recovery (typed
-device selection by stable identity, structured metadata, classified stream errors and the
-control-side `restart` procedure), deliver the A3.3 measurement core (a correlation round-trip
-report that keeps the recorded external path, the device path and the spread separate), close
-the A3.4 guard with the saturated input ring and the long full-duplex callback run, and deliver
-the A3.5 capture-only recording surface (`Capture`, `input_devices`, the loopback example, the
-optional `alloc-guard` feature and the `soak` harness). A 3-second guarded real output smoke
-passed with 302 callbacks and no allocation abort. **The recorded hardware rows and the
-24-hour soak remain.** This page is the contract for the audio crates, the record of what has
-been measured, and the plan for what comes next. The reference application's Audio screen is
-a consumer and a test of the engine, not the engine's design target.
+the audio foundation, 0.4.7 delivered A1, and 0.4.8 delivers A2 with the platform-neutral A3
+slices. The tree has ADSR voices, a mixer, a DC blocker, a filter, more signal sources and
+parameter descriptors; the lossless target rail, readback, the absolute scheduled-event
+timeline and the public offline render driver; stable `NodeKey` identity, the
+`GraphPlan`/`Engine` split, block-boundary install with cut or equal-gain fade, cut-time
+processor retention, adapter-owned replacement/return queues, stable-key target carry, node
+latency and tail metadata, compiled path alignment and compensation, and the rebuilt Audio
+page. **Current phase: A3, device truth** — capture and full duplex, callback timestamps,
+device recovery, stable identity, measured latency and the first hardware rows. The delivered
+A3 slices guard the complete callback stress path (a saturated event queue, a 2,000-callback
+run and every handled output format), deliver A3.1 capture and clock (`Duplex` pairs an input
+and output stream on one device over a bounded ring, with overrun/underrun counters and
+separate per-stream timestamp observations), deliver A3.2 identity, default change and
+recovery (typed device selection by stable identity, structured metadata, classified stream
+errors and the control-side `restart` procedure), deliver the A3.3 measurement core (a
+correlation round-trip report that keeps the recorded external path, the device path and the
+spread separate), close the A3.4 guard with the saturated input ring and the long full-duplex
+callback run, and deliver the A3.5 capture-only recording surface (`Capture`, `input_devices`,
+the loopback example, the optional `alloc-guard` feature and the `soak` harness). A 3-second
+guarded real output smoke passed with 302 callbacks and no allocation abort. **The recorded
+hardware rows and the 24-hour soak remain; A4 file and rate adapters are next.** This page is
+the contract for the audio crates, the record of what has been measured, and the plan for what
+comes next. The reference application's Audio screen is a consumer and a test of the engine,
+not the engine's design target.
 
 **Contract map.** The standing timing and control contract is in
 [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md); the graph lifecycle and latency contract is in

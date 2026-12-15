@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased
+## 0.4.8 — audio A2, A3 device-truth slices and the Audio screen (2026-12-15)
 
 ### Added
 
@@ -107,6 +107,16 @@ The suite follows a single workspace version: every crate is released together.
   reports sum serial node tails, take the maximum over branches, ignore a source's own
   generation and propagate `Unbounded`. The adapter owns the bounded replacement and return
   queues.
+
+### Known limits
+
+- **A3 hardware evidence is still open.** The A3.1–A3.5 platform-neutral slices, the capture
+  recording surface and the guard/soak harness are in this release. No platform hardware row,
+  real unplug/replug/default-change/stream-release row, measured loopback row or 24-hour soak
+  has been recorded; the development host exposed no input endpoint. No hardware support,
+  measured latency or bit-perfect claim is made. See `docs/AUDIO-A3.md`.
+- **A4–A6 are not in this release.** File and rate adapters, musical time and host adapters,
+  and backend quality remain planned in `docs/AUDIO.md`.
 
 ### Upgrading
 

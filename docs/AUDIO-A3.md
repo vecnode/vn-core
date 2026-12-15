@@ -1,13 +1,13 @@
 # Audio A3 — device truth
 
-**Status (2026-12-15).** In progress. The A3.0 decisions are recorded in section 3; the
-platform-neutral A3.4 allocation-guard/stress slice, A3.1 capture and clock, A3.2 identity,
-default change and recovery and the A3.3 measurement core are delivered. The A3.5 capture-only
-recording surface, input-device listing, loopback example, instrumented callback guard and
-soak harness are delivered, and a 3-second guarded real output smoke passed; **the recorded
-hardware rows and the 24-hour soak remain**. The cpal capability audit is recorded in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8. This page is the contract for that phase and the
-order in which it is earned. The platform order is in
+**Status (2026-12-15).** In progress; the platform-neutral A3 slices ship in 0.4.8. The A3.0
+decisions are recorded in section 3; the platform-neutral A3.4 allocation-guard/stress slice,
+A3.1 capture and clock, A3.2 identity, default change and recovery and the A3.3 measurement
+core are delivered. The A3.5 capture-only recording surface, input-device listing, loopback
+example, instrumented callback guard and soak harness are delivered, and a 3-second guarded
+real output smoke passed; **the recorded hardware rows and the 24-hour soak remain**. The cpal
+capability audit is recorded in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8. This page is the
+contract for that phase and the order in which it is earned. The platform order is in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure and evidence rules are in
 [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). Section 10 is the solution summary and
 the device runbook.
