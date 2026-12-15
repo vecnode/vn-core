@@ -3,7 +3,8 @@
 **Status (2026-12-15).** In progress. The A3.0 decisions are recorded in section 3; the
 platform-neutral A3.4 allocation-guard/stress slice, A3.1 capture and clock, A3.2 identity,
 default change and recovery and the A3.3 measurement core are delivered. The A3.5 capture-only
-recording surface, input-device listing and loopback example are delivered; **the recorded
+recording surface, input-device listing, loopback example, instrumented callback guard and
+soak harness are delivered, and a 3-second guarded real output smoke passed; **the recorded
 hardware rows and the 24-hour soak remain**. The cpal capability audit is recorded in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8. This page is the contract for that phase and the
 order in which it is earned. The platform order is in
@@ -205,8 +206,11 @@ The callback render body is under `assert_no_alloc` for a saturated 256-event qu
 every handled format, the full-duplex render over the ring and the overrun/underrun paths. The
 A3.4 close adds a saturated input ring with its overrun count and drain under the guard, and a
 2,000-callback full-duplex run whose input ring empties into counted underruns under the guard.
-The cpal closure itself, a real-device callback and a long device run remain A3.5; the
-platform-neutral guard cannot see the driver.
+The cpal data and error callback closures are wrapped by the optional `alloc-guard` feature;
+the binary must also install `assert_no_alloc::AllocDisabler` as its global allocator. A
+3-second real output smoke under that guard passed with 302 callbacks and no allocation abort
+(`examples/soak.rs`). The real input callback and a long device run remain A3.5; the
+platform-neutral guard cannot see the driver on its own.
 
 **Tests.** Existing callback, target, schedule, conversion and plan-install tests stay green;
 input push/pop and full/empty ring paths are under the guard; the gate keeps no wall-clock
@@ -231,8 +235,20 @@ metadata fields as outputs; `DeviceInfo` is the shared type and `OutputDevice` r
 alias. `examples/loopback.rs` is the manual measurement path: it plays a known stimulus
 through `Output`, records through `Capture`, reads `VN_AUDIO_OUTPUT`/`VN_AUDIO_INPUT` and
 `VN_AUDIO_EXTERNAL_PATH`, and feeds the pair to `measure_round_trip`. The loopback
-measurement is therefore runnable where an input endpoint exists; this development host
-reported two output endpoints and **no input endpoint**, so no hardware row was recorded here.
+measurement is therefore runnable where an input endpoint exists.
+
+The **guard and soak harness** is delivered: the optional `alloc-guard` feature wraps the cpal
+data and error callbacks in `assert_no_alloc` (with the binary's `AllocDisabler` global
+allocator); `examples/soak.rs` keeps a scheduled gain pattern running, reports counters at
+intervals and uses `Output::restart` when a recoverable stream error is observed. A 3-second
+real output smoke on Windows WASAPI shared ran at 48 kHz stereo `f32` on the default S/PDIF
+endpoint with a reported 480-frame buffer: 302 callbacks, 145,536 frames, zero errors, zero
+dropped events, zero restarts and no allocation abort. That is an instrumented observation,
+not a protocol row: it has no capture, no signal analysis, no 24-hour duration and no input
+path.
+
+This development host reported two output endpoints and **no input endpoint**, so no
+loopback/capture row was recorded and the 24-hour soak was not run.
 
 **Tests and records.** The evidence is the protocol's record fields, not a unit test. A failed
 or skipped row remains visible. An interrupted run is inconclusive, not a short soak pass.
@@ -271,9 +287,11 @@ visible name fallback, classified stream errors and the control-side `restart` o
 A3.3 adds the measurement core for item 7 and item 10 at the algorithm level: a correlation
 measurement that reports the detected round trip, external path, device path and spread while
 keeping the supplied clock relation unmeasured. A3.4 covers item 8 for the platform-neutral
-path, including the saturated input ring and the long full-duplex run. Item 7's verified
-relation, every hardware row, the stream-release check under a real device and item 10's
-recorded instrument remain for A3.5. Item 9's unchanged suites stay green. The gate keeps no
+path, including the saturated input ring and the long full-duplex run. A3.5 adds the capture
+recording surface and the instrumented cpal callback guard; a 3-second guarded real output
+smoke passed with 302 callbacks. Item 7's verified relation, every recorded hardware row, the
+stream-release check under a real device, the real input callback/long device run and item
+10's recorded instrument remain. Item 9's unchanged suites stay green. The gate keeps no
 wall-clock threshold.
 
 ## 6. Implementation order
@@ -287,10 +305,12 @@ wall-clock threshold.
    metadata, typed error observation and the control-side `restart` procedure.
 4. **A3.3 measured latency — measurement core delivered.** The correlation measurement and
    report are in; the hardware loopback capture and recorded instrument are A3.5.
-5. **A3.4 guard and stress — delivered.** The saturated input ring and the long full-duplex
-   callback run are under the guard; the cpal closure and a real-device long run remain A3.5.
-6. **A3.5 hardware rows and soak — capture surface delivered.** `Capture`, `input_devices` and
-   the loopback example are in; the recorded rows and the 24-hour soak remain.
+5. **A3.4 guard and stress — delivered.** The saturated input ring, the long full-duplex
+   callback run and the optional cpal callback guard are in; the real output smoke passed and
+   the real input callback/long device run remain A3.5.
+6. **A3.5 hardware rows and soak — capture surface and soak harness delivered.** `Capture`,
+   `input_devices`, the loopback example, the `alloc-guard` feature and `examples/soak.rs` are
+   in; the recorded rows and the 24-hour soak remain.
 
 Each slice updates this page, the procedure or conformance record, and the changelog where the
 contract changes. No A3 work adds a platform API or a device dependency to `vn-audio`.

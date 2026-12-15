@@ -2,10 +2,10 @@
 
 **Status (2026-12-15).** Current through A2 delivery, A3.1 capture and clock, A3.2 identity and
 recovery, the A3.3 measurement core, the A3.4 guard/stress close and the A3.5 capture recording
-surface; **the recorded hardware rows and the 24-hour soak remain**. This page defines the terms
-the audio tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks that exist, and
-records the current measurement baseline. A missing check is named with the phase that owns it;
-it is not quietly treated as covered.
+surface, the optional callback guard and the soak harness; **the recorded hardware rows and
+the 24-hour soak remain**. This page defines the terms the audio tests use, maps the contract
+in [`AUDIO.md`](AUDIO.md) to checks that exist, and records the current measurement baseline. A
+missing check is named with the phase that owns it; it is not quietly treated as covered.
 
 A0 added a test-side conformance driver, a dependency-free benchmark, and this record. A1
 slice 1 adds the target rail, compiled parameter map, readback, the DSP-only reset rule and
@@ -121,7 +121,9 @@ invalid measurement. The A3.4 close adds the saturated input-ring overrun/drain 
 2,000-callback full-duplex run under the allocation guard. The A3.5 capture surface has tests
 for the interleaved recording drain, pending count and the shape/ring refusals before device
 work; `examples/loopback.rs` is the manual hardware measurement path and is compiled by the
-gate.
+gate. The optional `alloc-guard` feature wraps the cpal callbacks in the guard, and a
+3-second guarded real output smoke passed with 302 callbacks; `examples/soak.rs` is the
+long-run harness and is compiled by the gate.
 
 [`tests/conformance.rs`](../crates/vn-audio/tests/conformance.rs) also renders the same full
 chain with the same targets and absolute schedule through one direct block, a mixed partition and
@@ -153,7 +155,7 @@ existing unit test, an integration test, an audit, or the record in this page.
 | Control | `parameters.rs` checks metadata; `control.rs` checks the sorted map, target ordering, target rejection, duplicate-target resolution, readback, snapshot restore and reset for every reference target; `schedule.rs` checks late, invalid, duplicate and over-capacity rules and target priority under a full schedule; `offline.rs` checks the driver's first-target and buffer rules; `no_alloc.rs` covers targets and scheduled events; the target table has a concurrent-writer test and the callback render path has its own tests. | No serialized snapshot format is promised; automation/transport are **A5**. |
 | Graph lifecycle | `graph.rs` checks unique `NodeKey` refusal and key lookup after a compiled slot moves; `control.rs` checks the key-sorted map; `graph.rs` also covers `GraphPlan` install, timeline survival, pending-key rejection, the equal-gain fade, retired-plan return, cut-time processor retention, a latency/tail contract refusal and the fade-versus-cut click test. `no_alloc.rs` guards install and fade, including 256 alternating cut/fade installs with every retired plan reclaimed. `conformance.rs` compares direct, split and offline renders around an install at three rates. `output.rs` and `targets.rs` cover the adapter replacement/return queues, target resend after install and the fixed target table. The Audio page tests cover the engine strip, signal flow, ADSR curves, prepared graph and transition labels; the app tests the summary and replacement plan. | None known inside A2; the device callback and recovery are **A3**. |
 | Latency | `graph.rs` covers known-delay serial, parallel and multichannel alignment, path-latency overflow, tail chain/branch/source/unbounded aggregation, the IIR filter's unbounded declaration, and the retained latency/tail contract. `NodeInfo` and `OutputStatus` expose the compiled value; `output.rs` publishes it from the callback. `latency.rs` covers known loopback delays at three rates, the median/spread report and every refusal; `LatencyReport` keeps the external path, device path and clock relation separate. | The hardware loopback capture and its recorded row. **A3.5**; contract in [`AUDIO-A3.md`](AUDIO-A3.md). |
-| Render path | `no_alloc.rs` covers selected built-in chains, targets and scheduled events with the full fixture; the `vn-audio-io` guard covers the callback render function, queue drain, target path, schedule, conversion, a saturated event queue over a 2,000-callback run, every handled output format, every handled input format, the input ring overrun/underrun paths, the saturated input ring and the 2,000-callback full-duplex render. `xtask audit` covers our source boundary. | The cpal closure itself, a real-device callback and the trusted third-party boundary. **A3.5** (the cpal driver guard is added then; the trust issue is a permanent boundary). |
+| Render path | `no_alloc.rs` covers selected built-in chains, targets and scheduled events with the full fixture; the `vn-audio-io` guard covers the callback render function, queue drain, target path, schedule, conversion, a saturated event queue over a 2,000-callback run, every handled output format, every handled input format, the input ring overrun/underrun paths, the saturated input ring and the 2,000-callback full-duplex render. The optional `alloc-guard` feature wraps the cpal data and error callbacks; a 3-second guarded real output smoke on Windows WASAPI shared passed with 302 callbacks and no allocation abort; `examples/soak.rs` is the long-run harness. `xtask audit` covers our source boundary. | The real input callback, a long device run and the trusted third-party boundary. **A3.5** (the trust issue is a permanent boundary). |
 | Device | `vn-audio-io` unit tests check shape, rate and ring refusal before a device opens; the A3.1 tests cover the input ring, both overload paths, partition invariance at three rates and separate per-stream timing observations; the A3.2 tests cover typed selection, identity-first default matching with a name fallback, structured metadata mapping, every classified stream error and the recovery advice; the A3.5 capture tests cover the interleaved recording drain and its refusals; `restart` is the control-side stop/open operation; the protocol is recorded. | The recorded hardware rows, the real-device unplug/replug/default-change cases, the verified clock relation and the 24-hour soak. **A3.5**; contract in [`AUDIO-A3.md`](AUDIO-A3.md). |
 | Rate conversion | No check. | The explicit adapter, its quality and its latency. **A4.** |
 | Diagnostics | `status.rs` unit tests cover finite peaks, clip, frame, error, dropped-event, input overrun/underrun and separate input/output timing observations; `output.rs` tests late-event and full-queue counting. | A named observation window for every value under real devices and a peak that is not missed between UI frames where such a claim is made. **A3.** |

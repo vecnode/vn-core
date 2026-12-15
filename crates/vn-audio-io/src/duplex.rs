@@ -466,12 +466,16 @@ where
         .build_input_stream::<T, _, _>(
             config,
             move |data, info| {
-                let timing = info.timestamp();
-                status.store_input_timing(instant_nanos(timing.callback), instant_nanos(timing.capture));
-                push_frames::<T>(data, channels, &mut producer, &status);
+                crate::with_allocation_guard(|| {
+                    let timing = info.timestamp();
+                    status.store_input_timing(instant_nanos(timing.callback), instant_nanos(timing.capture));
+                    push_frames::<T>(data, channels, &mut producer, &status);
+                });
             },
             move |error| {
-                errors.record_stream_error(StreamSource::Input, StreamError::from_cpal(error.kind()));
+                crate::with_allocation_guard(|| {
+                    errors.record_stream_error(StreamSource::Input, StreamError::from_cpal(error.kind()));
+                });
             },
             None,
         )

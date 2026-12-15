@@ -333,6 +333,9 @@ Stream error callbacks classify cpal `ErrorKind` into `StreamError` and record t
 side without the callback reopening a device. `measure_round_trip` correlates a known stimulus
 with captured loopback and returns a `LatencyReport` that keeps the measured round trip, the
 recorded external path, the device path, the spread and the supplied clock relation separate.
+The optional `alloc-guard` feature wraps the cpal data and error callbacks in the allocation
+guard for an instrumented hardware build; `examples/soak.rs` is the long-run harness and
+`examples/loopback.rs` is the measured-loopback tool.
 The Audio page draws its stereo meter from those peaks; the peak hold and clip latch stay on
 the control side. `OutputHandle` gives the control side the target handle, that queue, those
 atomics and a clone of `OutputInfo`; `DuplexHandle` adds the input format and the shared

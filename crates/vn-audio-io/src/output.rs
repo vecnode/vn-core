@@ -530,22 +530,27 @@ where
         .build_output_stream::<T, _, _>(
             config,
             move |data, info| {
-                let timing = info.timestamp();
-                status.store_output_timing(instant_nanos(timing.callback), instant_nanos(timing.playback));
-                render_with_plans_and_input(
-                    &mut engine,
-                    &mut queue,
-                    &mut targets,
-                    &mut replacements,
-                    &mut retired,
-                    &mut scratch,
-                    &status,
-                    input.as_mut(),
-                    data,
-                );
+                crate::with_allocation_guard(|| {
+                    let timing = info.timestamp();
+                    status
+                        .store_output_timing(instant_nanos(timing.callback), instant_nanos(timing.playback));
+                    render_with_plans_and_input(
+                        &mut engine,
+                        &mut queue,
+                        &mut targets,
+                        &mut replacements,
+                        &mut retired,
+                        &mut scratch,
+                        &status,
+                        input.as_mut(),
+                        data,
+                    );
+                });
             },
             move |error| {
-                errors.record_stream_error(StreamSource::Output, StreamError::from_cpal(error.kind()));
+                crate::with_allocation_guard(|| {
+                    errors.record_stream_error(StreamSource::Output, StreamError::from_cpal(error.kind()));
+                });
             },
             None,
         )

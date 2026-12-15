@@ -18,11 +18,12 @@ device selection by stable identity, structured metadata, classified stream erro
 control-side `restart` procedure), deliver the A3.3 measurement core (a correlation round-trip
 report that keeps the recorded external path, the device path and the spread separate), close
 the A3.4 guard with the saturated input ring and the long full-duplex callback run, and deliver
-the A3.5 capture-only recording surface (`Capture`, `input_devices` and the loopback example).
-**The recorded hardware rows and the 24-hour soak remain.** This page is the contract for the
-audio crates, the record of what has been measured, and the plan for what comes next. The
-reference application's Audio screen is a consumer and a test of the engine, not the engine's
-design target.
+the A3.5 capture-only recording surface (`Capture`, `input_devices`, the loopback example, the
+optional `alloc-guard` feature and the `soak` harness). A 3-second guarded real output smoke
+passed with 302 callbacks and no allocation abort. **The recorded hardware rows and the
+24-hour soak remain.** This page is the contract for the audio crates, the record of what has
+been measured, and the plan for what comes next. The reference application's Audio screen is
+a consumer and a test of the engine, not the engine's design target.
 
 **Contract map.** The standing timing and control contract is in
 [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md); the graph lifecycle and latency contract is in
@@ -275,7 +276,9 @@ same test binaries run on all three platforms in the gate.
   refusal; the A3.4 stress tests cover the saturated input ring and a 2,000-callback
   full-duplex run under the allocation guard. The capture tests cover the interleaved recording
   drain and the shape/ring refusals before device work; `examples/loopback.rs` is the manual
-  hardware measurement path.
+  hardware measurement path. The optional `alloc-guard` feature wraps the cpal callbacks in the
+  allocation guard, and `examples/soak.rs` is the long-run harness; a 3-second guarded real
+  output smoke on Windows WASAPI shared passed with 302 callbacks and no allocation abort.
 - `benches/render.rs` is the dependency-free measurement harness. It records wall time and fixed
   node I/O on a named machine, separately from the correctness gate, and includes a
   compensated-parallel row measuring the compiler's alignment lines.
@@ -320,7 +323,7 @@ cannot be mistaken for a delivered guarantee.
 | **Control.** One rule for ordering, duplicate, invalid and out-of-range events; defined smoothing; a final target that is not lost under queue pressure; parameter state that can be read for save and restore. | Delivered for the A1 contract: target rail, scheduled-event ordering, compiled parameter map, readback, DSP-only reset and snapshot restore through the target rail. No serialized snapshot format is promised. |
 | **Graph lifecycle.** A running graph can be replaced at a block boundary without allocation or a lock on the audio side; node identity and parameter state survive the owner's edit. | Delivered for A2: stable keys, the `GraphPlan`/`Engine` split, block-boundary install, cut/fade, cut-time retention, the adapter replacement/return queues, stable-key target carry, timing reports, the click test, the rebuilt Audio page, the direct/split/offline install comparison, the 256-install allocation-guarded soak and the compensation benchmark row. |
 | **Latency.** Nodes declare latency and tail; the engine reports path latency, compensates parallel paths and exposes the result to adapters. | Delivered for A2 metadata and compile-time alignment. A3.3 delivers the correlation measurement core (`measure_round_trip`, `LatencyReport`), which keeps the measured round trip, the recorded external path, the device path and the spread separate; the hardware loopback row and the verified clock relation are A3.5. |
-| **Render path.** No allocation, lock, log, blocking call, I/O or panic; bounded work; no trust beyond the documented processor contract. | Partial: the engine chains, target path, schedule, plan install/fade and callback render body are guarded, including a saturated event queue, a saturated input ring, a 2,000-callback full-duplex run and every handled input/output format; the cpal driver closure itself and a real-device callback are not; a node's contract is trusted. |
+| **Render path.** No allocation, lock, log, blocking call, I/O or panic; bounded work; no trust beyond the documented processor contract. | Partial: the engine chains, target path, schedule, plan install/fade and callback render body are guarded, including a saturated event queue, a saturated input ring, a 2,000-callback full-duplex run and every handled input/output format; the cpal callback closures are wrapped by the optional `alloc-guard` feature, and a 3-second guarded real output smoke passed with 302 callbacks. The real input callback and a long device run remain unverified; a node's contract is trusted. |
 | **Device.** Output and capture, negotiated rates and formats, a device clock, recoverable stream loss, stable device identity and measured latency. | Partial: baseline output, full-duplex and capture-only paths at the exact engine rate; bounded input rings with overrun/underrun counters; separate per-stream timestamp observations; typed device selection with stable identity, structured metadata and input/output device listing; classified stream errors and a control-side restart procedure; a capture recording surface and a correlation measurement core. No hardware recovery proof, no clock calibration, no recorded hardware loopback row and no hardware matrix yet. |
 | **Rate conversion.** Explicit at an adapter edge with a stated quality and latency; no hidden resampling. | Missing as policy; opening at the exact engine rate is the only path. |
 | **Diagnostics.** Every peak, clip, drop and error value names its observation window and is not confused with a conformance measurement. | Partial: peaks are for the last callback, clip is a sample count above full scale, some drops are counted, and the page samples the values. |
@@ -372,9 +375,11 @@ nodes or adapters does not close the following.
    the target path, plan install/fade, the 256-install engine soak, the callback render body
    for a saturated event queue, a 2,000-callback run and every handled output format, the input
    conversion for every handled format, the saturated input ring and a 2,000-callback
-   full-duplex run. It does not cover the cpal closure itself, a real-device callback or a long
-   device run. The `Processor` contract is trusted, not enforced. The claim should name exactly
-   those limits, and tests should close the cpal driver path before it is repeated elsewhere.
+   full-duplex run. The optional `alloc-guard` feature wraps the cpal callback closures, and a
+   3-second real output smoke passed under the guard with 302 callbacks. The real input
+   callback and a long device run remain unverified. The `Processor` contract is trusted, not
+   enforced. The claim should name exactly those limits, and tests should close the cpal driver
+   path before it is repeated elsewhere.
 5. **The device layer is the least proven part.** Full duplex and capture-only recording exist,
    with typed selection by stable identity, structured metadata, input/output device listing,
    classified stream errors, a control-side restart procedure, a capture recording surface and a
@@ -484,9 +489,10 @@ so conversion is an explicit adapter with its own quality and latency report.
 
 **Progress (2026-12-15).** A3.0's decisions are recorded. A3.1 capture and clock, A3.2 identity
 and recovery, the A3.3 measurement core and the A3.4 guard/stress close are delivered. The A3.5
-capture-only recording surface, input-device listing and loopback example are delivered; **the
-recorded hardware rows and the 24-hour soak remain**, together with the real-device validation
-of the platform-neutral slices.
+capture-only recording surface, input-device listing, loopback example, instrumented callback
+guard and soak harness are delivered; a 3-second guarded real output smoke passed with 302
+callbacks. **The recorded hardware rows and the 24-hour soak remain**, together with the
+real-device validation of the input callback and platform-neutral slices.
 
 **Exit.** Input and output run together; unplug, replug, default-device change and a stream
 error recover without the callback reopening a device or leaking a stream; test the callback
@@ -611,9 +617,9 @@ retention, the public offline driver, stable `NodeKey` identity, the prepared `G
 split, block-boundary install with cut/fade and retirement, latency/tail metadata and
 compensation, and the A2 conformance and measurement record. **A3 is in progress:** the
 callback-guard slice, A3.1 capture and clock, A3.2 identity and recovery, the A3.3 measurement
-core, the A3.4 guard/stress close and the A3.5 capture recording surface are delivered; **the
-recorded hardware rows and the 24-hour soak are next**. Its contract, decisions and slice plan
-are in
+core, the A3.4 guard/stress close and the A3.5 capture recording surface and guard/soak
+harness are delivered; **the recorded hardware rows and the 24-hour soak are next**. Its
+contract, decisions and slice plan are in
 [`AUDIO-A3.md`](AUDIO-A3.md); its platform order and backend questions are in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). The A2 contract and evidence are in
 [`AUDIO-A2.md`](AUDIO-A2.md) and [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). File decoding,

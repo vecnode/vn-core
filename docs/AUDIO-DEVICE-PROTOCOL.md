@@ -205,3 +205,9 @@ not as support evidence.
 A 2026-12-15 host probe on the development machine listed two Windows output endpoints and no
 input endpoint. It could not run a loopback or capture row; that absence is a host condition, not
 a pass.
+
+A 2026-12-15 guarded output smoke ran on the same host's default Windows WASAPI shared S/PDIF
+endpoint at 48 kHz stereo `f32` with a reported 480-frame buffer: 3 seconds, 302 callbacks,
+145,536 frames, zero errors, zero dropped events, zero restarts and no allocation abort with
+the `alloc-guard` feature and `AllocDisabler` installed. It is an instrumented observation, not
+a protocol row: there is no capture, no signal analysis, no 24-hour duration and no input path.

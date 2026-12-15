@@ -2,11 +2,12 @@
 
 **Status (2026-12-15).** A1 and A2 are delivered on `dev`; A3 is in progress with its
 platform-neutral callback allocation-guard/stress slice, A3.1 capture and clock, A3.2 identity
-and recovery, the A3.3 measurement core and the A3.5 capture recording surface delivered. The
-cpal capability audit is recorded in section 8. The A3 contract, decisions and slice plan are
-in [`AUDIO-A3.md`](AUDIO-A3.md). **The recorded hardware rows and the 24-hour soak are next.**
-No platform row below is a current support claim. The device procedure and the evidence rules
-are in [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+and recovery, the A3.3 measurement core, the A3.5 capture recording surface and the guard/soak
+harness delivered. A 3-second guarded real output smoke passed with 302 callbacks. The cpal
+capability audit is recorded in section 8. The A3 contract, decisions and slice plan are in
+[`AUDIO-A3.md`](AUDIO-A3.md). **The recorded hardware rows and the 24-hour soak are next.** No
+platform row below is a current support claim. The device procedure and the evidence rules are
+in [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
 A platform claim is a set of recorded hardware rows, not a build result. The CI gate on three
 operating systems proves compilation and platform-neutral engine tests; it is not a device
@@ -137,10 +138,12 @@ operator decisions with a visible result.
    A3.4 guard/stress slice is delivered: the callback render body is under the allocation guard
    for a saturated event queue, a saturated input ring, a 2,000-callback run (including a
    full-duplex run) and every handled input/output format. A3.5's capture-only recording
-   surface, input-device listing and loopback example are delivered; **the recorded hardware
-   rows and the 24-hour soak are next**. The cpal closure itself, a real-device callback and
-   the recorded rows remain. A probe of the development host on 2026-12-15 listed two Windows
-   output endpoints and no input endpoint, so it could not produce a loopback row.
+   surface, input-device listing, loopback example, optional `alloc-guard` callback wrapper
+   and `soak` harness are delivered; a 3-second guarded real output smoke passed with 302
+   callbacks and no allocation abort. **The recorded hardware rows and the 24-hour soak are
+   next**; the real input callback and the recorded rows remain. A probe of the development
+   host on 2026-12-15 listed two Windows output endpoints and no input endpoint, so it could
+   not produce a loopback row.
 4. Only then start A4 content/rate and A5 musical time and host work, with A6 backend quality
    after that.
 

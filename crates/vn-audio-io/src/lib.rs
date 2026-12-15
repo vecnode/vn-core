@@ -70,6 +70,23 @@
 #[global_allocator]
 static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
+/// Run a callback body under the allocation guard when the instrumented feature is enabled.
+///
+/// Without `alloc-guard` this is only a transparent call; the callback body's own contract still
+/// holds. With `alloc-guard`, the binary's global allocator must be
+/// `assert_no_alloc::AllocDisabler` for the guard to observe an allocation.
+#[inline]
+pub(crate) fn with_allocation_guard<T>(body: impl FnOnce() -> T) -> T {
+    #[cfg(feature = "alloc-guard")]
+    {
+        assert_no_alloc::assert_no_alloc(body)
+    }
+    #[cfg(not(feature = "alloc-guard"))]
+    {
+        body()
+    }
+}
+
 mod capture;
 mod device;
 mod duplex;

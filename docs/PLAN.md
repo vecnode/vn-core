@@ -18,8 +18,8 @@ bounded queues and fixed stable-key target table, node latency/tail metadata and
 Audio page are in the tree, with the A2 conformance and measurement in
 [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). A3 is in progress: the callback-guard slice,
 A3.1 capture and clock, A3.2 identity and recovery, the A3.3 measurement core, the A3.4
-guard/stress close and the A3.5 capture recording surface are delivered, and **the recorded
-hardware rows and soak are next**.
+guard/stress close and the A3.5 capture recording surface and guard/soak harness are
+delivered, and **the recorded hardware rows and soak are next**.
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,
