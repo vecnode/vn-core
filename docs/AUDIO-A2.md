@@ -1,0 +1,301 @@
+# Audio A2 — graph lifecycle, state and latency
+
+**Status (2026-12-15).** Plan. A1 is delivered on `dev`; no A2 code is in the tree. Type and
+method names below are provisional, while the behaviour and the test obligations are the
+commitment. Decisions that still need a design spike are marked **Decision**; they are due
+before the slice that depends on them. This page is the plan, not a second contract.
+
+A1 gave the engine one clock, a durable target rail and an absolute event schedule. A2 gives a
+graph a life beyond one build: identity and state survive an edit, a prepared replacement is
+installed at a block boundary without allocating or locking on the audio thread, latency and
+tails are declared, and parallel paths can be aligned. The engine stays pure: no device, file,
+clock, thread, lock or platform API enters `vn-audio`.
+
+## 1. Where the engine is at the start of A2
+
+- A prepared `Engine` is immutable. Its nodes are insertion-indexed `NodeId`s; `NodeId` is
+  stable only for that build.
+- `Engine` owns both the compiled graph and the timeline. The timeline, schedule and counters
+  would be lost by replacing the whole engine.
+- A1's target table is in `vn-audio-io`, keyed by the current engine's addresses. Parameter
+  values can be read and restored through the target rail, but nothing maps them across a new
+  build.
+- There is no node latency, no tail metadata, no path-latency report and no delay compensation.
+- The public offline driver uses the same block path and therefore inherits an A2 plan swap at
+  block boundaries without a second renderer.
+
+A2 will change public identity and the graph API; the releasing change needs an `Upgrading`
+note in the changelog. The A1 clock, target/event priority, schedule ordering, reset rule and
+allocation boundary stay in force.
+
+## 2. Required contract
+
+| Property | Rule |
+| --- | --- |
+| Stable identity | Control addresses a node by a key that is stable across builds, not by its slot in one compiled graph. |
+| Preparation | A replacement graph is built, connected, parameterised, sized and latency-compensated off the audio thread. |
+| Install | The audio callback installs it only at a block boundary, never mid-block. |
+| Real-time safety | The install and the transition allocate nothing, take no lock, drop/deallocate nothing, log nothing, block on no thread and do not panic. |
+| Retirement | The old graph leaves the audio thread by an ownership handoff and is destroyed on the control side. |
+| Timeline | The render clock, pending schedule, target rail and counters belong to the engine, not the graph. They survive a graph install; events for keys that disappeared are refused and counted. |
+| Parameter state | Desired parameter values are addressable by stable key; a graph install does not silently discard the owner's desired target set. |
+| Transition | A cut is available at a block boundary. A bounded, prepared fade is available when a discontinuous swap would click. |
+| Latency | Nodes declare finite latency; the engine reports graph path latency and aligns parallel paths and output channels with preallocated delay. |
+| Tails | Nodes declare whether and how long they keep sounding after their inputs become silent; the engine reports a conservative graph tail. |
+| Offline | Direct, split and offline rendering still agree; a plan swap is part of the same conformance surface. |
+| Boundaries | No device capture, recovery, transports, MIDI, file codec, resampler or plugin adapter is added by A2. |
+
+## 3. Stable public identity
+
+The proposed public identity is a `NodeKey`: an opaque, owner-supplied value that names the
+same logical node in two graphs. `NodeId` remains the current compiled slot and the address in
+the processor-facing `Event`; it is not the identity a control surface or a future adapter
+should retain.
+
+- The builder requires one unique key per node and the same key may reappear in a later plan.
+  A duplicate key is a build error. A key may be absent from a plan; that is a normal removal.
+- `ScheduledEvent`, `ParameterTarget`, the parameter map and the target table address
+  `(NodeKey, ParameterId)`. `ParameterId` remains node-local. A node that changes its
+  parameter layout under the same key is a replacement of that node's contract, not a state
+  continuity promise.
+- A pending event for a key absent from the installed plan is rejected and counted at the
+  install boundary; it is not kept indefinitely for the key to return. An event for a key that
+  is in the new plan stays pending with its frame unchanged.
+- The adapter's target table keeps the owner's desired values by stable key. Values for keys
+  absent from the current plan are stored but not sent; values for surviving keys are applied
+  to the new plan at its first block. The engine continues to count a target command that
+  arrives for a key the current plan does not have.
+- A new key is addressed by defaults/constructor values until the owner writes its first
+  target.
+
+This is a breaking change from A1's `NodeId` addressing. The implementation slice records the
+mapping rule and the upgrading note before the first public type changes.
+
+## 4. Engine and graph plan
+
+`Engine` and the graph should become separate ownership units, provisionally:
+
+- `Engine` owns the timeline, current count, frame position, schedule capacity, replacement
+  transition state and the current graph plan.
+- `GraphPlan` owns the compiled nodes, connections, scratch buffers, parameter map, event
+  buffers, latency compensation delay lines and tail metadata. It is the unit prepared
+  off-thread and installed.
+- A live install requires the same sample rate, external input/output channel counts, maximum
+  block frames and schedule capacity as the running engine. Those are properties of the
+  timeline and the device boundary, not an edit inside a running stream. A different shape is
+  stop, rebuild and restart, as it is today.
+- The plan's node event capacity is sized for the engine's schedule capacity plus that node's
+  parameter count, preserving A1's no-displacement rule.
+- The plan carries its own parameter map and compensation buffers. The first block after
+  install uses the new map; events and targets are resolved through it.
+
+The current `EngineBuilder` becomes the builder for the plan, or for an initial engine, with
+the same connection validation. The exact type names and whether an initial engine is built
+from a plan are an API decision for the first slice.
+
+## 5. The handoff and the block-boundary install
+
+The transport stays at the adapter boundary, matching A1's target table. `vn-audio` exposes the
+audio-thread operation and the ownership transfer; `vn-audio-io` (or a future host adapter)
+owns the queues that carry bytes between threads.
+
+Proposed protocol:
+
+1. The control side builds a replacement `GraphPlan` and its stable-key parameter mapping with
+   no device work and no audio callback.
+2. It publishes the plan through a bounded single-producer/single-consumer slot to the audio
+   callback. If the slot is occupied, `try_publish` fails and returns the plan; it does not
+   block.
+3. At the next block boundary the callback checks for a plan. It installs only if the retired
+   plan can leave the engine when the transition ends. A plan that cannot be retired yet is
+   not consumed; it waits.
+4. Install moves the plan into the engine at a block boundary. A cut transfers the old plan out
+   immediately; a fade keeps the old plan alive until the fade finishes.
+5. The callback takes the retired plan and moves it to a return slot. The control side drains
+   that slot and drops the old graph off the audio thread. If the return slot is full the
+   engine keeps the retired plan and refuses further installs; it never drops it.
+6. The callback never sees a destructor run for a graph, node, plan or scratch buffer. A failed
+   publish is reported to the control side as a normal `false`/typed result, not a callback
+   error.
+
+A queue is not a substitute for the semantic rules: ownership, the block boundary, the stable
+key mapping and the retirement order are the contract. The queue may be `rtrb` in the adapter,
+but no SPSC queue is added to `vn-audio` itself.
+
+The install path is covered by `assert_no_alloc` at the engine and by the adapter's callback
+path. Queue saturation, a full return slot and a replacement during a fade are explicit cases
+in that guard; none may allocate, lock, block or drop on the audio thread.
+
+## 6. Transitions and the click test
+
+A graph install can change the signal discontinuously even when every block boundary is
+correct. Two transitions are proposed:
+
+- **Cut.** Install at the block boundary. The caller is responsible for arranging continuity
+  (for example a muted graph or matching steady signal); a cut makes no click-free claim.
+- **Fade.** A preallocated dual render over a fixed number of frames declared with the
+  replacement. The engine renders both plans for the fade, mixes them with the declared law,
+  and retires the old plan when the window ends. Both plans process the same shared timeline;
+  events and targets for a key are delivered to the plans that contain that key. A second
+  install waits until the fade ends.
+
+The fade length and law are fixed before the install and their scratch is allocated with the
+plan. A fade cannot allocate for its length, cannot extend itself and cannot start a second
+fade. The engine reports the installed plan's latency; a latency change is not hidden by the
+fade. The no-click exit test uses a known step and the fade path, and reports the measured
+maximum step; the cut path is tested as a deliberate, documented discontinuity.
+
+**Decision (due with the transition slice):** the default fade law (equal-gain or equal-power)
+and whether the shape is selectable per replacement. The decision and the reason are recorded
+in this page and in the changelog before the transition is called complete.
+
+## 7. State across a replacement
+
+Parameter state and node DSP state are different promises.
+
+- **Parameter state.** The owner's desired values live in the adapter's stable-key target
+  table and in caller-owned target snapshots. They are not discarded by a plan install.
+  Surviving keys receive their desired targets at the new plan's first block; the engine's
+  readback reports the effective value of the new plan. A snapshot restored through the target
+  rail after an install must match the pre-install desired set for surviving keys.
+- **Node DSP state.** **Proposed direction:** an unchanged node is retained by stable key and
+  its `Box<dyn Processor>` moves from the old plan into the new plan at install. Its history,
+  delay lines and internal state then survive without serialization. A new or replaced node
+  starts from its prepared construction state. A key that is retained must still have the same
+  channel counts and parameter descriptors; otherwise the install is refused and the
+  replacement is returned to the control side.
+- **No silent best-effort copy.** A2 does not invent a generic byte-serialized snapshot for
+  arbitrary processors and does not call a potentially allocating “save state” routine on the
+  audio thread. If retained processors do not cover a real use case, a separate fixed-size,
+  bounded state-transfer hook is a later decision, not hidden fallback behaviour.
+
+**Decision (due before the lifecycle slice):** validate retained-processor transfer with a
+stateful filter and a node that has internal delay. The alternative—an explicit state hook
+which runs only off the audio thread—must be compared for callback safety. The selected
+mechanism and its failure rules go into this page before the first install lands.
+
+## 8. Latency and compensation
+
+The processor contract gains a finite, prepared latency declaration and a tail declaration:
+
+- latency is in frames at the engine rate, fixed after `prepare`, and never negative;
+- tail is finite frames or explicitly unbounded, fixed after `prepare`;
+- both are metadata, not audio-thread work; querying them must allocate nothing.
+
+Proposed declarations:
+
+```text
+Processor::latency_frames(&self) -> usize        // default 0
+Processor::tail_frames(&self) -> Tail             // default Tail::Frames(0)
+```
+
+The exact trait shape is provisional; the requirement is a value that the compiled graph can
+read after preparation without allocation or panic.
+
+The graph compile computes latency along every path. The rule to validate is:
+
+1. a source's path latency is the sum of its node latencies and the delays already added along
+   that path;
+2. at a node with several inputs, shorter inputs are delayed to the longest input path so the
+   node sees aligned inputs;
+3. at the graph outputs, shorter output channels are delayed to the longest output path so a
+   multichannel adapter receives one aligned latency;
+4. the engine reports the resulting maximum latency as a frame count and, where useful, per
+   output channel.
+
+Every compensation delay is a preallocated line in the plan. The compile refuses a compensation
+amount that does not fit the plan, rather than allocating on the audio thread. A node whose
+inputs intentionally need different offsets must declare that through an explicit contract; it
+cannot be inferred from the DAG.
+
+A known-delay test processor with a direct parallel path is the primary test: the direct path is
+delayed to the covered path, the aligned difference is null, and the reported latency is the
+known value at 44.1, 48 and 96 kHz. A serial chain must report the sum of node latencies. A
+multichannel output must report one aligned value. The latency report is metadata the adapter
+uses; A2 does not claim a measured device round trip.
+
+## 9. Tails
+
+A tail is the frames a processor may keep producing after its declared inputs become silent.
+The plan uses a conservative value; an unbounded feedback tail is not forced to a false finite
+number.
+
+- The engine reports the graph's maximum conservative tail, or `Unbounded` when any path
+  contains an unbounded processor.
+- Tails do not make the offline driver silently render past its span. The caller chooses the
+  span. A later file adapter can use the report to decide whether to ask for more frames.
+- A sound source is not a tail-after-input case. Its own declared tail policy and the graph
+  aggregate rule need to be consistent; the test plan must include a generator, a decaying
+  filter and a deliberate unbounded feedback test processor.
+
+**Decision (due before A2 is called complete):** the exact conservative aggregate for tails on
+branches and the meaning of a generator's tail. The output must be documented with the test
+that proves it, not inferred from the word “tail”.
+
+## 10. What the A2 tests must prove
+
+At 44.1, 48 and 96 kHz where the claim depends on the rate:
+
+1. a serial known-delay chain reports the sum; a parallel direct/delayed graph is compensated to
+   a null difference and reports the maximum latency;
+2. every output channel of a multichannel graph receives the same reported latency;
+3. the graph compile refuses unrepresentable compensation with a typed error;
+4. a stateful node retained across a plan install has the same history; a new node starts fresh;
+   parameter targets for surviving keys are not lost and removed-key events are counted;
+5. a replacement under load allocates nothing on the audio side, does not lock, drop or block,
+   installs only at a block boundary, and returns the old graph for destruction on the control
+   side;
+6. a cut has the declared discontinuity; a prepared fade has no unexplained step in the defined
+   transition test; a second install waits for the fade to finish;
+7. the timeline (frame position, pending schedule, readback and counters) survives an install;
+8. a full return slot or a rejected publish leaves the running graph untouched and reports the
+   condition;
+9. the existing A1 tests stay green unchanged, including direct/split/offline equality, target
+   priority, no displacement and the allocation guards;
+10. a graph install with a full event schedule never allocates in the engine or in the
+    adapter callback.
+
+## 11. Implementation order
+
+The tree stays green after each slice, and each slice updates this page, the conformance record
+and the changelog where the contract changes.
+
+1. **Identity and metadata.** Add stable `NodeKey` and the plan/engine split seams; make the
+   parameter map and control addressing stable-key aware. No live install yet. Add the stable
+   key and snapshot tests.
+2. **Plan build and cut install.** Build a `GraphPlan` off-thread, publish it through the
+   adapter's bounded handoff, install at a block boundary, return the old plan off-thread. Test
+   allocation, queue saturation and the timeline survival.
+3. **State and transition.** The state-transfer decision, retained-node transfer, stable-key
+   target carry, the cut/fade rules and the click test.
+4. **Latency and tails.** Processor declarations, path compile, compensation, the latency
+   report and the tail report. Add known-delay and tail test processors.
+5. **A2 conformance and measurement.** The full test matrix, the callback path under the guard,
+   the direct/split/offline equality with a plan install, a benchmark row for the compensation
+   path and a short soak of repeated installs.
+
+A2.0 is the design-spike slice: it settles the decisions in this page and records the selected
+rules before any public type is changed. Starting with the latency report before the plan split
+would force a second rewrite; starting with the status quo's `NodeId` would make the first
+install a compatibility problem.
+
+## 12. After A2
+
+A2 is platform-neutral. The next device layer is A3 (capture, full-duplex, device timestamps,
+stable identity, recovery, measured latency and the first hardware rows), followed by the file
+and rate adapters (A4), musical time and host adapters (A5), and backend quality (A6). The
+Windows/macOS/Linux order, the backend questions and the next concrete work are recorded in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). No A2 work may add a platform API or a device
+dependency to `vn-audio`.
+
+## 13. Decisions still open for A2.0
+
+| Decision | Proposed direction | Why it cannot be assumed |
+| --- | --- | --- |
+| Node DSP state | Retain unchanged processors by stable key; new keys start fresh. | The owner must not lose state silently, but serializing arbitrary processors can allocate and run unbounded work on the callback. |
+| Fade law and default | Equal-gain linear fade with a caller-chosen length; revisit equal-power for uncorrelated graphs. | A correlated and an uncorrelated swap do not want the same law; the click test must name the law. |
+| Tail aggregation | Conservative maximum per branch; a generator/unbounded path is `Unbounded`. | Tails are a promise to the caller and cannot be guessed from the node list alone. |
+| Handoff ownership | Adapter-owned bounded queues; engine owns plan install and retirement semantics. | `vn-audio` must stay free of control-side queues and locks. |
+| Stable key addressing | `(NodeKey, ParameterId)` for control; `NodeId` remains compiled-slot and processor-facing. | A1's public `NodeId` cannot be both the stable identity and the insertion slot. |
+
+A2 is not complete until this table has no open row and the test matrix above is evidenced.

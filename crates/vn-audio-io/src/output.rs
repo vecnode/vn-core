@@ -504,7 +504,7 @@ mod tests {
     use super::*;
     use crate::targets::ParameterHandle;
     use assert_no_alloc::assert_no_alloc;
-    use vn_audio::{EngineBuilder, GAIN, Gain, Sine, Source};
+    use vn_audio::{EngineBuilder, FREQUENCY, GAIN, Gain, Sine, Source};
 
     #[test]
     fn a_target_reaches_the_engine_through_the_callback() {
@@ -540,6 +540,99 @@ mod tests {
             "the target did not reach the callback's engine: peak {}",
             status.peak()
         );
+    }
+
+    #[test]
+    fn a_target_survives_a_full_event_queue_and_reaches_the_callback() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+
+        let parameters = ParameterHandle::from_engine(&engine);
+        let mut targets = parameters.reader();
+        let (producer, mut queue) = RingBuffer::<ScheduledEvent>::new(1);
+        let status = Arc::new(OutputStatus::default());
+        let handle = OutputHandle {
+            events: Arc::new(Mutex::new(producer)),
+            parameters: parameters.clone(),
+            status: Arc::clone(&status),
+            info: OutputInfo {
+                device: String::new(),
+                sample_rate: 48_000,
+                channels: 1,
+                sample_format: String::new(),
+                buffer_frames: None,
+            },
+        };
+        let event = ScheduledEvent::new(sine, FREQUENCY, 100, 660.0);
+
+        assert!(handle.send_event(event));
+        assert!(!handle.send_event(event), "the queue must be full");
+        assert!(handle.set_parameter(gain, GAIN, 0.25));
+        assert_eq!(status.dropped_events(), 1);
+
+        let mut scratch = [0.0_f64; 8];
+        let mut data = [0.0_f32; 1024];
+        render(
+            &mut engine,
+            &mut queue,
+            &mut targets,
+            &mut scratch,
+            &status,
+            &mut data,
+        );
+
+        assert_eq!(status.errors(), 0);
+        assert_eq!(status.dropped_events(), 1);
+        assert_eq!(engine.parameter_value(gain, GAIN), Some(0.25));
+    }
+
+    #[test]
+    fn the_callback_drains_one_bounded_event_batch_at_a_time() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+
+        let (mut producer, mut queue) = RingBuffer::<ScheduledEvent>::new(256);
+        for index in 0..140_u64 {
+            producer
+                .push(ScheduledEvent::new(gain, GAIN, 10_000 + index, 0.25))
+                .unwrap();
+        }
+        let handle = ParameterHandle::from_engine(&engine);
+        let mut targets = handle.reader();
+        let mut scratch = [0.0_f64; 8];
+        let status = OutputStatus::default();
+        let mut data = [0.0_f32; 1024];
+
+        render(
+            &mut engine,
+            &mut queue,
+            &mut targets,
+            &mut scratch,
+            &status,
+            &mut data,
+        );
+        assert_eq!(queue.slots(), 12, "the callback must drain at most 128 events");
+        assert_eq!(status.dropped_events(), 0);
+
+        render(
+            &mut engine,
+            &mut queue,
+            &mut targets,
+            &mut scratch,
+            &status,
+            &mut data,
+        );
+        assert!(queue.is_empty());
+        assert_eq!(status.dropped_events(), 0);
+        assert_eq!(engine.frame_position(), 2048);
     }
 
     #[test]

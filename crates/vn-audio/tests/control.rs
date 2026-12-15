@@ -7,7 +7,7 @@
 
 mod common;
 
-use common::{SAMPLE_RATE, full_chain_engine};
+use common::{FullChainNodes, SAMPLE_RATE, full_chain_engine};
 use vn_audio::{
     ATTACK, CUTOFF, DECAY, ENABLED, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN, GAIN_DB, GATE, Gain,
     InputBlock, MASTER_GAIN_DB, NodeId, OutputBlock, PAN, ParameterId, ParameterInfo, ParameterTarget, Q,
@@ -39,6 +39,36 @@ fn value(engine: &vn_audio::Engine, node: NodeId, parameter: ParameterId) -> f64
     engine
         .parameter_value(node, parameter)
         .expect("a declared parameter has a target readback")
+}
+
+/// One non-constructor value for every parameter of the reference chain.
+fn reference_targets(nodes: &FullChainNodes) -> [ParameterTarget; 24] {
+    [
+        ParameterTarget::new(nodes.signal_a, FREQUENCY, 660.0),
+        ParameterTarget::new(nodes.signal_a, WAVEFORM, Waveform::Triangle.code()),
+        ParameterTarget::new(nodes.envelope_a, GATE, 1.0),
+        ParameterTarget::new(nodes.envelope_a, ATTACK, 8.0),
+        ParameterTarget::new(nodes.envelope_a, DECAY, 120.0),
+        ParameterTarget::new(nodes.envelope_a, SUSTAIN, 80.0),
+        ParameterTarget::new(nodes.envelope_a, RELEASE, 50.0),
+        ParameterTarget::new(nodes.strip_a, GAIN_DB, -6.0),
+        ParameterTarget::new(nodes.strip_a, PAN, 35.0),
+        ParameterTarget::new(nodes.signal_b, FREQUENCY, 220.0),
+        ParameterTarget::new(nodes.signal_b, WAVEFORM, Waveform::Brown.code()),
+        ParameterTarget::new(nodes.envelope_b, GATE, 1.0),
+        ParameterTarget::new(nodes.envelope_b, ATTACK, 20.0),
+        ParameterTarget::new(nodes.envelope_b, DECAY, 80.0),
+        ParameterTarget::new(nodes.envelope_b, SUSTAIN, 75.0),
+        ParameterTarget::new(nodes.envelope_b, RELEASE, 40.0),
+        ParameterTarget::new(nodes.strip_b, GAIN_DB, -9.0),
+        ParameterTarget::new(nodes.strip_b, PAN, -20.0),
+        ParameterTarget::new(nodes.mixer, MASTER_GAIN_DB, -9.0),
+        ParameterTarget::new(nodes.dc, ENABLED, 0.0),
+        ParameterTarget::new(nodes.filter, FILTER_TYPE, 3.0),
+        ParameterTarget::new(nodes.filter, FILTER_FORM, 0.0),
+        ParameterTarget::new(nodes.filter, CUTOFF, 2_000.0),
+        ParameterTarget::new(nodes.filter, Q, 2.0),
+    ]
 }
 
 #[test]
@@ -99,32 +129,7 @@ fn the_reference_chain_starts_with_its_constructor_targets() {
 #[test]
 fn targets_apply_to_every_reference_parameter_at_the_block_start() {
     let (mut engine, nodes) = full_chain_engine(SAMPLE_RATE, 64);
-    let targets = [
-        ParameterTarget::new(nodes.signal_a, FREQUENCY, 660.0),
-        ParameterTarget::new(nodes.signal_a, WAVEFORM, Waveform::Triangle.code()),
-        ParameterTarget::new(nodes.envelope_a, GATE, 1.0),
-        ParameterTarget::new(nodes.envelope_a, ATTACK, 8.0),
-        ParameterTarget::new(nodes.envelope_a, DECAY, 120.0),
-        ParameterTarget::new(nodes.envelope_a, SUSTAIN, 80.0),
-        ParameterTarget::new(nodes.envelope_a, RELEASE, 50.0),
-        ParameterTarget::new(nodes.strip_a, GAIN_DB, -6.0),
-        ParameterTarget::new(nodes.strip_a, PAN, 35.0),
-        ParameterTarget::new(nodes.signal_b, FREQUENCY, 220.0),
-        ParameterTarget::new(nodes.signal_b, WAVEFORM, Waveform::Brown.code()),
-        ParameterTarget::new(nodes.envelope_b, GATE, 1.0),
-        ParameterTarget::new(nodes.envelope_b, ATTACK, 20.0),
-        ParameterTarget::new(nodes.envelope_b, DECAY, 80.0),
-        ParameterTarget::new(nodes.envelope_b, SUSTAIN, 75.0),
-        ParameterTarget::new(nodes.envelope_b, RELEASE, 40.0),
-        ParameterTarget::new(nodes.strip_b, GAIN_DB, -9.0),
-        ParameterTarget::new(nodes.strip_b, PAN, -20.0),
-        ParameterTarget::new(nodes.mixer, MASTER_GAIN_DB, -9.0),
-        ParameterTarget::new(nodes.dc, ENABLED, 0.0),
-        ParameterTarget::new(nodes.filter, FILTER_TYPE, 3.0),
-        ParameterTarget::new(nodes.filter, FILTER_FORM, 0.0),
-        ParameterTarget::new(nodes.filter, CUTOFF, 2_000.0),
-        ParameterTarget::new(nodes.filter, Q, 2.0),
-    ];
+    let targets = reference_targets(&nodes);
 
     process(&mut engine, 1, &targets, &[]);
 
@@ -223,6 +228,67 @@ fn reset_keeps_parameter_targets_while_clearing_the_clock() {
     assert_eq!(engine.frame_position(), 0);
     assert_eq!(value(&engine, nodes.strip_a, GAIN_DB), -6.0);
     assert_eq!(value(&engine, nodes.mixer, MASTER_GAIN_DB), -9.0);
+}
+
+#[test]
+fn every_reference_parameter_target_survives_reset() {
+    let (mut engine, nodes) = full_chain_engine(SAMPLE_RATE, 64);
+    let targets = reference_targets(&nodes);
+    process(&mut engine, 1, &targets, &[]);
+    for target in &targets {
+        assert_eq!(
+            engine.parameter_value(target.node(), target.parameter()),
+            Some(target.value()),
+            "target missing before reset: {target:?}"
+        );
+    }
+
+    engine.reset();
+
+    assert_eq!(engine.frame_position(), 0);
+    for target in &targets {
+        assert_eq!(
+            engine.parameter_value(target.node(), target.parameter()),
+            Some(target.value()),
+            "target missing after reset: {target:?}"
+        );
+    }
+}
+
+#[test]
+fn reset_keeps_an_open_gate_and_restarts_the_attack() {
+    let (mut engine, nodes) = full_chain_engine(SAMPLE_RATE, 64);
+    process(
+        &mut engine,
+        1,
+        &[ParameterTarget::new(nodes.envelope_a, GATE, 1.0)],
+        &[],
+    );
+    engine.reset();
+    assert_eq!(value(&engine, nodes.envelope_a, GATE), 1.0);
+
+    let output = process(&mut engine, 64, &[], &[]);
+    assert!(
+        output.iter().any(|sample| sample.abs() > 1e-9),
+        "the open gate did not restart the envelope after reset"
+    );
+}
+
+#[test]
+fn the_last_target_for_a_parameter_in_one_slice_wins() {
+    let (mut engine, nodes) = full_chain_engine(SAMPLE_RATE, 64);
+    process(
+        &mut engine,
+        1,
+        &[
+            ParameterTarget::new(nodes.filter, Q, 1.0),
+            ParameterTarget::new(nodes.filter, Q, 2.0),
+        ],
+        &[],
+    );
+
+    assert_eq!(engine.dropped_targets(), 0);
+    assert_eq!(value(&engine, nodes.filter, Q), 2.0);
 }
 
 #[test]

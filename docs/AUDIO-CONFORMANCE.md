@@ -32,7 +32,7 @@ own [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 | **Tail** | The frames a processor needs after its input becomes silent before its own output becomes silent. It is not represented on a node today. |
 | **Drop** | A sample or event not delivered or not rendered. Engine event rejections and control-queue refusals are counted; a silent output substitution and some callback drops are not all represented as one observation. |
 | **Observation window** | The interval a diagnostic describes. The present peak is for the last callback; the clip count is cumulative; the UI samples the peak asynchronously. A value is only meaningful with its window stated. |
-| **Reset** | `Engine::reset` rewinds the frame counter, clears the pending schedule, and calls `Processor::reset` on every node. A1 settles that it does not restore parameter targets; parameters are settings, not DSP history. |
+| **Reset** | `Engine::reset` rewinds the frame counter, clears the pending schedule, and calls `Processor::reset` on every node. A1 settles that it does not restore parameter targets; parameters are settings, not DSP history. The cumulative drop counters are kept. |
 
 ## 2. The conformance harness
 
@@ -51,7 +51,7 @@ through the prepared graph and compares every output sample bit for bit:
   same three rates.
 - The schedule changes signal shape and frequency, envelope times and gates, channel gain and
   pan, master gain, DC-blocker bypass, filter type, form, cutoff and Q. Its frames include both
-  sides of block boundaries (63, 64, 65 and 127, 128, 129) and the last frame of the render.
+  sides of block boundaries (63, 64, 65 and 255, 256) and the last frame of the render.
 
 The comparisons use two fresh preparations rather than resetting one engine after events,
 because reset is now deliberately DSP-only: it keeps the parameter targets written by those
@@ -60,12 +60,14 @@ codifies it. The test-side driver hands the engine its absolute schedule before 
 block; future events are retained by the engine, not rebased by the harness.
 
 [`tests/schedule.rs`](../crates/vn-audio/tests/schedule.rs) covers the timeline rules directly:
-future retention, exact sample application, ordering by frame and same-frame arrival, block-end
-boundaries, late and invalid events, finite out-of-range values, a full schedule, reset
-discarding pending events, target priority under a full schedule, and the zero-frame no-op. The
+future retention, exact sample application, ordering by frame and same-frame arrival including
+across calls, block-end boundaries, late and invalid events, the finite out-of-range safety
+clamp, full capacity and its reuse, zero capacity, reset discarding pending events while keeping
+targets and counters, target priority under a full schedule, and the zero-frame no-op. The
 callback tests in [`crates/vn-audio-io/src/output.rs`](../crates/vn-audio-io/src/output.rs) cover
-event retention across sub-blocks and callbacks, late-event counting on the status, queue
-fullness and the allocation guard for the callback render function.
+event retention across sub-blocks and callbacks, the bounded drain batch, late-event counting on
+the status, queue fullness, target survival under a full queue and the allocation guard for the
+callback render function.
 
 [`tests/conformance.rs`](../crates/vn-audio/tests/conformance.rs) also renders the same full
 chain with the same targets and absolute schedule through one direct block, a mixed partition and
@@ -94,11 +96,11 @@ be an existing unit test, an integration test, an audit, or the record in this p
 | Signal and blocks | `block.rs` unit tests; `graph.rs` shape and external-input tests; conformance at three rates; `schedule.rs` checks the zero-frame no-op. | Channel layouts remain an adapter decision, as stated in the contract. |
 | Graph | `graph.rs` tests for refusals, external input, schedule overflow and reset; conformance and allocation tests use the full chain. | Topology beyond insertion-order construction; a graph compiler is not the engine's job. |
 | Time | `conformance.rs` proves partition and preparation-size invariance and compares direct, split and offline renders with the same targets and schedule. `schedule.rs` proves future retention, absolute-frame ordering and same-frame arrival order; the callback tests cover retention across sub-blocks and callbacks; `offline.rs` covers the public driver. | Transport, tempo and automation are **A5**. |
-| Control | `parameters.rs` checks metadata; `control.rs` checks the sorted map, target ordering, target rejection, reserved capacity, readback and reset; `schedule.rs` checks late, invalid, duplicate and over-capacity rules and target priority under a full schedule; `offline.rs` checks the driver's first-target and buffer rules; `no_alloc.rs` covers targets and scheduled events; the target table and callback render path have their own tests. | No serialized snapshot format is promised; automation/transport are **A5**. |
-| Graph lifecycle | No check. | Runtime replacement, stable identity and state transfer. **A2.** |
-| Latency | No check. | Node latency and tails, graph path latency, compensation and the adapter value. **A2.** |
+| Control | `parameters.rs` checks metadata; `control.rs` checks the sorted map, target ordering, target rejection, duplicate-target resolution, readback, snapshot restore and reset for every reference target; `schedule.rs` checks late, invalid, duplicate and over-capacity rules and target priority under a full schedule; `offline.rs` checks the driver's first-target and buffer rules; `no_alloc.rs` covers targets and scheduled events; the target table has a concurrent-writer test and the callback render path has its own tests. | No serialized snapshot format is promised; automation/transport are **A5**. |
+| Graph lifecycle | No check. | Runtime replacement, stable identity and state transfer. **A2**; proposed contract in [`AUDIO-A2.md`](AUDIO-A2.md). |
+| Latency | No check. | Node latency and tails, graph path latency, compensation and the adapter value. **A2**; proposed contract in [`AUDIO-A2.md`](AUDIO-A2.md). |
 | Render path | `no_alloc.rs` covers selected built-in chains, targets and scheduled events with the full fixture; the `vn-audio-io` guard covers the callback render function, queue drain, target path, schedule and conversion. `xtask audit` covers our source boundary. | The cpal driver callback, queue saturation at the callback level, a long run and the trusted third-party boundary. **A3** (the cpal driver guard is added then; the trust issue is a permanent boundary). |
-| Device | `vn-audio-io` unit tests check shape refusal before a device opens; the protocol is recorded. | Capture, recovery, timestamps, stable identity, measured latency and a real hardware row. **A3.** |
+| Device | `vn-audio-io` unit tests check shape refusal before a device opens; the protocol is recorded. | Capture, recovery, timestamps, stable identity, measured latency and a real hardware row. **A3**; platform order in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). |
 | Rate conversion | No check. | The explicit adapter, its quality and its latency. **A4.** |
 | Diagnostics | `status.rs` unit test covers finite peaks, clip, frame, error and dropped-event counters; `output.rs` tests late-event and full-queue counting. | A named observation window for each value, peak accumulation where a peak hold is claimed, and observation under real devices. **A3.** |
 | Evidence | The existing DSP tests, `conformance.rs`, the benchmark and this record. | A performance budget, a hardware matrix and a 24-hour soak. **A3** and later. |
@@ -187,7 +189,8 @@ threshold belongs in a separate measurement policy once more builds are recorded
 The items the plan already assigns, kept in one place so the check map is not read as more than
 it is:
 
-- A2: runtime graph replacement, stable identity, node latency and tails, compensation.
+- A2: runtime graph replacement, stable identity, node latency and tails, compensation. The
+  proposed contract, decisions and test matrix are in [`AUDIO-A2.md`](AUDIO-A2.md).
 - A3: capture/full duplex, callback timestamps, device recovery, stable identity, measured
   latency, the cpal driver callback guard, hardware rows, a soak.
 - A4: bounded file decode/encode and explicit sample-rate conversion.

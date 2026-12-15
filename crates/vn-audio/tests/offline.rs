@@ -55,13 +55,24 @@ fn the_driver_starts_at_the_current_frame_and_retains_future_events() {
 
     let no_inputs: [&[f64]; 0] = [];
     let events = [ScheduledEvent::new(gain, GAIN, 20, 0.25)];
+    let targets = [ParameterTarget::new(gain, GAIN, 0.4)];
     let mut outputs = vec![vec![0.0; BLOCK]];
     engine
-        .render_offline(&no_inputs, &mut output_slices(&mut outputs), BLOCK, &events, &[])
+        .render_offline(
+            &no_inputs,
+            &mut output_slices(&mut outputs),
+            BLOCK,
+            &events,
+            &targets,
+        )
         .unwrap();
 
     assert_eq!(engine.frame_position(), 2 * BLOCK as u64);
-    assert_eq!(value(&engine, gain), 0.5);
+    assert_eq!(
+        value(&engine, gain),
+        0.4,
+        "the first target must apply at the driver's current frame"
+    );
 
     engine
         .render_offline(&no_inputs, &mut output_slices(&mut outputs), BLOCK, &[], &[])

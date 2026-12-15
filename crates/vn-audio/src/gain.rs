@@ -8,6 +8,9 @@ use crate::processor::{PrepareContext, ProcessContext, Processor};
 /// The gain parameter: a linear amplitude, where `1.0` is unity.
 pub const GAIN: ParameterId = ParameterId::new(0);
 
+/// The widest linear gain the node accepts, about +24 dB. The editor range is narrower.
+const MAX_GAIN: f64 = 16.0;
+
 /// The parameters this node declares.
 pub const PARAMETERS: &[ParameterDescriptor] = &[ParameterDescriptor {
     id: GAIN,
@@ -44,10 +47,17 @@ impl Gain {
 
     /// A gain over `channels` channels (at least one) starting at `gain`.
     ///
-    /// A non-finite starting value becomes silence instead of poisoning the mixer.
+    /// A non-finite starting value becomes silence instead of poisoning the mixer. A finite
+    /// value is clamped to the safety range `0.0..=16.0` (about +24 dB); the declared editor
+    /// range is narrower, so a finite out-of-range automation value still reaches the node but
+    /// cannot produce infinity.
     #[must_use]
     pub fn new(channels: usize, gain: f64) -> Self {
-        let target = if gain.is_finite() { gain } else { 0.0 };
+        let target = if gain.is_finite() {
+            gain.clamp(0.0, MAX_GAIN)
+        } else {
+            0.0
+        };
         let channels = channels.max(1);
         Self {
             channels,
@@ -127,7 +137,7 @@ impl Processor for Gain {
                     match *event {
                         Event::Parameter { parameter, value, .. } => {
                             if parameter == GAIN && value.is_finite() {
-                                target = value;
+                                target = value.clamp(0.0, MAX_GAIN);
                                 if self.coefficient >= 1.0 {
                                     state = target;
                                 }
@@ -204,6 +214,27 @@ mod tests {
             &events,
         );
         assert!(output.iter().all(|sample| *sample == 0.5));
+    }
+
+    #[test]
+    fn a_finite_out_of_range_event_is_clamped_to_the_safety_range() {
+        let mut gain = Gain::new(1, 0.5).with_smoothing_seconds(0.0);
+        gain.prepare(&PrepareContext {
+            sample_rate: 48_000.0,
+            max_block_frames: 4,
+        });
+        let input = [1.0; 4];
+        let mut output = [0.0; 4];
+        let event = Event::parameter(crate::NodeId::new(0), GAIN, 1, 99.0);
+        gain.process(
+            &context(),
+            InputBlock::new(&input, 1, 4, 4),
+            OutputBlock::new(&mut output, 1, 4, 4),
+            &[event],
+        );
+        assert_eq!(output[0], 0.5);
+        assert!(output[1..].iter().all(|sample| *sample == MAX_GAIN));
+        assert_eq!(gain.parameter_value(GAIN), Some(MAX_GAIN));
     }
 
     #[test]

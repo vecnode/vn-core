@@ -162,16 +162,80 @@ fn invalid_events_are_rejected_without_changing_a_valid_one() {
 }
 
 #[test]
-fn a_finite_out_of_range_value_reaches_the_processor() {
+fn a_finite_out_of_range_value_reaches_the_processor_safety_clamp() {
     let (mut engine, gain) = gain_engine(48_000.0, 16);
     let _ = render(&mut engine, &[ScheduledEvent::new(gain, GAIN, 0, 99.0)], &[]);
 
     assert_eq!(engine.dropped_events(), 0);
     assert_eq!(
         value(&engine, gain),
-        99.0,
-        "the descriptor is an editor range; the processor decides the safety clamp"
+        16.0,
+        "the descriptor is an editor range; the processor clamps the delivered value"
     );
+}
+
+#[test]
+fn same_frame_events_from_separate_calls_keep_arrival_order() {
+    let (mut engine, gain) = gain_engine(48_000.0, 16);
+    let _ = render(&mut engine, &[ScheduledEvent::new(gain, GAIN, 12, 0.2)], &[]);
+    assert_eq!(value(&engine, gain), 0.5);
+
+    let _ = render(&mut engine, &[ScheduledEvent::new(gain, GAIN, 12, 0.8)], &[]);
+    assert_eq!(value(&engine, gain), 0.8);
+    assert_eq!(engine.dropped_events(), 0);
+}
+
+#[test]
+fn an_overflow_keeps_accepted_events_and_frees_capacity() {
+    let (mut engine, gain) = gain_engine(48_000.0, 2);
+    let events = [
+        ScheduledEvent::new(gain, GAIN, 8, 0.2),
+        ScheduledEvent::new(gain, GAIN, 12, 0.8),
+        ScheduledEvent::new(gain, GAIN, 16, 0.9),
+    ];
+
+    let _ = render(&mut engine, &events, &[ParameterTarget::new(gain, GAIN, 0.25)]);
+    assert_eq!(engine.dropped_events(), 1);
+    assert_eq!(value(&engine, gain), 0.25);
+
+    let _ = render(&mut engine, &[], &[]);
+    assert_eq!(value(&engine, gain), 0.8);
+
+    let _ = render(&mut engine, &[ScheduledEvent::new(gain, GAIN, 16, 0.9)], &[]);
+    assert_eq!(value(&engine, gain), 0.9);
+    assert_eq!(engine.dropped_events(), 1);
+}
+
+#[test]
+fn a_zero_capacity_schedule_refuses_events_but_keeps_the_target() {
+    let (mut engine, gain) = gain_engine(48_000.0, 0);
+    let _ = render(
+        &mut engine,
+        &[ScheduledEvent::new(gain, GAIN, 0, 0.75)],
+        &[ParameterTarget::new(gain, GAIN, 0.25)],
+    );
+
+    assert_eq!(engine.dropped_events(), 1);
+    assert_eq!(engine.dropped_targets(), 0);
+    assert_eq!(value(&engine, gain), 0.25);
+}
+
+#[test]
+fn reset_keeps_the_cumulative_drop_counters() {
+    let (mut engine, gain) = gain_engine(48_000.0, 16);
+    let _ = render(
+        &mut engine,
+        &[ScheduledEvent::new(NodeId::new(99), GAIN, 0, 0.5)],
+        &[ParameterTarget::new(gain, GAIN, f64::NAN)],
+    );
+    assert_eq!(engine.dropped_events(), 1);
+    assert_eq!(engine.dropped_targets(), 1);
+
+    engine.reset();
+
+    assert_eq!(engine.frame_position(), 0);
+    assert_eq!(engine.dropped_events(), 1);
+    assert_eq!(engine.dropped_targets(), 1);
 }
 
 #[test]

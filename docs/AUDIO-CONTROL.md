@@ -112,6 +112,8 @@ A0 asked for a decision. A1 chooses:
 
 - `Engine::reset` clears the frame count, clears the pending scheduled events, and calls each
   processor's `Processor::reset` to clear DSP history. It **does not** change parameter targets.
+  It also keeps the cumulative dropped-event and dropped-target counters; they are diagnostics
+  of the engine's lifetime, and starting them at zero is a new-engine operation.
 - `Processor::reset` is documented as a DSP-history reset, not a preset recall. The A0 finding
   is resolved by making the contract match the behaviour instead of adding a hidden parameter
   restore.
@@ -195,11 +197,12 @@ audio crate; file encoding and decoding stay downstream in A4.
 | Non-finite value | Reject it; do not let NaN or infinity reach a node. |
 | Finite value outside the descriptor range | Deliver it; the processor applies its documented safety clamp. |
 | Target and scheduled event at the block's first frame | Apply the target first, then the scheduled event. |
+| Several target commands for one parameter in one block | Apply the list in order; the last value wins and one target slot is used. |
 | Target write while the scheduled queue is full | Still accepted; the final target is not queue work. |
 | Same target value written again | Accepted and delivered again; generation distinguishes it. |
 | Scheduled event after a target | May change the effective value; it does not rewrite the adapter's desired target. |
 | Zero-frame block | A no-op: apply no target or event, accept no schedule change, and queue nothing. Submit controls with a non-zero block. |
-| Reset | Clear DSP history, frame count and pending schedule; keep targets. |
+| Reset | Clear DSP history, frame count and pending schedule; keep targets and cumulative drop counters. |
 | Queue pressure | Only scheduled events can be dropped; targets cannot. |
 
 ## 9. Device boundary
@@ -282,7 +285,8 @@ The tree must stay green after each slice:
    `Engine::parameters`, `Engine::process_with_targets`, `Processor::parameter_value`,
    `Engine::parameter_value`, `Engine::dropped_targets`, the `vn-audio-io` target table,
    `OutputHandle::set_parameter` and the reference screen's target writes. Tests cover target
-   order, rejection, reserved capacity, readback, burst coalescing, the DSP-only reset and the
+   order, rejection, reserved capacity, readback, duplicate-target resolution, burst
+   coalescing, the DSP-only reset for every reference target, snapshot restore and the
    no-allocation target path.
 2. **Absolute schedule — delivered 2026-12-15.** `ScheduledEvent`, the engine-owned pending
    schedule (heap-ordered by frame and arrival sequence), `with_scheduled_event_capacity`,

@@ -286,7 +286,7 @@ buffer and calls `prepare`; `Engine::process` then renders a block with no alloc
 or clock. `ScheduledEvent` is the public timeline input: it names an absolute frame, the engine
 retains future events in a schedule ordered by frame and arrival, and it converts due events to
 the block-local `Event`s a `Processor` receives. `ParameterTarget` is the immediate control
-input: `Engine::process_with_targets` applies accepted targets at frame 0, before scheduled
+input: `Engine::process_with_targets` applies accepted targets at the block's first frame, before scheduled
 events, and reserves event slots so a full schedule or target cannot displace the other.
 `Engine::render_offline` is the public deterministic planar-buffer driver over the same block
 path; it starts at the current frame, validates the channel shape, allocates its block scratch
@@ -315,6 +315,12 @@ peak hold and clip latch stay on the control side. `OutputHandle` gives the cont
 target handle, that queue, those atomics and a clone of `OutputInfo`; the cpal stream stays on its
 owner. The layer is output-only, exact-rate, baseline-backend and has no dither; the full risk
 and non-goal list is in [`AUDIO.md`](AUDIO.md).
+
+The current audio section describes A1. The planned A2 split — a stable-key `GraphPlan`
+prepared off-thread, installed at a block boundary by the engine, with the retiring plan
+returned to the control side, plus node latency, tails and compensation — is defined in
+[`AUDIO-A2.md`](AUDIO-A2.md). The planned Windows/macOS/Linux order is in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); neither is implemented yet.
 
 The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in
 [`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio` and `vn-audio-io` are admitted as a

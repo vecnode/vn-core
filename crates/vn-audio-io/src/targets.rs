@@ -183,6 +183,31 @@ mod tests {
     }
 
     #[test]
+    fn a_concurrent_writer_keeps_the_final_target() {
+        let (handle, mut reader, _sine, gain) = fixture();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let writer = {
+            let handle = handle.clone();
+            let stop = std::sync::Arc::clone(&stop);
+            std::thread::spawn(move || {
+                let mut value = 0.0_f64;
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    value = (value + 0.01) % 1.0;
+                    assert!(handle.set(gain, GAIN, value));
+                }
+            })
+        };
+        for _ in 0..2_000 {
+            let _ = reader.prepare();
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        writer.join().unwrap();
+
+        assert!(handle.set(gain, GAIN, 0.5));
+        assert_eq!(reader.prepare(), &[ParameterTarget::new(gain, GAIN, 0.5)]);
+    }
+
+    #[test]
     fn different_parameters_are_reported_in_address_order() {
         let (handle, mut reader, sine, gain) = fixture();
 

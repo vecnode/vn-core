@@ -90,14 +90,28 @@ The suite follows a single workspace version: every crate is released together.
   `ParameterTarget` through `OutputHandle::set_parameter` instead of constructing a frame-zero
   event. Queue pressure can no longer lose the final control value.
 - **Audio reset is documented as DSP-only.** `Engine::reset` clears node DSP history, the frame
-  count and pending scheduled events but keeps parameter targets; a caller restores settings
-  through the target rail. The reference processors already behaved this way; the contract and
-  tests now say so.
+  count and pending scheduled events but keeps parameter targets, a caller restores settings
+  through the target rail, and cumulative drop counters survive. The reset tests now cover every
+  reference target.
 - **Breaking: the engine's public event input is absolute.** `Engine::process` and
   `Engine::process_with_targets` now take `&[ScheduledEvent]`, not `&[Event]`; `Event` remains
   the block-local value a `Processor` receives. `OutputHandle::send_event` takes a
   `ScheduledEvent`. The reference application's immediate controls already use targets and need
   no change.
+
+### Fixed
+
+- **Audio reset no longer clears an open envelope gate.** `Envelope::reset` kept its history
+  reset but also forced the gate target closed, so `Engine::reset` lost a parameter target that
+  the contract promises to preserve. The gate now survives, an open gate starts a fresh attack
+  on the next block, and the reset test covers every reference parameter.
+- **`Gain` safety-clamps a finite out-of-range value.** The node accepted any finite target,
+  including values that could overflow the signal to infinity. It now clamps to `0..16` (about
+  +24 dB) while the declared editor range stays `0..2`, and the readback reports the clamped
+  target.
+- **Audio drop counters survive reset.** `Engine::reset` used to clear `dropped_events` and
+  `dropped_targets`; the callback's status accounting derives drops from those cumulative
+  counters. They are now lifetime diagnostics and are not cleared by a reset.
 
 ### Upgrading
 

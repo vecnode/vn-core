@@ -89,21 +89,24 @@ allocating**.
   processor; its `frame` is a zero-based offset inside the block, and the engine delivers a
   node's events in non-decreasing frame order. The reference nodes smooth their targets.
 - `ParameterTarget` is the immediate control input. `Engine::process_with_targets` applies
-  accepted targets at frame 0, before scheduled events at that frame. Unknown addresses and
-  non-finite values are rejected and counted; a finite value outside an editor range is
+  accepted targets at the block's first frame, before scheduled events there. Unknown addresses
+  and non-finite values are rejected and counted; a finite value outside an editor range is
   delivered for the processor's safety clamp. Target slots are reserved, so schedule pressure
   cannot displace them. The non-target `Engine::process` is the same call with no targets.
 - Parameter descriptors carry id, name, unit, range, default, control kind, scale, precision,
   formatting and choice labels. `Engine::parameters` exposes the sorted descriptor map.
   `Processor::parameter_value` and `Engine::parameter_value` read the current target, not the
-  smoother's instantaneous state. `Engine::reset` clears DSP history and the frame count but
-  keeps the target values; reset is not a preset recall.
+  smoother's instantaneous state. `Engine::reset` clears DSP history, the pending schedule and
+  the frame count but keeps the target values and cumulative drop counters; reset is not a
+  preset recall.
 - The reference processors are the current coverage, not a statement of completeness. `Signal`
   covers a sine, band-limited triangle, square and sawtooth, deterministic white, pink and
   brown noise, DC, a one-sample impulse and a repeating 20 Hz–20 kHz logarithmic sweep.
   `Envelope` is a linear ADSR; `ChannelStrip` is a smoothed dB gain and balance; `Mixer`,
   `DcBlocker` and `Filter` complete the reference chain. The filter has low-pass, high-pass,
-  band-pass and notch responses, one-pole and biquad forms, a logarithmic cutoff and a Q.
+  band-pass and notch responses, one-pole and biquad forms, a logarithmic cutoff and a Q. The
+  smaller `Gain` node declares a `0..2` editor range but safety-clamps a finite delivered value
+  to `0..16` (about +24 dB), so an out-of-range automation value cannot produce infinity.
 - The value graph is not the audio graph. `vn-graph` remains the authoring model and its
   `Value` evaluator. `vn-audio` does not depend on it; a future bridge would compile an
   authored graph into a prepared audio plan, not evaluate values per sample.
@@ -172,12 +175,14 @@ same test binaries run on all three platforms in the gate.
   its ids match the event constants, and that the page labels, units, ranges and choice labels
   are the engine's values.
 - `control.rs` checks the sorted parameter map, initial and post-target readback for every
-  reference node, target-before-scheduled-event ordering, rejected targets, snapshot restore and
-  the DSP-only reset rule.
+  reference node, target-before-scheduled-event ordering, rejected targets, duplicate-target
+  resolution, snapshot restore, every reference target surviving reset, and an open gate
+  restarting the envelope after reset.
 - `schedule.rs` checks the absolute timeline: future retention, exact frame application, frame
   and arrival ordering, same-frame last-writer resolution at 44.1, 48 and 96 kHz, block-end
-  boundaries, late and invalid events, finite out-of-range values, a full schedule, the
-  zero-frame no-op, and reset clearing pending events while keeping targets.
+  boundaries, late and invalid events, finite out-of-range values and their safety clamp, a
+  full schedule, the zero-frame no-op, and reset clearing pending events while keeping targets
+  and cumulative drop counters.
 - `offline.rs` checks the public driver: it starts at the current frame, retains future events
   across calls, copies external input over several blocks, leaves output beyond the span
   untouched, rejects bad buffer shapes before rendering, and does not apply controls on a
@@ -365,6 +370,10 @@ returned for destruction off the audio thread, parameters and state handled expl
 node identity a lifetime beyond one build. Second, add node latency and tail metadata, graph
 path latency, compensation for parallel paths and the reported value an adapter needs.
 
+The proposed A2 contract, the decisions due in A2.0 and the implementation order are in
+[`AUDIO-A2.md`](AUDIO-A2.md). The plan keeps the engine pure and the replacement transport at
+the adapter boundary; it does not add platform code.
+
 **Exit.** A known-delay node is compensated to a null result at the aligned offset and the
 latency report is correct; a swap under load does not allocate on the audio side, clicks in a
 defined transition test or drops the owner's parameter state; snapshot and restore match; the
@@ -385,6 +394,10 @@ error recover without the callback reopening a device or leaking a stream; test 
 path under the allocator guard and queue saturation; the first hardware rows have a 24-hour
 soak; a rate mismatch is a named adapter decision, not an implicit error. No bit-perfect claim
 is made without a tested path.
+
+The Windows/macOS/Linux order, the backend questions and the first concrete work are in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). A2 is platform-neutral; A3 is where device claims
+begin.
 
 ### A4 — File and rate adapters
 
@@ -445,10 +458,10 @@ The plan relies on these decisions:
 - In-process processors are trusted; there is no sandbox promise in these crates.
 - A hardware, latency or quality claim is made only with a record behind it.
 
-Decisions still open, each due before its phase: the automation-lane interface (A5); whether
-graph replacement carries node state automatically or through an owner callback (A2); the stable
-device-identity source on each backend (A3); the resampler, codec and lossless-format
-dependencies (A4); and the VST3 licence and placement (A5).
+Decisions still open, each due before its phase: the A2.0 table in [`AUDIO-A2.md`](AUDIO-A2.md)
+(state transfer, fade law, tail aggregation, handoff ownership and stable-key addressing); the
+automation-lane interface (A5); the stable device-identity source on each backend (A3); the
+resampler, codec and lossless-format dependencies (A4); and the VST3 licence and placement (A5).
 
 ## 8. Dependencies and licences
 
@@ -495,4 +508,7 @@ recorded licence decision before it is scheduled. CLAP is the first host adapter
 place, together with the lossless target rail, compiled parameter map, target readback,
 DSP-only reset, the absolute `ScheduledEvent` timeline, its ordering rules, callback-safe
 retention and the public offline driver. The next task is A2: graph lifecycle, state, latency
-and compensation. File decoding, MIDI and plugin hosts still wait for their phases.
+and compensation. Its proposed contract and decision list are in
+[`AUDIO-A2.md`](AUDIO-A2.md); the Windows/macOS/Linux order after it is in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). File decoding, MIDI and plugin hosts still wait for
+their phases.

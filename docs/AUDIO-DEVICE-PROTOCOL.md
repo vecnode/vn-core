@@ -1,12 +1,14 @@
 # Audio device test protocol
 
-**Status (2026-12-14).** A0 record. This page defines how a device run is made and recorded. It
-claims no device support by existing: a support claim is a set of completed rows. The current
-tree has no completed row; the one earlier hardware observation is recorded at the end and does
-not satisfy this protocol.
+**Status (2026-12-15).** A0 record, updated with A1 delivery. This page defines how a device run
+is made and recorded. It claims no device support by existing: a support claim is a set of
+completed rows. The current tree has no completed row; the one earlier hardware observation is
+recorded at the end and does not satisfy this protocol.
 
-The engine checks live in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). This protocol is for
-the part a test suite cannot exercise: a real device, driver, clock and operating system.
+The engine checks live in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). The planned
+Windows/macOS/Linux order and the work after A2 are in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). This protocol is for the part a test suite cannot
+exercise: a real device, driver, clock and operating system.
 
 ## 1. What a device record must establish
 

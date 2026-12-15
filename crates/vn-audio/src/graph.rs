@@ -448,15 +448,17 @@ impl Engine {
         self.nodes.get(node.get())?.processor.parameter_value(parameter)
     }
 
-    /// Scheduled events rejected because the schedule was full, an address or value was
-    /// invalid, or the event frame had already passed.
+    /// Scheduled events rejected since this engine was built because the schedule was full, an
+    /// address or value was invalid, or the event frame had already passed. [`reset`](Self::reset)
+    /// does not clear this counter.
     #[must_use]
     pub fn dropped_events(&self) -> u64 {
         self.dropped_events
     }
 
-    /// Parameter targets rejected because their address or value was invalid, or because a
-    /// target could not be reserved in a node's event buffer.
+    /// Parameter targets rejected since this engine was built because their address or value
+    /// was invalid, or because a target could not be reserved in a node's event buffer.
+    /// [`reset`](Self::reset) does not clear this counter.
     #[must_use]
     pub fn dropped_targets(&self) -> u64 {
         self.dropped_targets
@@ -464,8 +466,9 @@ impl Engine {
 
     /// Reset every node, the pending scheduled timeline and the engine's frame counter. This is
     /// off the audio thread and frees nothing. It clears DSP history and scheduled events, not
-    /// parameter targets: the values set by events and parameter targets stay in place. Use
-    /// the target rail, or a fresh engine, to change them.
+    /// parameter targets: the values set by events and parameter targets stay in place. It also
+    /// keeps the cumulative dropped-event and dropped-target counters; build a fresh engine to
+    /// start them at zero. Use the target rail, or a fresh engine, to change parameters.
     pub fn reset(&mut self) {
         for node in &mut self.nodes {
             node.processor.reset();
@@ -474,8 +477,6 @@ impl Engine {
         self.due.clear();
         self.next_sequence = 0;
         self.frame_position = 0;
-        self.dropped_events = 0;
-        self.dropped_targets = 0;
     }
 
     /// Render one block with no immediate parameter targets.

@@ -250,7 +250,8 @@ impl Processor for Envelope {
     fn reset(&mut self) {
         self.stage = Stage::Idle;
         self.level = 0.0;
-        self.gate = false;
+        // The gate is a parameter target. Keeping an open gate lets the next block start a
+        // fresh attack; reset clears the envelope's history, not the owner's control value.
     }
 
     fn process(
@@ -261,7 +262,11 @@ impl Processor for Envelope {
         events: &[Event],
     ) {
         let channels = self.channels.min(inputs.channels()).min(outputs.channels());
-        let starting_stage = self.stage;
+        let starting_stage = if self.gate && matches!(self.stage, Stage::Idle) {
+            Stage::Attack
+        } else {
+            self.stage
+        };
         let starting_level = self.level;
         let starting_gate = self.gate;
         let starting_attack_ms = self.attack_ms;
