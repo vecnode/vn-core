@@ -241,7 +241,8 @@ rate:
    addresses, non-finite values and late events;
 4. target and schedule handling allocate nothing in the engine render path or in the adapter's
    target-table callback work; the crate's callback render function (queue drain, schedule,
-   targets and conversion) is under the guard, while the cpal host callback remains A3. The
+   targets and conversion, including a saturated queue over a 2,000-callback run and every
+   handled output format) is under the guard, while the cpal host callback remains A3. The
    public offline driver's one-time block scratch is outside the callback path and is not part
    of that guard;
 5. target readback and reset semantics match this page, and a snapshot restored through the

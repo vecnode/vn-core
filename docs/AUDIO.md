@@ -20,8 +20,10 @@ measurement baseline and the device protocol; no public engine API changed in A0
 [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). The A1 contract is in
 [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md). **A0, A1 and A2 are delivered (2026-12-15). Current
 phase: A3, device truth** — capture and full duplex, callback timestamps, device recovery,
-stable identity, measured latency and the first hardware rows. The platform order is in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md).
+stable identity, measured latency and the first hardware rows. The first A3 slice guards the
+complete callback stress path (a saturated event queue, a 2,000-callback run and every handled
+output format); capture, identity/recovery, measured latency and hardware rows remain. The
+platform order and capability audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md).
 
 The design decision behind everything here:
 
@@ -225,7 +227,8 @@ same test binaries run on all three platforms in the gate.
 - The `vn-audio-io` target table has its own unit tests for bursts, same-value rewrites and
   rejected addresses. Its callback render function is exercised under `assert_no_alloc`, with a
   target applied through the table, the scheduled-event queue, sub-blocks and the conversion
-  path.
+  path, and again for a saturated event queue over a 2,000-callback run and every handled
+  output format.
 - `benches/render.rs` is the dependency-free measurement harness. It records wall time and fixed
   node I/O on a named machine, separately from the correctness gate, and includes a
   compensated-parallel row measuring the compiler's alignment lines.
@@ -269,7 +272,7 @@ cannot be mistaken for a delivered guarantee.
 | **Control.** One rule for ordering, duplicate, invalid and out-of-range events; defined smoothing; a final target that is not lost under queue pressure; parameter state that can be read for save and restore. | Delivered for the A1 contract: target rail, scheduled-event ordering, compiled parameter map, readback, DSP-only reset and snapshot restore through the target rail. No serialized snapshot format is promised. |
 | **Graph lifecycle.** A running graph can be replaced at a block boundary without allocation or a lock on the audio side; node identity and parameter state survive the owner's edit. | Delivered for A2: stable keys, the `GraphPlan`/`Engine` split, block-boundary install, cut/fade, cut-time retention, the adapter replacement/return queues, stable-key target carry, timing reports, the click test, the rebuilt Audio page, the direct/split/offline install comparison, the 256-install allocation-guarded soak and the compensation benchmark row. |
 | **Latency.** Nodes declare latency and tail; the engine reports path latency, compensates parallel paths and exposes the result to adapters. | Delivered for A2 metadata and compile-time alignment; the device's measured round trip is A3. |
-| **Render path.** No allocation, lock, log, blocking call, I/O or panic; bounded work; no trust beyond the documented processor contract. | Partial: the engine chains, target path, schedule and callback render function are guarded; the cpal driver callback, queue saturation and a long run are not; a node's contract is trusted. |
+| **Render path.** No allocation, lock, log, blocking call, I/O or panic; bounded work; no trust beyond the documented processor contract. | Partial: the engine chains, target path, schedule, plan install/fade and callback render body are guarded, including a saturated queue, a 2,000-callback run and every handled output format; the cpal driver closure itself, a real-device callback and recovery are not; a node's contract is trusted. |
 | **Device.** Output and capture, negotiated rates and formats, a device clock, recoverable stream loss, stable device identity and measured latency. | Partial: one output path, exact rate, baseline backend, device errors counted. |
 | **Rate conversion.** Explicit at an adapter edge with a stated quality and latency; no hidden resampling. | Missing as policy; opening at the exact engine rate is the only path. |
 | **Diagnostics.** Every peak, clip, drop and error value names its observation window and is not confused with a conformance measurement. | Partial: peaks are for the last callback, clip is a sample count above full scale, some drops are counted, and the page samples the values. |
@@ -318,11 +321,11 @@ nodes or adapters does not close the following.
    refuses a path-latency overflow, and reports the graph and per-node result. The device's
    measured round trip remains a separate A3 report.
 4. **The real-time proof still has a boundary.** The allocation test covers the engine chains,
-   the target path, plan install/fade, the 256-install engine soak and the callback's conversion
-   render function, not the cpal driver callback, queue saturation at the callback level or a
-   long device run. The `Processor` contract is trusted, not enforced. The claim should name
-   exactly those limits, and tests should close the cpal driver path before it is repeated
-   elsewhere.
+   the target path, plan install/fade, the 256-install engine soak and the callback render body
+   for a saturated queue, a 2,000-callback run and every handled output format. It does not
+   cover the cpal closure itself, a real-device callback or a long device run. The `Processor`
+   contract is trusted, not enforced. The claim should name exactly those limits, and tests
+   should close the cpal driver path before it is repeated elsewhere.
 5. **The device layer is the least proven part.** There is no capture, no device recovery, no
    device clock or xrun distinction, no stable identity and no hardware matrix. A device can be
    selected by display name, which is not promised unique. The one hardware run was an earlier

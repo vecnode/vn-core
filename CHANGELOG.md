@@ -47,6 +47,10 @@ The suite follows a single workspace version: every crate is released together.
   alternating cut/fade soak that reclaims every retired plan. The render benchmark adds a
   compensated-parallel row for the compiler's alignment delay lines, and the baseline in
   `docs/AUDIO-CONFORMANCE.md` is refreshed.
+- **A3 callback stress guard** — the device-callback render body is now covered under the
+  allocation guard for a saturated 256-event queue over a 2,000-callback run and for every
+  handled output sample format (float, signed and unsigned integer, and 24-bit). The cpal
+  closure itself, real-device recovery and the capture path remain A3 work.
 
 ### Changed
 

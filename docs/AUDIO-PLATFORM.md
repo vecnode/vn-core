@@ -1,9 +1,9 @@
 # Audio platform plan — Windows, macOS and Linux
 
-**Status (2026-12-15).** Plan. A1 is delivered on `dev`; A2 is planned in
-[`AUDIO-A2.md`](AUDIO-A2.md). No platform row below is a current support claim. The device
-procedure and the evidence rules are in
-[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+**Status (2026-12-15).** A1 and A2 are delivered on `dev`; A3 is in progress with its
+platform-neutral callback allocation-guard slice delivered and the cpal capability audit
+recorded in section 8. No platform row below is a current support claim. The device procedure
+and the evidence rules are in [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
 A platform claim is a set of recorded hardware rows, not a build result. The CI gate on three
 operating systems proves compilation and platform-neutral engine tests; it is not a device
@@ -20,7 +20,7 @@ The device layer is one cpal-backed output path, exact-rate and baseline-host on
 | Linux | ALSA output | capture, full duplex, PipeWire/JACK, device identity and recovery, measured latency |
 
 The engine is OS-neutral. `vn-audio` has no device, thread, clock or platform API; `cpal` stays
-behind `vn-audio-io`, and the workspace writes no `unsafe`. A2 must stay in that shape.
+behind `vn-audio-io`, and the workspace writes no `unsafe`. A3 must stay in that shape.
 
 ## 2. The order after A2
 
@@ -116,19 +116,45 @@ operator decisions with a visible result.
 
 ## 7. The next concrete work
 
-1. Finish the A2.0 decisions in [`AUDIO-A2.md`](AUDIO-A2.md), then implement the A2 slices in
-   that order. Record the decisions before the affected public types change.
-2. In parallel with the A2 implementation, perform an **A3 capability audit** of cpal 0.18 on
-   the three targets: capture/full-duplex, timestamps, device identity, default-change
-   notification, recovery and exclusive modes. Write the answers down as rows of what the
-   current stack can and cannot expose; do not add a backend or a dependency from that audit.
+1. A2 is delivered; its contract, decisions and evidence are in
+   [`AUDIO-A2.md`](AUDIO-A2.md) and [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
+2. The **A3 capability audit** of cpal 0.18.2 is recorded in section 8. It adds no backend and
+   no dependency.
 3. A3.1 capture and clock; A3.2 identity, default change and recovery; A3.3 measured latency;
    A3.4 the allocation guard, callback saturation and stress; A3.5 the first hardware rows and
    soak. The first three can be reviewed independently, but no platform is claimed until its
-   row passes.
+   row passes. The first A3.4 slice is delivered: the callback render body is under the
+   allocation guard for a saturated event queue, a 2,000-callback run and every handled output
+   format. The cpal closure itself, a real-device callback, capture, identity, recovery and
+   measured latency remain.
 4. Only then start A4 content/rate and A5 musical time and host work, with A6 backend quality
    after that.
 
 The target is a Rust platform that is honest at every edge: the pure engine stays pure, the
 adapter owns the OS, the hardware record owns the claim, and the next phase is chosen on
 evidence rather than on the existence of a wrapper.
+
+## 8. cpal 0.18.2 capability audit (2026-12-15)
+
+This audit reads the cpal 0.18.2 API the adapter already depends on; it adds no backend and no
+dependency. It answers what the current stack can and cannot expose before A3.1–A3.5 are
+designed.
+
+| Question | What cpal 0.18.2 exposes | What the adapter still has to decide or build |
+| --- | --- | --- |
+| Capture | `DeviceTrait::build_input_stream<T, D, E>` with an input data callback and an error callback, on the same device abstraction. | A capture path in `vn-audio-io`, input format conversion, bounded buffering and its overload counters. |
+| Full duplex | Input and output are separate `Stream` values; there is no combined duplex constructor. | Whether to run two streams on one device, how to connect them, and how a missing or late input block is represented. |
+| One device clock | Both callback infos carry timestamps (`InputStreamTimestamp` has `callback` and `capture`; `OutputStreamTimestamp` has `callback` and `playback`). cpal documents that `StreamInstant` origins are not guaranteed shared across streams, and some hosts start each stream at zero. | A clock decision that does not subtract two unrelated stream clocks: a shared backend path, FIFO sample ordering with measured offset, or an explicit calibration. This is an open A3 decision. |
+| Block and xrun observation | The data callback receives the callback/capture or playback instants and the device buffer length; the error callback receives the host error. | Per-stream block-boundary and xrun counters, with the observation window named. A cross-stream offset still depends on the clock decision. |
+| Device identity | `DeviceTrait::id()` returns a `DeviceId` (host id plus a device-specific string) that implements `Display` and `FromStr`; `description()` exposes name, manufacturer, driver, type, interface, direction and address where the backend provides them; `supports_input`/`supports_output` report direction. | Exposing the stable id beside the display name, selecting by id rather than a non-unique name, and keeping the fallback when a backend returns no id. |
+| Default-device change | There is no host-wide device-change subscription in the trait. cpal's stream error callback can report `ErrorKind::DeviceChanged`, and unplugged devices surface `DeviceNotAvailable`; the WASAPI, CoreAudio and PipeWire paths carry those paths. | A typed error observation in the adapter, and control-side recovery that stops and rebuilds instead of reopening from the callback. |
+| Stream errors and recovery | The error callback receives `cpal::Error`; the stream has `play`, `pause` and `buffer_size`; build calls accept a timeout. | A control-side recovery policy, stream replacement and leak checks. The callback only records; the adapter does not reopen a device there. |
+| Sample rate and format | Supported config ranges, exact-rate selection with `try_with_sample_rate`, fixed or default buffer size, stream sample format and `stream.buffer_size()`. | The explicit rate-conversion adapter (A4) and any buffer-size negotiation policy beyond the current exact-rate path. |
+| Latency | Callback timestamps give capture and playback instants per stream; no measured round trip exists. | The external loopback row and the clock decision; the engine's declared latency is not a device measurement. |
+| Exclusive and quality backends | Not part of this baseline; later backend work stays outside the current dependency. | A6 decisions, with their own licence, build and hardware cost. |
+
+The audit's first consequence is that two separate cpal streams do not by themselves provide
+one device clock. Any A3 full-duplex implementation must state how it orders and correlates the
+two streams; subtracting their `StreamInstant` values is not a portable answer. The second is
+that stable identity and typed error observation are available now, while measured latency still
+needs both the capture path and a hardware record.

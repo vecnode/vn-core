@@ -873,6 +873,112 @@ mod tests {
     }
 
     #[test]
+    fn a_saturated_queue_and_a_long_callback_run_allocate_nothing() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)),
+        );
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+
+        let handle = ParameterHandle::from_engine(&engine);
+        let mut targets = handle.reader();
+        assert!(handle.set(NodeKey::new(2), GAIN, 0.25));
+
+        // A full callback queue: 256 future events, drained 128 per callback.
+        let (mut producer, mut queue) = RingBuffer::<ScheduledEvent>::new(256);
+        for index in 0..256_u64 {
+            producer
+                .push(ScheduledEvent::new(NodeKey::new(2), GAIN, 10_000 + index, 0.5))
+                .unwrap();
+        }
+        assert_eq!(queue.slots(), 256);
+
+        let mut scratch = [0.0_f64; 8];
+        let status = OutputStatus::default();
+        let mut data = [0.0_f32; 256];
+        const CALLBACKS: u64 = 2_000;
+        assert_no_alloc(|| {
+            for _ in 0..CALLBACKS {
+                render(
+                    &mut engine,
+                    &mut queue,
+                    &mut targets,
+                    &mut scratch,
+                    &status,
+                    &mut data,
+                );
+            }
+        });
+
+        assert_eq!(status.errors(), 0);
+        assert_eq!(status.dropped_events(), 0);
+        assert_eq!(status.callbacks(), CALLBACKS);
+        assert_eq!(status.frames(), CALLBACKS * 256);
+        assert_eq!(engine.frame_position(), CALLBACKS * 256);
+        assert!(
+            queue.is_empty(),
+            "the saturated queue must drain across callbacks"
+        );
+        assert_eq!(engine.parameter_value(NodeKey::new(2), GAIN), Some(0.5));
+    }
+
+    fn format_conversion_allocates_nothing<T>()
+    where
+        T: FromSample<f64> + Copy,
+    {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)),
+        );
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+
+        let handle = ParameterHandle::from_engine(&engine);
+        let mut targets = handle.reader();
+        let (_producer, mut queue) = RingBuffer::<ScheduledEvent>::new(4);
+        let mut scratch = [0.0_f64; 8];
+        let status = OutputStatus::default();
+        let mut data = vec![T::from_sample_(0.0); 1024];
+
+        assert_no_alloc(|| {
+            render(
+                &mut engine,
+                &mut queue,
+                &mut targets,
+                &mut scratch,
+                &status,
+                &mut data,
+            );
+        });
+        assert_eq!(status.errors(), 0);
+        assert_eq!(status.frames(), 1024);
+        assert!(status.peak() > 0.1, "the format must carry the converted signal");
+    }
+
+    #[test]
+    fn every_handled_output_format_converts_without_allocating() {
+        format_conversion_allocates_nothing::<f32>();
+        format_conversion_allocates_nothing::<f64>();
+        format_conversion_allocates_nothing::<i8>();
+        format_conversion_allocates_nothing::<i16>();
+        format_conversion_allocates_nothing::<i32>();
+        format_conversion_allocates_nothing::<i64>();
+        format_conversion_allocates_nothing::<u8>();
+        format_conversion_allocates_nothing::<u16>();
+        format_conversion_allocates_nothing::<u32>();
+        format_conversion_allocates_nothing::<u64>();
+        format_conversion_allocates_nothing::<cpal::I24>();
+        format_conversion_allocates_nothing::<cpal::U24>();
+    }
+
+    #[test]
     fn a_scheduled_event_survives_the_callback_partition() {
         let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
         let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
