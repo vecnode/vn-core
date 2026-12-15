@@ -321,9 +321,12 @@ in a later sub-block or callback. `Duplex::start` adds an input stream on the sa
 engine with external input channels: the input callback converts into a bounded, preallocated
 ring, and the output callback owns the engine timeline and consumes that ring. Overruns and
 underruns are counted; each stream records its own callback and capture/playback instants, and
-the two stream clocks are not assumed to share an origin. Device selection is typed
-(`DeviceSelection::Default`, `Name` or `Id`); `output_devices` exposes the backend identity where
-available with structured metadata and a default flag that prefers identity over display name.
+the two stream clocks are not assumed to share an origin. `Capture` is the capture-only path: the
+input callback writes interleaved `f64` frames into a bounded recording ring that the control
+side drains, which is the surface the loopback measurement reads. `output_devices` and
+`input_devices` expose the backend identity where available with structured metadata and a
+default flag that prefers identity over display name; `DeviceSelection` is the typed
+`Default`/`Name`/`Id` choice.
 Stream error callbacks classify cpal `ErrorKind` into `StreamError` and record the last
 `StreamFailure`; `OutputStatus` and the handles expose `last_error` and `recovery_needed`, and
 `Output::restart`/`Duplex::restart` stop the old stream and open a replacement on the control
@@ -345,9 +348,10 @@ split, block-boundary install, cut/fade, cut-time processor retention, the adapt
 replacement/return queues, stable-key target carry, node latency/tail metadata, compile-time
 compensation, the click test, the rebuilt Audio page and the A2 conformance/measurement are
 delivered. A3 device truth is in progress in [`AUDIO-A3.md`](AUDIO-A3.md) with A3.1 capture and
-clock, A3.2 identity and recovery, the A3.3 measurement core and the A3.4 guard/stress close
-delivered; **A3.5 hardware rows and soak are next**. The platform order and cpal audit are in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); no device row is claimed yet.
+clock, A3.2 identity and recovery, the A3.3 measurement core, the A3.4 guard/stress close and
+the A3.5 capture recording surface delivered; **the recorded hardware rows and soak are next**.
+The platform order and cpal audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); no device
+row is claimed yet.
 
 The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in
 [`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio` and `vn-audio-io` are admitted as a

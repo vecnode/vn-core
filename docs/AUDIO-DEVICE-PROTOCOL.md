@@ -1,11 +1,11 @@
 # Audio device test protocol
 
 **Status (2026-12-15).** Current through A2 delivery, A3.1 capture and clock, A3.2 identity
-and recovery, the A3.3 measurement core and the A3.4 guard/stress close; **A3.5 hardware rows
-and the 24-hour soak are next**. This page defines how a device run is made and recorded. It
-claims no device support by existing: a support claim is a set of completed rows. The current
-tree has no completed row; the one earlier hardware observation is recorded at the end and
-does not satisfy this protocol.
+and recovery, the A3.3 measurement core, the A3.4 guard/stress close and the A3.5 capture
+recording surface; **the recorded hardware rows and the 24-hour soak remain**. This page
+defines how a device run is made and recorded. It claims no device support by existing: a
+support claim is a set of completed rows. The current tree has no completed row; the one
+earlier hardware observation is recorded at the end and does not satisfy this protocol.
 
 The engine checks live in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). The platform order
 and cpal audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md), and the A3 contract, decisions
@@ -138,10 +138,11 @@ external loopback whose own delay is known and recorded:
 
 A2 provides the engine's declared path latency, A3.1 provides capture plus separate per-stream
 timing observations, and A3.3 provides the correlation measurement core and `LatencyReport`.
-The hardware loopback capture and its recorded row are still owed to A3.5, so this stage is
-**not run**. The report must name the clock relation as unmeasured unless a shared origin is
-verified or a calibration is recorded. The protocol forbids wording that implies a measured
-latency when only a buffer size, a declaration or two unrelated stream instants are known.
+A3.5 adds the capture-only recording surface and `examples/loopback.rs`; the recorded row with
+a named instrument and external path is still owed, so this stage is **not run**. The report
+must name the clock relation as unmeasured unless a shared origin is verified or a calibration
+is recorded. The protocol forbids wording that implies a measured latency when only a buffer
+size, a declaration or two unrelated stream instants are known.
 
 ### 3.6 Soak
 
@@ -200,3 +201,7 @@ That observation validated a device path and the stereo meter for that slice. It
 this protocol: it did not record the build, driver, exact device identity, signal capture,
 lifecycle cases or soak, and it predates the current two-voice chain. It is kept here as history,
 not as support evidence.
+
+A 2026-12-15 host probe on the development machine listed two Windows output endpoints and no
+input endpoint. It could not run a loopback or capture row; that absence is a host condition, not
+a pass.

@@ -2,11 +2,11 @@
 
 **Status (2026-12-15).** A1 and A2 are delivered on `dev`; A3 is in progress with its
 platform-neutral callback allocation-guard/stress slice, A3.1 capture and clock, A3.2 identity
-and recovery and the A3.3 measurement core delivered. The cpal capability audit is recorded in
-section 8. The A3 contract, decisions and slice plan are in [`AUDIO-A3.md`](AUDIO-A3.md).
-**A3.5 hardware rows and the 24-hour soak are next.** No platform row below is a current
-support claim. The device procedure and the evidence rules are in
-[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+and recovery, the A3.3 measurement core and the A3.5 capture recording surface delivered. The
+cpal capability audit is recorded in section 8. The A3 contract, decisions and slice plan are
+in [`AUDIO-A3.md`](AUDIO-A3.md). **The recorded hardware rows and the 24-hour soak are next.**
+No platform row below is a current support claim. The device procedure and the evidence rules
+are in [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
 A platform claim is a set of recorded hardware rows, not a build result. The CI gate on three
 operating systems proves compilation and platform-neutral engine tests; it is not a device
@@ -19,9 +19,9 @@ baseline-host only:
 
 | OS | Current baseline | Not in the tree |
 | --- | --- | --- |
-| Windows | WASAPI shared output and full duplex | exclusive mode, hardware recovery rows, measured latency |
-| macOS | CoreAudio output and full duplex | aggregate-device handling, hardware recovery rows, measured latency |
-| Linux | ALSA output and full duplex | PipeWire/JACK, hardware recovery rows, measured latency |
+| Windows | WASAPI shared output, full duplex and capture | exclusive mode, recorded hardware rows, measured latency |
+| macOS | CoreAudio output, full duplex and capture | aggregate-device handling, recorded hardware rows, measured latency |
+| Linux | ALSA output, full duplex and capture | PipeWire/JACK, recorded hardware rows, measured latency |
 
 The engine is OS-neutral. `vn-audio` has no device, thread, clock or platform API; `cpal` stays
 behind `vn-audio-io`, and the workspace writes no `unsafe`. A3 must stay in that shape.
@@ -136,9 +136,11 @@ operator decisions with a visible result.
    round trip, external path, device path and spread with the supplied clock relation. The
    A3.4 guard/stress slice is delivered: the callback render body is under the allocation guard
    for a saturated event queue, a saturated input ring, a 2,000-callback run (including a
-   full-duplex run) and every handled input/output format. **A3.5 hardware rows and the
-   24-hour soak are next**; the cpal closure itself, a real-device callback, the hardware
-   loopback capture and recorded rows remain.
+   full-duplex run) and every handled input/output format. A3.5's capture-only recording
+   surface, input-device listing and loopback example are delivered; **the recorded hardware
+   rows and the 24-hour soak are next**. The cpal closure itself, a real-device callback and
+   the recorded rows remain. A probe of the development host on 2026-12-15 listed two Windows
+   output endpoints and no input endpoint, so it could not produce a loopback row.
 4. Only then start A4 content/rate and A5 musical time and host work, with A6 backend quality
    after that.
 

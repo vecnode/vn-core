@@ -390,7 +390,7 @@ impl Duplex {
     }
 }
 
-fn select_input_config(
+pub(crate) fn select_input_config(
     device: &Device,
     channels: usize,
     sample_rate: u32,
@@ -425,7 +425,7 @@ fn select_input_config(
         })
 }
 
-fn open_input_stream(
+pub(crate) fn open_input_stream(
     format: SampleFormat,
     device: &Device,
     config: StreamConfig,

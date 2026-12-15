@@ -77,6 +77,14 @@ The suite follows a single workspace version: every crate is released together.
   external-path-as-long-as-the-round-trip cases. The allocation guard now also covers the
   saturated input ring and its drain and a 2,000-callback full-duplex run. The hardware
   loopback capture, the cpal closure and the real-device rows remain A3.5.
+- **A3.5 capture recording surface** — `Capture::start` opens an input-only stream with a
+  bounded interleaved `f64` ring (caller-chosen, default one second); `CaptureHandle::read` and
+  `pending` drain it on the control side, and a full ring drops the newest frame and counts it.
+  `Capture::restart` is the control-side stop/open operation. `input_devices` lists input
+  endpoints with the same identity and structured metadata as outputs; `DeviceInfo` is the
+  shared type and `OutputDevice` remains its alias. The `loopback` example plays a known
+  stimulus through `Output`, records through `Capture` and feeds the pair to
+  `measure_round_trip`. The recorded hardware rows and 24-hour soak remain.
 
 ### Changed
 

@@ -2,12 +2,13 @@
 
 **Status (2026-12-15).** In progress. The A3.0 decisions are recorded in section 3; the
 platform-neutral A3.4 allocation-guard/stress slice, A3.1 capture and clock, A3.2 identity,
-default change and recovery and the A3.3 measurement core are delivered. **A3.5 hardware rows
-and the 24-hour soak remain**, along with the real-device validation of the platform-neutral
-slices. The cpal capability audit is recorded in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8.
-This page is the contract for that phase and the order in which it is earned. The platform
-order is in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure and evidence rules
-are in [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+default change and recovery and the A3.3 measurement core are delivered. The A3.5 capture-only
+recording surface, input-device listing and loopback example are delivered; **the recorded
+hardware rows and the 24-hour soak remain**. The cpal capability audit is recorded in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8. This page is the contract for that phase and the
+order in which it is earned. The platform order is in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure and evidence rules are in
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
 A0–A2 delivered a pure engine with a sample clock, a lossless target rail, a retained schedule,
 stable node identity, a replaceable graph plan and compiled latency and tails. A3 is the first
@@ -17,7 +18,7 @@ A platform claim is a set of recorded hardware rows, not a build result.
 
 ## 1. Where the device layer is now
 
-The tree has a cpal-backed output path and a full-duplex path:
+The tree has cpal-backed output, full-duplex and capture-only paths:
 
 - [`output.rs`](../crates/vn-audio-io/src/output.rs) starts an output stream, mixes the engine
   in sub-blocks, converts planar `f64` to the negotiated interleaved format, and publishes
@@ -26,16 +27,23 @@ The tree has a cpal-backed output path and a full-duplex path:
 - [`duplex.rs`](../crates/vn-audio-io/src/duplex.rs) adds `Duplex`, its request and handle,
   the input format info, the bounded SPSC input ring (caller-chosen, default four prepared
   blocks), the overload counters and the per-stream timestamp observations. `Output` remains
-  output-only; a capture-only public stream is not exposed yet.
+  output-only; `Capture` is the separate capture-only stream.
 - [`targets.rs`](../crates/vn-audio-io/src/targets.rs) owns the fixed stable-key target table;
   the callback never locks it.
 - The callback render body is allocation-guarded, including through the A2 plan
   install/return path, the A3.4 saturated-queue, long-run and every-format tests, and the A3.1
   input conversion and full-duplex render over the ring.
-- [`device.rs`](../crates/vn-audio-io/src/device.rs) lists output devices with a typed
+- [`device.rs`](../crates/vn-audio-io/src/device.rs) lists output and input devices with a typed
   `DeviceSelection` (default, name or identity), stable backend identity where available,
   structured manufacturer/driver/kind/interface/address metadata, direction support and a
   deterministic default match (identity first, display name fallback).
+- [`capture.rs`](../crates/vn-audio-io/src/capture.rs) adds `Capture` with its request, info and
+  recording handle. The input callback writes interleaved `f64` frames into a preallocated
+  SPSC ring; the control side drains it with `CaptureHandle::read`. The ring capacity is
+  caller-chosen (default one second), a full ring drops the newest frame and counts it, and
+  `Capture::restart` is a control-side replacement. `examples/loopback.rs` plays a known noise
+  burst through `Output`, records it through `Capture` and hands the pair to
+  `measure_round_trip`.
 - Stream error callbacks classify cpal `ErrorKind` into `StreamError` and record the last
   `StreamFailure` (source and kind) plus the per-stream error count. `OutputStatus::last_error`,
   `OutputStatus::recovery_needed`, and the matching handle methods expose the typed reason.
@@ -208,13 +216,23 @@ threshold.
 saturation and a long run are explicit cases, and the boundary that still needs a real device is
 named rather than implied.
 
-### A3.5 — first hardware rows and soak
+### A3.5 — first hardware rows and soak (capture surface delivered 2026-12-15)
 
 Record the first conservative row per platform as defined in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §3: Windows WASAPI shared, macOS CoreAudio, and Linux
 ALSA, at the stated rate, channel count and buffer. Run the device protocol stages: smoke,
 signal, events and controls, lifecycle, latency and soak. Run one 24-hour soak per
 platform/backend combination.
+
+**Delivered.** `Capture` is the capture-only recording surface: typed input-device selection,
+a bounded interleaved ring, control-side `read`/`pending`, input counters and timings, and a
+control-side `restart`. `input_devices` lists input endpoints with the same identity and
+metadata fields as outputs; `DeviceInfo` is the shared type and `OutputDevice` remains its
+alias. `examples/loopback.rs` is the manual measurement path: it plays a known stimulus
+through `Output`, records through `Capture`, reads `VN_AUDIO_OUTPUT`/`VN_AUDIO_INPUT` and
+`VN_AUDIO_EXTERNAL_PATH`, and feeds the pair to `measure_round_trip`. The loopback
+measurement is therefore runnable where an input endpoint exists; this development host
+reported two output endpoints and **no input endpoint**, so no hardware row was recorded here.
 
 **Tests and records.** The evidence is the protocol's record fields, not a unit test. A failed
 or skipped row remains visible. An interrupted run is inconclusive, not a short soak pass.
@@ -271,8 +289,8 @@ wall-clock threshold.
    report are in; the hardware loopback capture and recorded instrument are A3.5.
 5. **A3.4 guard and stress — delivered.** The saturated input ring and the long full-duplex
    callback run are under the guard; the cpal closure and a real-device long run remain A3.5.
-6. **A3.5 hardware rows and soak — next.** Earn the first per-platform rows and the 24-hour
-   record.
+6. **A3.5 hardware rows and soak — capture surface delivered.** `Capture`, `input_devices` and
+   the loopback example are in; the recorded rows and the 24-hour soak remain.
 
 Each slice updates this page, the procedure or conformance record, and the changelog where the
 contract changes. No A3 work adds a platform API or a device dependency to `vn-audio`.

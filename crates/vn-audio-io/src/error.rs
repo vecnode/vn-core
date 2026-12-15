@@ -7,10 +7,16 @@ use core::fmt;
 pub enum Error {
     /// The host has no default output device.
     NoOutputDevice,
+    /// The host has no default input device.
+    NoInputDevice,
     /// The named output device is not in the host's current list.
     UnknownDevice(String),
     /// The device identity is not in the host's current list.
     UnknownDeviceId(String),
+    /// The named input device is not in the host's current list.
+    UnknownInputDevice(String),
+    /// The input device identity is not in the host's current list.
+    UnknownInputDeviceId(String),
     /// The host refused to list its devices.
     DeviceQuery(String),
     /// The host has no config for this channel count and sample rate.
@@ -85,8 +91,11 @@ impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoOutputDevice => write!(formatter, "this machine has no output audio device"),
+            Self::NoInputDevice => write!(formatter, "this machine has no input audio device"),
             Self::UnknownDevice(name) => write!(formatter, "no output device named {name}"),
             Self::UnknownDeviceId(id) => write!(formatter, "no audio device with identity {id}"),
+            Self::UnknownInputDevice(name) => write!(formatter, "no input device named {name}"),
+            Self::UnknownInputDeviceId(id) => write!(formatter, "no input device with identity {id}"),
             Self::DeviceQuery(reason) => write!(formatter, "the audio devices could not be listed: {reason}"),
             Self::UnsupportedConfig {
                 channels,

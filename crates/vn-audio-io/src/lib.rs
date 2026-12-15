@@ -27,12 +27,15 @@
 //! correlates a known stimulus with one or more captures and reports the measured round trip,
 //! the recorded external path, the resulting device path and the spread. Its [`LatencyReport`]
 //! keeps the clock relation exactly as supplied; it never infers one from the captures.
+//! [`Capture`] supplies the captured samples, and [`input_devices`] lists the input endpoints
+//! that can be selected by identity or name.
 //!
 //! # What it is honest about
 //!
-//! - **Output and full-duplex; no capture-only public stream yet.** [`Output`] is output-only
-//!   and refuses an engine with inputs. [`Duplex`] requires both input and output channels and
-//!   pairs two cpal streams on one device.
+//! - **Output, full-duplex and capture-only.** [`Output`] is output-only and refuses an engine
+//!   with inputs. [`Duplex`] requires both input and output channels and pairs two cpal streams
+//!   on one device. [`Capture`] records an input stream into a bounded ring for the control
+//!   side, which is the surface a loopback measurement or a file adapter reads.
 //! - **No sample-rate conversion.** The engine must already be built for the requested rate.
 //!   A device that does not expose that rate is an error, not a silent resample, and a duplex
 //!   stream requires both configs to match the engine.
@@ -67,6 +70,7 @@
 #[global_allocator]
 static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
+mod capture;
 mod device;
 mod duplex;
 mod error;
@@ -75,7 +79,10 @@ mod output;
 mod status;
 mod targets;
 
-pub use device::{DeviceKind, DeviceSelection, InterfaceKind, OutputDevice, output_devices};
+pub use capture::{Capture, CaptureHandle, CaptureInfo, CaptureRequest};
+pub use device::{
+    DeviceInfo, DeviceKind, DeviceSelection, InterfaceKind, OutputDevice, input_devices, output_devices,
+};
 pub use duplex::{ClockRelation, Duplex, DuplexHandle, DuplexInfo, DuplexRequest, InputInfo};
 pub use error::{Error, PublishError, StreamError, StreamFailure, StreamSource};
 pub use latency::{LatencyReport, measure_round_trip};

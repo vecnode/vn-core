@@ -10,8 +10,8 @@ pub enum DeviceSelection {
     /// The host's current default output device.
     #[default]
     Default,
-    /// A display name from [`output_devices`]. Names are not guaranteed unique; selection takes
-    /// the first match.
+    /// A display name from [`output_devices`] or [`input_devices`]. Names are not guaranteed
+    /// unique; selection takes the first match.
     Name(String),
     /// A backend device identity from [`OutputDevice::id`]. Identity selection requires a
     /// backend that exposes one; a backend with no identity is selected by [`Name`](Self::Name)
@@ -101,9 +101,9 @@ pub enum InterfaceKind {
     Other,
 }
 
-/// One output device in the current host list.
+/// One audio device in the current host list.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OutputDevice {
+pub struct DeviceInfo {
     /// The name the operating system shows for it. It is not guaranteed unique.
     pub name: String,
     /// The backend's stable device identity, when the backend exposes one. Select by this value
@@ -123,9 +123,12 @@ pub struct OutputDevice {
     pub supports_input: bool,
     /// Whether the device can play audio.
     pub supports_output: bool,
-    /// Whether this is the host's current default output device.
+    /// Whether this is the host's current default device for the list it came from.
     pub is_default: bool,
 }
+
+/// The former name of [`DeviceInfo`], kept for callers that list output devices.
+pub type OutputDevice = DeviceInfo;
 
 /// Enumerate the host's output devices.
 ///
@@ -136,17 +139,41 @@ pub struct OutputDevice {
 /// # Errors
 ///
 /// [`Error::DeviceQuery`] when the host cannot list its devices.
-pub fn output_devices() -> Result<Vec<OutputDevice>, Error> {
+pub fn output_devices() -> Result<Vec<DeviceInfo>, Error> {
     let host = cpal::default_host();
     let default_device = host.default_output_device();
+    let devices = host
+        .output_devices()
+        .map_err(|error| Error::DeviceQuery(error.to_string()))?;
+    Ok(list_devices(devices, default_device))
+}
+
+/// Enumerate the host's input devices.
+///
+/// The same query caveats as [`output_devices`] apply. Each entry's `is_default` marks the
+/// host's current default input device, not its default output device.
+///
+/// # Errors
+///
+/// [`Error::DeviceQuery`] when the host cannot list its devices.
+pub fn input_devices() -> Result<Vec<DeviceInfo>, Error> {
+    let host = cpal::default_host();
+    let default_device = host.default_input_device();
+    let devices = host
+        .input_devices()
+        .map_err(|error| Error::DeviceQuery(error.to_string()))?;
+    Ok(list_devices(devices, default_device))
+}
+
+fn list_devices(
+    devices: impl Iterator<Item = cpal::Device>,
+    default_device: Option<cpal::Device>,
+) -> Vec<DeviceInfo> {
     let default_id = default_device
         .as_ref()
         .and_then(|device| device.id().ok())
         .map(|id| id.to_string());
     let default_name = default_device.as_ref().map(std::string::ToString::to_string);
-    let devices = host
-        .output_devices()
-        .map_err(|error| Error::DeviceQuery(error.to_string()))?;
     let mut list = Vec::new();
     for device in devices {
         let name = device.to_string();
@@ -156,16 +183,17 @@ pub fn output_devices() -> Result<Vec<OutputDevice>, Error> {
             || device.supports_input(),
             |description| description.supports_input(),
         );
-        let supports_output = description
-            .as_ref()
-            .is_none_or(|description| description.supports_output());
+        let supports_output = description.as_ref().map_or_else(
+            || device.supports_output(),
+            |description| description.supports_output(),
+        );
         let is_default = is_default_device(
             id.as_deref(),
             &name,
             default_id.as_deref(),
             default_name.as_deref(),
         );
-        list.push(OutputDevice {
+        list.push(DeviceInfo {
             name,
             id,
             manufacturer: description
@@ -191,7 +219,7 @@ pub fn output_devices() -> Result<Vec<OutputDevice>, Error> {
             is_default,
         });
     }
-    Ok(list)
+    list
 }
 
 fn is_default_device(
