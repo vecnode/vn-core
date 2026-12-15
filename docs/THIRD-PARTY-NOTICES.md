@@ -1,7 +1,8 @@
 # Third-party notices
 
 The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE) — except the
-audio crates `vn-audio` and `vn-audio-io`, which are MIT. This page lists the
+audio crates `vn-audio`, `vn-audio-file`, `vn-audio-io` and `vn-audio-rate`, which
+are MIT. This page lists the
 third-party crates the lockfile resolves, with the licence each one declares. The
 four applications inherit this lockfile, so a dependency added here appears in their
 notices too. The list is conservative: it includes the crates only the tests use. The
@@ -10,19 +11,19 @@ two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font Lic
 
 ## Totals
 
-564 third-party crates are resolved by `Cargo.lock`, for every platform the suite
+573 third-party crates are resolved by `Cargo.lock`, for every platform the suite
 builds for. This page is generated: `cargo xtask notices` rewrites it and
 `cargo xtask notices-check` fails the gate when it is stale.
 
 | Licence expression | Crates |
 |---|---:|
-| `MIT OR Apache-2.0` | 234 |
-| `MIT` | 103 |
+| `MIT OR Apache-2.0` | 239 |
+| `MIT` | 104 |
 | `Apache-2.0 OR MIT` | 91 |
 | `MIT/Apache-2.0` | 22 |
 | `Unicode-3.0` | 18 |
+| `Apache-2.0` | 15 |
 | `Zlib OR Apache-2.0 OR MIT` | 15 |
-| `Apache-2.0` | 14 |
 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | 7 |
 | `BSD-3-Clause` | 6 |
 | `MIT OR Apache-2.0 OR Zlib` | 6 |
@@ -41,6 +42,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `Unlicense/MIT` | 2 |
 | `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0` | 1 |
 | `(MIT OR Apache-2.0) AND Unicode-3.0` | 1 |
+| `0BSD OR Apache-2.0` | 1 |
 | `0BSD OR MIT OR Apache-2.0` | 1 |
 | `Apache-2.0 AND ISC` | 1 |
 | `Apache-2.0 AND MIT` | 1 |
@@ -52,6 +54,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `MIT / Apache-2.0` | 1 |
 | `MIT OR Apache-2.0 OR BSD-1-Clause` | 1 |
 | `MIT OR Zlib OR Apache-2.0` | 1 |
+| `Zlib OR MIT OR Apache-2.0` | 1 |
 
 ## Every crate
 
@@ -99,7 +102,11 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `atspi` | 0.29.0 | Apache-2.0 OR MIT |
 | `atspi-common` | 0.13.0 | Apache-2.0 OR MIT |
 | `atspi-proxies` | 0.13.0 | Apache-2.0 OR MIT |
+| `audio-codec-algorithms` | 0.8.1 | 0BSD OR Apache-2.0 |
 | `audio_thread_priority` | 0.35.1 | MPL-2.0 |
+| `audioadapter` | 5.0.0 | MIT OR Apache-2.0 |
+| `audioadapter-buffers` | 5.2.0 | MIT OR Apache-2.0 |
+| `audioadapter-sample` | 5.2.0 | MIT OR Apache-2.0 |
 | `autocfg` | 1.5.1 | Apache-2.0 OR MIT |
 | `base16ct` | 1.0.0 | Apache-2.0 OR MIT |
 | `base64` | 0.23.1 | MIT OR Apache-2.0 |
@@ -255,6 +262,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `hex` | 0.4.3 | MIT OR Apache-2.0 |
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 |
 | `hmac` | 0.13.0 | MIT OR Apache-2.0 |
+| `hound` | 3.5.1 | Apache-2.0 |
 | `http` | 1.5.0 | MIT OR Apache-2.0 |
 | `httparse` | 1.10.1 | MIT OR Apache-2.0 |
 | `hybrid-array` | 0.4.15 | MIT OR Apache-2.0 |
@@ -311,6 +319,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `nom` | 8.0.0 | MIT |
 | `ntapi` | 0.4.3 | Apache-2.0 OR MIT |
 | `num-derive` | 0.4.2 | MIT OR Apache-2.0 |
+| `num-integer` | 0.1.47 | MIT OR Apache-2.0 |
 | `num-traits` | 0.2.19 | MIT OR Apache-2.0 |
 | `num_enum` | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
 | `num_enum_derive` | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
@@ -418,6 +427,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `ring` | 0.17.14 | Apache-2.0 AND ISC |
 | `rsa` | 0.10.0 | MIT OR Apache-2.0 |
 | `rtrb` | 0.4.1 | MIT OR Apache-2.0 |
+| `rubato` | 5.1.1 | MIT OR Apache-2.0 |
 | `rustc-hash` | 1.1.0 | Apache-2.0/MIT |
 | `rustc-hash` | 2.1.3 | Apache-2.0 OR MIT |
 | `rustc_version` | 0.4.1 | MIT OR Apache-2.0 |
@@ -513,6 +523,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `vello_cpu` | 0.2.0 | Apache-2.0 OR MIT |
 | `vello_cpu` | 0.3.0 | Apache-2.0 OR MIT |
 | `version_check` | 0.9.5 | MIT/Apache-2.0 |
+| `visibility` | 0.1.1 | Zlib OR MIT OR Apache-2.0 |
 | `walkdir` | 2.5.0 | Unlicense/MIT |
 | `wasi` | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | `wasip2` | 1.0.4+wasi-0.2.12 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -549,6 +560,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `winapi-i686-pc-windows-gnu` | 0.4.0 | MIT/Apache-2.0 |
 | `winapi-util` | 0.1.11 | Unlicense OR MIT |
 | `winapi-x86_64-pc-windows-gnu` | 0.4.0 | MIT/Apache-2.0 |
+| `windowfunctions` | 0.1.1 | MIT |
 | `windows` | 0.62.2 | MIT OR Apache-2.0 |
 | `windows-collections` | 0.3.2 | MIT OR Apache-2.0 |
 | `windows-core` | 0.62.2 | MIT OR Apache-2.0 |

@@ -6,7 +6,8 @@ replacement/return queues, latency/tail compensation and the rebuilt Audio scree
 platform-neutral A3 device-truth slices: capture/full-duplex, typed device identity and
 recovery, the loopback measurement core, the callback guard/stress close, the capture
 recording surface and the loopback/soak harness. **The recorded A3 hardware rows, the real
-input-callback guard and the 24-hour soak remain open; A4 file and rate adapters are next.**
+input-callback guard and the 24-hour soak remain open. A4 file and rate adapters are
+delivered on the development line after 0.4.8; A5 musical time and host adapters are next.**
 The release keeps the capability work of this line: Processar previews the file it is
 converting and reads as four steps, the assistant owns the page while its Ollama panel docks
 beside it, keeps its conversations in `data/sessions`, trims the prompt to the model's window
@@ -16,7 +17,7 @@ line are executed, except C3's update spike; the node graph delivered N1–N5 in
 and the port (M12) is delivered in 0.4.4. N6 stays deferred; the reference-product work is
 recorded in [`PLAN-NODES.md`](PLAN-NODES.md), and the audio contract, risks and non-goals are
 in [`AUDIO.md`](AUDIO.md), with the A2 record in [`AUDIO-A2.md`](AUDIO-A2.md), the A3 contract
-and runbook in [`AUDIO-A3.md`](AUDIO-A3.md), the A4 plan in
+and runbook in [`AUDIO-A3.md`](AUDIO-A3.md), the A4 delivery record in
 [`AUDIO-A4.md`](AUDIO-A4.md), and the platform order and cpal audit in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). The A2 conformance and measurement are in
 [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).

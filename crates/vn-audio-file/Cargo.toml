@@ -1,0 +1,33 @@
+[package]
+name = "vn-audio-file"
+version.workspace = true
+edition.workspace = true
+# The audio crates are MIT while the application and the rest of the foundation remain
+# AGPL-3.0-only. They contain no application policy and are meant to be reusable.
+license = "MIT"
+rust-version.workspace = true
+repository.workspace = true
+description = "Bounded WAV decoding/encoding and file playback/recording through the vn-audio engine"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# The byte-slice codec core is always available. Open the file and live ring adapters only
+# when a consumer wants them; `--no-default-features` is the pure codec build.
+default = ["file", "live"]
+file = []
+# Bounded SPSC rings for live file playback/recording inside an engine graph.
+live = ["dep:rtrb"]
+
+[dependencies]
+vn-audio = { workspace = true }
+hound = { workspace = true }
+rtrb = { version = "0.4.1", optional = true }
+
+[dev-dependencies]
+# The render-path guard for the live source/sink tests.
+assert_no_alloc = "1.1.2"

@@ -1,191 +1,187 @@
 # Audio A4 — file and rate adapters
 
-**Status (2026-12-15).** Planned, not started. A4.0's decisions are proposed in section 3 and
-must be confirmed before the first crate or dependency lands. This page is the contract for
-that phase and the order in which it is earned. The engine contract is in
-[`AUDIO.md`](AUDIO.md); the device layer and open hardware evidence are in
-[`AUDIO-A3.md`](AUDIO-A3.md); the platform order is in
+**Status (2026-12-15).** A4.0 decisions are confirmed and A4.1–A4.4 are delivered on the
+development line after the 0.4.8 release. `vn-audio-file` carries the bounded WAV codec and
+the playback/recording adapters; `vn-audio-rate` carries the explicit `rubato` sample-rate
+adapter. The pure engine and device crates gain no codec, file or resampler dependency.
+
+The first codec scope is deliberately limited to what the selected `hound` codec exposes: WAV
+PCM 8/16/24/32-bit and IEEE 32-bit float. A 64-bit float WAV is refused with a typed error
+rather than decoded through a second codec path. Compressed formats, a sample corpus and a
+device-level file+rate+device session remain later work; no hardware, bit-perfect or
+measured-latency claim is made here.
+
+The engine contract is in [`AUDIO.md`](AUDIO.md); the device layer and open hardware evidence
+are in [`AUDIO-A3.md`](AUDIO-A3.md); the platform order is in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md).
 
-A1 gave the engine a deterministic offline driver, A2 gave it prepared graph plans and
-compiled latency/tails, and A3 gave the device layer capture, full duplex, typed identity and a
-bounded recording surface. A4 adds **content and conversion** around that engine: a bounded
-file decoder and encoder, playback and recording through the same render path, and an explicit
-sample-rate converter. It is a set of adapters, not a second engine or a second renderer.
+## 1. A4.0 decisions (confirmed)
 
-The engine stays pure and single-rate. Codecs, file I/O and resampler dependencies belong to
-adapter crates; `vn-audio` must not name a file, codec, resampler or device API.
-
-## 1. Where A3 leaves the adapter boundary
-
-- `vn-audio` owns planar `f64` blocks, the compiled graph, the absolute event schedule, the
-  target rail, `GraphPlan` install/retirement and node latency/tail declarations. It has no
-  file, codec, clock, device or resampler dependency.
-- `Engine::render_offline` renders a chosen span through the same block path as a live stream.
-  It allocates its one-time block scratch before rendering and is not a callback.
-- `vn-audio-io` owns the cpal device layer: output, full-duplex `Duplex`, capture-only
-  `Capture`, typed device selection, classified errors, control-side restart, a stable-key
-  target table and the optional callback allocation guard.
-- A3.5 hardware rows and the 24-hour soak remain open and are not solved or hidden by A4.
-- Missing: a bounded decoder/encoder, a file playback/recording session, and an explicit
-  sample-rate adapter with a quality and latency report.
-
-## 2. Required contract
-
-| Property | Rule |
+| Decision | Result |
 | --- | --- |
-| Bounded decode | A decoder reads a stated amount of input at a time and never allocates from an untrusted header size. Truncated, malformed, over-large and unsupported inputs return typed errors with the offending offset or value. |
-| Bounded encode | An encoder writes bounded blocks and reports written bytes/frames. It never builds the whole file in memory. |
-| Lossless round trip | For every supported same-rate PCM or floating-point format, encoding then decoding a fixture reproduces the sample values bit for bit (integer samples exactly; finite floating-point samples by their bit pattern where the format preserves it). |
-| Streaming | Decode and encode advance in caller-chosen frame blocks. Changing the block size or partition does not change the result. Memory is bounded by the block and the codec metadata, not by the file length. |
-| Playback and recording | File samples enter the same engine render path as live audio; recorded engine output leaves through the same path. A file session is not a second renderer and does not bypass the event, target or latency contracts. |
-| Rate conversion | Conversion happens only at an explicit adapter edge with a stated quality profile, input/output rates, latency and tail/flush behaviour. The engine has one rate; no hidden resampling appears in `vn-audio` or the device adapter. |
-| Adapter latency | An adapter reports its declared latency (in frames at a named rate) and its tail/flush length separately from the engine's declared node latency and the device's measured round trip. No adapter turns a buffer size or a filter length into a measured-latency claim. |
-| Real-time boundary | A live feeder or sink allocates nothing, takes no lock, logs nothing and blocks nothing in the audio callback. File I/O happens on the control side or in an offline session, never on the audio thread. |
-| Dependency and licence | Codec, file and resampler dependencies stay outside `vn-audio`. New audio crates are MIT and every candidate dependency passes a licence and real-time review before adoption. No `unsafe` in our sources. |
-| Evidence | A same-rate lossless round-trip test, bounded-memory tests, a quality and latency report for resampling, adapter-latency tests and a dependency audit are part of the record. |
+| Crate layout | Two new MIT crates: `vn-audio-file` for bounded codecs and playback/recording adapters, `vn-audio-rate` for the explicit resampler. `vn-audio` is unchanged and `vn-audio-io` stays the device crate. |
+| First codec scope | WAV PCM 8/16/24/32-bit and float 32, mono/multi-channel, including the WAVE_FORMAT_EXTENSIBLE headers `hound` writes for wider layouts. Unsupported and compressed tags are refused. |
+| File-I/O boundary | The byte-slice codec core is always present. Filesystem access is an explicit `file` feature default; `--no-default-features` is the pure codec build. Live ring adapters are the `live` feature, also default. |
+| WAV implementation | `hound` 3.5.1 (Apache-2.0), wrapped by our limits, streaming blocks, typed errors and clamp/non-finite rules. `hound` does not expose float 64, so that format is refused. A future codec extension replaces the wrapper, not the engine. |
+| Resampler candidate | `rubato` 5.1.1 (MIT OR Apache-2.0) with `default-features = false`: the async sinc/poly profiles are used; the FFT feature is not pulled in. A future extension can replace the adapter behind the same report. |
+| Adapter-latency contract | A separate typed [`RateReport`](../crates/vn-audio-rate/src/lib.rs) carries latency at the output rate, tail input frames, flush chunks, flush output max and quality profile. It is not engine node latency and not a device measurement. |
+| Composition boundary | The application or session owner composes file → engine → rate adapter → device. The file and rate crates do not depend on cpal; the device crate does not pull in codecs, files or a resampler. |
+| Fixtures and corpus | Deterministic synthetic PCM fixtures in tests. No sample corpus is committed in this slice. |
+| Safety policy | Caller-overridable `Limits`; checked arithmetic; typed errors with offsets/fields; no allocation from untrusted header sizes; non-finite samples refused; integer encoding clamps to full scale. |
+| Licence decision | New audio crates are MIT; `hound` is Apache-2.0 and `rubato` is MIT OR Apache-2.0. `symphonia` (MPL-2.0) stays deferred and is not a dependency. |
 
-## 3. A4.0 decisions to confirm before code
+The licence facts were reviewed against the crates: `rubato` is MIT OR Apache-2.0, `hound` is
+Apache-2.0 and `symphonia` is MPL-2.0. `symphonia` was not adopted for the first lossless WAV
+slice.
 
-| Decision | Proposed direction | Why it cannot be assumed |
-| --- | --- | --- |
-| Crate layout | Two MIT adapter crates: `vn-audio-file` for bounded content codecs and the playback/recording session, and `vn-audio-rate` for the explicit resampler. Names are provisional. `vn-audio` is unchanged and `vn-audio-io` stays the device crate. | Putting codecs or resamplers in `vn-audio` breaks the pure engine; putting them in the device crate forces every file consumer to link cpal. |
-| First codec scope | Start with WAV (RIFF) PCM: 8/16/24/32-bit integer and 32/64-bit float, mono/stereo and explicit channel counts, with unsupported tags refused. Compressed formats are later opt-in adapters after a licence and quality review. | WAV gives a real lossless fixture and round trip without committing to a codec stack. Hound, symphonia and a small in-crate RIFF core are candidates to compare on licence, streaming bounds and maintenance. |
-| File I/O boundary | Keep the codec core byte-slice in / byte-slice out and testable without a filesystem. Put file opening/reading/writing in an explicit file adapter type in the adapter crate (or a feature), never in the engine or the pure codec core. | A pure codec is easier to fuzz, test and reuse; an unexamined `std::fs` in the core would blur the layering. |
-| Resampler | Evaluate `rubato` first; accept it only after licence, no-`unsafe` boundary, streaming-member and latency review. Otherwise choose another permissive, reviewed resampler or an explicit bounded windowed-sinc implementation. Expose named quality profiles, never an implicit default that changes rates. | Resampling quality and latency are observable product decisions, and hidden conversion breaks the engine's one-rate contract. |
-| Resampler latency | Report filter latency at the input and output rates, the flush/tail length and the quality profile. A 1:1 rate session bypasses conversion unless an explicitly selected profile is requested. | A resampler's delay is not a device round trip and cannot be inferred from a block size. |
-| Playback/recording session | Use `Engine::render_offline` for offline file-to-file work. For live work, feed a file source into the engine through a bounded preallocated input feed and record engine output through a bounded sink/ring, reusing the A3 capture/duplex pattern. | The existing offline driver is the reference renderer; a separate file renderer would risk a second semantic model. |
-| Adapter latency contract | An adapter exposes a typed report with declared frames at its input/output rate, tail/flush and quality; a session/device owner aggregates declared adapter latency separately from node and measured-device latency. | The engine's node latency contract is for graph nodes; hiding edge adapters inside it would confuse declared and measured values. |
-| Fixtures and content | Generate deterministic synthetic PCM fixtures in tests. A small CC0/public-domain sample corpus may be added later under `assets/audio/` with a provenance/licence README; samples are content tests, not a loopback instrument and not a latency claim. | Fixtures must be reproducible and redistributable; a sample file cannot measure a round trip. |
-| Memory and error policy | State per-call limits (frames, channels, bytes, header claims) and check all arithmetic with typed overflow errors. Use caller-owned buffers or bounded internal blocks; never allocate from an untrusted size. | A file is untrusted input; a header can claim a size larger than the machine, and the engine must not panic or exhaust memory. |
-| Dependency and licence review | New audio crates are MIT. `hound`, `symphonia` and `rubato` are candidates, not commitments; record the licence and real-time review in the changelog and `THIRD-PARTY-NOTICES.md` before adoption. | A codec or resampler dependency can carry a licence or allocation pattern the audio boundary cannot accept. |
+## 2. Delivered slices
 
-## 4. Slices
+### A4.1 — bounded WAV codec core
 
-### A4.1 — bounded codec core
+`vn-audio-file` exposes the streaming `WavDecoder<R: Read>` and `WavEncoder<W: Write + Seek>`
+along with:
 
-Add the pure byte-level codec core for the first format set: validate headers, decode into
-caller-owned planar `f64` blocks, encode from planar blocks, and report typed errors with the
-offending offset. Enforce caps on frames, channels, block size and claimed byte length. Add a
-lossless same-rate fixture round trip for every supported format and channel count.
+- `AudioSpec { sample_rate, channels, format }` and `SampleFormat::{Pcm8, Pcm16, Pcm24,
+  Pcm32, Float32}`;
+- `Limits` with conservative defaults: 64 channels, 65,536 frames per call, 1,000,000,000
+  declared total frames and a 4 GiB file byte limit; every field is caller-overridable;
+- `Error` variants for I/O, malformed WAV, unsupported format, invalid spec, channel/frame/
+  byte limits, short buffers, non-finite samples, unfinished frames, engine rate/channel
+  mismatches, engine refusals and live-ring construction;
+- streaming `read_into` and `write_planar` methods that take caller-owned planar `f64`
+  blocks, never allocate from a header's declared duration and never require the whole file
+  in memory;
+- `FileDecoder`/`FileEncoder` behind the `file` feature. `FileDecoder::open` checks the file's
+  byte length before decode.
 
-**Tests.** Encode → decode bit-exact for each supported PCM/float format, mono and stereo;
-decode → encode → decode stability; truncated header; bad chunk size; unsupported tag; invalid
-block alignment; claimed size larger than the input; integer overflow; odd chunk padding; every
-error is typed and no panic occurs. Block-size invariance: the same byte stream decoded with
-different caller block sizes yields bit-identical samples.
+Tests in `crates/vn-audio-file/src/wav.rs` cover:
 
-**Exit.** A same-rate lossless fixture round-trip is bit-exact; malformed or oversized input
-is refused with typed bounds; the codec core compiles without file I/O and the engine crates
-gain no codec dependency.
+- encode → decode bit-exact at the same rate for all five supported formats and channel
+  counts 1, 2 and 3 (with integer fixtures taken from their exact normalized values);
+- decode partition invariance with block sizes 1, 2, 5, 16, the whole file and one past the
+  end;
+- malformed header, truncated data and an error on a partial frame;
+- per-call, channel and buffer limits;
+- non-finite samples refused on encode and integer clamping at full scale.
 
 ### A4.2 — playback and recording through the engine
 
-Add a file-source/sink session over the existing engine. Offline playback decodes into the
-engine through `Engine::render_offline` (or an equivalent prepared-block loop); recording
-captures engine output into the encoder without a second renderer. Add the live path only
-through the existing bounded feed/sink pattern, with the control side owning file I/O.
+`render_wav_through_engine` decodes a WAV block, feeds the engine's external inputs through
+`Engine::render_offline` and encodes the engine output. `record_engine` drives the same
+offline path for an engine with no external inputs and encodes its output. Both validate the
+rate, channel counts, block size and encoder spec before rendering.
 
-**Tests.** File → engine → file for a known fixture matches a direct offline render; recording
-a known engine signal encodes and decodes back to the reference; changing block partitions and
-preparation sizes does not change the result; bounded memory is measured and asserted; live
-feeder/sink allocation-guard coverage; source end, EOF, short reads and cancellation are
-defined outcomes.
+The live path is a pair of bounded `vn_audio::Processor`s:
 
-**Exit.** Playback and recording use the same engine render path; streamed decode/encode are
-bounded in memory; a live feeder/sink allocates nothing on the audio thread; no second
-renderer exists.
+- `FileSource` is a generator whose control-side `FileSourceHandle` pushes whole planar frames
+  into an SPSC ring. Its callback pops samples, zero-fills a missing frame and counts the
+  underrun; it never allocates, locks or reads a file.
+- `FileSink` is a sink that pushes whole engine frames into an SPSC ring. A full ring drops
+  whole frames and counts them. Its control-side `FileSinkHandle` drains planar blocks and
+  exposes the drop count.
+
+The `live` feature adds `rtrb` and is default; `--no-default-features` is the pure codec build.
+Tests cover playback through an engine, a source underrun, a sink recording the engine output
+byte for byte, full-ring whole-frame drops and construction refusals. The integration test
+`crates/vn-audio-file/tests/no_alloc_live.rs` installs `assert_no_alloc` and proves the
+source/sink render path allocates nothing.
+
+**Remaining composition.** This slice provides the adapters; it does not add a
+file+rate+device session type to `vn-audio-io`. The application/session owner composes the
+three by supplying the source/sink handles to the engine and the device layer. The advertised
+adapter latency is available from `RateReport` for that owner to aggregate separately from
+engine node latency and measured device latency.
 
 ### A4.3 — explicit sample-rate adapter
 
-Add the resampler crate behind named quality profiles. It must accept streaming blocks, report
-its declared latency and tail/flush length, handle end-of-stream flush without discarding the
-tail, and refuse invalid rates. A 1:1 session bypasses conversion unless explicitly requested.
+`vn-audio-rate` exposes `RateAdapter`, `RateProfile::{Fast, Balanced, High}`, `RateReport`,
+`RateBlock` and `RateError`. Significant details:
 
-**Tests.** Quality report (passband, stopband/alias rejection, THD or SNR as appropriate) for
-each profile and common ratios (44.1 ↔ 48, 48 ↔ 96, 44.1 ↔ 96); latency and tail measured and
-declared; no aliasing or discontinuity at block boundaries; flush drains the tail; 1:1 bypass is
-bit-exact; invalid ratios refused; allocation and CPU budget recorded outside the correctness
-gate.
+- `RateAdapter::new(input_rate, output_rate, channels, profile, chunk_frames)` builds a fixed
+  input-block streaming `rubato::Async` resampler. `Fast` is cubic polynomial interpolation;
+  `Balanced` is a 64-tap Blackman sinc; `High` is a 128-tap Blackman-Harris sinc.
+- `process_block` consumes the next fixed input block and writes a variable output block in
+  caller-owned buffers. Buffers may be longer than required; the returned `RateBlock` names
+  the consumed/produced frames.
+- `flush_into` feeds the declared zero-input tail and returns output frames; `flush_chunks_left`
+  reports what remains. The report declares input chunk size, output max, latency at the output
+  rate, tail input frames, flush chunks and flush output max.
+- `RateAdapter::bypass` is the explicit 1:1 path: it copies blocks bit for bit, reports zero
+  latency and zero tail, and is tested for equality.
+- `RateAdapter::new` at equal rates still runs the explicitly selected profile; bypass is a
+  separate explicit choice, never hidden.
 
-**Exit.** Resampling has an independent quality and latency report; conversion is explicit at
-one adapter edge; the engine remains single-rate and has no resampler dependency.
+Tests measure fitted-sine residual (SINAD-style error in dB) at 48 → 96 kHz for the profiles
+and at 44.1 ↔ 48, 48 ↔ 96 and 44.1 ↔ 96 kHz for the high profile. They require high-quality
+error below −90 dB, balanced below −80 dB and fast below −25 dB in the tested setting, and
+assert that high is no worse than balanced. They also cover the report fields, the 1:1 bypass
+and typed invalid-rate/channel/buffer errors. The report is independent of a device
+measurement; no measured hardware latency is claimed.
 
-### A4.4 — adapter integration and evidence
+### A4.4 — integration and evidence
 
-Connect the file and resampler adapters to a session/device owner with declared latency
-aggregation, add the lossless and bounded-memory acceptance tests, and record dependency
-licences and real-time review. Update the conformance record, docs, changelog, README and
-licence notices. Optional: add the provenance-checked CC0 sample corpus as content fixtures.
+- `Cargo.lock` records `hound`, `rubato` and their resolved dependencies; the new crates are
+  workspace members and MIT.
+- `NOTICE`, `docs/THIRD-PARTY-NOTICES.md`, `README.md`, `AGENTS.md`, `docs/AUDIO.md`,
+  `docs/AUDIO-CONFORMANCE.md`, `docs/AUDIO-PLATFORM.md`, `docs/PLAN.md` and the changelog
+  record the new crates, dependencies and adapter contract.
+- `xtask audit` treats `vn-audio-rate` as pure; `vn-audio-file` is the explicit file/live
+  adapter and is not claimed pure because the `file` and `live` features are its purpose.
+- The engine (`vn-audio`) still has no codec, file or resampler dependency; the device crate
+  (`vn-audio-io`) gains no such dependency either.
 
-**Exit.** The A4 exit conditions in section 9 are evidenced; a downstream application can
-decode, play, resample and record through the same engine without pulling a codec, file or
-resampler dependency into `vn-audio`.
+## 3. Test matrix and evidence
 
-## 5. Test matrix
-
-1. Same-rate lossless round trip is bit-exact for every supported format and channel count.
-2. Decode/encode are block-partition invariant and bounded in memory.
-3. Malformed, truncated, oversized, unsupported and over-limit inputs return typed errors.
-4. File playback through the engine matches a direct offline render of the same samples.
-5. Recording through the engine round-trips the engine output for the supported formats.
-6. The live feeder/sink path allocates nothing on the audio thread.
-7. Resampling quality: passband, stopband, alias rejection and distortion are measured per
-   profile and ratio; the report is independent of the device.
-8. Resampler latency, tail and flush are declared and tested; a 1:1 session bypasses conversion.
-9. Adapter latency is kept separate from engine declared latency and measured device latency.
-10. Dependency audit proves `vn-audio` has no codec, file or resampler dependency and the new
-    audio crates remain MIT with reviewed dependencies.
-11. A3.5 hardware rows and the 24-hour soak remain tracked separately; A4 does not turn a
-    platform-neutral test into a device claim.
-
-## 6. Implementation order and next steps
-
-1. **Confirm A4.0.** Decide the crate layout, first codec scope, file-I/O boundary, resampler
-   candidate and adapter-latency contract. Record the decisions in this page before the first
-   public type changes.
-2. **License and dependency review.** Compare `hound`, `symphonia` and a small in-crate RIFF
-   core; compare `rubato` against the real-time boundary. Record why the selected dependency
-   is acceptable or why a bounded in-crate core was chosen.
-3. **Build A4.1.** Add the codec crate (MIT), workspace member, layout entry, fixtures and
-   bounded/round-trip/error tests. Keep `vn-audio` unchanged.
-4. **Build A4.2.** Add the file session over the existing engine and offline driver; add the
-   bounded live feeder/sink path and the allocation guard.
-5. **Build A4.3.** Add the explicit rate adapter with profiles, quality/latency report and
-   flush/tail tests.
-6. **Build A4.4.** Integrate declared adapter latency, update docs/conformance/licence notices
-   and the changelog, and record the acceptance evidence. Only then close A4.
-
-A4 does not change A3's hardware evidence; those rows stay tracked in
-[`AUDIO-A3.md`](AUDIO-A3.md).
-
-## 7. Risks and limits
-
-| Risk | Why it matters | Mitigation |
+| Check | Where | Result |
 | --- | --- | --- |
-| A codec or resampler says "streaming" but buffers the file. | Memory then grows with content and a long file can exhaust the process. | State per-call caps, measure peak memory in tests and keep the network/file path byte-slice bounded. |
-| A header claims an enormous size. | Parsing must not allocate or panic from untrusted input. | Check arithmetic, cap frames/channels/bytes and return typed errors. |
-| Hidden resampling. | Quality and latency become unreportable and the engine's one-rate contract is false. | Conversion only at an explicit adapter; default exact rate; 1:1 bypass tested. |
-| A resampler's tail is dropped at end of stream. | The last samples disappear and the measured latency is wrong. | Declare tail/flush; test end-of-stream flush and boundary continuity. |
-| A sample corpus is mistaken for a loopback instrument. | Content fixtures do not measure device latency. | Keep samples in A4 content tests; measured device latency remains the A3.5 hardware row. |
-| Codec licence leaks into the MIT audio crates. | The audio boundary is deliberately permissive. | Review licences before adoption; record them in the notices; keep dependencies in adapter crates. |
-| Real-time work sneaks into the file session. | File I/O in a callback is the wrong failure mode. | Control-side buffers and an allocation-guard test for the live feeder/sink boundary. |
+| Same-rate lossless round trip, all supported formats/channels | `vn-audio-file` unit tests | Pass |
+| Partition-invariant streaming decode | `vn-audio-file` unit tests | Pass |
+| Malformed/truncated/oversized/unsupported refusals | `vn-audio-file` unit tests | Pass (first format set; float 64 refused as unsupported) |
+| Playback through the engine, recording through the engine | `vn-audio-file` unit tests | Pass |
+| Live source/sink over SPSC rings, underrun/drop counters | `vn-audio-file` unit tests | Pass |
+| Live source/sink allocation guard | `crates/vn-audio-file/tests/no_alloc_live.rs` | Pass |
+| Rate quality profiles and common ratios | `vn-audio-rate` unit tests | Pass against the stated thresholds |
+| Rate report latency/tail/flush, 1:1 bypass, typed errors | `vn-audio-rate` unit tests | Pass |
+| No codec/file/resampler in the engine or device crate | `cargo xtask audit` / dependency review | Pass |
+| Device-level file+rate+device session | Not in this slice | Open composition work |
 
-## 8. Out of scope for A4
+## 4. Limits and deferred work
 
-- MIDI, transport, tempo mapping, automation lanes and plugin hosts (A5).
-- Exclusive-mode, ASIO, PipeWire/JACK, dither, true peak and backend quality (A6).
-- A DAW, arrangement view, synth or sampler product.
-- A broad codec catalogue: compressed formats are separate opt-in adapters with their own
-  licence and quality review, not a prerequisite for the first lossless round trip.
-- Bit-perfect, hardware support or measured-latency claims beyond the recorded A3 device rows.
-- Network audio, streaming services and telemetry.
+- **64-bit float WAV:** refused because `hound` 3.5.1 does not expose a float-64 path. A future
+  codec adapter can add it behind the same `WavDecoder`/`WavEncoder` contract when needed.
+- **Compressed codecs:** not in A4. `symphonia` remains the candidate, with its MPL-2.0 licence
+  needing a deliberate decision; it is not a dependency now.
+- **Sample corpus:** not committed. Tests use deterministic synthetic fixtures. A CC0/
+  public-domain corpus with provenance and checksums can be added later as content tests, never
+  as a loopback or latency instrument.
+- **Device-level composition:** the adapter pieces exist, but no `vn-audio-io` session type
+  owns a file source, a rate adapter and a device stream together. That composition and the
+  declared-latency aggregation belong to the application/session layer.
+- **Hardware:** no new device row, measured latency or bit-perfect claim is made. A3's open
+  hardware evidence remains tracked in [`AUDIO-A3.md`](AUDIO-A3.md).
+- **Floats:** non-finite samples are refused at decode/encode; integer inputs outside the
+  format range clamp to full scale rather than wrapping.
 
-## 9. Exit
+## 5. Next steps
 
-A4 is complete when a same-rate lossless fixture round-trip is bit-exact; streamed decode and
-encode are bounded in memory and partition-invariant; malformed/oversized input has typed
-refusals; file playback and recording use the same engine and render path; a resampler has an
-independent quality and latency report with declared tail/flush behaviour; an adapter reports
-its latency into the engine/session contract without confusing it with engine node latency or
-measured device latency; and the engine crates have no codec, file or resampler dependency.
+1. Compose the three adapters in the application/session layer: file source → engine → rate
+   adapter → device, with explicit rate selection and separate declared-latency aggregation.
+2. Add a device-level live session test (with no hardware claim) that exercises the file
+   source/sink rings alongside `vn-audio-io`'s output/duplex path.
+3. Add float-64 or compressed codec support only when a real content need appears, behind the
+   existing bounded wrapper and after the licence review.
+4. Add a provenance-checked CC0 corpus if content fixtures need real recordings.
+5. Keep A3's hardware rows and 24-hour soak as the separate device-truth evidence; do not
+   treat the A4 fixtures as a substitute.
+
+## 6. Exit conditions
+
+The A4 exit in [`AUDIO.md`](AUDIO.md) is met for the approved first codec set: a same-rate
+lossless fixture round trip is bit-exact; streamed decode and encode are bounded and
+partition-invariant; malformed/oversized input has typed refusals; file playback and recording
+use the same engine render path; the resampler has quality and latency reports with declared
+tail/flush behaviour; the adapter reports its latency separately; and the engine crates have no
+codec, file or resampler dependency.
+
+The deliberately deferred items in section 4 are extensions, not hidden holes in the first
+slice. A3's hardware rows and soak remain open and are not solved by A4.
