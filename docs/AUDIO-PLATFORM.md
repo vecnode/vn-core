@@ -39,7 +39,8 @@ measure or host it. The order is therefore:
    observable block/xrun state, stable identity, default-device change and recovery, measured
    loopback latency, the callback allocation guard, a hardware row per claimed platform and a
    24-hour soak.
-3. **A4** — bounded file decode/encode and the explicit sample-rate adapter.
+3. **A4** — bounded file decode/encode and the explicit sample-rate adapter. The A4 contract
+   and next steps are in [`AUDIO-A4.md`](AUDIO-A4.md).
 4. **A5** — MIDI, transport/tempo, automation and the CLAP-first host adapter; VST3 only after
    its licence decision is recorded.
 5. **A6** — backend quality: exclusive backends, dither, verified priority and jitter.

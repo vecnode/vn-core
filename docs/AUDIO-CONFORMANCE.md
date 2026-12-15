@@ -259,7 +259,8 @@ it is:
   core, the A3.4 guard/stress close and the A3.5 capture recording surface are delivered; the
   recorded hardware rows and 24-hour soak remain. The contract, decisions and slice plan are in
   [`AUDIO-A3.md`](AUDIO-A3.md).
-- A4: bounded file decode/encode and explicit sample-rate conversion.
+- A4: bounded file decode/encode and explicit sample-rate conversion. The A4 contract,
+  A4.0 decisions, slices and test matrix are in [`AUDIO-A4.md`](AUDIO-A4.md).
 - A5: MIDI, transport/tempo, automation and the CLAP-first host adapter; VST3 after a licence
   decision.
 - A6: exclusive backends, dither, verified priority and jitter.

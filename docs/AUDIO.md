@@ -29,7 +29,8 @@ not the engine's design target.
 **Contract map.** The standing timing and control contract is in
 [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md); the graph lifecycle and latency contract is in
 [`AUDIO-A2.md`](AUDIO-A2.md); the device-truth contract, decisions and slices are in
-[`AUDIO-A3.md`](AUDIO-A3.md); the platform order and cpal audit are in
+[`AUDIO-A3.md`](AUDIO-A3.md); the A4 contract and next steps are in
+[`AUDIO-A4.md`](AUDIO-A4.md); the platform order and cpal audit are in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure is in
 [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md); and the checks, gaps and measurement
 baseline are in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). The sections below state the
@@ -510,7 +511,8 @@ begin.
 Add a bounded file decoder and encoder, playback and recording through the same engine, and a
 sample-rate converter behind an explicit adapter. An offline driver already exists from A1;
 this phase adds content and conversion, not a second renderer. Keep codecs, file I/O and
-resampler dependencies out of `vn-audio`.
+resampler dependencies out of `vn-audio`. The A4.0 decisions, slices, test matrix and next
+steps are in [`AUDIO-A4.md`](AUDIO-A4.md).
 
 **Exit.** A same-rate lossless fixture round-trip is bit-exact; streamed decode and encode are
 bounded in memory; resampling has an independent quality and latency report; an adapter reports

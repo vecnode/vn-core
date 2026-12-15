@@ -193,6 +193,7 @@ cargo. There is no installer and no signing.
 | [`docs/AUDIO-CONTROL.md`](docs/AUDIO-CONTROL.md) | the A1 contract for absolute time, scheduled events, final targets, readback, reset and the offline driver |
 | [`docs/AUDIO-A2.md`](docs/AUDIO-A2.md) | the A2 plan for graph replacement, stable identity, state, latency, tails and compensation |
 | [`docs/AUDIO-A3.md`](docs/AUDIO-A3.md) | the A3 device-truth contract, delivered slices, solution summary, device runbook and the open hardware rows |
+| [`docs/AUDIO-A4.md`](docs/AUDIO-A4.md) | the A4 plan for bounded file codecs, playback/recording through the engine and explicit sample-rate conversion |
 | [`docs/AUDIO-PLATFORM.md`](docs/AUDIO-PLATFORM.md) | the Windows/macOS/Linux backend order, cpal audit and work after A2 |
 | [`docs/AUDIO-CONFORMANCE.md`](docs/AUDIO-CONFORMANCE.md) | the audio conformance harness, contract check map and current measurement baseline |
 | [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |

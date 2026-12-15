@@ -2,6 +2,14 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased
+
+### Added
+
+- **A4 plan recorded** — `docs/AUDIO-A4.md` states the file and rate adapter contract, the
+  A4.0 decisions to confirm before the first crate or dependency lands, the A4.1–A4.4 slices,
+  the test matrix, risks and exit conditions. No A4 code or dependency is included yet.
+
 ## 0.4.8 — audio A2, A3 device-truth slices and the Audio screen (2026-12-15)
 
 ### Added

@@ -16,7 +16,8 @@ line are executed, except C3's update spike; the node graph delivered N1–N5 in
 and the port (M12) is delivered in 0.4.4. N6 stays deferred; the reference-product work is
 recorded in [`PLAN-NODES.md`](PLAN-NODES.md), and the audio contract, risks and non-goals are
 in [`AUDIO.md`](AUDIO.md), with the A2 record in [`AUDIO-A2.md`](AUDIO-A2.md), the A3 contract
-and runbook in [`AUDIO-A3.md`](AUDIO-A3.md), and the platform order and cpal audit in
+and runbook in [`AUDIO-A3.md`](AUDIO-A3.md), the A4 plan in
+[`AUDIO-A4.md`](AUDIO-A4.md), and the platform order and cpal audit in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). The A2 conformance and measurement are in
 [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
