@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased
+## 0.4.9 — audio A4 file and rate adapters (2026-12-15)
 
 ### Added
 
@@ -25,6 +25,17 @@ The suite follows a single workspace version: every crate is released together.
   delivered slices, the test evidence, the limits (compressed formats, sample corpus,
   device-level composition) and the exit status. A3's hardware rows and soak remain
   separately open.
+
+### Known limits
+
+- **A3 hardware evidence remains open.** The platform-neutral A3 slices shipped in 0.4.8,
+  but the recorded Windows/macOS/Linux hardware rows, real input-callback guard, measured
+  loopback rows and 24-hour soak remain open. No hardware, measured-latency or bit-perfect
+  claim is added by 0.4.9.
+- **A4 extensions remain deferred.** Compressed codecs, a sample corpus and a device-level
+  file+rate+device session with declared-latency aggregation are not in this release. The
+  delivered adapter set covers WAV PCM 8/16/24/32 and IEEE float 32/64 with explicit file,
+  live-ring and sample-rate adapters.
 
 ## 0.4.8 — audio A2, A3 device-truth slices and the Audio screen (2026-12-15)
 

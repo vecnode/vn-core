@@ -1,15 +1,16 @@
 # Audio
 
 **Status (2026-12-15).** A0–A2 are delivered and A3 is in progress. The 0.4.6 release introduced
-the audio foundation, 0.4.7 delivered A1, and 0.4.8 delivers A2 with the platform-neutral A3
-slices. The tree has ADSR voices, a mixer, a DC blocker, a filter, more signal sources and
+the audio foundation, 0.4.7 delivered A1, 0.4.8 delivered A2 with the platform-neutral A3
+slices, and 0.4.9 delivers A4. The tree has ADSR voices, a mixer, a DC blocker, a filter, more signal sources and
 parameter descriptors; the lossless target rail, readback, the absolute scheduled-event
 timeline and the public offline render driver; stable `NodeKey` identity, the
 `GraphPlan`/`Engine` split, block-boundary install with cut or equal-gain fade, cut-time
 processor retention, adapter-owned replacement/return queues, stable-key target carry, node
 latency and tail metadata, compiled path alignment and compensation, and the rebuilt Audio
-page. **Current phase: A3, device truth** — capture and full duplex, callback timestamps,
-device recovery, stable identity, measured latency and the first hardware rows. The delivered
+page. **A3 remains in progress on hardware evidence; A4 is delivered in 0.4.9** — capture and
+full duplex, callback timestamps, device recovery, stable identity, measured latency and the
+first hardware rows remain the open device work. The delivered
 A3 slices guard the complete callback stress path (a saturated event queue, a 2,000-callback
 run and every handled output format), deliver A3.1 capture and clock (`Duplex` pairs an input
 and output stream on one device over a bounded ring, with overrun/underrun counters and
@@ -21,8 +22,8 @@ spread separate), close the A3.4 guard with the saturated input ring and the lon
 callback run, and deliver the A3.5 capture-only recording surface (`Capture`, `input_devices`,
 the loopback example, the optional `alloc-guard` feature and the `soak` harness). A 3-second
 guarded real output smoke passed with 302 callbacks and no allocation abort. **The recorded
-hardware rows and the 24-hour soak remain. A4 file and rate adapters are delivered on the
-development line; A5 musical time and host adapters are next.** This page is the contract for
+hardware rows and the 24-hour soak remain. A4 file and rate adapters are delivered in 0.4.9;
+A5 musical time and host adapters are next.** This page is the contract for
 the audio crates, the record of what has been measured, and the plan for what comes next. The
 reference application's Audio screen is a consumer and a test of the engine, not the engine's
 design target.
@@ -218,7 +219,7 @@ control side. The accepted [`mockups/audio-mixer.html`](mockups/audio-mixer.html
 design reference for the mixer page. The A2 page proposal is
 [`mockups/audio-a2.html`](mockups/audio-a2.html); it keeps that composition and adds the
 engine strip, per-node stable keys with latency and tail, the ADSR curve and the
-prepared-graph transition. The page is implemented on the development line for A2.
+prepared-graph transition. The page is implemented since 0.4.8 for A2.
 
 This is still a fixed two-voice shape. The page can prepare a filter-node replacement and
 install it at a cut or fade, but it does not author an arbitrary graph: changing the two-voice
@@ -643,7 +644,7 @@ contract, decisions and slice plan are in
 [`AUDIO-A3.md`](AUDIO-A3.md); its platform order and backend questions are in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). The A2 contract and evidence are in
 [`AUDIO-A2.md`](AUDIO-A2.md) and [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). **A4 is
-delivered on the development line:** the bounded WAV codec core and file/live adapters in
+delivered in 0.4.9:** the bounded WAV codec core and file/live adapters in
 `vn-audio-file`, the offline and live playback/recording sessions through the same engine, the
 explicit `rubato` rate adapter in `vn-audio-rate` with named profiles and a latency/tail
 report, and the A4 licence/notice record. The WAV codec supports PCM 8/16/24/32 and IEEE

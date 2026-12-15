@@ -1,7 +1,7 @@
 # Audio A4 — file and rate adapters
 
-**Status (2026-12-15).** A4.0 decisions are confirmed and A4.1–A4.4 are delivered on the
-development line after the 0.4.8 release. `vn-audio-file` carries the bounded WAV codec and
+**Status (2026-12-15).** A4.0 decisions are confirmed and A4.1–A4.4 are delivered in 0.4.9.
+`vn-audio-file` carries the bounded WAV codec and
 the playback/recording adapters; `vn-audio-rate` carries the explicit `rubato` sample-rate
 adapter. The pure engine and device crates gain no codec, file or resampler dependency.
 
