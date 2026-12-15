@@ -1,9 +1,9 @@
 # Audio A2 — graph lifecycle, state and latency
 
-**Status (2026-12-15).** Plan. A1 is delivered on `dev`; no A2 code is in the tree. Type and
-method names below are provisional, while the behaviour and the test obligations are the
-commitment. Decisions that still need a design spike are marked **Decision**; they are due
-before the slice that depends on them. This page is the plan, not a second contract.
+**Status (2026-12-15).** Plan; the A2.0 decisions are recorded in section 13. A1 is delivered
+on `dev`; no A2 code is in the tree yet. Type and method names below are provisional, while
+the behaviour and the test obligations are the commitment. This page is the plan, not a second
+contract.
 
 A1 gave the engine one clock, a durable target rail and an absolute event schedule. A2 gives a
 graph a life beyond one build: identity and state survive an edit, a prepared replacement is
@@ -145,9 +145,12 @@ fade. The engine reports the installed plan's latency; a latency change is not h
 fade. The no-click exit test uses a known step and the fade path, and reports the measured
 maximum step; the cut path is tested as a deliberate, documented discontinuity.
 
-**Decision (due with the transition slice):** the default fade law (equal-gain or equal-power)
-and whether the shape is selectable per replacement. The decision and the reason are recorded
-in this page and in the changelog before the transition is called complete.
+**Recorded decision (2026-12-15).** The default is an equal-gain linear fade, with the length
+chosen by the caller in frames; 20 ms is the reference default used by the Audio screen. The
+shape is not selectable in A2. A fade and node-DSP retention are mutually exclusive: a fade
+keeps both graphs live, so it starts the new processors from their prepared state. The old
+processors cannot move into the new plan until the fade has finished. A caller that needs both
+continuity and a crossfade needs a later explicit state-copy hook, which A2 does not add.
 
 ## 7. State across a replacement
 
@@ -158,21 +161,23 @@ Parameter state and node DSP state are different promises.
   Surviving keys receive their desired targets at the new plan's first block; the engine's
   readback reports the effective value of the new plan. A snapshot restored through the target
   rail after an install must match the pre-install desired set for surviving keys.
-- **Node DSP state.** **Proposed direction:** an unchanged node is retained by stable key and
-  its `Box<dyn Processor>` moves from the old plan into the new plan at install. Its history,
-  delay lines and internal state then survive without serialization. A new or replaced node
-  starts from its prepared construction state. A key that is retained must still have the same
-  channel counts and parameter descriptors; otherwise the install is refused and the
-  replacement is returned to the control side.
+- **Node DSP state.** **Recorded decision:** an unchanged node is retained by stable key and
+  its `Box<dyn Processor>` moves from the old plan into the new plan at a **cut** install. Its
+  history, delay lines and internal state then survive without serialization. A new or
+  replaced node starts from its prepared construction state. A key that is retained must still
+  have the same channel counts, parameter descriptors, latency and tail; otherwise the install
+  is refused and the replacement is returned to the control side. A **fade** cannot retain
+  node state: both plans are live for the fade, so the new plan starts fresh and the old plan
+  is retired when the window closes.
 - **No silent best-effort copy.** A2 does not invent a generic byte-serialized snapshot for
   arbitrary processors and does not call a potentially allocating “save state” routine on the
   audio thread. If retained processors do not cover a real use case, a separate fixed-size,
   bounded state-transfer hook is a later decision, not hidden fallback behaviour.
 
-**Decision (due before the lifecycle slice):** validate retained-processor transfer with a
-stateful filter and a node that has internal delay. The alternative—an explicit state hook
-which runs only off the audio thread—must be compared for callback safety. The selected
-mechanism and its failure rules go into this page before the first install lands.
+**Validated direction.** The retained-processor path is the zero-copy `Box<dyn Processor>`
+move at a cut; a stateful filter and a node with an internal delay are the retention tests. The
+fade path deliberately starts a new state. A state hook that runs off the audio thread remains
+outside A2; it would be a separate contract, not a fallback hidden inside the fade.
 
 ## 8. Latency and compensation
 
@@ -228,9 +233,12 @@ number.
   aggregate rule need to be consistent; the test plan must include a generator, a decaying
   filter and a deliberate unbounded feedback test processor.
 
-**Decision (due before A2 is called complete):** the exact conservative aggregate for tails on
-branches and the meaning of a generator's tail. The output must be documented with the test
-that proves it, not inferred from the word “tail”.
+**Recorded decision (2026-12-15).** A source or generator with no input contributes
+`Tail::Frames(0)`; it has no input to ring out after. The graph tail is the maximum over output
+paths of the **sum** of node tails along that path, and `Tail::Unbounded` propagates. The
+report is the downstream ring-out after the caller stops the generation; it does not claim the
+source itself will become silent. A generator, a decaying filter and a deliberate unbounded
+feedback processor are the tests that pin this meaning.
 
 ## 10. What the A2 tests must prove
 
@@ -288,17 +296,18 @@ Windows/macOS/Linux order, the backend questions and the next concrete work are 
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). No A2 work may add a platform API or a device
 dependency to `vn-audio`.
 
-## 13. Decisions still open for A2.0
+## 13. A2.0 decisions
 
-| Decision | Proposed direction | Why it cannot be assumed |
+| Decision | Recorded direction (2026-12-15) | Why it cannot be assumed |
 | --- | --- | --- |
-| Node DSP state | Retain unchanged processors by stable key; new keys start fresh. | The owner must not lose state silently, but serializing arbitrary processors can allocate and run unbounded work on the callback. |
-| Fade law and default | Equal-gain linear fade with a caller-chosen length; revisit equal-power for uncorrelated graphs. | A correlated and an uncorrelated swap do not want the same law; the click test must name the law. |
-| Tail aggregation | Conservative maximum per branch; a generator/unbounded path is `Unbounded`. | Tails are a promise to the caller and cannot be guessed from the node list alone. |
-| Handoff ownership | Adapter-owned bounded queues; engine owns plan install and retirement semantics. | `vn-audio` must stay free of control-side queues and locks. |
-| Stable key addressing | `(NodeKey, ParameterId)` for control; `NodeId` remains compiled-slot and processor-facing. | A1's public `NodeId` cannot be both the stable identity and the insertion slot. |
+| Node DSP state | Retain unchanged processors by stable key on a **cut**; a **fade** starts fresh processors. The retained contract checks channels, descriptors, latency and tail. | A dual render needs two live states; moving one mutable processor cannot feed both. A generic copy hook is outside A2. |
+| Fade law and default | Equal-gain linear fade, caller-chosen length in frames; 20 ms is the reference default. A fade cannot overlap or extend. | A correlated and an uncorrelated swap do not want the same law; the click test must name the law. |
+| Tail aggregation | Sources contribute 0; serial tails sum; branches take the maximum; `Unbounded` propagates. The report is downstream ring-out after the caller stops generation. | Tails are a promise to the caller and cannot be guessed from the node list alone. |
+| Handoff ownership | Adapter-owned bounded SPSC replacement and return queues; the engine owns plan install and retirement semantics and refuses installs while a fade or an unreturned old plan is outstanding. | `vn-audio` must stay free of control-side queues and locks. |
+| Stable key addressing | `NodeKey(u64)` is the stable control identity; `NodeId` remains the compiled slot and the processor-facing `Event` address. `(NodeKey, ParameterId)` is the control address. | A1's public `NodeId` cannot be both the stable identity and the insertion slot. |
 
-A2 is not complete until this table has no open row and the test matrix above is evidenced.
+A2 is not complete until these decisions are implemented and the test matrix above is
+evidenced.
 
 ## 14. Proposed Audio screen
 
@@ -308,5 +317,6 @@ filter and meter composition and adds an engine strip (device, rate, block, repo
 maximum tail and graph state), a signal-flow lane with stable keys and per-node latency and
 tail badges, an ADSR curve, and a prepared-graph card with the diff, retained state, fade and
 apply/discard actions. It is a proposal, not an A2 acceptance condition; the engine work does
-not depend on it and the values are illustrative. The open decisions in section 13 still
-apply, including whether node state is retained and which fade law is used.
+not depend on it and the values are illustrative. The mockup shows retained state and a fade
+together; sections 6 and 13 make those mutually exclusive. The implemented page will present a
+transition choice: a cut can retain node state, while a fade starts fresh processors.
