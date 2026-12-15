@@ -197,9 +197,10 @@ pub enum Event {
     /// The output audio devices the host currently lists.
     #[cfg(feature = "audio")]
     AudioDevices(Vec<vn_audio_io::OutputDevice>),
-    /// A live stream handle, or `None` when the stream stopped or could not start.
+    /// A live stream handle and its graph summary, or `None` when the stream stopped or could
+    /// not start.
     #[cfg(feature = "audio")]
-    AudioReady(Option<vn_audio_io::OutputHandle>),
+    AudioReady(Option<crate::audio::AudioReady>),
     /// Forget the activity log.
     ClearOutput,
 }
@@ -481,16 +482,20 @@ impl State {
             }
         };
         let request = vn_audio_io::Request {
-            device,
+            device: device.into(),
             sample_rate,
             buffer_frames,
         };
+        let graph = crate::audio::GraphSummary::of_engine(&engine);
         match Output::start(request, engine) {
             Ok(output) => {
                 let handle = output.handle();
                 let info = handle.info().clone();
                 self.audio = Some(output);
-                let _ = self.events.send(Event::AudioReady(Some(handle)));
+                let _ = self.events.send(Event::AudioReady(Some(crate::audio::AudioReady {
+                    handle,
+                    graph,
+                })));
                 self.line(LogEntry::Info(format!(
                     "[AUDIO] {} · {} Hz · {} canal(is) · {}",
                     info.device, info.sample_rate, info.channels, info.sample_format

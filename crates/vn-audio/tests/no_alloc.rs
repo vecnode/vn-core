@@ -10,8 +10,8 @@ mod common;
 use assert_no_alloc::assert_no_alloc;
 use vn_audio::{
     ATTACK, CUTOFF, ENABLED, Engine, EngineBuilder, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN, GAIN_DB, GATE,
-    Gain, InputBlock, MASTER_GAIN_DB, NodeId, OutputBlock, PAN, ParameterTarget, Q, SUSTAIN, ScheduledEvent,
-    Signal, Sine, Source, WAVEFORM, Waveform,
+    Gain, GraphPlan, InputBlock, InstallOptions, MASTER_GAIN_DB, NodeKey, OutputBlock, PAN, ParameterTarget,
+    Q, SUSTAIN, ScheduledEvent, Signal, Sine, Source, WAVEFORM, Waveform,
 };
 
 #[global_allocator]
@@ -19,13 +19,100 @@ static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisable
 
 fn engine() -> Engine {
     let mut builder = EngineBuilder::new(48_000.0, 64, 0, 2).unwrap();
-    let sine = builder.add(Box::new(Sine::new(2, 440.0)));
-    let gain = builder.add(Box::new(Gain::new(2, 0.125)));
+    let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(2, 440.0)));
+    let gain = builder.add(NodeKey::new(2), Box::new(Gain::new(2, 0.125)));
     builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
     builder.connect(gain, 1, Source::node(sine, 1)).unwrap();
     builder.connect_output(0, Source::node(gain, 0)).unwrap();
     builder.connect_output(1, Source::node(gain, 1)).unwrap();
     builder.build().unwrap()
+}
+
+fn replacement_plan() -> GraphPlan {
+    let mut builder = EngineBuilder::new(48_000.0, 64, 0, 2).unwrap();
+    let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(2, 440.0)));
+    let gain = builder.add(NodeKey::new(2), Box::new(Gain::new(2, 0.125)));
+    builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+    builder.connect(gain, 1, Source::node(sine, 1)).unwrap();
+    builder.connect_output(0, Source::node(gain, 0)).unwrap();
+    builder.connect_output(1, Source::node(gain, 1)).unwrap();
+    builder.build_plan().unwrap()
+}
+
+#[test]
+fn repeated_cut_and_fade_installs_allocate_nothing_and_return_every_plan() {
+    const CYCLES: usize = 256;
+    const FADE_FRAMES: usize = 16;
+    let (mut engine, _nodes) = common::full_chain_engine(48_000.0, 64);
+    let mut plans: Vec<GraphPlan> = (0..CYCLES)
+        .map(|_| common::full_chain_plan(48_000.0, 64, 800.0).0)
+        .collect();
+    // Both vectors reserve their full capacity before the guard; the plans themselves are
+    // dropped after it, on the control side.
+    let mut retired: Vec<GraphPlan> = Vec::with_capacity(CYCLES);
+    let mut output = vec![0.0; 2 * 64];
+    assert_no_alloc(|| {
+        for cycle in 0..CYCLES {
+            let Some(plan) = plans.pop() else {
+                return;
+            };
+            let options = if cycle % 2 == 0 {
+                InstallOptions::cut()
+            } else {
+                InstallOptions::fade(FADE_FRAMES)
+            };
+            let refused = match engine.install_plan(plan, options) {
+                Ok(()) => None,
+                Err((plan, _)) => Some(plan),
+            };
+            if let Some(plan) = refused {
+                plans.push(plan);
+                return;
+            }
+            if engine
+                .process(
+                    InputBlock::empty(64),
+                    OutputBlock::new(&mut output, 2, 64, 64),
+                    &[],
+                )
+                .is_err()
+            {
+                return;
+            }
+            if let Some(old) = engine.take_retired_plan() {
+                retired.push(old);
+            }
+        }
+    });
+    assert!(plans.is_empty(), "every plan must have been installed");
+    assert_eq!(retired.len(), CYCLES, "every retired plan must be reclaimed");
+    assert!(engine.can_install());
+    assert_eq!(engine.frame_position(), (CYCLES * 64) as u64);
+    assert_eq!(engine.dropped_events(), 0);
+    assert_eq!(engine.dropped_targets(), 0);
+    assert!(output.iter().all(|sample| sample.is_finite()));
+}
+
+#[test]
+fn installing_a_graph_plan_and_fading_allocates_nothing() {
+    let mut engine = engine();
+    let mut replacement = Some(replacement_plan());
+    let mut output = vec![0.0; 2 * 64];
+    let events = vec![ScheduledEvent::new(NodeKey::new(1), FREQUENCY, 100_000, 440.0); 1_024];
+    assert_no_alloc(|| {
+        engine
+            .install_plan(replacement.take().unwrap(), InstallOptions::fade(8))
+            .unwrap();
+        engine
+            .process_with_targets(
+                InputBlock::empty(64),
+                OutputBlock::new(&mut output, 2, 64, 64),
+                &events,
+                &[],
+            )
+            .unwrap();
+    });
+    assert!(engine.frame_position() >= 64);
 }
 
 #[test]
@@ -43,9 +130,9 @@ fn rendering_allocates_nothing() {
         .unwrap();
     let base = engine.frame_position();
     let events = [
-        ScheduledEvent::new(NodeId::new(1), GAIN, base, 0.25),
-        ScheduledEvent::new(NodeId::new(0), FREQUENCY, base + 32, 660.0),
-        ScheduledEvent::new(NodeId::new(0), FREQUENCY, base + 1_024, 550.0),
+        ScheduledEvent::new(NodeKey::new(2), GAIN, base, 0.25),
+        ScheduledEvent::new(NodeKey::new(1), FREQUENCY, base + 32, 660.0),
+        ScheduledEvent::new(NodeKey::new(1), FREQUENCY, base + 1_024, 550.0),
     ];
 
     assert_no_alloc(|| {
@@ -65,8 +152,11 @@ fn rendering_allocates_nothing() {
 
 fn signal_engine() -> Engine {
     let mut builder = EngineBuilder::new(48_000.0, 64, 0, 2).unwrap();
-    let signal = builder.add(Box::new(Signal::new(2, 440.0, Waveform::Sawtooth)));
-    let gain = builder.add(Box::new(Gain::new(2, 0.125)));
+    let signal = builder.add(
+        NodeKey::new(1),
+        Box::new(Signal::new(2, 440.0, Waveform::Sawtooth)),
+    );
+    let gain = builder.add(NodeKey::new(2), Box::new(Gain::new(2, 0.125)));
     builder.connect(gain, 0, Source::node(signal, 0)).unwrap();
     builder.connect(gain, 1, Source::node(signal, 1)).unwrap();
     builder.connect_output(0, Source::node(gain, 0)).unwrap();
@@ -88,9 +178,9 @@ fn rendering_a_signal_generator_allocates_nothing() {
         .unwrap();
     let base = engine.frame_position();
     let events = [
-        ScheduledEvent::new(NodeId::new(1), GAIN, base, 0.25),
-        ScheduledEvent::new(NodeId::new(0), FREQUENCY, base + 32, 660.0),
-        ScheduledEvent::new(NodeId::new(0), WAVEFORM, base + 16, Waveform::Noise.code()),
+        ScheduledEvent::new(NodeKey::new(2), GAIN, base, 0.25),
+        ScheduledEvent::new(NodeKey::new(1), FREQUENCY, base + 32, 660.0),
+        ScheduledEvent::new(NodeKey::new(1), WAVEFORM, base + 16, Waveform::Noise.code()),
     ];
 
     assert_no_alloc(|| {

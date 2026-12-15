@@ -224,6 +224,10 @@ impl Processor for Envelope {
         PARAMETERS
     }
 
+    fn tail(&self) -> crate::processor::Tail {
+        crate::processor::Tail::Unbounded
+    }
+
     fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
         match parameter {
             GATE => Some(if self.gate { 1.0 } else { 0.0 }),

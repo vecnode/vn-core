@@ -279,15 +279,22 @@ A canvas that used to re-run every node on every edit now re-runs the dirty bran
 
 `vn-audio` is the pure engine. `InputBlock` and `OutputBlock` are planar views over caller-owned
 buffers. `Processor` is one stateful unit; its channel counts are fixed at construction, and
-`prepare` is the one method that may allocate. `EngineBuilder` takes nodes, inputs and outputs
-in insertion order, refuses a source that is not earlier than its target, collects each node's
-descriptors into the sorted parameter map, sizes the pending schedule, fills every scratch
-buffer and calls `prepare`; `Engine::process` then renders a block with no allocator, lock, file
-or clock. `ScheduledEvent` is the public timeline input: it names an absolute frame, the engine
-retains future events in a schedule ordered by frame and arrival, and it converts due events to
-the block-local `Event`s a `Processor` receives. `ParameterTarget` is the immediate control
-input: `Engine::process_with_targets` applies accepted targets at the block's first frame, before scheduled
-events, and reserves event slots so a full schedule or target cannot displace the other.
+`prepare` is the one method that may allocate. `EngineBuilder` takes nodes under unique stable
+`NodeKey`s, inputs and outputs in insertion order, refuses a source that is not earlier than
+its target, collects each node's descriptors into the sorted key-addressed parameter map, sizes
+the pending schedule, fills every scratch buffer and calls `prepare`; `Engine::process` then
+renders a block with no allocator, lock, file or clock. `ScheduledEvent` is the public timeline
+input: it names a stable node key, the engine retains future events in a schedule ordered by
+frame and arrival, and it converts due events to the block-local `Event`s a `Processor`
+receives. `ParameterTarget` is the immediate control input, addressed by `(NodeKey,
+ParameterId)`: `Engine::process_with_targets` applies accepted targets at the block's first
+frame, before scheduled events, and reserves event slots so a full schedule or target cannot
+displace the other. `NodeId` is the compiled slot used for wiring and the processor-facing
+`Event`. `GraphPlan` owns the compiled nodes, scratch, key map, parameter map and output buffer.
+`Engine` owns the plan plus the timeline, transition state and counters; `Engine::install_plan`
+replaces the plan at a block boundary with a cut or an equal-gain fade, and keeps the old plan
+until `take_retired_plan` returns it. A cut can retain unchanged processors; a fade starts fresh
+processors.
 `Engine::render_offline` is the public deterministic planar-buffer driver over the same block
 path; it starts at the current frame, validates the channel shape, allocates its block scratch
 once, submits the first targets and schedule once, and returns `OfflineError` for a bad buffer.
@@ -310,17 +317,44 @@ The callback drains a bounded `rtrb` queue of scheduled events, reads changed ta
 the separate target table, submits each drained event once, splits callbacks longer than the
 prepared block, converts planar `f64` to the device's interleaved format, and updates the
 left/right/global peak and counter atomics on `OutputStatus`. The engine retains any event due
-in a later sub-block or callback. The Audio page draws its stereo meter from those peaks; the
-peak hold and clip latch stay on the control side. `OutputHandle` gives the control side the
-target handle, that queue, those atomics and a clone of `OutputInfo`; the cpal stream stays on its
-owner. The layer is output-only, exact-rate, baseline-backend and has no dither; the full risk
-and non-goal list is in [`AUDIO.md`](AUDIO.md).
+in a later sub-block or callback. `Duplex::start` adds an input stream on the same device for an
+engine with external input channels: the input callback converts into a bounded, preallocated
+ring, and the output callback owns the engine timeline and consumes that ring. Overruns and
+underruns are counted; each stream records its own callback and capture/playback instants, and
+the two stream clocks are not assumed to share an origin. `Capture` is the capture-only path: the
+input callback writes interleaved `f64` frames into a bounded recording ring that the control
+side drains, which is the surface the loopback measurement reads. `output_devices` and
+`input_devices` expose the backend identity where available with structured metadata and a
+default flag that prefers identity over display name; `DeviceSelection` is the typed
+`Default`/`Name`/`Id` choice.
+Stream error callbacks classify cpal `ErrorKind` into `StreamError` and record the last
+`StreamFailure`; `OutputStatus` and the handles expose `last_error` and `recovery_needed`, and
+`Output::restart`/`Duplex::restart` stop the old stream and open a replacement on the control
+side without the callback reopening a device. `measure_round_trip` correlates a known stimulus
+with captured loopback and returns a `LatencyReport` that keeps the measured round trip, the
+recorded external path, the device path, the spread and the supplied clock relation separate.
+The optional `alloc-guard` feature wraps the cpal data and error callbacks in the allocation
+guard for an instrumented hardware build; `examples/soak.rs` is the long-run harness and
+`examples/loopback.rs` is the measured-loopback tool.
+The Audio page draws its stereo meter from those peaks; the peak hold and clip latch stay on
+the control side. `OutputHandle` gives the control side the target handle, that queue, those
+atomics and a clone of `OutputInfo`; `DuplexHandle` adds the input format and the shared
+status. The cpal stream stays on its owner. The layer is exact-rate, baseline-backend and has
+no dither, no clock calibration, no hardware loopback row and no completed hardware recovery
+row; the full risk and non-goal list is in [`AUDIO.md`](AUDIO.md).
 
-The current audio section describes A1. The planned A2 split — a stable-key `GraphPlan`
-prepared off-thread, installed at a block boundary by the engine, with the retiring plan
-returned to the control side, plus node latency, tails and compensation — is defined in
-[`AUDIO-A2.md`](AUDIO-A2.md). The planned Windows/macOS/Linux order is in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); neither is implemented yet.
+The current audio section describes A1, the delivered A2 and the in-progress A3. The A2 split —
+a `GraphPlan` prepared off-thread, installed at a block boundary by the engine, with the
+retiring plan returned to the control side, plus node latency, tails and compensation — is
+defined in [`AUDIO-A2.md`](AUDIO-A2.md). Stable `NodeKey` identity, the `GraphPlan`/`Engine`
+split, block-boundary install, cut/fade, cut-time processor retention, the adapter
+replacement/return queues, stable-key target carry, node latency/tail metadata, compile-time
+compensation, the click test, the rebuilt Audio page and the A2 conformance/measurement are
+delivered. A3 device truth is in progress in [`AUDIO-A3.md`](AUDIO-A3.md) with A3.1 capture and
+clock, A3.2 identity and recovery, the A3.3 measurement core, the A3.4 guard/stress close and
+the A3.5 capture recording surface delivered; **the recorded hardware rows and soak are next**.
+The platform order and cpal audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); no device
+row is claimed yet.
 
 The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in
 [`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio` and `vn-audio-io` are admitted as a

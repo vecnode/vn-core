@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::event::NodeId;
+use crate::event::{NodeId, NodeKey};
 
 /// Why a graph could not be built.
 #[derive(Debug, Clone, PartialEq)]
@@ -13,6 +13,11 @@ pub enum GraphError {
     InvalidBlockFrames(usize),
     /// A node id does not name a node added to this builder.
     UnknownNode(NodeId),
+    /// Two nodes in the same builder claimed the same stable key.
+    DuplicateNodeKey {
+        /// The key supplied more than once.
+        key: NodeKey,
+    },
     /// A connection named an input the target node does not have.
     UnknownNodeInput {
         /// The target node.
@@ -40,6 +45,13 @@ pub enum GraphError {
     /// A node's channel count and the maximum block would not fit in one scratch buffer.
     NodeChannelsOverflow {
         /// The node whose scratch buffer could not be sized.
+        node: NodeId,
+    },
+    /// The plan's output mix buffer would not fit a `usize` length.
+    OutputBufferOverflow,
+    /// A node's latency and its inputs' path latency would overflow the frame counter.
+    LatencyOverflow {
+        /// The node whose path latency could not be represented.
         node: NodeId,
     },
     /// A node would consume an output of a later (or its own) node.
@@ -76,6 +88,9 @@ impl fmt::Display for GraphError {
                 write!(formatter, "a maximum block of {frames} frames cannot carry audio")
             }
             Self::UnknownNode(node) => write!(formatter, "{node} does not exist in this graph"),
+            Self::DuplicateNodeKey { key } => {
+                write!(formatter, "{key} was added to this graph more than once")
+            }
             Self::UnknownNodeInput { node, input } => {
                 write!(formatter, "{node} has no input {input}")
             }
@@ -94,6 +109,12 @@ impl fmt::Display for GraphError {
                     "{node} has more channels than one block buffer can hold"
                 )
             }
+            Self::OutputBufferOverflow => {
+                write!(formatter, "the graph output buffer would not fit in memory")
+            }
+            Self::LatencyOverflow { node } => {
+                write!(formatter, "{node}'s latency path overflows the frame counter")
+            }
             Self::SourceNotEarlier { target, source } => write!(
                 formatter,
                 "{target} cannot read {source}: a node may only read an earlier node's output"
@@ -109,6 +130,118 @@ impl fmt::Display for GraphError {
 }
 
 impl std::error::Error for GraphError {}
+
+/// Why a prepared graph plan could not be installed into a running engine.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InstallError {
+    /// The plan was prepared for a different sample rate.
+    SampleRateMismatch {
+        /// The running engine's rate.
+        engine: f64,
+        /// The plan's rate.
+        plan: f64,
+    },
+    /// The plan was prepared for a different maximum block.
+    MaxBlockFramesMismatch {
+        /// The running engine's maximum block.
+        engine: usize,
+        /// The plan's maximum block.
+        plan: usize,
+    },
+    /// The plan expects a different count of external input channels.
+    InputChannelsMismatch {
+        /// The running engine's input channels.
+        engine: usize,
+        /// The plan's input channels.
+        plan: usize,
+    },
+    /// The plan writes a different count of output channels.
+    OutputChannelsMismatch {
+        /// The running engine's output channels.
+        engine: usize,
+        /// The plan's output channels.
+        plan: usize,
+    },
+    /// The plan was prepared with a different scheduled-event capacity.
+    ScheduleCapacityMismatch {
+        /// The running engine's schedule capacity.
+        engine: usize,
+        /// The plan's schedule capacity.
+        plan: usize,
+    },
+    /// A fade is still running; a second replacement must wait for it to finish.
+    TransitionInProgress,
+    /// The previous graph has not yet been returned to the control side.
+    RetiredPlanPending,
+    /// A fade cannot retain node DSP state because both graphs are live.
+    FadeCannotRetainState,
+    /// A node that the plan would retain changed its processing contract.
+    NodeContractMismatch {
+        /// The key whose channel or parameter contract changed.
+        key: NodeKey,
+    },
+    /// The plan's internal node index was incomplete. A built plan cannot produce this.
+    InvalidPlan,
+}
+
+impl fmt::Display for InstallError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SampleRateMismatch { engine, plan } => {
+                write!(
+                    formatter,
+                    "the plan is {plan} Hz but the engine runs at {engine} Hz"
+                )
+            }
+            Self::MaxBlockFramesMismatch { engine, plan } => {
+                write!(
+                    formatter,
+                    "the plan's maximum block is {plan} but the engine uses {engine}"
+                )
+            }
+            Self::InputChannelsMismatch { engine, plan } => {
+                write!(
+                    formatter,
+                    "the plan has {plan} input channels but the engine has {engine}"
+                )
+            }
+            Self::OutputChannelsMismatch { engine, plan } => {
+                write!(
+                    formatter,
+                    "the plan has {plan} output channels but the engine has {engine}"
+                )
+            }
+            Self::ScheduleCapacityMismatch { engine, plan } => {
+                write!(
+                    formatter,
+                    "the plan's schedule capacity is {plan} but the engine uses {engine}"
+                )
+            }
+            Self::TransitionInProgress => write!(formatter, "a graph transition is already running"),
+            Self::RetiredPlanPending => {
+                write!(
+                    formatter,
+                    "the previous graph has not been returned to the control side"
+                )
+            }
+            Self::FadeCannotRetainState => {
+                write!(
+                    formatter,
+                    "a fade keeps both graphs live and cannot retain node state"
+                )
+            }
+            Self::NodeContractMismatch { key } => {
+                write!(
+                    formatter,
+                    "{key} changed its channels or parameter contract; it cannot retain state"
+                )
+            }
+            Self::InvalidPlan => write!(formatter, "the prepared graph plan is incomplete"),
+        }
+    }
+}
+
+impl std::error::Error for InstallError {}
 
 /// Why one call to [`Engine::process`](crate::Engine::process) was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

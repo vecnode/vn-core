@@ -484,7 +484,7 @@ impl App {
             #[cfg(feature = "audio")]
             Event::AudioDevices(devices) => self.pages.audio.set_devices(devices),
             #[cfg(feature = "audio")]
-            Event::AudioReady(handle) => self.pages.audio.set_handle(handle),
+            Event::AudioReady(ready) => self.pages.audio.set_handle(ready),
             Event::ClearOutput => self.world.output.clear(),
         }
     }

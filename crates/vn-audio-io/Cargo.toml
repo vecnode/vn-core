@@ -19,6 +19,10 @@ workspace = true
 # On Linux, `rtkit` through D-Bus needs the distribution's D-Bus development files. It is an
 # explicit feature rather than the default so a minimal desktop image can still build.
 realtime-dbus = ["cpal/realtime-dbus"]
+# Wrap the cpal data and error callbacks in assert_no_alloc. The binary must also install
+# assert_no_alloc::AllocDisabler as its global allocator for the guard to observe allocations.
+# This is an instrumented hardware-test build, not a playing default.
+alloc-guard = ["dep:assert_no_alloc"]
 
 [dependencies]
 vn-audio = { workspace = true }
@@ -28,8 +32,9 @@ cpal = { version = "0.18.2", default-features = false, features = ["realtime"] }
 # The one queue the callback reads. Its producer stays on the control side; the audio callback
 # never takes the mutex that wraps it.
 rtrb = "0.4.1"
+# Optional instrumentation for the hardware callback guard. It is not linked by default.
+assert_no_alloc = { version = "1.1.2", optional = true }
 
 [dev-dependencies]
-# A test-only allocator guard for the callback's target path. It is not linked into a playing
-# build.
+# The test allocator guard for the callback's target path; also available to examples.
 assert_no_alloc = "1.1.2"

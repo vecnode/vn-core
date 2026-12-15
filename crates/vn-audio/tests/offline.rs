@@ -7,24 +7,30 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use vn_audio::{
-    Engine, EngineBuilder, GAIN, Gain, InputBlock, NodeId, OfflineError, OutputBlock, ParameterTarget,
+    Engine, EngineBuilder, GAIN, Gain, InputBlock, NodeKey, OfflineError, OutputBlock, ParameterTarget,
     ScheduledEvent, Sine, Source,
 };
 
 const BLOCK: usize = 8;
 
-fn gain_engine(max_block: usize) -> (Engine, NodeId) {
+fn gain_engine(max_block: usize) -> (Engine, NodeKey) {
     let mut builder = EngineBuilder::new(48_000.0, max_block, 0, 1).unwrap();
-    let sine = builder.add(Box::new(Sine::new(1, 440.0)));
-    let gain = builder.add(Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)));
+    let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+    let gain = builder.add(
+        NodeKey::new(2),
+        Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)),
+    );
     builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
     builder.connect_output(0, Source::node(gain, 0)).unwrap();
-    (builder.build().unwrap(), gain)
+    (builder.build().unwrap(), NodeKey::new(2))
 }
 
 fn input_gain_engine(max_block: usize) -> Engine {
     let mut builder = EngineBuilder::new(48_000.0, max_block, 1, 1).unwrap();
-    let gain = builder.add(Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)));
+    let gain = builder.add(
+        NodeKey::new(1),
+        Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)),
+    );
     builder.connect(gain, 0, Source::input(0)).unwrap();
     builder.connect_output(0, Source::node(gain, 0)).unwrap();
     builder.build().unwrap()
@@ -34,7 +40,7 @@ fn output_slices(outputs: &mut [Vec<f64>]) -> Vec<&mut [f64]> {
     outputs.iter_mut().map(Vec::as_mut_slice).collect()
 }
 
-fn value(engine: &Engine, node: NodeId) -> f64 {
+fn value(engine: &Engine, node: NodeKey) -> f64 {
     engine
         .parameter_value(node, GAIN)
         .expect("the gain node declares its gain")

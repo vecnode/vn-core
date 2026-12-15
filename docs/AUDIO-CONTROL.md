@@ -1,24 +1,27 @@
 # Audio timing and control
 
-**Status (2026-12-15).** A1 delivered. The target rail/readback, the absolute event schedule
-with the callback cutover, and the public offline render driver are implemented. The public type
-and method names below were provisional during design; the names now in the tree are recorded in
-§13. The A1 exit conditions in §10 are covered by the tests named in §13 and in
-[`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
+**Status (2026-12-15).** A1 and A2 are delivered; A3 device work is in progress in
+[`AUDIO-A3.md`](AUDIO-A3.md). This page records the standing timing and control contract that A2
+extends. The target rail and readback, the absolute event schedule with the callback cutover,
+and the public offline render driver are implemented. Control addresses a stable `NodeKey`;
+`NodeId` remains the compiled slot and the processor-facing `Event` address. A prepared
+`GraphPlan` can replace the running graph at a block boundary, the adapter owns the bounded
+replacement/return queues, and the fixed target table resends surviving targets for the new
+plan's first block. Node latency and tail are compiled into the plan, reported per node and for
+the graph, and published on the output status. The Audio page is rebuilt with the engine strip,
+signal-flow lane, ADSR curves and prepared graph. The A1 exit conditions in §10 are covered by
+the tests named in §13 and in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
 
-A0 found that a public event is a frame offset inside one block, that the device queue can
-reject the newest update, that no parameter state can be read back, and that reset does not
-restore parameter targets. A1 turns those into one timing model and one control contract.
-It keeps the engine free of devices, files, clocks, threads and locks; concurrency belongs to
-the adapter that talks to a control surface.
+The model below keeps the engine free of devices, files, clocks, threads and locks;
+concurrency belongs to the adapter that talks to a control surface.
 
 ## 1. Two events and one target
 
 | Concept | Who consumes it | Time | What it means |
 | --- | --- | --- | --- |
-| **Block event** (`Event`) | A `Processor` in one `Engine::process` call | Offset inside that block | A change the processor applies while rendering the block. The engine creates it from a scheduled event. |
-| **Scheduled event** (`ScheduledEvent`) | The engine's timeline | Absolute frame | A timed change. The engine retains it until the block that contains its frame. |
-| **Parameter target** (`ParameterTarget`) | The engine, from an adapter | No frame; the next block start | The latest desired value from a control surface. It is not a timed transition. |
+| **Block event** (`Event`) | A `Processor` in one `Engine::process` call | Offset inside that block | A change the processor applies while rendering the block. It names the compiled `NodeId`; the engine creates it from a scheduled event. |
+| **Scheduled event** (`ScheduledEvent`) | The engine's timeline | Absolute frame | A timed change addressed by stable `NodeKey`. The engine retains it until the block that contains its frame. |
+| **Parameter target** (`ParameterTarget`) | The engine, from an adapter | No frame; the next block start | The latest desired value from a control surface, addressed by `(NodeKey, ParameterId)`. It is not a timed transition. |
 
 The engine does not expose a block-relative event as its public timeline API. A caller that
 wants a future change uses a scheduled event. A caller that wants a control change to take
@@ -234,7 +237,8 @@ rate:
    addresses, non-finite values and late events;
 4. target and schedule handling allocate nothing in the engine render path or in the adapter's
    target-table callback work; the crate's callback render function (queue drain, schedule,
-   targets and conversion) is under the guard, while the cpal host callback remains A3. The
+   targets and conversion, including a saturated queue over a 2,000-callback run and every
+   handled output format) is under the guard, while the cpal host callback remains A3. The
    public offline driver's one-time block scratch is outside the callback path and is not part
    of that guard;
 5. target readback and reset semantics match this page, and a snapshot restored through the

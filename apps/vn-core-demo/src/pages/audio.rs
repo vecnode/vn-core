@@ -4,12 +4,14 @@ use egui::{RichText, Ui};
 
 use vn_audio::{
     ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, ENABLED, Envelope, FILTER_FORM, FILTER_TYPE, FREQUENCY,
-    Filter, GAIN_DB, MASTER_GAIN_DB, Mixer, PAN, ParameterDescriptor, ParameterFormat, ParameterId,
-    ParameterKind, ParameterScale, Q, RELEASE, SUSTAIN, Signal, WAVEFORM, Waveform,
+    Filter, GAIN_DB, MASTER_GAIN_DB, Mixer, NodeKey, PAN, ParameterDescriptor, ParameterFormat, ParameterId,
+    ParameterKind, ParameterScale, Q, RELEASE, SUSTAIN, Signal, Tail, WAVEFORM, Waveform,
 };
 
-use crate::action::Action;
-use crate::audio::{AudioUi, BUFFER_FRAMES, ChannelUi, MeterReading, SAMPLE_RATES};
+use crate::action::{Action, Screen};
+use crate::audio::{
+    AudioUi, BUFFER_FRAMES, ChannelUi, FADE_MS, GraphTransition, MAX_BLOCK_FRAMES, MeterReading, SAMPLE_RATES,
+};
 use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, ButtonKind, Tone};
@@ -23,6 +25,7 @@ const METER_FLOOR_DB: f64 = -60.0;
 pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
     let audio = &mut window.audio;
+    audio.reclaim_retired();
 
     if !audio.devices_requested {
         audio.devices_requested = true;
@@ -30,147 +33,156 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
         actions.push(Action::AudioRefreshDevices);
     }
 
-    widgets::section(
-        ui,
-        "Motor de áudio",
-        Some("vn-audio · cpal"),
-        Some(
-            "Dois canais de fonte, cada um com envelope, ganho e pan, entram num mixer; um \
-             bloqueador DC e um filtro de um polo ou biquad ficam no barramento mestre. O motor \
-             é preparado fora do callback; o callback só processa, converte e publica \
-             contadores. Um evento de parâmetro muda o grafo sem o reconstruir.",
-        ),
-    );
-
-    ui.add_space(4.0);
-    ui.columns(2, |columns| {
-        device_card(&mut columns[0], audio, &mut actions);
-        status_card(&mut columns[1], audio);
-    });
-
-    ui.add_space(8.0);
-    let mut changed = false;
-    mixer_card(ui, audio, &mut changed);
-
-    ui.add_space(8.0);
-    let meter = audio.meter_reading();
-    let signal_on = audio.signal_on;
     let sample_rate = audio
         .handle
         .as_ref()
         .map_or(audio.sample_rate, |handle| handle.info().sample_rate);
-    let mut clear_clip = false;
-    ui.columns(2, |columns| {
-        filter_card(&mut columns[0], audio, &mut changed);
-        clear_clip = output_meter(&mut columns[1], meter, signal_on, sample_rate);
-    });
-    if clear_clip {
-        audio.clear_clip();
-    }
+    let hint = format!("{sample_rate} Hz · estéreo · bloco {MAX_BLOCK_FRAMES}");
+    widgets::section(
+        ui,
+        "Motor de áudio",
+        Some(&hint),
+        Some(
+            "Dois canais, um barramento mestre e um grafo que se prepara antes de trocar. \
+             O motor é preparado fora do callback; o callback só processa, converte e publica \
+             contadores.",
+        ),
+    );
+
+    engine_strip(ui, audio, &mut actions);
+    ui.add_space(10.0);
+    signal_flow(ui, audio);
+    ui.add_space(10.0);
+
+    let mut changed = false;
+    lower_columns(ui, audio, &mut changed, &mut actions);
     if changed {
         audio.push_parameters();
     }
+    ui.add_space(12.0);
+    widgets::footnote(
+        ui,
+        "Saída apenas, taxa exata sem reamostragem, sem ASIO nem modo exclusivo e sem dither em \
+         PCM inteiro. A latência e a cauda mostradas são as que o grafo declara; a latência \
+         medida do dispositivo pertence à fase seguinte.",
+    );
 
     actions
 }
 
-fn device_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
-    widgets::card(ui, |ui| {
-        let palette = theme::palette(ui.ctx());
-        widgets::micro_label(ui, "saída", palette.text_4);
-        ui.add_space(4.0);
-        widgets::micro_label(ui, "dispositivo", palette.text_4);
-        let device_options: Vec<(Option<String>, String)> =
-            std::iter::once((None, "Predefinição do sistema".to_owned()))
-                .chain(audio.devices.iter().map(|device| {
-                    let label = if device.is_default {
-                        format!("{} (predefinição)", device.name)
-                    } else {
-                        device.name.clone()
-                    };
-                    (Some(device.name.clone()), label)
-                }))
-                .collect();
-        widgets::dropdown(ui, "audio-device", &mut audio.device, &device_options);
-        if audio.devices.is_empty() {
-            widgets::caption(
-                ui,
-                "A lista ainda está vazia. «Atualizar» volta a perguntar ao sistema.",
-            );
-        }
-
-        ui.add_space(8.0);
-        ui.columns(2, |columns| {
-            widgets::micro_label(&mut columns[0], "taxa de amostragem", palette.text_4);
-            let rate_options: Vec<(u32, String)> = SAMPLE_RATES
-                .iter()
-                .map(|rate| (*rate, format!("{rate} Hz")))
-                .collect();
-            widgets::dropdown(
-                &mut columns[0],
-                "audio-rate",
-                &mut audio.sample_rate,
-                &rate_options,
-            );
-            widgets::micro_label(&mut columns[1], "buffer do sistema", palette.text_4);
-            let buffer_options: Vec<(Option<u32>, String)> = BUFFER_FRAMES
-                .iter()
-                .map(|frames| (*frames, buffer_label(*frames)))
-                .collect();
-            widgets::dropdown(
-                &mut columns[1],
-                "audio-buffer",
-                &mut audio.buffer_frames,
-                &buffer_options,
-            );
-        });
-
+/// The lower half: the mixer and filter on the left, the prepared graph and status on the
+/// right. The split keeps the two-channel controls readable while the right cards stay narrow.
+fn lower_columns(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, actions: &mut Vec<Action>) {
+    let gap = 14.0;
+    let width = ui.available_width();
+    let sample_rate = audio
+        .handle
+        .as_ref()
+        .map_or(audio.sample_rate, |handle| handle.info().sample_rate);
+    if width < 1_180.0 {
+        left_column(ui, audio, changed);
         ui.add_space(10.0);
-        ui.horizontal_wrapped(|ui| {
-            if widgets::button_with(
-                ui,
-                ButtonKind::Ghost,
-                Some(Icon::Refresh),
-                "Atualizar",
-                !audio.refreshing,
-            )
-            .clicked()
-            {
-                audio.refreshing = true;
-                actions.push(Action::AudioRefreshDevices);
-            }
-            let start_label = if audio.starting {
-                "A abrir…"
-            } else if audio.is_running() {
-                "Reiniciar saída"
-            } else {
-                "Abrir saída"
-            };
-            let start_kind = if audio.is_running() {
-                ButtonKind::Secondary
-            } else {
-                ButtonKind::Primary
-            };
-            if widgets::button_with(ui, start_kind, Some(Icon::Play), start_label, !audio.starting).clicked()
-            {
-                audio.starting = true;
-                actions.push(Action::AudioStart {
-                    device: audio.device.clone(),
-                    sample_rate: audio.sample_rate,
-                    buffer_frames: audio.buffer_frames,
-                });
-            }
-            if widgets::button_with(
-                ui,
-                ButtonKind::Secondary,
-                Some(Icon::Stop),
-                "Fechar saída",
-                audio.is_active(),
-            )
-            .clicked()
-            {
-                actions.push(Action::AudioStop);
-            }
+        right_column(ui, audio, actions, sample_rate);
+        return;
+    }
+    let left_width = ((width - gap) * 0.58).max(0.0);
+    let right_width = (width - gap - left_width).max(0.0);
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(
+            egui::Vec2::new(left_width, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(left_width);
+                left_column(ui, audio, changed);
+            },
+        );
+        ui.add_space(gap);
+        ui.allocate_ui_with_layout(
+            egui::Vec2::new(right_width, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(right_width);
+                right_column(ui, audio, actions, sample_rate);
+            },
+        );
+    });
+}
+
+fn left_column(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
+    mixer_card(ui, audio, changed);
+    ui.add_space(10.0);
+    filter_card(ui, audio, changed);
+}
+
+fn right_column(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>, sample_rate: u32) {
+    prepared_graph_card(ui, audio);
+    ui.add_space(10.0);
+    let meter = audio.meter_reading();
+    let signal_on = audio.signal_on;
+    if output_meter(ui, meter, signal_on, sample_rate) {
+        audio.clear_clip();
+    }
+    ui.add_space(10.0);
+    diagnostic_card(ui, audio, actions);
+}
+
+fn engine_strip(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
+    widgets::card(ui, |ui| {
+        ui.columns(4, |columns| {
+            engine_device(&mut columns[0], audio);
+            engine_rate(&mut columns[1], audio);
+            engine_timing(&mut columns[2], audio);
+            engine_graph(&mut columns[3], audio);
+        });
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if widgets::button_with(
+                    ui,
+                    ButtonKind::Ghost,
+                    Some(Icon::Refresh),
+                    "Atualizar",
+                    !audio.refreshing,
+                )
+                .clicked()
+                {
+                    audio.refreshing = true;
+                    actions.push(Action::AudioRefreshDevices);
+                }
+                if widgets::button_with(
+                    ui,
+                    ButtonKind::Secondary,
+                    Some(Icon::Stop),
+                    "Fechar saída",
+                    audio.is_active(),
+                )
+                .clicked()
+                {
+                    actions.push(Action::AudioStop);
+                }
+                let start_label = if audio.starting {
+                    "A abrir…"
+                } else if audio.is_running() {
+                    "Reiniciar saída"
+                } else {
+                    "Abrir saída"
+                };
+                let start_kind = if audio.is_running() {
+                    ButtonKind::Secondary
+                } else {
+                    ButtonKind::Primary
+                };
+                if widgets::button_with(ui, start_kind, Some(Icon::Play), start_label, !audio.starting)
+                    .clicked()
+                {
+                    audio.starting = true;
+                    actions.push(Action::AudioStart {
+                        device: audio.device.clone(),
+                        sample_rate: audio.sample_rate,
+                        buffer_frames: audio.buffer_frames,
+                    });
+                }
+            });
         });
         ui.add_space(4.0);
         widgets::caption(
@@ -181,19 +193,344 @@ fn device_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     });
 }
 
+fn engine_device(ui: &mut Ui, audio: &mut AudioUi) {
+    let palette = theme::palette(ui.ctx());
+    widgets::micro_label(ui, "dispositivo", palette.text_4);
+    let device_options: Vec<(Option<String>, String)> =
+        std::iter::once((None, "Predefinição do sistema".to_owned()))
+            .chain(audio.devices.iter().map(|device| {
+                let label = if device.is_default {
+                    format!("{} (predefinição)", device.name)
+                } else {
+                    device.name.clone()
+                };
+                (Some(device.name.clone()), label)
+            }))
+            .collect();
+    widgets::dropdown(ui, "audio-device", &mut audio.device, &device_options);
+    if audio.devices.is_empty() {
+        widgets::caption(
+            ui,
+            "A lista ainda está vazia. «Atualizar» volta a perguntar ao sistema.",
+        );
+    } else if let Some(handle) = &audio.handle {
+        let info = handle.info();
+        widgets::caption(ui, &format!("{} canais · {}", info.channels, info.sample_format));
+    } else {
+        widgets::caption(ui, "saída apenas · o sistema escolhe o formato");
+    }
+}
+
+fn engine_rate(ui: &mut Ui, audio: &mut AudioUi) {
+    let palette = theme::palette(ui.ctx());
+    widgets::micro_label(ui, "taxa e bloco", palette.text_4);
+    ui.columns(2, |columns| {
+        widgets::micro_label(&mut columns[0], "taxa", palette.text_4);
+        let rate_options: Vec<(u32, String)> = SAMPLE_RATES
+            .iter()
+            .map(|rate| (*rate, format!("{rate} Hz")))
+            .collect();
+        widgets::dropdown(
+            &mut columns[0],
+            "audio-rate",
+            &mut audio.sample_rate,
+            &rate_options,
+        );
+        widgets::micro_label(&mut columns[1], "bloco", palette.text_4);
+        let buffer_options: Vec<(Option<u32>, String)> = BUFFER_FRAMES
+            .iter()
+            .map(|frames| (*frames, buffer_label(*frames)))
+            .collect();
+        widgets::dropdown(
+            &mut columns[1],
+            "audio-buffer",
+            &mut audio.buffer_frames,
+            &buffer_options,
+        );
+    });
+    widgets::caption(
+        ui,
+        &format!("buffer do sistema · motor {MAX_BLOCK_FRAMES} frames"),
+    );
+}
+
+fn engine_timing(ui: &mut Ui, audio: &AudioUi) {
+    let palette = theme::palette(ui.ctx());
+    let sample_rate = audio
+        .handle
+        .as_ref()
+        .map_or(audio.sample_rate, |handle| handle.info().sample_rate);
+    let (latency, tail) =
+        audio
+            .handle
+            .as_ref()
+            .map_or((audio.graph.latency_frames, audio.graph.tail), |handle| {
+                let status = handle.status();
+                (status.latency_frames() as usize, status.tail())
+            });
+    widgets::micro_label(ui, "latência e cauda", palette.text_4);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(format!("{latency} f"))
+                .font(egui::FontId::proportional(26.0))
+                .strong()
+                .color(palette.text),
+        );
+        ui.label(
+            RichText::new(format!("{:.1} ms", frames_to_ms(latency, sample_rate)))
+                .size(theme::CAPTION)
+                .color(palette.text_3),
+        );
+    });
+    widgets::caption(
+        ui,
+        &format!("latência do motor · cauda {}", tail_text(tail, sample_rate)),
+    );
+}
+
+fn engine_graph(ui: &mut Ui, audio: &AudioUi) {
+    let palette = theme::palette(ui.ctx());
+    widgets::micro_label(ui, "grafo", palette.text_4);
+    let (state, tone) = if audio.handle.is_some() {
+        if audio.prepared_changed() {
+            ("preparado", Tone::Accent)
+        } else if audio
+            .handle
+            .as_ref()
+            .is_some_and(|handle| handle.status().rejected_plans() > 0)
+        {
+            ("atenção", Tone::Warn)
+        } else {
+            ("estável", Tone::Ok)
+        }
+    } else {
+        ("pronto", Tone::Slate)
+    };
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(format!("{} nós", audio.graph.nodes.len()))
+                .font(egui::FontId::proportional(22.0))
+                .strong()
+                .color(palette.text),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            state_pill(ui, state, tone);
+        });
+    });
+    let change = if audio.prepared_changed() {
+        "1 alteração preparada"
+    } else {
+        "chaves estáveis"
+    };
+    widgets::caption(ui, &format!("{change} · o grafo não trava o callback"));
+}
+
+#[derive(Clone, Copy)]
+struct FlowNode {
+    key: Option<NodeKey>,
+    name: &'static str,
+    code: &'static str,
+    source: bool,
+}
+
+fn reference_flow(filter_key: NodeKey) -> [FlowNode; 10] {
+    [
+        FlowNode {
+            key: Some(crate::audio::SIGNAL_A_KEY),
+            name: "Sinal A",
+            code: "a.sinal",
+            source: true,
+        },
+        FlowNode {
+            key: Some(crate::audio::ENVELOPE_A_KEY),
+            name: "Envelope A",
+            code: "a.env",
+            source: false,
+        },
+        FlowNode {
+            key: Some(crate::audio::STRIP_A_KEY),
+            name: "Canal A",
+            code: "a.canal",
+            source: false,
+        },
+        FlowNode {
+            key: Some(crate::audio::SIGNAL_B_KEY),
+            name: "Sinal B",
+            code: "b.sinal",
+            source: true,
+        },
+        FlowNode {
+            key: Some(crate::audio::ENVELOPE_B_KEY),
+            name: "Envelope B",
+            code: "b.env",
+            source: false,
+        },
+        FlowNode {
+            key: Some(crate::audio::STRIP_B_KEY),
+            name: "Canal B",
+            code: "b.canal",
+            source: false,
+        },
+        FlowNode {
+            key: Some(crate::audio::MIXER_KEY),
+            name: "Mixer",
+            code: "mestre.mix",
+            source: false,
+        },
+        FlowNode {
+            key: Some(crate::audio::DC_KEY),
+            name: "Bloqueador DC",
+            code: "mestre.dc",
+            source: false,
+        },
+        FlowNode {
+            key: Some(filter_key),
+            name: "Filtro",
+            code: "mestre.filtro",
+            source: false,
+        },
+        FlowNode {
+            key: None,
+            name: "Saída",
+            code: "saida",
+            source: false,
+        },
+    ]
+}
+
+fn signal_flow(ui: &mut Ui, audio: &AudioUi) {
+    let palette = theme::palette(ui.ctx());
+    let sample_rate = audio
+        .handle
+        .as_ref()
+        .map_or(audio.sample_rate, |handle| handle.info().sample_rate);
+    let latency = audio
+        .handle
+        .as_ref()
+        .map_or(audio.graph.latency_frames, |handle| {
+            handle.status().latency_frames() as usize
+        });
+    widgets::card(ui, |ui| {
+        ui.horizontal(|ui| {
+            widgets::micro_label(ui, "fluxo de sinal", palette.text_4);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                widgets::caption(
+                    ui,
+                    &format!("{} nós · caminho mestre {latency} f", audio.graph.nodes.len()),
+                );
+            });
+        });
+        ui.add_space(8.0);
+        let nodes = reference_flow(audio.filter_key);
+        ui.columns(2, |columns| {
+            flow_voice(&mut columns[0], "voz a", &nodes[0..3], audio, sample_rate);
+            flow_voice(&mut columns[1], "voz b", &nodes[3..6], audio, sample_rate);
+        });
+        ui.add_space(10.0);
+        widgets::micro_label(ui, "barramento mestre", palette.text_4);
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            for (index, node) in nodes[6..].iter().enumerate() {
+                if index > 0 {
+                    flow_arrow(ui);
+                }
+                flow_node(ui, node, audio, sample_rate);
+            }
+        });
+    });
+}
+
+fn flow_voice(ui: &mut Ui, name: &str, nodes: &[FlowNode], audio: &AudioUi, sample_rate: u32) {
+    let palette = theme::palette(ui.ctx());
+    widgets::micro_label(ui, name, palette.text_4);
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        for (index, node) in nodes.iter().enumerate() {
+            if index > 0 {
+                flow_arrow(ui);
+            }
+            flow_node(ui, node, audio, sample_rate);
+        }
+    });
+}
+
+fn flow_arrow(ui: &mut Ui) {
+    let palette = theme::palette(ui.ctx());
+    ui.label(
+        RichText::new("→")
+            .font(egui::FontId::new(theme::CAPTION, egui::FontFamily::Monospace))
+            .color(palette.text_4),
+    );
+}
+
+fn flow_node(ui: &mut Ui, node: &FlowNode, audio: &AudioUi, sample_rate: u32) {
+    let palette = theme::palette(ui.ctx());
+    let timing = node.key.and_then(|key| audio.graph.node(key));
+    let latency = timing.map_or_else(|| "—".to_owned(), |timing| format!("{} f", timing.latency_frames));
+    let tail = if node.source || node.key.is_none() {
+        "—".to_owned()
+    } else {
+        timing.map_or_else(|| "—".to_owned(), |timing| tail_text(timing.tail, sample_rate))
+    };
+    egui::Frame::new()
+        .fill(palette.surface_2)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(theme::radius_small())
+        .inner_margin(egui::Margin::symmetric(8, 6))
+        .show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(124.0);
+                ui.label(
+                    RichText::new(node.name)
+                        .size(theme::CAPTION)
+                        .color(palette.text_2),
+                );
+                ui.label(
+                    RichText::new(node.code)
+                        .font(egui::FontId::new(theme::MICRO, egui::FontFamily::Monospace))
+                        .color(palette.text_4),
+                );
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(latency)
+                            .font(egui::FontId::new(theme::MICRO, egui::FontFamily::Monospace))
+                            .color(palette.text_3),
+                    );
+                    ui.label(
+                        RichText::new(format!("cauda {tail}"))
+                            .font(egui::FontId::new(theme::MICRO, egui::FontFamily::Monospace))
+                            .color(palette.text_4),
+                    );
+                });
+            });
+        });
+}
+
 fn mixer_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         let palette = theme::palette(ui.ctx());
         ui.horizontal(|ui| {
-            widgets::micro_label(ui, "mixer", palette.text_4);
+            widgets::micro_label(ui, "misturador", palette.text_4);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 widgets::caption(ui, "canais A + B → soma");
             });
         });
         ui.add_space(6.0);
         ui.columns(2, |columns| {
-            let a = channel_controls(&mut columns[0], &mut audio.channel_a, "canal a", "audio-a-source");
-            let b = channel_controls(&mut columns[1], &mut audio.channel_b, "canal b", "audio-b-source");
+            let a = channel_controls(
+                &mut columns[0],
+                &mut audio.channel_a,
+                "canal a",
+                "voz.a",
+                "audio-a-source",
+            );
+            let b = channel_controls(
+                &mut columns[1],
+                &mut audio.channel_b,
+                "canal b",
+                "voz.b",
+                "audio-b-source",
+            );
             *changed |= a || b;
         });
         ui.add_space(8.0);
@@ -242,10 +579,19 @@ fn master_row(ui: &mut Ui, audio: &mut AudioUi) -> bool {
     changed
 }
 
-fn channel_controls(ui: &mut Ui, channel: &mut ChannelUi, name: &str, source_salt: &str) -> bool {
+fn channel_controls(ui: &mut Ui, channel: &mut ChannelUi, name: &str, code: &str, source_salt: &str) -> bool {
     let palette = theme::palette(ui.ctx());
     let mut changed = false;
-    widgets::micro_label(ui, name, palette.text_4);
+    ui.horizontal(|ui| {
+        widgets::micro_label(ui, name, palette.text_4);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                RichText::new(code)
+                    .font(egui::FontId::new(theme::MICRO, egui::FontFamily::Monospace))
+                    .color(palette.text_4),
+            );
+        });
+    });
     ui.add_space(2.0);
     changed |= parameter_choice(
         ui,
@@ -272,6 +618,7 @@ fn channel_controls(ui: &mut Ui, channel: &mut ChannelUi, name: &str, source_sal
     }
     ui.add_space(4.0);
     widgets::micro_label(ui, "envelope", palette.text_4);
+    envelope_curve(ui, channel);
     ui.columns(2, |columns| {
         changed |= parameter_slider(
             &mut columns[0],
@@ -306,6 +653,37 @@ fn channel_controls(ui: &mut Ui, channel: &mut ChannelUi, name: &str, source_sal
     changed
 }
 
+fn envelope_curve(ui: &mut Ui, channel: &ChannelUi) {
+    let palette = theme::palette(ui.ctx());
+    let width = ui.available_width().max(160.0);
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(width, 40.0), egui::Sense::hover());
+    let painter = ui.painter();
+    let attack = channel.attack_ms.max(0.0);
+    let decay = channel.decay_ms.max(0.0);
+    let release = channel.release_ms.max(0.0);
+    let moving = attack + decay + release;
+    let total = moving + moving.max(1.0) * 0.35;
+    if total <= 0.0 {
+        return;
+    }
+    let sustain = (channel.sustain_percent / 100.0).clamp(0.0, 1.0) as f32;
+    let top = rect.top() + 4.0;
+    let bottom = rect.bottom() - 4.0;
+    let height = (bottom - top).max(1.0);
+    let x = |fraction: f32| rect.left() + rect.width() * fraction;
+    let attack_x = (attack / total) as f32;
+    let decay_x = attack_x + (decay / total) as f32;
+    let sustain_x = decay_x + (moving.max(1.0) * 0.35 / total) as f32;
+    let points = vec![
+        egui::pos2(x(0.0), bottom),
+        egui::pos2(x(attack_x), top),
+        egui::pos2(x(decay_x), bottom - height * sustain),
+        egui::pos2(x(sustain_x), bottom - height * sustain),
+        egui::pos2(x(1.0), bottom),
+    ];
+    painter.add(egui::Shape::line(points, egui::Stroke::new(1.5, palette.accent)));
+}
+
 fn filter_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_min_height(240.0);
@@ -334,11 +712,11 @@ fn filter_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                 &mut audio.filter_type,
                 "audio-filter-type",
             );
-            *changed |= parameter_choice(
+            let _ = parameter_choice(
                 &mut columns[1],
                 Filter::PARAMETERS,
                 FILTER_FORM,
-                &mut audio.filter_form,
+                &mut audio.prepared_filter_form,
                 "audio-filter-form",
             );
         });
@@ -347,9 +725,151 @@ fn filter_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         *changed |= parameter_slider(ui, Filter::PARAMETERS, Q, &mut audio.filter_q);
         widgets::caption(
             ui,
-            "No barramento mestre, depois da soma. Q só se aplica ao biquad.",
+            "No barramento mestre, depois da soma. A forma é preparada e troca o nó do filtro; \
+             tipo, corte e Q continuam vivos.",
         );
     });
+}
+
+fn prepared_graph_card(ui: &mut Ui, audio: &mut AudioUi) {
+    widgets::card(ui, |ui| {
+        let palette = theme::palette(ui.ctx());
+        let changed = audio.prepared_changed();
+        ui.horizontal(|ui| {
+            widgets::micro_label(ui, "grafo preparado", palette.text_4);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (label, tone) = if changed {
+                    ("pronto", Tone::Ok)
+                } else {
+                    ("em dia", Tone::Slate)
+                };
+                state_pill(ui, label, tone);
+            });
+        });
+        ui.add_space(6.0);
+        let nodes = audio.graph.nodes.len();
+        ui.horizontal(|ui| {
+            widgets::caption(ui, &format!("Atual {nodes} nós"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                widgets::caption(ui, &format!("Preparado {nodes} nós"));
+            });
+        });
+        ui.horizontal(|ui| {
+            widgets::caption(
+                ui,
+                if changed {
+                    "1 alteração"
+                } else {
+                    "sem alterações"
+                },
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                widgets::caption(
+                    ui,
+                    if changed {
+                        "chaves estáveis preservadas"
+                    } else {
+                        "o grafo está em dia"
+                    },
+                );
+            });
+        });
+        ui.add_space(8.0);
+        if changed {
+            let from = choice_label(Filter::PARAMETERS, FILTER_FORM, audio.filter_form);
+            let to = choice_label(Filter::PARAMETERS, FILTER_FORM, audio.prepared_filter_form);
+            ui.label(
+                RichText::new(format!("Filtro: forma {from} → {to}"))
+                    .size(theme::BODY)
+                    .color(palette.text_2),
+            );
+            let preserved = audio.prepared_preserved_nodes();
+            let state_note = match audio.transition {
+                GraphTransition::CutRetain => {
+                    format!("{preserved} de {nodes} preservam o estado no corte")
+                }
+                GraphTransition::CutFresh => {
+                    format!("{preserved} de {nodes} preservam; este corte começa do estado preparado")
+                }
+                GraphTransition::Fade => {
+                    format!("{preserved} de {nodes} preservam; o fade começa do estado preparado")
+                }
+            };
+            ui.label(
+                RichText::new(state_note)
+                    .size(theme::CAPTION)
+                    .color(palette.text_3),
+            );
+            ui.add_space(6.0);
+            widgets::micro_label(ui, "transição", palette.text_4);
+            let options = vec![
+                (GraphTransition::CutRetain, "Corte · manter estado".to_owned()),
+                (GraphTransition::CutFresh, "Corte · estado novo".to_owned()),
+                (GraphTransition::Fade, format!("Fade · {:.0} ms", FADE_MS)),
+            ];
+            let mut transition = audio.transition;
+            if widgets::dropdown(ui, "audio-transition", &mut transition, &options) {
+                audio.transition = transition;
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if widgets::button_with(
+                    ui,
+                    ButtonKind::Primary,
+                    None,
+                    "Aplicar grafo",
+                    audio.handle.is_some(),
+                )
+                .clicked()
+                {
+                    let _ = audio.apply_prepared_graph();
+                }
+                if widgets::button_with(
+                    ui,
+                    ButtonKind::Secondary,
+                    None,
+                    "Descartar",
+                    audio.handle.is_some(),
+                )
+                .clicked()
+                {
+                    audio.prepared_filter_form = audio.filter_form;
+                    audio.prepared_error = None;
+                }
+            });
+        } else {
+            widgets::caption(
+                ui,
+                "Muda a forma do filtro para preparar um nó novo. O grafo atual continua a tocar \
+                 até aplicares.",
+            );
+        }
+        if let Some(error) = &audio.prepared_error {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(format!("A publicação foi recusada: {error}"))
+                    .size(theme::CAPTION)
+                    .color(palette.warn),
+            );
+        }
+        ui.add_space(6.0);
+        widgets::caption(
+            ui,
+            "O grafo atual continua a tocar durante a transição; o antigo é libertado no fio \
+             de controlo.",
+        );
+    });
+}
+
+fn choice_label(parameters: &'static [ParameterDescriptor], id: ParameterId, value: f64) -> String {
+    let Some(description) = descriptor(parameters, id) else {
+        return format!("{value}");
+    };
+    description
+        .choices
+        .iter()
+        .find(|choice| (choice.value - value).abs() < 1e-9)
+        .map_or_else(|| format!("{value}"), |choice| choice.label.to_owned())
 }
 
 fn descriptor(
@@ -617,74 +1137,65 @@ fn buffer_label(frames: Option<u32>) -> String {
     )
 }
 
-fn status_card(ui: &mut Ui, audio: &AudioUi) {
+fn diagnostic_card(ui: &mut Ui, audio: &AudioUi, actions: &mut Vec<Action>) {
     widgets::card(ui, |ui| {
         let palette = theme::palette(ui.ctx());
-        widgets::micro_label(ui, "estado", palette.text_4);
+        let (errors, dropped, clipped, installed, rejected) =
+            audio.handle.as_ref().map_or((0, 0, 0, 0, 0), |handle| {
+                let status = handle.status();
+                (
+                    status.errors(),
+                    status.dropped_events(),
+                    status.clipped(),
+                    status.installed_plans(),
+                    status.rejected_plans(),
+                )
+            });
+        ui.horizontal(|ui| {
+            widgets::micro_label(ui, "diagnóstico", palette.text_4);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (label, tone) = if errors > 0 {
+                    (format!("{errors} erros"), Tone::Danger)
+                } else {
+                    ("0 erros".to_owned(), Tone::Ok)
+                };
+                state_pill(ui, &label, tone);
+            });
+        });
+        ui.add_space(6.0);
+        egui::Grid::new("audio-diagnostics")
+            .num_columns(2)
+            .spacing([18.0, 4.0])
+            .show(ui, |ui| {
+                info_row(ui, "erros do dispositivo", &errors.to_string());
+                info_row(ui, "eventos perdidos", &dropped.to_string());
+                info_row(ui, "amostras acima de 0 dBFS", &clipped.to_string());
+                info_row(
+                    ui,
+                    "grafos instalados · recusados",
+                    &format!("{installed} · {rejected}"),
+                );
+            });
+        if errors > 0 {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(
+                    "O dispositivo relatou um erro. Fecha a saída e abre de novo; esta camada \
+                     não tenta recuperar dentro do callback.",
+                )
+                .size(theme::CAPTION)
+                .color(palette.warn),
+            );
+        }
         if audio.starting {
+            ui.add_space(4.0);
             widgets::caption(ui, "A abrir o dispositivo e a preparar o motor…");
         }
-        match &audio.handle {
-            Some(handle) => {
-                let info = handle.info();
-                let status = handle.status();
-                egui::Grid::new("audio-info")
-                    .num_columns(2)
-                    .spacing([18.0, 4.0])
-                    .show(ui, |ui| {
-                        info_row(ui, "dispositivo", &info.device);
-                        info_row(
-                            ui,
-                            "formato",
-                            &format!(
-                                "{} canais · {} Hz · {}",
-                                info.channels, info.sample_rate, info.sample_format
-                            ),
-                        );
-                        info_row(
-                            ui,
-                            "buffer",
-                            &info.buffer_frames.map_or_else(
-                                || "predefinição do sistema".to_owned(),
-                                |frames| format!("{frames} frames"),
-                            ),
-                        );
-                        info_row(
-                            ui,
-                            "sinal",
-                            if audio.signal_on { "a soar" } else { "em silêncio" },
-                        );
-                        info_row(ui, "erros do dispositivo", &status.errors().to_string());
-                        info_row(ui, "eventos perdidos", &status.dropped_events().to_string());
-                        info_row(ui, "amostras acima de 0 dBFS", &status.clipped().to_string());
-                    });
-                if status.errors() > 0 {
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(
-                            "O dispositivo relatou um erro. Fecha a saída e abre de novo; \
-                             esta camada não tenta recuperar dentro do callback.",
-                        )
-                        .size(theme::CAPTION)
-                        .color(palette.warn),
-                    );
-                }
-            }
-            None if !audio.starting => {
-                widgets::caption(
-                    ui,
-                    "Parado. O motor puro está pronto; um stream é aberto só quando pedires.",
-                );
-            }
-            None => {}
+        ui.add_space(6.0);
+        if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Rows), "Abrir diagnóstico", true).clicked()
+        {
+            actions.push(Action::SetPage(Screen::Log));
         }
-        ui.add_space(4.0);
-        widgets::caption(
-            ui,
-            "Primeira fatia: saída apenas, taxa exata sem reamostragem, sem ASIO nem modo \
-             exclusivo, sem dither em PCM inteiro, sem ficheiros nem MIDI. O registo completo \
-             dos limites está em docs/AUDIO.md.",
-        );
     });
 }
 
@@ -964,6 +1475,25 @@ fn level_fraction(peak: f64) -> f32 {
     }
 }
 
+fn frames_to_ms(frames: usize, sample_rate: u32) -> f64 {
+    if sample_rate == 0 {
+        0.0
+    } else {
+        frames as f64 * 1_000.0 / f64::from(sample_rate)
+    }
+}
+
+fn tail_text(tail: Tail, sample_rate: u32) -> String {
+    match tail {
+        Tail::Frames(0) => "0".to_owned(),
+        Tail::Frames(frames) => {
+            let frames = usize::try_from(frames).unwrap_or(usize::MAX);
+            format!("{:.1} ms", frames_to_ms(frames, sample_rate))
+        }
+        Tail::Unbounded => "livre".to_owned(),
+    }
+}
+
 fn format_db(peak: f64) -> String {
     if peak <= 0.0 || to_db(peak) < METER_FLOOR_DB {
         return "−∞".to_owned();
@@ -992,19 +1522,55 @@ mod tests {
 
     #[test]
     fn the_audio_page_draws_without_a_device() {
-        let drawn = vn_ui_test::draw(1100.0, 2000.0, |ui| {
+        let drawn = vn_ui_test::draw(1400.0, 2300.0, |ui| {
             let world = World::default();
             let mut window = Window::new(ui.ctx(), &world);
             let _ = show(&mut window, ui, &world);
         });
-        assert!(drawn.contains("Motor de áudio"), "{}", drawn.transcript());
-        assert!(drawn.contains("Tocar sinal"), "{}", drawn.transcript());
-        assert!(drawn.contains("MIXER"), "{}", drawn.transcript());
-        assert!(drawn.contains("CANAL A"), "{}", drawn.transcript());
-        assert!(drawn.contains("FONTE"), "{}", drawn.transcript());
-        assert!(drawn.contains("Seno"), "{}", drawn.transcript());
-        assert!(drawn.contains("NÍVEL DE SAÍDA"), "{}", drawn.transcript());
-        assert!(drawn.contains("fechado"), "{}", drawn.transcript());
+        for expected in [
+            "Motor de áudio",
+            "Tocar sinal",
+            "MISTURADOR",
+            "CANAL A",
+            "FONTE",
+            "Seno",
+            "FLUXO DE SINAL",
+            "GRAFO PREPARADO",
+            "NÍVEL DE SAÍDA",
+            "fechado",
+            "DIAGNÓSTICO",
+            "Abrir diagnóstico",
+        ] {
+            assert!(
+                drawn.contains(expected),
+                "missing {expected:?}: {}",
+                drawn.transcript()
+            );
+        }
+    }
+
+    #[test]
+    fn a_prepared_filter_change_offers_the_transition_and_apply_controls() {
+        let drawn = vn_ui_test::draw(1400.0, 2400.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.prepared_filter_form = 0.0;
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in [
+            "Filtro: forma",
+            "0 de 9 preservam; o fade começa do estado preparado",
+            "Fade · 20 ms",
+            "Aplicar grafo",
+            "Descartar",
+            "pronto",
+        ] {
+            assert!(
+                drawn.contains(expected),
+                "missing {expected:?}: {}",
+                drawn.transcript()
+            );
+        }
     }
 
     #[test]

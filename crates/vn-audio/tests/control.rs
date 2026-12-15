@@ -10,7 +10,7 @@ mod common;
 use common::{FullChainNodes, SAMPLE_RATE, full_chain_engine};
 use vn_audio::{
     ATTACK, CUTOFF, DECAY, ENABLED, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN, GAIN_DB, GATE, Gain,
-    InputBlock, MASTER_GAIN_DB, NodeId, OutputBlock, PAN, ParameterId, ParameterInfo, ParameterTarget, Q,
+    InputBlock, MASTER_GAIN_DB, NodeKey, OutputBlock, PAN, ParameterId, ParameterInfo, ParameterTarget, Q,
     RELEASE, SUSTAIN, ScheduledEvent, Sine, Source, WAVEFORM, Waveform,
 };
 
@@ -35,7 +35,7 @@ fn process(
     output
 }
 
-fn value(engine: &vn_audio::Engine, node: NodeId, parameter: ParameterId) -> f64 {
+fn value(engine: &vn_audio::Engine, node: NodeKey, parameter: ParameterId) -> f64 {
     engine
         .parameter_value(node, parameter)
         .expect("a declared parameter has a target readback")
@@ -92,7 +92,7 @@ fn a_built_graph_lists_its_parameters_sorted_by_address() {
             .any(|info| info.node == nodes.filter && info.parameter() == Q && info.descriptor.name == "Q")
     );
     assert_eq!(
-        engine.parameter_value(NodeId::new(999), Q),
+        engine.parameter_value(NodeKey::new(999), Q),
         None,
         "an unknown node has no parameter readback"
     );
@@ -170,23 +170,28 @@ fn targets_apply_to_every_reference_parameter_at_the_block_start() {
 #[test]
 fn a_target_is_applied_before_an_event_at_the_same_frame() {
     let mut builder = vn_audio::EngineBuilder::new(SAMPLE_RATE, 8, 0, 1).unwrap();
-    let sine = builder.add(Box::new(Sine::new(1, 440.0).with_smoothing_seconds(0.0)));
-    let gain = builder.add(Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)));
+    let sine_key = NodeKey::new(1);
+    let gain_key = NodeKey::new(2);
+    let sine = builder.add(
+        sine_key,
+        Box::new(Sine::new(1, 440.0).with_smoothing_seconds(0.0)),
+    );
+    let gain = builder.add(gain_key, Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)));
     builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
     builder.connect_output(0, Source::node(gain, 0)).unwrap();
     let mut engine = builder.build().unwrap();
 
-    assert_eq!(value(&engine, sine, FREQUENCY), 440.0);
-    assert_eq!(value(&engine, gain, GAIN), 0.5);
+    assert_eq!(value(&engine, sine_key, FREQUENCY), 440.0);
+    assert_eq!(value(&engine, gain_key, GAIN), 0.5);
 
     process(
         &mut engine,
         1,
-        &[ParameterTarget::new(gain, GAIN, 0.25)],
-        &[ScheduledEvent::new(gain, GAIN, 0, 0.5)],
+        &[ParameterTarget::new(gain_key, GAIN, 0.25)],
+        &[ScheduledEvent::new(gain_key, GAIN, 0, 0.5)],
     );
     assert_eq!(
-        value(&engine, gain, GAIN),
+        value(&engine, gain_key, GAIN),
         0.5,
         "the block event must win over a target at the same frame"
     );
@@ -196,7 +201,7 @@ fn a_target_is_applied_before_an_event_at_the_same_frame() {
 fn rejected_targets_are_counted_without_changing_a_node() {
     let (mut engine, nodes) = full_chain_engine(SAMPLE_RATE, 64);
     let targets = [
-        ParameterTarget::new(NodeId::new(999), Q, 1.0),
+        ParameterTarget::new(NodeKey::new(999), Q, 1.0),
         ParameterTarget::new(nodes.filter, ParameterId::new(99), 1.0),
         ParameterTarget::new(nodes.strip_a, GAIN_DB, f64::NAN),
         ParameterTarget::new(nodes.mixer, MASTER_GAIN_DB, -9.0),

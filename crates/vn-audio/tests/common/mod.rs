@@ -8,9 +8,9 @@
 use std::f64::consts::TAU;
 
 use vn_audio::{
-    ChannelStrip, DcBlocker, Engine, EngineBuilder, Envelope, Event, Filter, InputBlock, Mixer, NodeId,
-    OutputBlock, ParameterTarget, PrepareContext, ProcessContext, Processor, ScheduledEvent, Signal, Source,
-    Waveform,
+    ChannelStrip, DcBlocker, Engine, EngineBuilder, Envelope, Event, Filter, GraphPlan, InputBlock, Mixer,
+    NodeKey, OutputBlock, ParameterTarget, PrepareContext, ProcessContext, Processor, ScheduledEvent, Signal,
+    Source, Waveform,
 };
 
 /// The sample rate every measurement test runs at unless it says otherwise.
@@ -26,31 +26,30 @@ pub fn prepare(processor: &mut dyn Processor, sample_rate: f64, max_block_frames
     });
 }
 
-/// The identity of every node in [`full_chain_engine`].
+/// The stable keys of every node in [`full_chain_engine`].
 ///
-/// The conformance tests address parameters through these ids rather than repeating the
-/// fixture's insertion order. The ids are still engine-local insertion indexes; keeping them
-/// here makes the fixture's one order explicit while it exists.
+/// The conformance tests address parameters through these keys rather than repeating the
+/// fixture's insertion order. The fixture's wiring still uses its compiled slots.
 #[derive(Debug, Clone, Copy)]
 pub struct FullChainNodes {
     /// The first voice's signal source.
-    pub signal_a: NodeId,
+    pub signal_a: NodeKey,
     /// The first voice's envelope.
-    pub envelope_a: NodeId,
+    pub envelope_a: NodeKey,
     /// The first voice's gain and pan.
-    pub strip_a: NodeId,
+    pub strip_a: NodeKey,
     /// The second voice's signal source.
-    pub signal_b: NodeId,
+    pub signal_b: NodeKey,
     /// The second voice's envelope.
-    pub envelope_b: NodeId,
+    pub envelope_b: NodeKey,
     /// The second voice's gain and pan.
-    pub strip_b: NodeId,
+    pub strip_b: NodeKey,
     /// The four-input stereo mixer.
-    pub mixer: NodeId,
+    pub mixer: NodeKey,
     /// The stereo DC blocker.
-    pub dc: NodeId,
+    pub dc: NodeKey,
     /// The final stereo filter.
-    pub filter: NodeId,
+    pub filter: NodeKey,
 }
 
 /// The representative two-voice chain used by the conformance and allocation harnesses.
@@ -60,25 +59,57 @@ pub struct FullChainNodes {
 /// with different preparation sizes is deliberate; a conforming graph is expected to make
 /// the sample result independent of how the caller partitions the work.
 pub fn full_chain_engine(sample_rate: f64, max_block_frames: usize) -> (Engine, FullChainNodes) {
-    let mut builder = EngineBuilder::new(sample_rate, max_block_frames, 0, 2).unwrap();
+    let (builder, nodes) = full_chain_builder(sample_rate, max_block_frames, 800.0);
+    (builder.build().unwrap(), nodes)
+}
 
-    let signal_a = builder.add(Box::new(Signal::new(2, 440.0, Waveform::Pink)));
-    let envelope_a = builder.add(Box::new(Envelope::new(2)));
+/// A prepared replacement plan for the two-voice chain, with a chosen filter cutoff.
+///
+/// The plan uses the same stable keys and node contracts as [`full_chain_engine`], so it can be
+/// installed at a block boundary. The cutoff is the only editable default, which makes a fresh
+/// install observably different from the graph it replaces.
+pub fn full_chain_plan(
+    sample_rate: f64,
+    max_block_frames: usize,
+    filter_cutoff: f64,
+) -> (GraphPlan, FullChainNodes) {
+    let (builder, nodes) = full_chain_builder(sample_rate, max_block_frames, filter_cutoff);
+    (builder.build_plan().unwrap(), nodes)
+}
+
+fn full_chain_builder(
+    sample_rate: f64,
+    max_block_frames: usize,
+    filter_cutoff: f64,
+) -> (EngineBuilder, FullChainNodes) {
+    let mut builder = EngineBuilder::new(sample_rate, max_block_frames, 0, 2).unwrap();
+    let signal_a_key = NodeKey::new(1);
+    let envelope_a_key = NodeKey::new(2);
+    let strip_a_key = NodeKey::new(3);
+    let signal_b_key = NodeKey::new(4);
+    let envelope_b_key = NodeKey::new(5);
+    let strip_b_key = NodeKey::new(6);
+    let mixer_key = NodeKey::new(7);
+    let dc_key = NodeKey::new(8);
+    let filter_key = NodeKey::new(9);
+
+    let signal_a = builder.add(signal_a_key, Box::new(Signal::new(2, 440.0, Waveform::Pink)));
+    let envelope_a = builder.add(envelope_a_key, Box::new(Envelope::new(2)));
     builder.connect(envelope_a, 0, Source::node(signal_a, 0)).unwrap();
     builder.connect(envelope_a, 1, Source::node(signal_a, 1)).unwrap();
-    let strip_a = builder.add(Box::new(ChannelStrip::new(-12.0, -25.0)));
+    let strip_a = builder.add(strip_a_key, Box::new(ChannelStrip::new(-12.0, -25.0)));
     builder.connect(strip_a, 0, Source::node(envelope_a, 0)).unwrap();
     builder.connect(strip_a, 1, Source::node(envelope_a, 1)).unwrap();
 
-    let signal_b = builder.add(Box::new(Signal::new(2, 880.0, Waveform::Noise)));
-    let envelope_b = builder.add(Box::new(Envelope::new(2)));
+    let signal_b = builder.add(signal_b_key, Box::new(Signal::new(2, 880.0, Waveform::Noise)));
+    let envelope_b = builder.add(envelope_b_key, Box::new(Envelope::new(2)));
     builder.connect(envelope_b, 0, Source::node(signal_b, 0)).unwrap();
     builder.connect(envelope_b, 1, Source::node(signal_b, 1)).unwrap();
-    let strip_b = builder.add(Box::new(ChannelStrip::new(-18.0, 20.0)));
+    let strip_b = builder.add(strip_b_key, Box::new(ChannelStrip::new(-18.0, 20.0)));
     builder.connect(strip_b, 0, Source::node(envelope_b, 0)).unwrap();
     builder.connect(strip_b, 1, Source::node(envelope_b, 1)).unwrap();
 
-    let mixer = builder.add(Box::new(Mixer::new(2, -6.0)));
+    let mixer = builder.add(mixer_key, Box::new(Mixer::new(2, -6.0)));
     for (input, (node, channel)) in [(strip_a, 0), (strip_a, 1), (strip_b, 0), (strip_b, 1)]
         .into_iter()
         .enumerate()
@@ -87,33 +118,36 @@ pub fn full_chain_engine(sample_rate: f64, max_block_frames: usize) -> (Engine, 
             .connect(mixer, input, Source::node(node, channel))
             .unwrap();
     }
-    let dc = builder.add(Box::new(DcBlocker::new(2)));
+    let dc = builder.add(dc_key, Box::new(DcBlocker::new(2)));
     builder.connect(dc, 0, Source::node(mixer, 0)).unwrap();
     builder.connect(dc, 1, Source::node(mixer, 1)).unwrap();
-    let filter = builder.add(Box::new(
-        Filter::new(2)
-            .with_type(1.0)
-            .with_form(1.0)
-            .with_cutoff(800.0)
-            .with_q(0.71),
-    ));
+    let filter = builder.add(
+        filter_key,
+        Box::new(
+            Filter::new(2)
+                .with_type(1.0)
+                .with_form(1.0)
+                .with_cutoff(filter_cutoff)
+                .with_q(0.71),
+        ),
+    );
     builder.connect(filter, 0, Source::node(dc, 0)).unwrap();
     builder.connect(filter, 1, Source::node(dc, 1)).unwrap();
     builder.connect_output(0, Source::node(filter, 0)).unwrap();
     builder.connect_output(1, Source::node(filter, 1)).unwrap();
 
     let nodes = FullChainNodes {
-        signal_a,
-        envelope_a,
-        strip_a,
-        signal_b,
-        envelope_b,
-        strip_b,
-        mixer,
-        dc,
-        filter,
+        signal_a: signal_a_key,
+        envelope_a: envelope_a_key,
+        strip_a: strip_a_key,
+        signal_b: signal_b_key,
+        envelope_b: envelope_b_key,
+        strip_b: strip_b_key,
+        mixer: mixer_key,
+        dc: dc_key,
+        filter: filter_key,
     };
-    (builder.build().unwrap(), nodes)
+    (builder, nodes)
 }
 
 /// Render an engine with an explicit partition of the frames into blocks.

@@ -6,8 +6,10 @@
 //! - [`InputBlock`] and [`OutputBlock`] are views over caller-owned planar buffers; a
 //!   processor never allocates a block;
 //! - [`Processor`] is one stateful unit — an oscillator, a gain, a filter, a hosted plugin;
-//! - [`Engine`] compiles processors and their connections into an immutable processing order
+//! - [`GraphPlan`] compiles processors and their connections into an immutable processing order
 //!   and owns every scratch buffer it needs;
+//! - [`Engine`] owns the plan, the frame clock and the event timeline; [`Engine::install_plan`]
+//!   replaces the plan at a block boundary without allocating or losing the timeline;
 //! - [`ScheduledEvent`] is the absolute-time event input: the engine retains future events,
 //!   orders same-frame arrivals, and converts each event to a block-local [`Event`] for the
 //!   addressed processor;
@@ -31,11 +33,12 @@
 //! [`ScheduledEvent`]s and the targets for the next block; [`Engine::process`] is the same
 //! call with no targets. The engine retains future events in a schedule preallocated with the
 //! graph. It performs no heap allocation, takes no lock, opens no file, reads no clock and
-//! logs nothing. The graph is built and `Processor::prepare` is called off the audio thread;
-//! after that the engine is moved to the audio callback and owns itself. A processor
-//! implementor has the same duty: [prepare](Processor::prepare) may allocate,
-//! [process](Processor::process) must not, must not panic, and must finish in bounded time for
-//! the frames it was given.
+//! logs nothing. The plan is built and `Processor::prepare` is called off the audio thread;
+//! after that the engine is moved to the audio callback and owns itself. A replacement plan is
+//! built off the audio thread and moved in at a block boundary; it allocates, locks and drops
+//! nothing in the callback. A processor implementor has the same duty:
+//! [prepare](Processor::prepare) may allocate, [process](Processor::process) must not, must not
+//! panic, and must finish in bounded time for the frames it was given.
 //!
 //! # What this crate does not do
 //!
@@ -73,15 +76,15 @@ pub use block::{InputBlock, OutputBlock};
 pub use channel::{ChannelStrip, GAIN_DB, PAN};
 pub use dc::{DcBlocker, ENABLED};
 pub use envelope::{ATTACK, DECAY, Envelope, GATE, RELEASE, SUSTAIN};
-pub use error::{GraphError, OfflineError, RenderError};
-pub use event::{Event, NodeId, ParameterId, ParameterTarget, ScheduledEvent};
+pub use error::{GraphError, InstallError, OfflineError, RenderError};
+pub use event::{Event, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledEvent};
 pub use filter::{CUTOFF, FILTER_FORM, FILTER_TYPE, Filter, Q};
 pub use gain::{GAIN, Gain};
-pub use graph::{Engine, EngineBuilder, Source};
+pub use graph::{Engine, EngineBuilder, GraphPlan, InstallOptions, Source, StateTransfer, Transition};
 pub use mixer::{MASTER_GAIN_DB, Mixer};
 pub use parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterInfo, ParameterKind, ParameterScale,
 };
-pub use processor::{PrepareContext, ProcessContext, Processor};
+pub use processor::{PrepareContext, ProcessContext, Processor, Tail};
 pub use signal::{SWEEP_END_HZ, SWEEP_SECONDS, SWEEP_START_HZ, Signal, WAVEFORM, Waveform};
 pub use sine::{FREQUENCY, Sine};

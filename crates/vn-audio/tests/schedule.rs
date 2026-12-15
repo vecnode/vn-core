@@ -8,22 +8,25 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use vn_audio::{
-    Engine, EngineBuilder, GAIN, Gain, InputBlock, NodeId, OutputBlock, ParameterId, ParameterTarget,
+    Engine, EngineBuilder, GAIN, Gain, InputBlock, NodeKey, OutputBlock, ParameterId, ParameterTarget,
     ScheduledEvent, Sine, Source,
 };
 
 const RATES: [f64; 3] = [44_100.0, 48_000.0, 96_000.0];
 const BLOCK: usize = 8;
 
-fn gain_engine(sample_rate: f64, capacity: usize) -> (Engine, NodeId) {
+fn gain_engine(sample_rate: f64, capacity: usize) -> (Engine, NodeKey) {
     let mut builder = EngineBuilder::new(sample_rate, BLOCK, 0, 1)
         .unwrap()
         .with_scheduled_event_capacity(capacity);
-    let sine = builder.add(Box::new(Sine::new(1, 440.0)));
-    let gain = builder.add(Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)));
+    let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+    let gain = builder.add(
+        NodeKey::new(2),
+        Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)),
+    );
     builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
     builder.connect_output(0, Source::node(gain, 0)).unwrap();
-    (builder.build().unwrap(), gain)
+    (builder.build().unwrap(), NodeKey::new(2))
 }
 
 fn render(engine: &mut Engine, events: &[ScheduledEvent], targets: &[ParameterTarget]) -> Vec<f64> {
@@ -39,7 +42,7 @@ fn render(engine: &mut Engine, events: &[ScheduledEvent], targets: &[ParameterTa
     output
 }
 
-fn value(engine: &Engine, node: NodeId) -> f64 {
+fn value(engine: &Engine, node: NodeKey) -> f64 {
     engine
         .parameter_value(node, GAIN)
         .expect("the gain node declares its gain")
@@ -63,7 +66,10 @@ fn a_future_event_is_retained_until_its_block() {
 #[test]
 fn an_event_applies_at_its_exact_sample() {
     let mut builder = EngineBuilder::new(48_000.0, BLOCK, 1, 1).unwrap();
-    let gain = builder.add(Box::new(Gain::new(1, 0.0).with_smoothing_seconds(0.0)));
+    let gain = builder.add(
+        NodeKey::new(1),
+        Box::new(Gain::new(1, 0.0).with_smoothing_seconds(0.0)),
+    );
     builder.connect(gain, 0, Source::input(0)).unwrap();
     builder.connect_output(0, Source::node(gain, 0)).unwrap();
     let mut engine = builder.build().unwrap();
@@ -74,7 +80,7 @@ fn an_event_applies_at_its_exact_sample() {
         .process(
             InputBlock::new(&input, 1, BLOCK, BLOCK),
             OutputBlock::new(&mut output, 1, BLOCK, BLOCK),
-            &[ScheduledEvent::new(gain, GAIN, 2, 0.5)],
+            &[ScheduledEvent::new(NodeKey::new(1), GAIN, 2, 0.5)],
         )
         .unwrap();
 
@@ -149,7 +155,7 @@ fn invalid_events_are_rejected_without_changing_a_valid_one() {
         let (mut engine, gain) = gain_engine(sample_rate, 16);
         let events = [
             ScheduledEvent::new(gain, GAIN, 0, 0.25),
-            ScheduledEvent::new(NodeId::new(99), GAIN, 0, 0.5),
+            ScheduledEvent::new(NodeKey::new(99), GAIN, 0, 0.5),
             ScheduledEvent::new(gain, ParameterId::new(99), 0, 0.5),
             ScheduledEvent::new(gain, GAIN, 0, f64::NAN),
         ];
@@ -225,7 +231,7 @@ fn reset_keeps_the_cumulative_drop_counters() {
     let (mut engine, gain) = gain_engine(48_000.0, 16);
     let _ = render(
         &mut engine,
-        &[ScheduledEvent::new(NodeId::new(99), GAIN, 0, 0.5)],
+        &[ScheduledEvent::new(NodeKey::new(99), GAIN, 0, 0.5)],
         &[ParameterTarget::new(gain, GAIN, f64::NAN)],
     );
     assert_eq!(engine.dropped_events(), 1);

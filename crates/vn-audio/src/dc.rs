@@ -105,6 +105,10 @@ impl Processor for DcBlocker {
         PARAMETERS
     }
 
+    fn tail(&self) -> crate::processor::Tail {
+        crate::processor::Tail::Unbounded
+    }
+
     fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
         (parameter == ENABLED).then_some(if self.enabled_target { 1.0 } else { 0.0 })
     }

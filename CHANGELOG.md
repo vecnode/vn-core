@@ -2,6 +2,135 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.4.8 — audio A2, A3 device-truth slices and the Audio screen (2026-12-15)
+
+### Added
+
+- **Stable audio node identity** — `NodeKey(u64)` names the same logical node across graph
+  builds. `EngineBuilder::add` takes a key, `Engine::parameters` and the target table use
+  `(NodeKey, ParameterId)`, and duplicate keys fail with
+  `GraphError::DuplicateNodeKey`. `Engine::node_key` and `Engine::node_id` expose the current
+  build's mapping. `NodeId` remains the compiled slot returned by the builder and the address
+  in the processor-facing `Event`.
+- **Prepared audio graph plans and block-boundary install** — `EngineBuilder::build_plan`
+  returns a `GraphPlan`; `Engine::install_plan` replaces the running plan at a block boundary
+  without allocating, locking or losing the frame clock, pending schedule or counters. A cut
+  can retain unchanged processors by stable key, a fade renders both plans for a caller-chosen
+  window with an equal-gain linear mix and starts fresh processors, and the old plan is handed
+  back by `Engine::take_retired_plan`. The engine refuses an install while a fade or an
+  unreturned old plan is outstanding, and rejects pending events for addresses the new plan no
+  longer declares.
+- **Adapter plan handoff and stable target table** — `OutputHandle::install_plan` publishes a
+  prepared plan through a bounded replacement queue and the callback installs at most one at a
+  block boundary. A bounded return queue carries retired plans back to
+  `OutputHandle::reclaim_retired`. The target table is fixed-capacity, keyed by stable
+  `NodeKey`; a prepared plan registers new parameters off-thread, surviving targets are sent
+  again for the new plan's first block, and values for keys outside the current plan are kept
+  but skipped. `OutputStatus` adds `installed_plans` and `rejected_plans`.
+- **Audio timing metadata and compensation** — `Processor` gains `latency_frames` and `tail`
+  with safe defaults; `Tail` is `Frames(u64)` or `Unbounded`. The graph compiler aligns shorter
+  node inputs and output channels with preallocated delay lines, refuses a path-latency overflow
+  with `GraphError::LatencyOverflow`, and reports graph latency/tail plus per-node `NodeInfo`
+  (declared and path values). The built-in frequency-dependent filters and the envelope declare
+  `Unbounded`; generators and memoryless nodes declare zero. `OutputStatus` reports the installed
+  plan's latency and tail. The fade-versus-cut click test is included.
+- **Audio page rebuilt toward the A2 mockup** — the screen now has an engine strip (device,
+  rate, block, graph latency, maximum tail and graph state), a signal-flow lane with stable
+  keys and per-node latency/tail, ADSR curves on both channels, a prepared-graph card with the
+  diff, retained-state count, transition choice and apply/discard controls, plus the output
+  meter and diagnostics. A prepared filter replacement gives the filter a new stable key; a cut
+  retains the other eight nodes, while a cut fresh or the default 20 ms fade starts all nine
+  fresh. `Engine::new(plan)` is public for callers that build a `GraphPlan` off-thread.
+- **A2 conformance and measurement** — the audio conformance test now compares direct, split
+  and offline renders around a plan install (state-retaining cut, fresh cut and a 96-frame fade
+  spanning blocks) at 44.1, 48 and 96 kHz. The allocation-guarded suite adds a 256-install
+  alternating cut/fade soak that reclaims every retired plan. The render benchmark adds a
+  compensated-parallel row for the compiler's alignment delay lines, and the baseline in
+  `docs/AUDIO-CONFORMANCE.md` is refreshed.
+- **A3 callback stress guard** — the device-callback render body is now covered under the
+  allocation guard for a saturated 256-event queue over a 2,000-callback run and for every
+  handled output sample format (float, signed and unsigned integer, and 24-bit). The cpal
+  closure itself, real-device recovery and the capture path remain A3 work.
+- **A3 plan recorded** — `docs/AUDIO-A3.md` states the device-truth contract, the A3.0
+  decisions to settle before the adapter types change, the A3.1–A3.5 slices, the test matrix
+  and the hardware evidence still owed.
+- **A3.1 capture and clock** — `Duplex::start` opens an input and an output stream on one
+  device for an engine with external input channels. The input callback converts every handled
+  format into a bounded, preallocated SPSC ring; the output callback consumes it, zero-fills
+  and counts an underrun, and an input overrun drops and counts the newest frame. `DuplexHandle`
+  exposes the output control surface; `DuplexInfo`, `InputInfo` and `ClockRelation` report the
+  negotiated formats, ring size and an unmeasured clock relation. `InputTiming`/`OutputTiming`
+  and the input counters are on `OutputStatus`. `Output` remains output-only; no capture-only
+  public stream is added.
+- **A3.2 identity, default change and recovery** — `Request::device` and `DuplexRequest::device`
+  take a typed `DeviceSelection` (default, name or stable identity). `OutputDevice` exposes the
+  backend identity where available, its manufacturer, driver, typed kind and interface, address,
+  direction support and a default flag that prefers identity over display name. Stream error
+  callbacks classify every cpal `ErrorKind` into `StreamError` and record the last
+  `StreamFailure`; `OutputStatus` and both handles expose `last_error` and `recovery_needed`.
+  `Output::restart` and `Duplex::restart` stop the old stream and open a replacement on the
+  control side. `DeviceChanged` is reported but is not a rebuild suggestion.
+- **A3.3 measurement core and A3.4 guard/stress close** — `measure_round_trip` correlates a
+  known stimulus with one or more captures and returns a `LatencyReport` with the upper-median
+  round trip, the recorded external path, the device path, the spread, the capture count and
+  the supplied `ClockRelation`; it refuses empty, zero-energy, zero-capture and
+  external-path-as-long-as-the-round-trip cases. The allocation guard now also covers the
+  saturated input ring and its drain and a 2,000-callback full-duplex run. The hardware
+  loopback capture, the cpal closure and the real-device rows remain A3.5.
+- **A3.5 capture recording surface** — `Capture::start` opens an input-only stream with a
+  bounded interleaved `f64` ring (caller-chosen, default one second); `CaptureHandle::read` and
+  `pending` drain it on the control side, and a full ring drops the newest frame and counts it.
+  `Capture::restart` is the control-side stop/open operation. `input_devices` lists input
+  endpoints with the same identity and structured metadata as outputs; `DeviceInfo` is the
+  shared type and `OutputDevice` remains its alias. The `loopback` example plays a known
+  stimulus through `Output`, records through `Capture` and feeds the pair to
+  `measure_round_trip`. The recorded hardware rows and 24-hour soak remain.
+- **A3.5 callback guard and soak harness** — the optional `alloc-guard` feature wraps the cpal
+  data and error callbacks in `assert_no_alloc`; the instrumented binaries (the `soak` and
+  `loopback` examples) install `assert_no_alloc::AllocDisabler` as their global allocator.
+  `examples/soak.rs` runs a scheduled gain pattern, reports counters at intervals, reports
+  classified stream errors and uses `Output::restart` on a recoverable error. A 3-second
+  guarded real output smoke on Windows WASAPI shared passed with 302 callbacks and no
+  allocation abort. `docs/AUDIO-A3.md` §10 is the device runbook; the recorded rows and
+  24-hour soak remain.
+
+### Changed
+
+- **Breaking: control addresses use `NodeKey`.** `ScheduledEvent`, `ParameterTarget`,
+  `ParameterInfo`, `Engine::parameter_value` and `OutputHandle::set_parameter` now name a
+  stable key rather than a compiled `NodeId`. The reference application, its target sheet and
+  the tests use the stable keys. An event or target for a key the current plan does not declare
+  is rejected and counted as before.
+- **A2.0's audio decisions are recorded.** A cut can retain unchanged node processors by
+  stable key; a fade starts fresh processors and keeps the old plan alive for the window. The
+  fade is equal-gain linear with a caller-chosen frame length (20 ms reference default). Tail
+  reports sum serial node tails, take the maximum over branches, ignore a source's own
+  generation and propagate `Unbounded`. The adapter owns the bounded replacement and return
+  queues.
+
+### Known limits
+
+- **A3 hardware evidence is still open.** The A3.1–A3.5 platform-neutral slices, the capture
+  recording surface and the guard/soak harness are in this release. No platform hardware row,
+  real unplug/replug/default-change/stream-release row, measured loopback row or 24-hour soak
+  has been recorded; the development host exposed no input endpoint. No hardware support,
+  measured latency or bit-perfect claim is made. See `docs/AUDIO-A3.md`.
+- **A4–A6 are not in this release.** File and rate adapters, musical time and host adapters,
+  and backend quality remain planned in `docs/AUDIO.md`.
+
+### Upgrading
+
+- An application that builds an audio graph must choose one stable `NodeKey` per node and pass
+  it to `EngineBuilder::add(key, processor)`. Use the returned `NodeId` for wiring and for
+  `Event`; use the key for `ScheduledEvent`, `ParameterTarget`, `ParameterInfo`,
+  `Engine::parameter_value` and `OutputHandle::set_parameter`. A duplicate key is a build
+  error, and an event or target for a key the current plan does not declare is refused.
+- `Request::device` and `DuplexRequest::device` now take `DeviceSelection` rather than an
+  optional display name. Replace `None` with `DeviceSelection::Default` and `Some(name)` with
+  `DeviceSelection::Name(name)` (or use `DeviceSelection::from(option)`); select a stable
+  backend identity with `DeviceSelection::Id(id)`. A backend with no identity is selected by
+  name and reports `id: None` in `output_devices`.
+
 ## 0.4.7 — audio A1, the Audio screen and the evidence baseline (2026-12-15)
 
 ### Added

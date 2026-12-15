@@ -3,11 +3,40 @@
 
 use core::fmt;
 
-/// A node in one compiled [`Engine`](crate::Engine).
+/// A node's stable identity across graph builds.
+///
+/// The owner supplies the value when adding a node to a builder. The same key may reappear in a
+/// later plan, which is how a control surface, a target table and a state transfer recognise the
+/// same logical node. A key is opaque to the engine; it carries no insertion index and no
+/// compiled slot. The reference application maps its readable labels to keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NodeKey(u64);
+
+impl NodeKey {
+    /// A stable key for one logical node.
+    #[must_use]
+    pub const fn new(key: u64) -> Self {
+        Self(key)
+    }
+
+    /// The owner-supplied value.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl fmt::Display for NodeKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "node key {}", self.0)
+    }
+}
+
+/// A node's compiled slot in one [`Engine`](crate::Engine).
 ///
 /// The id is the node's insertion index in its builder. It is stable for the life of that
-/// engine and is what a caller puts on a scheduled event or target; it is not a global
-/// namespace.
+/// engine and is the address in the processor-facing [`Event`]; it is not the stable control
+/// identity. Control events and targets use a [`NodeKey`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NodeId(usize);
 
@@ -138,7 +167,7 @@ impl Event {
 /// stands beside the scheduled-event queue; it is not a block-local [`Event`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ParameterTarget {
-    node: NodeId,
+    node: NodeKey,
     parameter: ParameterId,
     value: f64,
 }
@@ -146,7 +175,7 @@ pub struct ParameterTarget {
 impl ParameterTarget {
     /// A target value for one node parameter.
     #[must_use]
-    pub const fn new(node: NodeId, parameter: ParameterId, value: f64) -> Self {
+    pub const fn new(node: NodeKey, parameter: ParameterId, value: f64) -> Self {
         Self {
             node,
             parameter,
@@ -156,7 +185,7 @@ impl ParameterTarget {
 
     /// The node this target addresses.
     #[must_use]
-    pub const fn node(self) -> NodeId {
+    pub const fn node(self) -> NodeKey {
         self.node
     }
 
@@ -181,7 +210,7 @@ impl ParameterTarget {
 /// a block-local [`Event`] built from this value by the engine.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScheduledEvent {
-    node: NodeId,
+    node: NodeKey,
     parameter: ParameterId,
     frame: u64,
     value: f64,
@@ -190,7 +219,7 @@ pub struct ScheduledEvent {
 impl ScheduledEvent {
     /// A scheduled parameter change at an absolute frame.
     #[must_use]
-    pub const fn new(node: NodeId, parameter: ParameterId, frame: u64, value: f64) -> Self {
+    pub const fn new(node: NodeKey, parameter: ParameterId, frame: u64, value: f64) -> Self {
         Self {
             node,
             parameter,
@@ -201,7 +230,7 @@ impl ScheduledEvent {
 
     /// The node this event addresses.
     #[must_use]
-    pub const fn node(self) -> NodeId {
+    pub const fn node(self) -> NodeKey {
         self.node
     }
 

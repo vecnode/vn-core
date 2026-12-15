@@ -4,6 +4,32 @@ use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
 use crate::parameter::ParameterDescriptor;
 
+/// How long a node may keep producing after its declared inputs become silent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Tail {
+    /// The conservative bounded ring-out, in frames.
+    Frames(u64),
+    /// The node's output can keep sounding without a bound. It propagates through the graph.
+    Unbounded,
+}
+
+impl Tail {
+    /// A bounded tail of `frames` frames.
+    #[must_use]
+    pub const fn frames(frames: u64) -> Self {
+        Self::Frames(frames)
+    }
+
+    /// The conservative sum of two sequential tails.
+    #[must_use]
+    pub(crate) fn after(self, next: Self) -> Self {
+        match (self, next) {
+            (Self::Frames(left), Self::Frames(right)) => Self::Frames(left.saturating_add(right)),
+            _ => Self::Unbounded,
+        }
+    }
+}
+
 /// What a processor is told once, off the audio thread, before it is called for the first
 /// time.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,6 +72,25 @@ pub trait Processor: Send {
     /// Called once by the engine builder on the thread that builds the graph. It may allocate.
     /// It must not be called from the audio callback.
     fn prepare(&mut self, context: &PrepareContext);
+
+    /// The node's internal latency in frames.
+    ///
+    /// It is fixed after [`prepare`](Self::prepare): the engine aligns parallel paths and graph
+    /// outputs to the longest path when it builds the plan. The default is zero, so a node
+    /// that does not declare a lookahead costs no compensation.
+    fn latency_frames(&self) -> usize {
+        0
+    }
+
+    /// How long the node may keep producing after its inputs become silent.
+    ///
+    /// It is fixed after [`prepare`](Self::prepare), like the channel counts. The default is
+    /// [`Tail::Frames`] with zero frames, which is true for a memoryless node. A source is aggregated as zero
+    /// for the graph's own ring-out unless a node explicitly declares [`Tail::Unbounded`]. The
+    /// engine reports the conservative path sum.
+    fn tail(&self) -> Tail {
+        Tail::Frames(0)
+    }
 
     /// The parameter descriptors this node declares, in the node's own order.
     ///
