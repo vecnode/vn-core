@@ -299,3 +299,14 @@ dependency to `vn-audio`.
 | Stable key addressing | `(NodeKey, ParameterId)` for control; `NodeId` remains compiled-slot and processor-facing. | A1's public `NodeId` cannot be both the stable identity and the insertion slot. |
 
 A2 is not complete until this table has no open row and the test matrix above is evidenced.
+
+## 14. Proposed Audio screen
+
+The A2 UI direction has a design reference in
+[`mockups/audio-a2.html`](mockups/audio-a2.html). It keeps the approved two-channel mixer,
+filter and meter composition and adds an engine strip (device, rate, block, reported latency,
+maximum tail and graph state), a signal-flow lane with stable keys and per-node latency and
+tail badges, an ADSR curve, and a prepared-graph card with the diff, retained state, fade and
+apply/discard actions. It is a proposal, not an A2 acceptance condition; the engine work does
+not depend on it and the values are illustrative. The open decisions in section 13 still
+apply, including whether node state is retained and which fade law is used.

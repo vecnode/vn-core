@@ -150,7 +150,10 @@ The page's numeric, log, pan, choice and switch controls are generic over a desc
 layout is bespoke, the parameter surface is not. The output meter is the stereo meter drawn in
 [`mockups/audio-meter.html`](mockups/audio-meter.html), with peak holds and a clip latch on the
 control side. The accepted [`mockups/audio-mixer.html`](mockups/audio-mixer.html) remains the
-design reference for the mixer page.
+design reference for the mixer page. The A2 page proposal is
+[`mockups/audio-a2.html`](mockups/audio-a2.html); it keeps that composition and adds the
+engine strip, per-node stable keys with latency and tail, the ADSR curve and the
+prepared-graph transition. It is a design reference for A2, not implemented in 0.4.7.
 
 This is a fixed two-voice demonstration. It is not a general signal-chain editor: adding or
 removing nodes means stop, rebuild and start, and the shape is not authored by the page.
