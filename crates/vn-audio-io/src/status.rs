@@ -10,7 +10,29 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use vn_audio::Tail;
 
-/// Live counters for one output stream.
+/// The host's most recent output-callback instants, in nanoseconds on that stream's clock.
+///
+/// The origin is the host's monotonic stream instant and is not guaranteed to be shared with an
+/// input stream. Treat these as observations of one stream; the A3 clock rule forbids
+/// subtracting one stream's instant from another's without a verified shared origin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutputTiming {
+    /// When the output callback was invoked.
+    pub callback_nanos: u64,
+    /// When the host predicts the block will be played by the device.
+    pub playback_nanos: u64,
+}
+
+/// The host's most recent input-callback instants, in nanoseconds on that stream's clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InputTiming {
+    /// When the input callback was invoked.
+    pub callback_nanos: u64,
+    /// When the host says the data was captured from the device.
+    pub capture_nanos: u64,
+}
+
+/// Live counters for one output stream and its paired input stream, when present.
 #[derive(Debug, Default)]
 pub struct OutputStatus {
     peak: AtomicU64,
@@ -26,6 +48,17 @@ pub struct OutputStatus {
     latency_frames: AtomicU64,
     tail_frames: AtomicU64,
     tail_unbounded: AtomicBool,
+    output_callback_nanos: AtomicU64,
+    output_playback_nanos: AtomicU64,
+    output_timing_valid: AtomicBool,
+    input_frames: AtomicU64,
+    input_callbacks: AtomicU64,
+    input_overruns: AtomicU64,
+    input_underruns: AtomicU64,
+    input_errors: AtomicU64,
+    input_callback_nanos: AtomicU64,
+    input_capture_nanos: AtomicU64,
+    input_timing_valid: AtomicBool,
 }
 
 impl OutputStatus {
@@ -114,6 +147,67 @@ impl OutputStatus {
         }
     }
 
+    /// The most recent output callback's instants, or `None` before the first callback.
+    ///
+    /// The origin is the host's output stream clock. Do not subtract an input stream instant from
+    /// it unless that host's shared origin has been verified; A3 keeps the two streams separate.
+    #[must_use]
+    pub fn output_timing(&self) -> Option<OutputTiming> {
+        if !self.output_timing_valid.load(Ordering::Acquire) {
+            return None;
+        }
+        Some(OutputTiming {
+            callback_nanos: self.output_callback_nanos.load(Ordering::Relaxed),
+            playback_nanos: self.output_playback_nanos.load(Ordering::Relaxed),
+        })
+    }
+
+    /// The most recent input callback's instants, or `None` before the first callback.
+    ///
+    /// The origin is the host's input stream clock. Do not subtract an output stream instant from
+    /// it unless that host's shared origin has been verified; A3 keeps the two streams separate.
+    #[must_use]
+    pub fn input_timing(&self) -> Option<InputTiming> {
+        if !self.input_timing_valid.load(Ordering::Acquire) {
+            return None;
+        }
+        Some(InputTiming {
+            callback_nanos: self.input_callback_nanos.load(Ordering::Relaxed),
+            capture_nanos: self.input_capture_nanos.load(Ordering::Relaxed),
+        })
+    }
+
+    /// Frames the input stream delivered to the adapter, including frames later dropped on an
+    /// overrun.
+    #[must_use]
+    pub fn input_frames(&self) -> u64 {
+        self.input_frames.load(Ordering::Relaxed)
+    }
+
+    /// Input data callbacks the device has made.
+    #[must_use]
+    pub fn input_callbacks(&self) -> u64 {
+        self.input_callbacks.load(Ordering::Relaxed)
+    }
+
+    /// Input frames dropped because the bounded ring was full when they arrived.
+    #[must_use]
+    pub fn input_overruns(&self) -> u64 {
+        self.input_overruns.load(Ordering::Relaxed)
+    }
+
+    /// Input frames zero-filled because the ring was short when the output callback needed them.
+    #[must_use]
+    pub fn input_underruns(&self) -> u64 {
+        self.input_underruns.load(Ordering::Relaxed)
+    }
+
+    /// Errors reported by the host for the input stream since it started.
+    #[must_use]
+    pub fn input_errors(&self) -> u64 {
+        self.input_errors.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn store_peaks(&self, peak: f64, left: f64, right: f64, clipped: u64) {
         let finite = |value: f64| {
             if value.is_finite() { value.abs() } else { 0.0 }
@@ -133,6 +227,46 @@ impl OutputStatus {
 
     pub(crate) fn record_error(&self) {
         self.errors.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn store_output_timing(&self, callback_nanos: u64, playback_nanos: u64) {
+        self.output_callback_nanos
+            .store(callback_nanos, Ordering::Relaxed);
+        self.output_playback_nanos
+            .store(playback_nanos, Ordering::Relaxed);
+        self.output_timing_valid.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn store_input_timing(&self, callback_nanos: u64, capture_nanos: u64) {
+        self.input_callback_nanos.store(callback_nanos, Ordering::Relaxed);
+        self.input_capture_nanos.store(capture_nanos, Ordering::Relaxed);
+        self.input_timing_valid.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn record_input_frames(&self, frames: u64) {
+        if frames > 0 {
+            self.input_frames.fetch_add(frames, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn record_input_callback(&self) {
+        self.input_callbacks.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn record_input_overruns(&self, frames: u64) {
+        if frames > 0 {
+            self.input_overruns.fetch_add(frames, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn record_input_underruns(&self, frames: u64) {
+        if frames > 0 {
+            self.input_underruns.fetch_add(frames, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn record_input_error(&self) {
+        self.input_errors.fetch_add(1, Ordering::Relaxed);
     }
 
     pub(crate) fn record_dropped_events(&self, events: u64) {
@@ -197,5 +331,40 @@ mod tests {
         assert_eq!(status.peak(), 0.0);
         assert_eq!(status.peak_left(), 0.0);
         assert_eq!(status.peak_right(), 0.0);
+    }
+
+    #[test]
+    fn input_observations_are_stored_separately_from_output_observations() {
+        let status = OutputStatus::default();
+        assert_eq!(status.output_timing(), None);
+        assert_eq!(status.input_timing(), None);
+
+        status.store_output_timing(100, 150);
+        status.store_input_timing(200, 250);
+        status.record_input_frames(64);
+        status.record_input_callback();
+        status.record_input_overruns(3);
+        status.record_input_underruns(4);
+        status.record_input_error();
+
+        assert_eq!(
+            status.output_timing(),
+            Some(OutputTiming {
+                callback_nanos: 100,
+                playback_nanos: 150,
+            })
+        );
+        assert_eq!(
+            status.input_timing(),
+            Some(InputTiming {
+                callback_nanos: 200,
+                capture_nanos: 250,
+            })
+        );
+        assert_eq!(status.input_frames(), 64);
+        assert_eq!(status.input_callbacks(), 1);
+        assert_eq!(status.input_overruns(), 3);
+        assert_eq!(status.input_underruns(), 4);
+        assert_eq!(status.input_errors(), 1);
     }
 }

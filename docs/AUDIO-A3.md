@@ -1,13 +1,13 @@
 # Audio A3 — device truth
 
-**Status (2026-12-15).** In progress. The platform-neutral A3.4 allocation-guard slice is
-delivered and the cpal capability audit is recorded in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8. **A3.1 capture and clock is the next slice**;
-A3.2 identity, default change and recovery, A3.3 measured latency and A3.5 hardware rows and
-soak follow. Section 3 lists the A3.0 decisions to confirm before the public adapter types
-change. This page is the contract for that phase and the order in which it is earned. The
-platform order is in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure and evidence
-rules are in [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+**Status (2026-12-15).** In progress. The A3.0 decisions are recorded in section 3; the
+platform-neutral A3.4 allocation-guard slice and **A3.1 capture and clock** are delivered. A3.2
+identity, default change and recovery is the next slice; A3.3 measured latency and A3.5
+hardware rows and soak follow. The cpal capability audit is recorded in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8. This page is the contract for that phase and the
+order in which it is earned. The platform order is in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure and evidence rules are in
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
 A0–A2 delivered a pure engine with a sample clock, a lossless target rail, a retained schedule,
 stable node identity, a replaceable graph plan and compiled latency and tails. A3 is the first
@@ -15,23 +15,27 @@ phase that makes claims about a real device. The engine stays OS-neutral: `vn-au
 device, thread, clock or platform API, and `vn-audio-io` is the only crate that opens a device.
 A platform claim is a set of recorded hardware rows, not a build result.
 
-## 1. Where the device layer is at the start of A3
+## 1. Where the device layer is now
 
-The tree has one cpal-backed output path:
+The tree has a cpal-backed output path and a full-duplex path:
 
 - [`output.rs`](../crates/vn-audio-io/src/output.rs) starts an output stream, mixes the engine
   in sub-blocks, converts planar `f64` to the negotiated interleaved format, and publishes
   peaks, callbacks, frames, errors, dropped events, installed/rejected plans, graph latency and
   tail through `OutputStatus`.
+- [`duplex.rs`](../crates/vn-audio-io/src/duplex.rs) adds `Duplex`, its request and handle,
+  the input format info, the bounded SPSC input ring (caller-chosen, default four prepared
+  blocks), the overload counters and the per-stream timestamp observations. `Output` remains
+  output-only; a capture-only public stream is not exposed yet.
 - [`targets.rs`](../crates/vn-audio-io/src/targets.rs) owns the fixed stable-key target table;
   the callback never locks it.
 - The callback render body is allocation-guarded, including through the A2 plan
-  install/return path and the A3.4 saturated-queue, long-run and every-format tests.
-- The output path is output-only and exact-rate. An engine with input channels is refused
-  before a device is opened. Device errors are counted but not classified or healed. Devices
-  are selected by display name, which is not guaranteed unique. There is no capture, no
-  full-duplex path, no device timestamp observation, no stable device identity, no recovery
-  and no measured round-trip latency.
+  install/return path, the A3.4 saturated-queue, long-run and every-format tests, and the A3.1
+  input conversion and full-duplex render over the ring.
+- Device errors are counted but not classified or healed. Devices are selected by display
+  name, which is not guaranteed unique. There is no stable device identity, no recovery, no
+  clock calibration and no measured round-trip latency. Each stream's timestamps are recorded
+  separately and the report starts with the clock relation unmeasured.
 
 The cpal 0.18.2 audit found the dependencies the adapter already carries can expose stable
 `DeviceId`s, structured descriptions, input streams, per-stream callback/capture/playback
@@ -54,63 +58,67 @@ across streams. That finding shapes the decisions in section 3.
 | Real-time | The callback, conversion, ring push/pop, queue drain, target read, plan install/return and error observation allocate nothing, take no lock, log nothing, block on nothing and drop no owned plan on the audio thread. |
 | Evidence | Correctness and allocation tests run in the gate on all three targets; device claims live only in hardware rows under the device protocol. |
 
-## 3. A3.0 decisions to record before the public types change
+## 3. A3.0 decisions (recorded 2026-12-15)
 
-These are the decisions the cpal audit leaves open. The directions below are the proposed
-baseline, not yet a delivered contract; record the chosen direction before A3.1 changes an
-adapter API.
+These are the decisions the cpal audit left open. They are recorded here and govern the adapter
+types from A3.1 onward.
 
-### A3.1 questions to confirm
+### A3.1 decisions confirmed
 
-1. **Topology:** do we use two cpal streams on the selected device, with the input callback
-   pushing into a fixed-capacity SPSC sample ring and the output callback owning the engine?
-   Recommended: yes.
-2. **Clock:** is the output callback's frame clock the engine timeline, with input and output
-   timestamps recorded separately and no cross-stream subtraction unless a backend-specific
-   shared origin is verified? Recommended: yes.
-3. **Overload:** does an input overrun drop the newest frame and count it, and does an output
-   underrun zero-fill the missing block and count it? Recommended: yes.
-4. **Ring capacity:** is capacity chosen by the caller at start, with a default of four prepared
-   blocks (at least one block), rather than a fixed global constant? Recommended: yes.
-5. **Public surface:** do we add a dedicated full-duplex entry point for an engine with input
-   and output channels, keep `Output` output-only, and defer a capture-only public type until a
-   consumer needs it? Recommended: yes.
-6. **Input/rate shape:** must input channels match the engine's input channels and the input
-   and output configs match the engine sample rate before any device opens? Recommended: yes.
-7. **Timestamps now, latency claim later:** do we expose per-stream timestamp observations and
-   overload counters in A3.1, while withholding a measured-latency claim until A3.3? Recommended:
-   yes.
+1. **Topology:** two cpal streams on the selected device, with the input callback pushing into
+   a fixed-capacity SPSC sample ring and the output callback owning the engine.
+2. **Clock:** the output callback's frame clock is the engine timeline; input and output
+   timestamps are recorded separately, and no cross-stream subtraction is allowed unless a
+   backend-specific shared origin is verified.
+3. **Overload:** an input overrun drops the newest frame and counts it; an output underrun
+   zero-fills the missing block and counts it.
+4. **Ring capacity:** capacity is chosen by the caller at start, with a default of four prepared
+   blocks and a minimum of one block.
+5. **Public surface:** a dedicated full-duplex entry point for an engine with input and output
+   channels; `Output` stays output-only; a capture-only public type is deferred until a consumer
+   needs it.
+6. **Input/rate shape:** input channels must match the engine's input channels and the input
+   and output configs must match the engine sample rate before any device opens.
+7. **Timestamps now, latency claim later:** A3.1 exposes per-stream timestamp observations and
+   overload counters; a measured-latency claim waits for A3.3.
 
-The table below keeps the recommended direction and the reason each decision is needed; A3.2
-and A3.3 repeat this question pass for identity/recovery and measured latency.
+The table below keeps the recorded direction and the reason each decision was needed.
 
-| Decision | Proposed direction | Why it cannot be assumed |
+| Decision | Recorded direction | Why it cannot be assumed |
 | --- | --- | --- |
 | Full-duplex topology | Two cpal streams on the selected device: the input callback converts and pushes into a fixed-capacity SPSC sample ring; the output callback pulls, zero-fills a missing block and counts it; the output callback owns the engine. | cpal exposes no combined duplex stream. The two callbacks are separate threads and may drift; the ring and its counters make the handoff explicit. |
-| Device clock | The engine timeline is the output callback's frame clock. The output `playback` instant is the device-side boundary reference; the input `capture` instant is recorded beside it. Never subtract one stream's `StreamInstant` from another unless a backend-specific shared origin has been verified and recorded. | cpal documents that stream clock origins may differ, and some hosts start each stream at zero. A sample-order ring gives alignment relative to callback processing, not a physical capture-to-playback offset. |
+| Device clock | The engine timeline is the output callback's frame clock. The output `playback` instant is the device-side boundary reference; the input `capture` instant is recorded beside it. Never subtract one stream's `StreamInstant` from another unless a backend-specific shared origin has been verified and recorded. The report starts with `ClockRelation::Unmeasured`. | cpal documents that stream clock origins may differ, and some hosts start each stream at zero. A sample-order ring gives alignment relative to callback processing, not a physical capture-to-playback offset. |
 | Capture buffering and overload | Fixed capacity chosen at start from frames per channel and channel count. Input drops the newest frame on overrun and counts it; output zero-fills a short block and counts the underrun. No allocation, no spin, no catch-up loop. | A growing buffer hides a missed deadline and moves latency unpredictably. The adapter must state what a missed block sounds and counts as. |
-| Device identity and selection | Expose the backend `DeviceId` string when available beside the display name, and select by identity first. A name is a fallback only when the backend has no identity, and is reported as such. | Display names are not unique and can change. The current `Request::device: Option<String>` cannot express the difference. |
-| Default change and recovery | The stream error callback classifies `DeviceChanged`, `DeviceNotAvailable` and other errors into status; the control side observes the typed reason, stops the old stream and rebuilds. The callback never reopens a device. A default-device change is followed only by a control-side decision. | Recovery in the callback would allocate and block, and cpal's host paths do not behave identically. The adapter must hand the decision back to the owner. |
+| Device identity and selection | Expose the backend `DeviceId` string when available beside the display name. Selection is a typed choice (default, name or identity); identity wins when present, and a name fallback is visible when the backend has no identity. | Display names are not unique and can change. `Request::device: Option<String>` cannot express the difference. |
+| Default change and recovery | The stream error callback classifies `DeviceChanged`, `DeviceNotAvailable` and other errors into status. The adapter exposes the typed reason; the control side (the application or worker) owns stopping the old stream and rebuilding. The callback never reopens a device. A default change is observed and reported; the owner decides whether to follow it. | Recovery in the callback would allocate and block, and cpal's host paths do not behave identically. The adapter must hand the decision back to the owner. |
 | Rate boundary | The input and output configs must match the engine and each other; a mismatch is a typed refusal. Conversion remains A4. | An implicit resampler would hide quality and latency behind the device adapter. |
-| Latency claim | Report engine declared latency, negotiated buffer and per-stream timestamp observations separately. A measured round trip comes only from the hardware latency stage with the external path recorded. | A buffer size or a timestamp difference is not a measured round trip. |
+| Latency claim | Report engine declared latency, negotiated buffer and per-stream timestamp observations separately. A measured round trip comes only from the hardware latency stage with a named external loopback and its external path recorded. A synthetic impulse/chirp is the deterministic test stimulus; an audio-sample corpus is content-test material, not a loopback instrument. | A buffer size or a timestamp difference is not a measured round trip, and a recorded sample cannot stand in for an external signal path. |
 | Hardware matrix | Use the first row per platform in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §3 and the stages in [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md); no platform is claimed until its row passes. | CI compilation and platform-neutral tests are not device evidence. |
 
 ## 4. Slices
 
-### A3.1 — capture and clock
+### A3.1 — capture and clock (delivered 2026-12-15)
 
-Add a capture path that converts the device's interleaved input to planar `f64` through a
-fixed-capacity ring, and a full-duplex path that feeds an engine with external input channels
-from it. The output callback remains the render owner. Record input and output callback
-timestamps and compute per-stream durations; expose the observations and the overload counters.
-A missing input block is silence with an underrun count; an overrun drops the newest input with
-an overrun count. The callback path stays allocation-free and lock-free.
+A capture path converts the device's interleaved input to planar `f64` through a fixed-capacity
+ring, and a full-duplex path feeds an engine with external input channels from it. The output
+callback remains the render owner. Each stream records its own callback and capture/playback
+instants; the report exposes the observations and the overload counters, and starts with the
+clock relation unmeasured. A missing input block is silence with an underrun count; an overrun
+drops the newest input with an overrun count. The path stays allocation-free and lock-free.
 
-**Tests.** Input conversion for every handled sample format under the allocation guard; ring
-push/pop under the guard; a full ring drops and counts; an empty ring zero-fills and counts;
-full duplex renders known input through the engine with block-size invariance at 44.1, 48 and
-96 kHz; a capture-only engine and a full-duplex engine have typed shape refusals before any
-device opens. The real device is exercised only in A3.5.
+**Delivered.** `Duplex::start` types the request, info, handle and engine shape. It checks the
+engine and request before any device opens, negotiates input and output configs at the engine
+rate, builds a bounded SPSC ring (caller-chosen, default four prepared blocks, minimum one
+block), and runs the input callback and the output callback over it. `DuplexInfo`, `InputInfo`,
+`InputTiming`, `OutputTiming`, `ClockRelation::Unmeasured` and the input counters are exported.
+The ring drops and counts overruns, zero-fills and counts underruns, and the callback body,
+output conversion, input conversion for every handled format and the full-duplex render are
+under the allocation guard. Tests cover overrun, underrun, all input formats, the full-duplex
+render over sub-blocks, and the shape refusals before device work.
+
+**Tests owed to A3.5.** The real device is exercised only in the hardware rows. The
+platform-neutral slice does not claim a measured clock offset, device latency or a long device
+run.
 
 **Exit.** Input and output run together through the engine; an underrun or overrun is visible,
 counted and does not allocate, block or panic; the clock rule in section 3 is implemented and
@@ -118,11 +126,11 @@ tested at the ring and callback level; the engine remains single-rate.
 
 ### A3.2 — identity, default change and recovery
 
-Expose stable device identity and structured description where cpal provides them, select by
-identity, and make the fallback explicit. Classify stream errors by `ErrorKind` and expose a
-typed reason to the control side. Add a control-side recovery procedure that stops the old
-stream and opens a new one, without the callback touching a device. A default-device change is
-observed and reported; the owner decides whether to follow it.
+Expose stable device identity and structured description where cpal provides them, select with a
+typed choice (default, name or identity), and make the fallback explicit. Classify stream errors
+by `ErrorKind` and expose a typed reason to the control side. Add a control-side recovery
+procedure that stops the old stream and opens a new one, without the callback touching a device.
+A default-device change is observed and reported; the owner decides whether to follow it.
 
 **Tests.** Identity formatting and selection fallback at the pure-data layer; error
 classification and status counters; a simulated error causes the control-side restart path to
@@ -135,11 +143,19 @@ fall back visibly when the backend does not expose one.
 
 ### A3.3 — measured latency
 
-Add the timestamp observations and the external-loopback measurement procedure: play an
+Extend the per-stream observations with the external-loopback measurement procedure: play an
 impulse or correlated signal, capture it on the input path, subtract the recorded external path
 and report the device path at each supported buffer and rate. Keep the engine's declared
 latency, the adapter's buffer observation and the measured round trip as separate numbers.
-Report spread, not one sample.
+Report spread, not one sample. The instrument is a hardware loopback with a recorded external
+path; a sample file is not a loopback and does not substitute for one. A deterministic
+impulse/chirp is the test stimulus; a free instrument-sample corpus, if added, is content-test
+material for later phases with its licence and provenance recorded beside it.
+
+**Clock relation.** The report must say `ClockRelation::Unmeasured` unless the backend's shared
+origin has been verified or a calibration has been recorded. It never infers a relation from
+two unrelated stream instants. Add the verified-relation and calibration variants only with
+the hardware test that demonstrates them.
 
 **Tests.** Timestamp arithmetic within one stream; the clock rule's refusal to subtract
 unrelated streams without a recorded calibration; the protocol's latency stage with real
@@ -153,8 +169,9 @@ alone.
 
 The first slice is delivered: the callback render body is under `assert_no_alloc` for a
 saturated 256-event queue over a 2,000-callback run and every handled output sample format.
-The remaining work is the capture-side guard, queue saturation at the input ring, a long device
-callback run and the cpal closure itself as far as it can be exercised without a device.
+A3.1 adds the input conversion for every handled format, the full-duplex render over the ring,
+and the overrun/underrun paths. The remaining work is queue saturation at the input ring, a long
+device callback run and the cpal closure itself as far as it can be exercised without a device.
 
 **Tests.** Existing callback, target, schedule, conversion and plan-install tests stay green;
 input push/pop and full/empty ring paths join the guard; the gate keeps no wall-clock threshold.
@@ -200,18 +217,23 @@ At 44.1, 48 and 96 kHz where the claim depends on the rate:
 10. every device claim is backed by a protocol row, with the external instrument and result
     recorded.
 
+**Delivered for the platform-neutral portion:** A3.1 covers items 1–4, the input half of 7 and
+the ring path of 8; the full-duplex partition test runs at 44.1, 48 and 96 kHz. Items 5–6, the
+remaining saturation/long-device-run work, item 9's unchanged suites and every hardware row
+remain for the following slices. The gate keeps no wall-clock threshold.
+
 ## 6. Implementation order
 
-1. **A3.0 decisions — proposed in section 3.** Confirm the full-duplex topology, clock rule,
-   overload policy, identity selection, recovery ownership, rate boundary, latency claim and
-   hardware matrix before the first public adapter type changes.
-2. **A3.1 capture and clock.** The input conversion, bounded ring, full-duplex callback and
-   timestamp observation.
-3. **A3.2 identity and recovery.** Device identity, typed error observation and the control-side
-   restart procedure.
+1. **A3.0 decisions — recorded in section 3.** The full-duplex topology, clock rule, overload
+   policy, identity selection, recovery ownership, rate boundary, latency claim and hardware
+   matrix are recorded.
+2. **A3.1 capture and clock — delivered.** The input conversion, bounded ring, full-duplex
+   callback, timestamp observation and overload counters.
+3. **A3.2 identity and recovery — next.** Device identity as a typed selection, typed error
+   observation and the control-side restart procedure.
 4. **A3.3 measured latency.** The per-stream observations and loopback measurement procedure.
-5. **A3.4 guard and stress — first slice delivered.** Extend the guard to the capture ring and
-   the remaining saturation cases.
+5. **A3.4 guard and stress — first slice and A3.1 capture guard delivered.** Extend the guard
+   to the remaining saturation cases and the long device run.
 6. **A3.5 hardware rows and soak.** Earn the first per-platform rows and the 24-hour record.
 
 Each slice updates this page, the procedure or conformance record, and the changelog where the

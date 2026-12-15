@@ -1,10 +1,10 @@
 # Audio device test protocol
 
-**Status (2026-12-15).** Current through A2 delivery and the A3.4 callback-guard slice; A3.1
-capture and clock is the next slice. This page defines how a device run is made and recorded.
-It claims no device support by existing: a support claim is a set of completed rows. The
-current tree has no completed row; the one earlier hardware observation is recorded at the end
-and does not satisfy this protocol.
+**Status (2026-12-15).** Current through A2 delivery, the A3.4 callback-guard slice and A3.1
+capture and clock; A3.2 identity, default change and recovery is the next slice. This page
+defines how a device run is made and recorded. It claims no device support by existing: a
+support claim is a set of completed rows. The current tree has no completed row; the one
+earlier hardware observation is recorded at the end and does not satisfy this protocol.
 
 The engine checks live in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). The platform order
 and cpal audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md), and the A3 contract, decisions
@@ -135,9 +135,12 @@ external loopback whose own delay is known and recorded:
 - subtract the known external path and record the resulting device path;
 - repeat at every supported buffer size and sample rate; report spread, not only one sample.
 
-A2 provides the engine's declared path latency; the A3 capture path and device clock are still
-required to measure a round trip, so this stage is **not run**. The protocol forbids wording
-that implies a measured latency when only a buffer size or a declaration is known.
+A2 provides the engine's declared path latency, and A3.1 provides capture plus separate
+per-stream timing observations. A3.3's measurement procedure and hardware instrument are still
+required to measure a round trip, so this stage is **not run**. The report must name the clock
+relation as unmeasured unless a shared origin is verified or a calibration is recorded. The
+protocol forbids wording that implies a measured latency when only a buffer size, a declaration
+or two unrelated stream instants are known.
 
 ### 3.6 Soak
 

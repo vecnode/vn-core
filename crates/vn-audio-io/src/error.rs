@@ -35,10 +35,48 @@ pub enum Error {
     },
     /// The engine reads external inputs; this layer only opens output-only streams.
     EngineHasInputChannels(usize),
-    /// cpal refused to build the stream.
+    /// The engine has no external input channels; a duplex stream needs at least one.
+    EngineHasNoInputChannels,
+    /// The engine's input channel count cannot be opened.
+    InvalidInputChannelCount(usize),
+    /// The host has no input config for this channel count and sample rate.
+    UnsupportedInputConfig {
+        /// The requested channels.
+        channels: usize,
+        /// The requested sample rate.
+        sample_rate: u32,
+    },
+    /// The host offered an input sample format this layer does not convert from.
+    UnsupportedInputSampleFormat(String),
+    /// The input ring size is zero or smaller than one prepared block.
+    InvalidInputRingFrames {
+        /// The requested ring size.
+        frames: u32,
+        /// The smallest useful ring size.
+        minimum: usize,
+    },
+    /// The input ring's sample capacity would overflow the address space.
+    InputRingOverflow {
+        /// Frames per channel requested.
+        frames: usize,
+        /// Channels per frame.
+        channels: usize,
+    },
+    /// The planar input scratch would overflow the address space.
+    InputBufferOverflow {
+        /// Frames per prepared block.
+        frames: usize,
+        /// Channels per frame.
+        channels: usize,
+    },
+    /// cpal refused to build the output stream.
     BuildStream(String),
-    /// cpal refused to start the stream.
+    /// cpal refused to start the output stream.
     StartStream(String),
+    /// cpal refused to build the input stream.
+    BuildInputStream(String),
+    /// cpal refused to start the input stream.
+    StartInputStream(String),
 }
 
 impl fmt::Display for Error {
@@ -78,9 +116,52 @@ impl fmt::Display for Error {
                 formatter,
                 "the engine has {channels} external input channel(s); output-only streams cannot feed them"
             ),
+            Self::EngineHasNoInputChannels => {
+                write!(
+                    formatter,
+                    "the engine has no external input channels; use Output for an output-only stream"
+                )
+            }
+            Self::InvalidInputChannelCount(channels) => {
+                write!(
+                    formatter,
+                    "an engine with {channels} input channels cannot open a stream"
+                )
+            }
+            Self::UnsupportedInputConfig {
+                channels,
+                sample_rate,
+            } => write!(
+                formatter,
+                "the input device supports no {channels}-channel {sample_rate} Hz format"
+            ),
+            Self::UnsupportedInputSampleFormat(format) => {
+                write!(
+                    formatter,
+                    "the input device offered an unsupported sample format: {format}"
+                )
+            }
+            Self::InvalidInputRingFrames { frames, minimum } => write!(
+                formatter,
+                "an input ring of {frames} frames is too small; at least {minimum} frames are required"
+            ),
+            Self::InputRingOverflow { frames, channels } => write!(
+                formatter,
+                "an input ring of {frames} frames and {channels} channels overflows the address space"
+            ),
+            Self::InputBufferOverflow { frames, channels } => write!(
+                formatter,
+                "an input block of {frames} frames and {channels} channels overflows the address space"
+            ),
             Self::BuildStream(reason) => write!(formatter, "the output stream could not be built: {reason}"),
             Self::StartStream(reason) => {
                 write!(formatter, "the output stream could not be started: {reason}")
+            }
+            Self::BuildInputStream(reason) => {
+                write!(formatter, "the input stream could not be built: {reason}")
+            }
+            Self::StartInputStream(reason) => {
+                write!(formatter, "the input stream could not be started: {reason}")
             }
         }
     }

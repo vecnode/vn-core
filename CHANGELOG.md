@@ -54,6 +54,14 @@ The suite follows a single workspace version: every crate is released together.
 - **A3 plan recorded** — `docs/AUDIO-A3.md` states the device-truth contract, the A3.0
   decisions to settle before the adapter types change, the A3.1–A3.5 slices, the test matrix
   and the hardware evidence still owed.
+- **A3.1 capture and clock** — `Duplex::start` opens an input and an output stream on one
+  device for an engine with external input channels. The input callback converts every handled
+  format into a bounded, preallocated SPSC ring; the output callback consumes it, zero-fills
+  and counts an underrun, and an input overrun drops and counts the newest frame. `DuplexHandle`
+  exposes the output control surface; `DuplexInfo`, `InputInfo` and `ClockRelation` report the
+  negotiated formats, ring size and an unmeasured clock relation. `InputTiming`/`OutputTiming`
+  and the input counters are on `OutputStatus`. `Output` remains output-only; no capture-only
+  public stream is added.
 
 ### Changed
 

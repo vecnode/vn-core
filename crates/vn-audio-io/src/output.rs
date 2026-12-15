@@ -18,22 +18,72 @@ use crate::status::OutputStatus;
 use crate::targets::{ParameterHandle, TargetReader};
 
 /// How many scheduled events may wait for the callback.
-const QUEUE_CAPACITY: usize = 256;
+pub(crate) const QUEUE_CAPACITY: usize = 256;
 
 /// How many queued events one callback drains at most. The rest wait for the next callback;
 /// the callback never spins or grows a buffer to catch up.
 const MAX_CALLBACK_EVENTS: usize = 128;
 
 /// How many prepared plans may wait for the callback.
-const REPLACEMENT_CAPACITY: usize = 4;
+pub(crate) const REPLACEMENT_CAPACITY: usize = 4;
 
 /// How many retired plans may wait for the control side.
-const RETIRED_CAPACITY: usize = 4;
+pub(crate) const RETIRED_CAPACITY: usize = 4;
 
 /// One prepared graph waiting for the audio callback.
-struct Replacement {
-    plan: GraphPlan,
-    options: InstallOptions,
+pub(crate) struct Replacement {
+    pub(crate) plan: GraphPlan,
+    pub(crate) options: InstallOptions,
+}
+
+/// The output callback's view of the bounded input ring.
+///
+/// The input callback owns the producer; the output callback owns this consumer and the planar
+/// scratch it fills. Both are allocated before the streams start, so a missed or late input block
+/// is zero-fill and a count rather than an allocation or a wait.
+pub(crate) struct InputFeed {
+    consumer: Consumer<f64>,
+    channels: usize,
+    scratch: Vec<f64>,
+}
+
+impl InputFeed {
+    /// Build the output-side input feed with its planar scratch.
+    pub(crate) fn new(consumer: Consumer<f64>, channels: usize, max_block_frames: usize) -> Self {
+        Self {
+            consumer,
+            channels,
+            scratch: vec![0.0; channels * max_block_frames],
+        }
+    }
+
+    /// Fill one output block from the ring, zero-filling a short block.
+    ///
+    /// The returned count is the number of frames that had at least one missing sample. The
+    /// input block borrows the scratch until the engine has rendered the chunk.
+    pub(crate) fn fill_block(&mut self, frames: usize, max_block_frames: usize) -> (InputBlock<'_>, u64) {
+        let mut underruns = 0_u64;
+        for frame in 0..frames {
+            let mut missing = false;
+            for channel in 0..self.channels {
+                let sample = match self.consumer.pop() {
+                    Ok(sample) => sample,
+                    Err(_) => {
+                        missing = true;
+                        0.0
+                    }
+                };
+                if let Some(slot) = self.scratch.get_mut(channel * max_block_frames + frame) {
+                    *slot = sample;
+                }
+            }
+            if missing {
+                underruns += 1;
+            }
+        }
+        let block = InputBlock::new(&self.scratch, self.channels, max_block_frames, frames);
+        (block, underruns)
+    }
 }
 
 /// The array initialiser for an event slot that is overwritten before it is read.
@@ -75,12 +125,12 @@ pub struct OutputInfo {
 /// target slots and the atomics in [`status`](Self::status), and never takes a lock.
 #[derive(Clone)]
 pub struct OutputHandle {
-    events: Arc<Mutex<Producer<ScheduledEvent>>>,
-    replacements: Arc<Mutex<Producer<Replacement>>>,
-    retired: Arc<Mutex<Consumer<GraphPlan>>>,
-    parameters: ParameterHandle,
-    status: Arc<OutputStatus>,
-    info: OutputInfo,
+    pub(crate) events: Arc<Mutex<Producer<ScheduledEvent>>>,
+    pub(crate) replacements: Arc<Mutex<Producer<Replacement>>>,
+    pub(crate) retired: Arc<Mutex<Consumer<GraphPlan>>>,
+    pub(crate) parameters: ParameterHandle,
+    pub(crate) status: Arc<OutputStatus>,
+    pub(crate) info: OutputInfo,
 }
 
 impl fmt::Debug for OutputHandle {
@@ -265,129 +315,16 @@ impl Output {
         let parameters = ParameterHandle::from_engine(&engine);
         let target_reader = parameters.reader();
         let status = Arc::new(OutputStatus::default());
-        let stream = match format {
-            cpal::SampleFormat::F32 => build::<f32>(
-                &device,
-                config,
-                engine,
-                consumer,
-                target_reader,
-                replacement_consumer,
-                retired_producer,
-                Arc::clone(&status),
-            )?,
-            cpal::SampleFormat::F64 => build::<f64>(
-                &device,
-                config,
-                engine,
-                consumer,
-                target_reader,
-                replacement_consumer,
-                retired_producer,
-                Arc::clone(&status),
-            )?,
-            cpal::SampleFormat::I8 => build::<i8>(
-                &device,
-                config,
-                engine,
-                consumer,
-                target_reader,
-                replacement_consumer,
-                retired_producer,
-                Arc::clone(&status),
-            )?,
-            cpal::SampleFormat::I16 => build::<i16>(
-                &device,
-                config,
-                engine,
-                consumer,
-                target_reader,
-                replacement_consumer,
-                retired_producer,
-                Arc::clone(&status),
-            )?,
-            cpal::SampleFormat::I32 => build::<i32>(
-                &device,
-                config,
-                engine,
-                consumer,
-                target_reader,
-                replacement_consumer,
-                retired_producer,
-                Arc::clone(&status),
-            )?,
-            cpal::SampleFormat::I64 => build::<i64>(
-                &device,
-                config,
-                engine,
-                consumer,
-                target_reader,
-                replacement_consumer,
-                retired_producer,
-                Arc::clone(&status),
-            )?,
-            cpal::SampleFormat::U8 => build::<u8>(
-                &device,
-                config,
-                engine,
-                consumer,
-                target_reader,
-                replacement_consumer,
-                retired_producer,
-                Arc::clone(&status),
-            )?,
-            cpal::SampleFormat::U16 => build::<u16>(
-                &device,
-                config,
-                engine,
-                consumer,
-                target_reader,
-                replacement_consumer,
-                retired_producer,
-                Arc::clone(&status),
-            )?,
-            cpal::SampleFormat::U32 => build::<u32>(
-                &device,
-                config,
-                engine,
-                consumer,
-                target_reader,
-                replacement_consumer,
-                retired_producer,
-                Arc::clone(&status),
-            )?,
-            cpal::SampleFormat::U64 => build::<u64>(
-                &device,
-                config,
-                engine,
-                consumer,
-                target_reader,
-                replacement_consumer,
-                retired_producer,
-                Arc::clone(&status),
-            )?,
-            cpal::SampleFormat::I24 => build::<cpal::I24>(
-                &device,
-                config,
-                engine,
-                consumer,
-                target_reader,
-                replacement_consumer,
-                retired_producer,
-                Arc::clone(&status),
-            )?,
-            cpal::SampleFormat::U24 => build::<cpal::U24>(
-                &device,
-                config,
-                engine,
-                consumer,
-                target_reader,
-                replacement_consumer,
-                retired_producer,
-                Arc::clone(&status),
-            )?,
-            other => return Err(Error::UnsupportedSampleFormat(format!("{other}"))),
+        let parts = OutputStreamParts {
+            engine,
+            queue: consumer,
+            targets: target_reader,
+            replacements: replacement_consumer,
+            retired: retired_producer,
+            status: Arc::clone(&status),
+            input: None,
         };
+        let stream = open_output_stream(format, &device, config, parts)?;
 
         stream
             .play()
@@ -425,7 +362,7 @@ impl Output {
     }
 }
 
-fn select_device(host: &cpal::Host, wanted: Option<&str>) -> Result<Device, Error> {
+pub(crate) fn select_device(host: &cpal::Host, wanted: Option<&str>) -> Result<Device, Error> {
     if let Some(name) = wanted {
         let devices = host
             .output_devices()
@@ -441,7 +378,11 @@ fn select_device(host: &cpal::Host, wanted: Option<&str>) -> Result<Device, Erro
     }
 }
 
-fn select_config(device: &Device, channels: usize, sample_rate: u32) -> Result<SupportedStreamConfig, Error> {
+pub(crate) fn select_config(
+    device: &Device,
+    channels: usize,
+    sample_rate: u32,
+) -> Result<SupportedStreamConfig, Error> {
     let requested_channels = u16::try_from(channels).map_err(|_| Error::InvalidChannelCount(channels))?;
     let configs = device
         .supported_output_configs()
@@ -471,19 +412,56 @@ fn select_config(device: &Device, channels: usize, sample_rate: u32) -> Result<S
         })
 }
 
-fn build<T>(
+pub(crate) struct OutputStreamParts {
+    pub(crate) engine: Engine,
+    pub(crate) queue: Consumer<ScheduledEvent>,
+    pub(crate) targets: TargetReader,
+    pub(crate) replacements: Consumer<Replacement>,
+    pub(crate) retired: Producer<GraphPlan>,
+    pub(crate) status: Arc<OutputStatus>,
+    pub(crate) input: Option<InputFeed>,
+}
+
+pub(crate) fn instant_nanos(instant: cpal::StreamInstant) -> u64 {
+    u64::try_from(instant.as_nanos()).unwrap_or(u64::MAX)
+}
+
+pub(crate) fn open_output_stream(
+    format: cpal::SampleFormat,
     device: &Device,
     config: StreamConfig,
-    mut engine: Engine,
-    mut queue: Consumer<ScheduledEvent>,
-    mut targets: TargetReader,
-    replacements: Consumer<Replacement>,
-    retired: Producer<GraphPlan>,
-    status: Arc<OutputStatus>,
-) -> Result<Stream, Error>
+    parts: OutputStreamParts,
+) -> Result<Stream, Error> {
+    match format {
+        cpal::SampleFormat::F32 => build::<f32>(device, config, parts),
+        cpal::SampleFormat::F64 => build::<f64>(device, config, parts),
+        cpal::SampleFormat::I8 => build::<i8>(device, config, parts),
+        cpal::SampleFormat::I16 => build::<i16>(device, config, parts),
+        cpal::SampleFormat::I32 => build::<i32>(device, config, parts),
+        cpal::SampleFormat::I64 => build::<i64>(device, config, parts),
+        cpal::SampleFormat::U8 => build::<u8>(device, config, parts),
+        cpal::SampleFormat::U16 => build::<u16>(device, config, parts),
+        cpal::SampleFormat::U32 => build::<u32>(device, config, parts),
+        cpal::SampleFormat::U64 => build::<u64>(device, config, parts),
+        cpal::SampleFormat::I24 => build::<cpal::I24>(device, config, parts),
+        cpal::SampleFormat::U24 => build::<cpal::U24>(device, config, parts),
+        other => Err(Error::UnsupportedSampleFormat(format!("{other}"))),
+    }
+}
+
+fn build<T>(device: &Device, config: StreamConfig, parts: OutputStreamParts) -> Result<Stream, Error>
 where
     T: cpal::SizedSample + FromSample<f64> + Send + 'static,
 {
+    let OutputStreamParts {
+        mut engine,
+        mut queue,
+        mut targets,
+        replacements,
+        retired,
+        status,
+        input,
+    } = parts;
     let channels = engine.output_channels();
     let max_block = engine.max_block_frames();
     let length = channels
@@ -493,11 +471,14 @@ where
     let errors = Arc::clone(&status);
     let mut replacements = Some(replacements);
     let mut retired = Some(retired);
+    let mut input = input;
     device
         .build_output_stream::<T, _, _>(
             config,
-            move |data, _info| {
-                render_with_plans(
+            move |data, info| {
+                let timing = info.timestamp();
+                status.store_output_timing(instant_nanos(timing.callback), instant_nanos(timing.playback));
+                render_with_plans_and_input(
                     &mut engine,
                     &mut queue,
                     &mut targets,
@@ -505,6 +486,7 @@ where
                     &mut retired,
                     &mut scratch,
                     &status,
+                    input.as_mut(),
                     data,
                 );
             },
@@ -539,6 +521,7 @@ fn render<T>(
     );
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn render_with_plans<T>(
     engine: &mut Engine,
@@ -548,6 +531,33 @@ fn render_with_plans<T>(
     retired: &mut Option<Producer<GraphPlan>>,
     scratch: &mut [f64],
     status: &OutputStatus,
+    data: &mut [T],
+) where
+    T: FromSample<f64>,
+{
+    render_with_plans_and_input(
+        engine,
+        queue,
+        targets,
+        replacements,
+        retired,
+        scratch,
+        status,
+        None,
+        data,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_with_plans_and_input<T>(
+    engine: &mut Engine,
+    queue: &mut Consumer<ScheduledEvent>,
+    targets: &mut TargetReader,
+    replacements: &mut Option<Consumer<Replacement>>,
+    retired: &mut Option<Producer<GraphPlan>>,
+    scratch: &mut [f64],
+    status: &OutputStatus,
+    mut input: Option<&mut InputFeed>,
     data: &mut [T],
 ) where
     T: FromSample<f64>,
@@ -599,8 +609,17 @@ fn render_with_plans<T>(
         } else {
             &[]
         };
+        let (input_block, input_underruns) = if let Some(feed) = input.as_deref_mut() {
+            let (block, underruns) = feed.fill_block(chunk_frames, max_block);
+            (block, underruns)
+        } else {
+            (InputBlock::empty(chunk_frames), 0)
+        };
+        if input_underruns > 0 {
+            status.record_input_underruns(input_underruns);
+        }
         let result = engine.process_with_targets(
-            InputBlock::empty(chunk_frames),
+            input_block,
             OutputBlock::new(&mut scratch[..], channels, max_block, chunk_frames),
             block_events,
             targets.prepare(engine),
@@ -976,6 +995,124 @@ mod tests {
         format_conversion_allocates_nothing::<u64>();
         format_conversion_allocates_nothing::<cpal::I24>();
         format_conversion_allocates_nothing::<cpal::U24>();
+    }
+
+    #[test]
+    fn a_full_duplex_render_feeds_the_engine_from_the_input_ring_without_allocating() {
+        let mut builder = EngineBuilder::new(48_000.0, 4, 1, 1).unwrap();
+        let gain = builder.add(
+            NodeKey::new(1),
+            Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)),
+        );
+        builder.connect(gain, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+
+        let (mut producer, consumer) = RingBuffer::<f64>::new(16);
+        let expected = [0.1_f64, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
+        for sample in expected {
+            producer.push(sample).unwrap();
+        }
+        let mut input = InputFeed::new(consumer, 1, 4);
+        assert_eq!(input.channels, 1);
+        assert_eq!(input.scratch.len(), 4);
+
+        let handle = ParameterHandle::from_engine(&engine);
+        let mut targets = handle.reader();
+        let (_event_producer, mut event_queue) = RingBuffer::<ScheduledEvent>::new(4);
+        let mut replacements = None;
+        let mut retired = None;
+        let mut scratch = [0.0_f64; 4];
+        let status = OutputStatus::default();
+        let mut data = [0.0_f32; 8];
+
+        assert_no_alloc(|| {
+            render_with_plans_and_input(
+                &mut engine,
+                &mut event_queue,
+                &mut targets,
+                &mut replacements,
+                &mut retired,
+                &mut scratch,
+                &status,
+                Some(&mut input),
+                &mut data,
+            );
+        });
+        assert_eq!(status.errors(), 0);
+        assert_eq!(status.input_underruns(), 0);
+        for (index, expected) in expected.iter().enumerate() {
+            assert!(
+                (f64::from(data[index]) - expected).abs() < 1e-6,
+                "frame {index}: {}",
+                data[index]
+            );
+        }
+    }
+
+    fn render_duplex_output(rate: f64, max_block: usize, blocks: &[usize]) -> Vec<f64> {
+        let mut builder = EngineBuilder::new(rate, max_block, 1, 1).unwrap();
+        let gain = builder.add(
+            NodeKey::new(1),
+            Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)),
+        );
+        builder.connect(gain, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+
+        let frames: usize = blocks.iter().sum();
+        let (mut producer, consumer) = RingBuffer::<f64>::new(frames + 1);
+        let input: Vec<f64> = (0..frames)
+            .map(|index| ((index as f64) * 0.05).sin() * 0.5)
+            .collect();
+        for sample in &input {
+            producer.push(*sample).unwrap();
+        }
+        let mut feed = InputFeed::new(consumer, 1, max_block);
+
+        let handle = ParameterHandle::from_engine(&engine);
+        let mut targets = handle.reader();
+        let (_event_producer, mut event_queue) = RingBuffer::<ScheduledEvent>::new(4);
+        let mut replacements = None;
+        let mut retired = None;
+        let mut scratch = vec![0.0_f64; max_block];
+        let status = OutputStatus::default();
+        let mut data = vec![0.0_f32; frames];
+        let mut start = 0;
+        for &count in blocks {
+            let end = start + count;
+            render_with_plans_and_input(
+                &mut engine,
+                &mut event_queue,
+                &mut targets,
+                &mut replacements,
+                &mut retired,
+                &mut scratch,
+                &status,
+                Some(&mut feed),
+                &mut data[start..end],
+            );
+            start = end;
+        }
+        assert_eq!(status.errors(), 0);
+        assert_eq!(status.input_underruns(), 0);
+        data.into_iter().map(f64::from).collect()
+    }
+
+    #[test]
+    fn a_full_duplex_render_is_partition_invariant_at_every_rate() {
+        for rate in [44_100.0, 48_000.0, 96_000.0] {
+            let direct = render_duplex_output(rate, 1_024, &[1_024]);
+            let split = render_duplex_output(rate, 64, &[64; 16]);
+            assert_eq!(direct.len(), split.len());
+            for (frame, (left, right)) in direct.iter().zip(&split).enumerate() {
+                assert_eq!(
+                    left.to_bits(),
+                    right.to_bits(),
+                    "rate {rate}, frame {frame}: {left} != {right}"
+                );
+            }
+        }
     }
 
     #[test]

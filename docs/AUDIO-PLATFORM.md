@@ -1,10 +1,10 @@
 # Audio platform plan — Windows, macOS and Linux
 
 **Status (2026-12-15).** A1 and A2 are delivered on `dev`; A3 is in progress with its
-platform-neutral callback allocation-guard slice delivered and the cpal capability audit
-recorded in section 8. The A3 contract, decisions and slice plan are in
-[`AUDIO-A3.md`](AUDIO-A3.md). No platform row below is a current support claim. The device
-procedure and the evidence rules are in
+platform-neutral callback allocation-guard slice and A3.1 capture and clock delivered. The
+cpal capability audit is recorded in section 8. The A3 contract, decisions and slice plan are
+in [`AUDIO-A3.md`](AUDIO-A3.md). A3.2 identity, default change and recovery is next. No platform
+row below is a current support claim. The device procedure and the evidence rules are in
 [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
 A platform claim is a set of recorded hardware rows, not a build result. The CI gate on three
@@ -13,13 +13,14 @@ record. The historical Windows S/PDIF observation in the protocol remains histor
 
 ## 1. What exists now
 
-The device layer is one cpal-backed output path, exact-rate and baseline-host only:
+The device layer is a cpal-backed output path and a full-duplex path, exact-rate and
+baseline-host only:
 
 | OS | Current baseline | Not in the tree |
 | --- | --- | --- |
-| Windows | WASAPI shared output | capture, full duplex, exclusive mode, device identity and recovery, measured latency |
-| macOS | CoreAudio output | capture, aggregate-device handling, device identity and recovery, measured latency |
-| Linux | ALSA output | capture, full duplex, PipeWire/JACK, device identity and recovery, measured latency |
+| Windows | WASAPI shared output and full duplex | exclusive mode, device identity and recovery, measured latency |
+| macOS | CoreAudio output and full duplex | aggregate-device handling, device identity and recovery, measured latency |
+| Linux | ALSA output and full duplex | PipeWire/JACK, device identity and recovery, measured latency |
 
 The engine is OS-neutral. `vn-audio` has no device, thread, clock or platform API; `cpal` stays
 behind `vn-audio-io`, and the workspace writes no `unsafe`. A3 must stay in that shape.
@@ -126,10 +127,12 @@ operator decisions with a visible result.
 3. A3.1 capture and clock; A3.2 identity, default change and recovery; A3.3 measured latency;
    A3.4 the allocation guard, callback saturation and stress; A3.5 the first hardware rows and
    soak. The first three can be reviewed independently, but no platform is claimed until its
-   row passes. The first A3.4 slice is delivered: the callback render body is under the
-   allocation guard for a saturated event queue, a 2,000-callback run and every handled output
-   format. The cpal closure itself, a real-device callback, capture, identity, recovery and
-   measured latency remain.
+   row passes. A3.1 is delivered: `Duplex` pairs an input and output stream over a bounded ring
+   with overrun/underrun counters and separate per-stream timestamp observations. The first
+   A3.4 slice is delivered: the callback render body is under the allocation guard for a
+   saturated event queue, a 2,000-callback run and every handled output format. A3.2 identity
+   and recovery is next. The cpal closure itself, a real-device callback, recovery and measured
+   latency remain.
 4. Only then start A4 content/rate and A5 musical time and host work, with A6 backend quality
    after that.
 

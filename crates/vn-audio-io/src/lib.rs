@@ -9,24 +9,34 @@
 //! event once and never drops one merely because it belongs to a later callback. It never
 //! allocates, locks, logs, opens a file or waits for another thread.
 //!
+//! [`Duplex::start`] adds an input stream on the same device for an engine with external input
+//! channels. The input callback converts into a bounded, preallocated sample ring; the output
+//! callback owns the engine timeline and consumes that ring. A short input block is zero-filled
+//! and counted, and an input overrun drops the newest frame and counts it. Each stream records
+//! its own callback and capture/playback instants on [`OutputStatus`]; the two stream clocks are
+//! not assumed to share an origin.
+//!
 //! # What it is honest about
 //!
-//! - **Output only.** Capture and full-duplex streams are not implemented yet; an engine with
-//!   external input channels is refused.
+//! - **Output and full-duplex; no capture-only public stream yet.** [`Output`] is output-only
+//!   and refuses an engine with inputs. [`Duplex`] requires both input and output channels and
+//!   pairs two cpal streams on one device.
 //! - **No sample-rate conversion.** The engine must already be built for the requested rate.
-//!   A device that does not expose that rate is an error, not a silent resample.
+//!   A device that does not expose that rate is an error, not a silent resample, and a duplex
+//!   stream requires both configs to match the engine.
 //! - **No exclusive-mode or ASIO backend in this layer yet.** It uses cpal's baseline host:
 //!   WASAPI (shared) on Windows, CoreAudio on macOS, ALSA on Linux. JACK/PipeWire/PulseAudio
 //!   and ASIO are later, separately licensed/platform features.
 //! - **No dither.** Integer device formats are converted with `dasp_sample`'s scaling; a
 //!   transparent dither for integer output belongs to the next quality milestone.
-//! - **Device errors are counted, not healed.** A device change or unlinking increments the
-//!   error count; the control side stops and rebuilds. It never tries to re-open a device from
-//!   the callback.
+//! - **Device errors are counted, not healed.** Output and input errors increment their own
+//!   counts; the control side stops and rebuilds. The callback never tries to re-open a device.
+//! - **No measured round-trip latency claim.** The per-stream timestamps are observations, not a
+//!   measured device latency; a loopback measurement belongs to the hardware record.
 //!
-//! The engine ready to run is built on a control thread; [`Output`] is created off the UI
-//! thread for the same reason. The handle it returns is cheap to clone. It can publish
-//! parameter target values through a lossless per-parameter table, and scheduled events
+//! The engine ready to run is built on a control thread; [`Output`] and [`Duplex`] are created
+//! off the UI thread for the same reason. The handle they return is cheap to clone. It can
+//! publish parameter target values through a lossless per-parameter table, and scheduled events
 //! through the bounded queue; event-queue pressure cannot remove a target.
 //!
 //! The handle can also publish a prepared [`vn_audio::GraphPlan`]. The callback installs at most
@@ -46,12 +56,14 @@
 static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 mod device;
+mod duplex;
 mod error;
 mod output;
 mod status;
 mod targets;
 
 pub use device::{OutputDevice, output_devices};
+pub use duplex::{ClockRelation, Duplex, DuplexHandle, DuplexInfo, DuplexRequest, InputInfo};
 pub use error::{Error, PublishError};
 pub use output::{Output, OutputHandle, OutputInfo, Request};
-pub use status::OutputStatus;
+pub use status::{InputTiming, OutputStatus, OutputTiming};
