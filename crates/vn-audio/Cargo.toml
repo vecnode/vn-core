@@ -22,3 +22,7 @@ workspace = true
 # fails the build's tests if that promise regresses. The crate is not linked into anything
 # that plays audio.
 assert_no_alloc = "1.1.2"
+
+[[bench]]
+name = "render"
+harness = false

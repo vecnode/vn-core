@@ -1,4 +1,4 @@
-//! Typed refusals from building and rendering a graph.
+//! Typed refusals from building, rendering and offline driving.
 
 use core::fmt;
 
@@ -176,3 +176,90 @@ impl fmt::Display for RenderError {
 }
 
 impl std::error::Error for RenderError {}
+
+/// Why [`Engine::render_offline`](crate::Engine::render_offline) refused a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfflineError {
+    /// The external input channel count does not match the engine.
+    InputChannels {
+        /// What the engine was built with.
+        expected: usize,
+        /// How many channels the caller supplied.
+        got: usize,
+    },
+    /// The output channel count does not match the engine.
+    OutputChannels {
+        /// What the engine was built with.
+        expected: usize,
+        /// How many channels the caller supplied.
+        got: usize,
+    },
+    /// An input channel is shorter than the requested span.
+    InputChannelTooShort {
+        /// The channel index.
+        channel: usize,
+        /// Frames the channel has.
+        available: usize,
+        /// Frames the span asks for.
+        required: usize,
+    },
+    /// An output channel is shorter than the requested span.
+    OutputChannelTooShort {
+        /// The channel index.
+        channel: usize,
+        /// Frames the channel has.
+        available: usize,
+        /// Frames the span asks for.
+        required: usize,
+    },
+    /// The engine refused a block the driver built.
+    Render(RenderError),
+}
+
+impl fmt::Display for OfflineError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InputChannels { expected, got } => {
+                write!(formatter, "expected {expected} input channels, got {got}")
+            }
+            Self::OutputChannels { expected, got } => {
+                write!(formatter, "expected {expected} output channels, got {got}")
+            }
+            Self::InputChannelTooShort {
+                channel,
+                available,
+                required,
+            } => write!(
+                formatter,
+                "input channel {channel} has {available} frames; the offline span needs {required}"
+            ),
+            Self::OutputChannelTooShort {
+                channel,
+                available,
+                required,
+            } => write!(
+                formatter,
+                "output channel {channel} has {available} frames; the offline span needs {required}"
+            ),
+            Self::Render(error) => write!(formatter, "the engine refused an offline block: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for OfflineError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Render(error) => Some(error),
+            Self::InputChannels { .. }
+            | Self::OutputChannels { .. }
+            | Self::InputChannelTooShort { .. }
+            | Self::OutputChannelTooShort { .. } => None,
+        }
+    }
+}
+
+impl From<RenderError> for OfflineError {
+    fn from(error: RenderError) -> Self {
+        Self::Render(error)
+    }
+}

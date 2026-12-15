@@ -1,0 +1,251 @@
+//! A dependency-free stopping watch on representative audio chains.
+//!
+//! No harness and no dependency: `cargo bench -p vn-audio` prints one line per chain.
+//! The numbers are wall time on the machine that runs it, not a promise about another one.
+//! They belong to a measurement record, not to the correctness gate.
+//!
+//! The memory figure is the fixed node I/O footprint of the fixture, calculated from its
+//! declared channel counts and the prepared block. Event slots, processor state and allocator
+//! metadata are not included.
+
+use std::hint::black_box;
+use std::mem::size_of;
+use std::time::Instant;
+
+use vn_audio::{
+    ChannelStrip, DcBlocker, Engine, EngineBuilder, Envelope, FREQUENCY, Filter, GAIN_DB, GATE, Gain,
+    GraphError, InputBlock, MASTER_GAIN_DB, Mixer, NodeId, OutputBlock, ParameterTarget, Q, RenderError,
+    ScheduledEvent, Signal, Sine, Source, Waveform,
+};
+
+const SAMPLE_RATE: f64 = 48_000.0;
+const BLOCK_FRAMES: usize = 64;
+const ITERATIONS: u32 = 20_000;
+const WARMUP_ITERATIONS: u32 = 2_000;
+
+struct FullChain {
+    engine: Engine,
+    signal_a: NodeId,
+    envelope_a: NodeId,
+    strip_a: NodeId,
+    mixer: NodeId,
+    filter: NodeId,
+}
+
+fn build(name: &str, make: impl FnOnce() -> Result<Engine, GraphError>) -> Engine {
+    match make() {
+        Ok(engine) => engine,
+        Err(error) => {
+            eprintln!("could not build {name}: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn sine_gain() -> Result<Engine, GraphError> {
+    let mut builder = EngineBuilder::new(SAMPLE_RATE, BLOCK_FRAMES, 0, 2)?;
+    let sine = builder.add(Box::new(Sine::new(2, 440.0)));
+    let gain = builder.add(Box::new(Gain::new(2, 0.125)));
+    builder.connect(gain, 0, Source::node(sine, 0))?;
+    builder.connect(gain, 1, Source::node(sine, 1))?;
+    builder.connect_output(0, Source::node(gain, 0))?;
+    builder.connect_output(1, Source::node(gain, 1))?;
+    builder.build()
+}
+
+fn signal_gain() -> Result<Engine, GraphError> {
+    let mut builder = EngineBuilder::new(SAMPLE_RATE, BLOCK_FRAMES, 0, 2)?;
+    let signal = builder.add(Box::new(Signal::new(2, 440.0, Waveform::Sawtooth)));
+    let gain = builder.add(Box::new(Gain::new(2, 0.125)));
+    builder.connect(gain, 0, Source::node(signal, 0))?;
+    builder.connect(gain, 1, Source::node(signal, 1))?;
+    builder.connect_output(0, Source::node(gain, 0))?;
+    builder.connect_output(1, Source::node(gain, 1))?;
+    builder.build()
+}
+
+fn full_chain(schedule_capacity: Option<usize>) -> Result<FullChain, GraphError> {
+    let mut builder = EngineBuilder::new(SAMPLE_RATE, BLOCK_FRAMES, 0, 2)?;
+    if let Some(capacity) = schedule_capacity {
+        builder = builder.with_scheduled_event_capacity(capacity);
+    }
+
+    let signal_a = builder.add(Box::new(Signal::new(2, 440.0, Waveform::Pink)));
+    let envelope_a = builder.add(Box::new(Envelope::new(2)));
+    builder.connect(envelope_a, 0, Source::node(signal_a, 0))?;
+    builder.connect(envelope_a, 1, Source::node(signal_a, 1))?;
+    let strip_a = builder.add(Box::new(ChannelStrip::new(-12.0, -25.0)));
+    builder.connect(strip_a, 0, Source::node(envelope_a, 0))?;
+    builder.connect(strip_a, 1, Source::node(envelope_a, 1))?;
+
+    let signal_b = builder.add(Box::new(Signal::new(2, 880.0, Waveform::Noise)));
+    let envelope_b = builder.add(Box::new(Envelope::new(2)));
+    builder.connect(envelope_b, 0, Source::node(signal_b, 0))?;
+    builder.connect(envelope_b, 1, Source::node(signal_b, 1))?;
+    let strip_b = builder.add(Box::new(ChannelStrip::new(-18.0, 20.0)));
+    builder.connect(strip_b, 0, Source::node(envelope_b, 0))?;
+    builder.connect(strip_b, 1, Source::node(envelope_b, 1))?;
+
+    let mixer = builder.add(Box::new(Mixer::new(2, -6.0)));
+    for (input, (node, channel)) in [(strip_a, 0), (strip_a, 1), (strip_b, 0), (strip_b, 1)]
+        .into_iter()
+        .enumerate()
+    {
+        builder.connect(mixer, input, Source::node(node, channel))?;
+    }
+    let dc = builder.add(Box::new(DcBlocker::new(2)));
+    builder.connect(dc, 0, Source::node(mixer, 0))?;
+    builder.connect(dc, 1, Source::node(mixer, 1))?;
+    let filter = builder.add(Box::new(
+        Filter::new(2)
+            .with_type(1.0)
+            .with_form(1.0)
+            .with_cutoff(800.0)
+            .with_q(0.71),
+    ));
+    builder.connect(filter, 0, Source::node(dc, 0))?;
+    builder.connect(filter, 1, Source::node(dc, 1))?;
+    builder.connect_output(0, Source::node(filter, 0))?;
+    builder.connect_output(1, Source::node(filter, 1))?;
+
+    Ok(FullChain {
+        engine: builder.build()?,
+        signal_a,
+        envelope_a,
+        strip_a,
+        mixer,
+        filter,
+    })
+}
+
+fn scheduled_strip_events(chain: &FullChain, count: usize, base_frame: u64) -> Vec<ScheduledEvent> {
+    (0..count)
+        .map(|index| {
+            let frame = base_frame + index as u64 * BLOCK_FRAMES as u64;
+            let gain = if index % 2 == 0 { -6.0 } else { -3.0 };
+            ScheduledEvent::new(chain.strip_a, GAIN_DB, frame, gain)
+        })
+        .collect()
+}
+
+fn render_once(
+    engine: &mut Engine,
+    output: &mut [f64],
+    frames: usize,
+    channels: usize,
+    events: &[ScheduledEvent],
+    targets: &[ParameterTarget],
+) -> Result<(), RenderError> {
+    if targets.is_empty() {
+        engine.process(
+            InputBlock::empty(frames),
+            OutputBlock::new(output, channels, frames, frames),
+            events,
+        )
+    } else {
+        engine.process_with_targets(
+            InputBlock::empty(frames),
+            OutputBlock::new(output, channels, frames, frames),
+            events,
+            targets,
+        )
+    }
+}
+
+fn measure(
+    name: &str,
+    engine: &mut Engine,
+    preloaded_events: &[ScheduledEvent],
+    targets: &[ParameterTarget],
+    node_io_channels: usize,
+) {
+    let frames = engine.max_block_frames();
+    let channels = engine.output_channels();
+    let mut output = vec![0.0_f64; channels * frames];
+    let warmup = WARMUP_ITERATIONS.min(ITERATIONS);
+
+    // Preloaded events are for frames after the warm-up. Submit them with the first warm-up
+    // block; the engine retains them until the measured blocks that contain their frames.
+    for iteration in 0..warmup {
+        let events = if iteration == 0 { preloaded_events } else { &[] };
+        if let Err(error) = render_once(engine, &mut output, frames, channels, events, targets) {
+            eprintln!("{name} failed during warm-up: {error}");
+            std::process::exit(1);
+        }
+    }
+
+    let start = Instant::now();
+    for _ in 0..ITERATIONS {
+        if let Err(error) = render_once(engine, &mut output, black_box(frames), channels, &[], targets) {
+            eprintln!("{name} failed during measurement: {error}");
+            std::process::exit(1);
+        }
+    }
+    let elapsed = start.elapsed();
+    black_box(output[0]);
+
+    if engine.dropped_events() != 0 || engine.dropped_targets() != 0 {
+        eprintln!(
+            "{name} rejected {} event(s) and {} target(s) during the baseline",
+            engine.dropped_events(),
+            engine.dropped_targets()
+        );
+        std::process::exit(1);
+    }
+
+    let ns_per_frame = elapsed.as_nanos() as f64 / (f64::from(ITERATIONS) * frames as f64);
+    let realtime = (1.0e9 / ns_per_frame) / SAMPLE_RATE;
+    let io_bytes = node_io_channels * frames * size_of::<f64>();
+    println!("{name:<28} {ns_per_frame:>8.2} ns/frame  {realtime:>8.0}x real-time  {io_bytes:>7} B node I/O");
+}
+
+fn main() {
+    let os = std::env::consts::OS;
+    let arch = std::env::consts::ARCH;
+    println!(
+        "vn-audio render baseline: {os}/{arch}, {SAMPLE_RATE:.0} Hz, {BLOCK_FRAMES}-frame blocks, \
+         {ITERATIONS} measured blocks after warm-up"
+    );
+
+    let mut engine = build("sine + gain", sine_gain);
+    measure("sine + gain", &mut engine, &[], &[], 6);
+
+    let mut engine = build("signal + gain", signal_gain);
+    measure("signal + gain", &mut engine, &[], &[], 6);
+
+    let mut chain = match full_chain(None) {
+        Ok(chain) => chain,
+        Err(error) => {
+            eprintln!("could not build full chain: {error}");
+            std::process::exit(1);
+        }
+    };
+    measure("full chain, no events", &mut chain.engine, &[], &[], 34);
+
+    let mut chain = match full_chain(None) {
+        Ok(chain) => chain,
+        Err(error) => {
+            eprintln!("could not build full chain with targets: {error}");
+            std::process::exit(1);
+        }
+    };
+    let targets = [
+        ParameterTarget::new(chain.signal_a, FREQUENCY, 660.0),
+        ParameterTarget::new(chain.envelope_a, GATE, 1.0),
+        ParameterTarget::new(chain.strip_a, GAIN_DB, -6.0),
+        ParameterTarget::new(chain.mixer, MASTER_GAIN_DB, -3.0),
+        ParameterTarget::new(chain.filter, Q, 2.0),
+    ];
+    measure("full chain, 5 targets", &mut chain.engine, &[], &targets, 34);
+
+    let mut chain = match full_chain(Some(ITERATIONS as usize)) {
+        Ok(chain) => chain,
+        Err(error) => {
+            eprintln!("could not build full chain with a schedule: {error}");
+            std::process::exit(1);
+        }
+    };
+    let base_frame = u64::from(WARMUP_ITERATIONS.min(ITERATIONS)) * BLOCK_FRAMES as u64;
+    let events = scheduled_strip_events(&chain, ITERATIONS as usize, base_frame);
+    measure("full chain, 1 event/block", &mut chain.engine, &events, &[], 34);
+}

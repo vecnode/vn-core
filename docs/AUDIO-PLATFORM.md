@@ -1,0 +1,134 @@
+# Audio platform plan — Windows, macOS and Linux
+
+**Status (2026-12-15).** Plan. A1 is delivered on `dev`; A2 is planned in
+[`AUDIO-A2.md`](AUDIO-A2.md). No platform row below is a current support claim. The device
+procedure and the evidence rules are in
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+
+A platform claim is a set of recorded hardware rows, not a build result. The CI gate on three
+operating systems proves compilation and platform-neutral engine tests; it is not a device
+record. The historical Windows S/PDIF observation in the protocol remains history, not a row.
+
+## 1. What exists now
+
+The device layer is one cpal-backed output path, exact-rate and baseline-host only:
+
+| OS | Current baseline | Not in the tree |
+| --- | --- | --- |
+| Windows | WASAPI shared output | capture, full duplex, exclusive mode, device identity and recovery, measured latency |
+| macOS | CoreAudio output | capture, aggregate-device handling, device identity and recovery, measured latency |
+| Linux | ALSA output | capture, full duplex, PipeWire/JACK, device identity and recovery, measured latency |
+
+The engine is OS-neutral. `vn-audio` has no device, thread, clock or platform API; `cpal` stays
+behind `vn-audio-io`, and the workspace writes no `unsafe`. A2 must stay in that shape.
+
+## 2. The order after A2
+
+The engine must be able to report latency and install a graph before a device adapter can
+measure or host it. The order is therefore:
+
+1. **A2** — stable keys, graph-plan install and retirement, transitions, node latency/tails,
+   path-latency compensation and the A2 test matrix. This is platform-neutral and works on the
+   current three OS targets.
+2. **A3 — device truth.** Capture and full-duplex, callback timestamps as the device clock,
+   observable block/xrun state, stable identity, default-device change and recovery, measured
+   loopback latency, the callback allocation guard, a hardware row per claimed platform and a
+   24-hour soak.
+3. **A4** — bounded file decode/encode and the explicit sample-rate adapter.
+4. **A5** — MIDI, transport/tempo, automation and the CLAP-first host adapter; VST3 only after
+   its licence decision is recorded.
+5. **A6** — backend quality: exclusive backends, dither, verified priority and jitter.
+
+A2 does not delay the platform work by accident: the A3 capability audit can start once the A2
+contract is frozen, because it does not need a running A2 implementation. No A3 code lands
+before A2 is green and tagged in the phase record.
+
+## 3. First rows to earn
+
+The first device evidence should be one conservative row per platform, before any broad claim:
+
+| Platform | Suggested first row | Why this row first |
+| --- | --- | --- |
+| Windows | WASAPI shared, built-in endpoint, 48 kHz stereo, 256-frame buffer | It is the current baseline path and the least ambiguous Windows row. |
+| macOS | CoreAudio, built-in output/input, 48 kHz stereo, default buffer | It tests the native callback and device model without an aggregate device. |
+| Linux | ALSA hardware device, 48 kHz stereo, explicit period/buffer | It tests the direct path; PipeWire/JACK is a later adapter row. |
+
+Each row records the machine, OS build, driver, endpoint identity, format, rate, requested and
+actual buffer, build, duration, counters and the result under the protocol's five verdicts.
+A skipped or inconclusive row stays visible. A broader claim waits for a second device class, a
+second rate and a separate row, as the protocol's matrix requires.
+
+## 4. Windows
+
+**Current.** cpal's WASAPI shared-mode output, exact engine rate, sample-format conversion,
+output peaks and error counters.
+
+**A3 work.**
+- capture and full-duplex with a single device clock;
+- stream and device timestamps exposed as observable block boundaries;
+- stable endpoint identity and default-device change detection;
+- recovery by the control side, never by the callback reopening a device;
+- measured loopback latency, not a buffer-size guess;
+- the callback and conversion path under the allocation guard, including queue saturation and
+  a long run;
+- at least one Windows hardware row and a 24-hour soak.
+
+**A6 questions.** WASAPI exclusive mode, higher-rate paths, event-driven low-latency behaviour,
+thread priority and formats. cpal's current safe API may not expose every one of these; any
+extension stays behind `vn-audio-io` and its FFI stays in a safe dependency. ASIO is a separate
+licence and backend decision, not part of the baseline.
+
+## 5. macOS
+
+**Current.** cpal's CoreAudio output, exact engine rate, sample-format conversion, output peaks
+and error counters.
+
+**A3 work.**
+- capture and full-duplex through the native device callback;
+- CoreAudio timestamps as the device-side clock;
+- stable device identity (the CoreAudio device UID where the backend exposes it);
+- default-device, device-removal and sample-rate-change handling by the control side;
+- recovery and measured loopback latency;
+- the callback and conversion path under the allocation guard;
+- one macOS hardware row and a 24-hour soak.
+
+**A6 questions.** Aggregate devices, channel layouts, device sample-rate changes, multi-device
+graphs and real-time thread priority. The baseline row uses the built-in device; aggregate and
+multi-device behaviour need their own rows.
+
+## 6. Linux
+
+**Current.** cpal's ALSA output, exact engine rate, sample-format conversion, output peaks and
+error counters.
+
+**A3 work.**
+- capture and full-duplex on a hardware ALSA device;
+- period and buffer behaviour, xrun observation and recovery on the control side;
+- stable device identity and default-device change;
+- measured loopback latency;
+- the callback and conversion path under the allocation guard;
+- one ALSA hardware row and a 24-hour soak.
+
+**A6 questions.** PipeWire and JACK as separate opt-in adapters, real-time scheduling policy
+(audio group, RTKit or an explicit host arrangement), device naming, server graph and xrun
+behaviour. The engine does not call for a priority or install a server; those are adapter and
+operator decisions with a visible result.
+
+## 7. The next concrete work
+
+1. Finish the A2.0 decisions in [`AUDIO-A2.md`](AUDIO-A2.md), then implement the A2 slices in
+   that order. Record the decisions before the affected public types change.
+2. In parallel with the A2 implementation, perform an **A3 capability audit** of cpal 0.18 on
+   the three targets: capture/full-duplex, timestamps, device identity, default-change
+   notification, recovery and exclusive modes. Write the answers down as rows of what the
+   current stack can and cannot expose; do not add a backend or a dependency from that audit.
+3. A3.1 capture and clock; A3.2 identity, default change and recovery; A3.3 measured latency;
+   A3.4 the allocation guard, callback saturation and stress; A3.5 the first hardware rows and
+   soak. The first three can be reviewed independently, but no platform is claimed until its
+   row passes.
+4. Only then start A4 content/rate and A5 musical time and host work, with A6 backend quality
+   after that.
+
+The target is a Rust platform that is honest at every edge: the pure engine stays pure, the
+adapter owns the OS, the hardware record owns the claim, and the next phase is chosen on
+evidence rather than on the existence of a wrapper.

@@ -1,7 +1,8 @@
 //! The unit of audio work: one stateful block processor.
 
 use crate::block::{InputBlock, OutputBlock};
-use crate::event::Event;
+use crate::event::{Event, ParameterId};
+use crate::parameter::ParameterDescriptor;
 
 /// What a processor is told once, off the audio thread, before it is called for the first
 /// time.
@@ -46,8 +47,31 @@ pub trait Processor: Send {
     /// It must not be called from the audio callback.
     fn prepare(&mut self, context: &PrepareContext);
 
-    /// Return to the state the node was prepared in, without changing sample rate or block
-    /// size. This is called off the audio thread; it must not allocate.
+    /// The parameter descriptors this node declares, in the node's own order.
+    ///
+    /// A host uses these to draw a generic editor and an automation lane. The default is no
+    /// parameters, so a processor that uses none can leave the method alone and a third-party
+    /// processor may add metadata without breaking the trait.
+    fn parameters(&self) -> &'static [ParameterDescriptor] {
+        &[]
+    }
+
+    /// The current target value of one parameter, for readback and snapshotting.
+    ///
+    /// This is the value the node is moving toward, not the smoother's instantaneous state or
+    /// a filter's memory. The default returns `None`, so a processor that declares parameters
+    /// must implement this method if its targets are to be readable. The engine never invents
+    /// a default in place of a missing answer.
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        let _ = parameter;
+        None
+    }
+
+    /// Clear this node's DSP history without changing its parameter targets.
+    ///
+    /// This is called off the audio thread; it must not allocate. It restores the processing
+    /// state a node gets after construction and preparation, not a saved set of knob values.
+    /// Use the target rail to restore parameters.
     fn reset(&mut self) {}
 
     /// Render one block.

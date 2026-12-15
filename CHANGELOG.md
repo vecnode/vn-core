@@ -2,6 +2,133 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.4.7 — audio A1, the Audio screen and the evidence baseline (2026-12-15)
+
+### Added
+
+- **`vn_ui::widgets::dropdown`** — a select box in the kit's palette, border and corner radius;
+  the open list uses the page surface instead of egui's neutral grey. It returns whether the
+  selection changed and keeps the caller as the owner of the value.
+- **`vn_ui::widgets::slider_f64`** — the decimal sibling of `slider`: the same label, accent
+  value badge, track and keyboard steps, with a configurable number of decimal places. The
+  Audio page uses these controls for its device, rate, buffer and parameter surfaces.
+- **`vn_ui::widgets::slider_log_f64`** — a logarithmic decimal slider with endpoint and
+  decade tick labels, pointer and keyboard control, and the same palette and value badge. The
+  Audio page's filter cutoff uses it so the audible low end gets more than a pixel of travel.
+- **The Audio screen's stereo output meter** — the page now draws the widget designed in
+  `docs/mockups/audio-meter.html` (the files remain as the design reference): a −60 to 0 dBFS
+  scale for each channel, a peak hold that falls at 20 dB/s, a state pill for closed, silent,
+  playing and clip, and a latched clip count with a `limpar` link. The hold and the latch live
+  on the UI side; the callback adds only the peak atomics.
+- **`OutputStatus::peak_left` and `peak_right`** — the output callback records the peak of
+  channels 0 and 1 alongside the global peak. A mono stream reports zero on the right; an
+  N-channel meter is still out of scope.
+- **`Signal`, `Waveform` and `WAVEFORM`** — the generator now covers ten source shapes: sine,
+  triangle (two-point PolyBLAMP), square and sawtooth (PolyBLEP), deterministic white, pink and
+  brown noise, DC, a one-sample impulse and a repeating 20 Hz–20 kHz logarithmic sweep. Frequency
+  smooths the pitch, the noise filter cutoff or the impulse rate as appropriate; `Dc` and `Sweep`
+  ignore it. A `WAVEFORM` parameter event crossfades to the new shape; the render path still
+  allocates nothing. `Sine` remains as the smaller sine-only node.
+- **`Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter`** — the reference voice and
+  signal chain. `Envelope` is a sample-accurate ADSR over the audio signal; `ChannelStrip` is a
+  smoothed gain in dB plus a stereo balance; `Mixer` sums any number of stereo channels and
+  applies a master gain; `DcBlocker` is a 10 Hz high-pass with a click-free bypass; `Filter` has
+  off/low-pass/high-pass/band-pass/notch responses, one-pole or topology-preserving biquad
+  forms, logarithmic cutoff, Q, and smoothed cutoff/Q/form/type transitions.
+- **Engine-owned parameter descriptors** — `ParameterDescriptor`, `ParameterChoice`,
+  `ParameterKind`, `ParameterScale` and `ParameterFormat`, with `Processor::parameters()` and a
+  `PARAMETERS` declaration per reference node. A descriptor carries the page label, unit,
+  default, range and choice labels; the Audio page and future automation read the same data.
+- **Audio measurement tests under `vn-audio/tests`** — a shared DFT/FFT harness in `common/`,
+  plus tests for sine harmonics, PolyBLAMP alias reduction, noise slopes, the noise filter,
+  calibration sources, gain/pan, mixer sums, one-pole/biquad cutoff and stopband responses at
+  44.1–96 kHz, the DC blocker, ADSR timing, smoothed gain changes and metadata consistency. The
+  `assert_no_alloc` binary now also drives the full two-voice chain with parameter events.
+- **The Audio page's two-voice chain** — the approved mixer mockup is implemented: two channel
+  strips with source, ADSR, gain and pan; a mixer with master gain and the transport; a DC
+  blocker; a master filter with a log cutoff; a metadata-driven editor; and the existing stereo
+  meter. The source picker, ADSR, gain, pan, master, DC switch, filter type/form/cutoff/Q and
+  their labels and ranges all come from engine descriptors.
+- **The Audio A0 evidence baseline** — bit-exact conformance tests for block partitions and
+  preparation sizes at 44.1, 48 and 96 kHz, a dependency-free render benchmark on a named
+  machine, the first edge-case review, and a written device-test protocol. The contract check
+  map and measurement record live in `docs/AUDIO-CONFORMANCE.md`.
+- **Lossless audio parameter targets and readback** — `ParameterTarget`, the sorted
+  `ParameterInfo` map from `Engine::parameters`, `Processor::parameter_value` and
+  `Engine::parameter_value` (target readback, not smoothed DSP state),
+  `Engine::process_with_targets`, and the target table behind `OutputHandle::set_parameter`.
+  Targets apply at the next block start before scheduled events at that frame, have reserved
+  per-node capacity, and never travel through the scheduled-event queue. This was the first A1
+  slice in `docs/AUDIO-CONTROL.md`; the public offline driver followed in slice 3.
+- **Absolute audio event scheduling** — `ScheduledEvent` names an absolute frame, and the engine
+  retains future events in a schedule ordered by frame and arrival sequence. `EngineBuilder`
+  sizes it with `with_scheduled_event_capacity` (default 1024). Late, unknown, non-finite and
+  over-capacity events are rejected and counted; same-frame events apply in arrival order; a
+  target still wins at the block's first frame and survives a full schedule. `Engine::reset`
+  clears the pending schedule and keeps targets. The device callback queues scheduled events,
+  submits each drained event once, and reports engine rejections and queue refusals through
+  `OutputStatus::dropped_events`. The benchmark gains target and scheduled-event rows.
+- **Public audio offline render driver** — `Engine::render_offline` renders a chosen span from
+  the engine's current frame into caller-owned planar buffers in bounded blocks. It validates
+  channel counts and lengths first, applies the first targets and schedule once, retains future
+  events, copies external input and returns typed `OfflineError` refusals. It allocates its block
+  scratch once and is not a callback function. Tests cover current-frame start, future retention
+  across calls, external input, buffer errors, zero-frame no-ops and bit-exact equality with
+  direct and split renders with the same targets and schedule at 44.1, 48 and 96 kHz.
+
+### Changed
+
+- **The Audio page now shows the signal chain.** The single source and gain card is replaced by
+  two channel strips, a mixer with master gain and the transport, a master filter card and the
+  DC blocker. The transport opens the voice gates and lets the ADSR release finish instead of
+  muting a final gain.
+- **The Audio page's controls are descriptor-driven.** The label, range, unit and choice labels
+  for every node parameter come from `vn-audio`; the page no longer owns a second copy of the
+  waveform list, filter types or numeric bounds. The gain is shown in dB, pan keeps its centre
+  tick and L/R value, and the filter cutoff uses the kit's logarithmic slider.
+- **The Audio page's immediate controls use the target rail.** Each control writes a
+  `ParameterTarget` through `OutputHandle::set_parameter` instead of constructing a frame-zero
+  event. Queue pressure can no longer lose the final control value.
+- **Audio reset is documented as DSP-only.** `Engine::reset` clears node DSP history, the frame
+  count and pending scheduled events but keeps parameter targets, a caller restores settings
+  through the target rail, and cumulative drop counters survive. The reset tests now cover every
+  reference target.
+- **Breaking: the engine's public event input is absolute.** `Engine::process` and
+  `Engine::process_with_targets` now take `&[ScheduledEvent]`, not `&[Event]`; `Event` remains
+  the block-local value a `Processor` receives. `OutputHandle::send_event` takes a
+  `ScheduledEvent`. The reference application's immediate controls already use targets and need
+  no change.
+
+### Fixed
+
+- **Audio reset no longer clears an open envelope gate.** `Envelope::reset` kept its history
+  reset but also forced the gate target closed, so `Engine::reset` lost a parameter target that
+  the contract promises to preserve. The gate now survives, an open gate starts a fresh attack
+  on the next block, and the reset test covers every reference parameter.
+- **`Gain` safety-clamps a finite out-of-range value.** The node accepted any finite target,
+  including values that could overflow the signal to infinity. It now clamps to `0..16` (about
+  +24 dB) while the declared editor range stays `0..2`, and the readback reports the clamped
+  target.
+- **Audio drop counters survive reset.** `Engine::reset` used to clear `dropped_events` and
+  `dropped_targets`; the callback's status accounting derives drops from those cumulative
+  counters. They are now lifetime diagnostics and are not cleared by a reset.
+
+### Security
+
+- **`ecdsa` is updated to 0.17.1.** The 0.17.0 release is subject to
+  [RUSTSEC-2026-0675](https://rustsec.org/advisories/RUSTSEC-2026-0675) for P-521 prehash signing.
+  The fixed release removes the affected version from the lock; this workspace does not include
+  the P-521 curve, so the vulnerable path was not reachable.
+
+### Upgrading
+
+- An application that called `Engine::process` or `OutputHandle::send_event` with a block-local
+  `Event` must construct a `ScheduledEvent` with an absolute frame (usually the current
+  `Engine::frame_position` plus the intended offset) or use `ParameterTarget` for an immediate
+  control. A processor still implements `Processor::process` over `Event`. Engines that need
+  more than the default 1024 pending events must call
+  `EngineBuilder::with_scheduled_event_capacity` before `build`.
+
 ## 0.4.6 — capabilities as modules and the audio foundation (2026-12-14)
 
 ### Added

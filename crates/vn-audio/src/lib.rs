@@ -8,24 +8,41 @@
 //! - [`Processor`] is one stateful unit — an oscillator, a gain, a filter, a hosted plugin;
 //! - [`Engine`] compiles processors and their connections into an immutable processing order
 //!   and owns every scratch buffer it needs;
-//! - [`Event`] carries a parameter change at a frame offset within the block;
-//! - [`Gain`] and [`Sine`] are the first reference processors.
+//! - [`ScheduledEvent`] is the absolute-time event input: the engine retains future events,
+//!   orders same-frame arrivals, and converts each event to a block-local [`Event`] for the
+//!   addressed processor;
+//! - [`Event`] is that block-local processor view, never an absolute timeline position;
+//! - [`ParameterTarget`] is the immediate control rail: accepted targets apply at the start of
+//!   the next block and do not travel through the timed-event queue;
+//! - [`Processor::parameters`] hands out the engine-owned [`ParameterDescriptor`]s that name
+//!   a node's controls, with their units, ranges, defaults and choice labels;
+//! - [`Engine::parameters`], [`Processor::parameter_value`] and [`Engine::parameter_value`]
+//!   expose the compiled parameter map and read back current targets;
+//! - [`Engine::render_offline`] is a deterministic planar-buffer driver over the same block
+//!   path: it starts at the current frame, applies the first targets and schedule, and retains
+//!   future events. It allocates its block scratch once and is not a callback function;
+//! - [`Gain`], [`Sine`], [`Signal`], [`Envelope`], [`ChannelStrip`], [`Mixer`], [`DcBlocker`] and
+//!   [`Filter`] are the reference processors; `Signal` covers sine, triangle, square, sawtooth,
+//!   three deterministic noise colors, DC, impulse and a logarithmic sweep.
 //!
 //! # The real-time contract
 //!
-//! [`Engine::process`] accepts pre-built blocks and a slice of events. It performs no heap
-//! allocation, takes no lock, opens no file, reads no clock and logs nothing. The graph is
-//! built and `Processor::prepare` is called off the audio thread; after that the engine is
-//! moved to the audio callback and owns itself. A processor implementor has the same duty:
-//! [prepare](Processor::prepare) may allocate, [process](Processor::process) must not, must not
-//! panic, and must finish in bounded time for the frames it was given.
+//! [`Engine::process_with_targets`] accepts pre-built blocks, a slice of absolute
+//! [`ScheduledEvent`]s and the targets for the next block; [`Engine::process`] is the same
+//! call with no targets. The engine retains future events in a schedule preallocated with the
+//! graph. It performs no heap allocation, takes no lock, opens no file, reads no clock and
+//! logs nothing. The graph is built and `Processor::prepare` is called off the audio thread;
+//! after that the engine is moved to the audio callback and owns itself. A processor
+//! implementor has the same duty: [prepare](Processor::prepare) may allocate,
+//! [process](Processor::process) must not, must not panic, and must finish in bounded time for
+//! the frames it was given.
 //!
 //! # What this crate does not do
 //!
 //! No devices, threads, files, sockets, clocks, MIDI I/O, decoding, resampling, plugin loading
 //! or UI. Those are separate crates or layers. `vn-audio` deliberately does not depend on
 //! `vn-graph`: the value graph is an authoring model, while this engine needs block buffers,
-//! sample-offset events and a fixed render plan.
+//! an absolute event schedule and a fixed render plan.
 //!
 //! Graphs are directed acyclic and ordered by insertion: a node may consume an output of an
 //! earlier node or an external input, never a later node or itself. A feedback loop belongs
@@ -36,17 +53,35 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod block;
+mod channel;
+mod dc;
+mod envelope;
 mod error;
 mod event;
+mod filter;
 mod gain;
 mod graph;
+mod mixer;
+mod offline;
+mod parameter;
 mod processor;
+mod signal;
 mod sine;
+mod smooth;
 
 pub use block::{InputBlock, OutputBlock};
-pub use error::{GraphError, RenderError};
-pub use event::{Event, NodeId, ParameterId};
+pub use channel::{ChannelStrip, GAIN_DB, PAN};
+pub use dc::{DcBlocker, ENABLED};
+pub use envelope::{ATTACK, DECAY, Envelope, GATE, RELEASE, SUSTAIN};
+pub use error::{GraphError, OfflineError, RenderError};
+pub use event::{Event, NodeId, ParameterId, ParameterTarget, ScheduledEvent};
+pub use filter::{CUTOFF, FILTER_FORM, FILTER_TYPE, Filter, Q};
 pub use gain::{GAIN, Gain};
 pub use graph::{Engine, EngineBuilder, Source};
+pub use mixer::{MASTER_GAIN_DB, Mixer};
+pub use parameter::{
+    ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterInfo, ParameterKind, ParameterScale,
+};
 pub use processor::{PrepareContext, ProcessContext, Processor};
+pub use signal::{SWEEP_END_HZ, SWEEP_SECONDS, SWEEP_START_HZ, Signal, WAVEFORM, Waveform};
 pub use sine::{FREQUENCY, Sine};

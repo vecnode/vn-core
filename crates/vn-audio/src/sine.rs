@@ -1,11 +1,30 @@
 //! A phase-accumulator sine oscillator with a smoothed frequency parameter.
+//!
+//! This is the sine-only node. [`crate::Signal`] carries triangle, square, sawtooth and noise
+//! as well, with the same frequency smoothing.
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
+use crate::parameter::{ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale};
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 
 /// The oscillator frequency parameter, in hertz.
 pub const FREQUENCY: ParameterId = ParameterId::new(0);
+
+/// The parameters this node declares.
+pub const PARAMETERS: &[ParameterDescriptor] = &[ParameterDescriptor {
+    id: FREQUENCY,
+    name: "Frequência",
+    unit: "Hz",
+    default: 440.0,
+    min: 55.0,
+    max: 2_000.0,
+    kind: ParameterKind::Number,
+    scale: ParameterScale::Linear,
+    precision: 0,
+    format: ParameterFormat::Plain,
+    choices: &[],
+}];
 
 /// A sine oscillator that copies the same waveform to every output channel.
 ///
@@ -24,6 +43,9 @@ pub struct Sine {
 }
 
 impl Sine {
+    /// The parameters this node declares.
+    pub const PARAMETERS: &'static [ParameterDescriptor] = PARAMETERS;
+
     /// A sine over `channels` channels (at least one) at `frequency_hz`.
     #[must_use]
     pub fn new(channels: usize, frequency_hz: f64) -> Self {
@@ -58,6 +80,14 @@ impl Processor for Sine {
 
     fn output_channels(&self) -> usize {
         self.channels
+    }
+
+    fn parameters(&self) -> &'static [ParameterDescriptor] {
+        PARAMETERS
+    }
+
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        (parameter == FREQUENCY).then_some(self.target)
     }
 
     fn prepare(&mut self, context: &PrepareContext) {

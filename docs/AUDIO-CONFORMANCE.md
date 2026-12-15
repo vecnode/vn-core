@@ -1,0 +1,202 @@
+# Audio conformance and measurement
+
+**Status (2026-12-15).** A0 record, updated through A1. This page defines the terms the audio
+tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks that exist, and records the
+current measurement baseline. A missing check is named with the phase that owns it; it is not
+quietly treated as covered.
+
+A0 added a test-side conformance driver, a dependency-free benchmark, and this record. A1
+slice 1 adds the target rail, compiled parameter map, readback, the DSP-only reset rule and
+their tests; the table's own tests live in [`crates/vn-audio-io/src/targets.rs`](../crates/vn-audio-io/src/targets.rs).
+A1 slice 2 replaces the public block-relative event input with an absolute `ScheduledEvent`
+timeline retained by the engine, and the device callback submits drained events once instead of
+discarding future ones. A1 slice 3 adds `Engine::render_offline`; its tests are in
+[`crates/vn-audio/tests/offline.rs`](../crates/vn-audio/tests/offline.rs), and the full-chain
+conformance test now compares direct, split and offline renders with the same targets and
+schedule. The callback tests remain in
+[`crates/vn-audio-io/src/output.rs`](../crates/vn-audio-io/src/output.rs). The device side has its
+own [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+
+## 1. Terms
+
+| Term | Meaning in this project |
+| --- | --- |
+| **Render clock** | The monotonic count of output frames the engine has rendered. `Engine::frame_position` exposes it. Scheduled events use this absolute coordinate; a processor event is block-local. |
+| **Block** | The frames handed to one `Engine::process` call. |
+| **Partition** | The ordered sequence of block sizes covering a render. Two partitions can have the same total frames and different boundaries. |
+| **Prepared graph** | An `Engine` built for a sample rate and maximum block, with every processor prepared and its scratch buffers allocated. |
+| **Global frame** | A frame position counted from the start of a test render. The engine schedule uses absolute frames; the processor-level helper converts to a block-local offset only at the processor boundary. |
+| **Test-side driver** | The helper that renders a prepared graph in a chosen partition and hands the engine its absolute schedule once. It calls `Engine::process` directly. The public counterpart is `Engine::render_offline`. |
+| **Final target** | The parameter value a caller intends the engine to hold after all queued changes. A1 slice 1 gives it a lossless rail in the control adapter; a scheduled event may still override it at its frame by design. The engine schedule itself is now in place. |
+| **Latency** | The delay, in frames, between an input or event and its effect at the output. It is not represented on a node or compiled into a path today. |
+| **Tail** | The frames a processor needs after its input becomes silent before its own output becomes silent. It is not represented on a node today. |
+| **Drop** | A sample or event not delivered or not rendered. Engine event rejections and control-queue refusals are counted; a silent output substitution and some callback drops are not all represented as one observation. |
+| **Observation window** | The interval a diagnostic describes. The present peak is for the last callback; the clip count is cumulative; the UI samples the peak asynchronously. A value is only meaningful with its window stated. |
+| **Reset** | `Engine::reset` rewinds the frame counter, clears the pending schedule, and calls `Processor::reset` on every node. A1 settles that it does not restore parameter targets; parameters are settings, not DSP history. The cumulative drop counters are kept. |
+
+## 2. The conformance harness
+
+The shared fixture and driver live in [`crates/vn-audio/tests/common/mod.rs`](../crates/vn-audio/tests/common/mod.rs).
+The fixture is a two-voice graph with `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`
+and `Filter`, so it covers every stateful reference node and the smoothing paths. The allocation
+test uses the same fixture; the fixture is not a second copy of the graph.
+
+[`tests/conformance.rs`](../crates/vn-audio/tests/conformance.rs) renders an event schedule
+through the prepared graph and compares every output sample bit for bit:
+
+- `a_block_partition_does_not_change_the_full_chain` renders the same 8,192 frames through one
+  block and through a mixed partition from one frame to 2,951 frames, at 44.1, 48 and 96 kHz.
+- `a_preparation_size_does_not_change_the_full_chain` prepares the graph for an 8,192-frame
+  maximum and for a 64-frame maximum, then renders both with the same 64-frame partition, at the
+  same three rates.
+- The schedule changes signal shape and frequency, envelope times and gates, channel gain and
+  pan, master gain, DC-blocker bypass, filter type, form, cutoff and Q. Its frames include both
+  sides of block boundaries (63, 64, 65 and 255, 256) and the last frame of the render.
+
+The comparisons use two fresh preparations rather than resetting one engine after events,
+because reset is now deliberately DSP-only: it keeps the parameter targets written by those
+events. A1 settled that rule, and [`tests/control.rs`](../crates/vn-audio/tests/control.rs)
+codifies it. The test-side driver hands the engine its absolute schedule before the first
+block; future events are retained by the engine, not rebased by the harness.
+
+[`tests/schedule.rs`](../crates/vn-audio/tests/schedule.rs) covers the timeline rules directly:
+future retention, exact sample application, ordering by frame and same-frame arrival including
+across calls, block-end boundaries, late and invalid events, the finite out-of-range safety
+clamp, full capacity and its reuse, zero capacity, reset discarding pending events while keeping
+targets and counters, target priority under a full schedule, and the zero-frame no-op. The
+callback tests in [`crates/vn-audio-io/src/output.rs`](../crates/vn-audio-io/src/output.rs) cover
+event retention across sub-blocks and callbacks, the bounded drain batch, late-event counting on
+the status, queue fullness, target survival under a full queue and the allocation guard for the
+callback render function.
+
+[`tests/conformance.rs`](../crates/vn-audio/tests/conformance.rs) also renders the same full
+chain with the same targets and absolute schedule through one direct block, a mixed partition and
+[`Engine::render_offline`](../crates/vn-audio/src/offline.rs) at 44.1, 48 and 96 kHz; every
+sample is compared bit for bit. [`tests/offline.rs`](../crates/vn-audio/tests/offline.rs) covers
+the driver's current-frame start, future retention across calls, external-input copying, output
+beyond the span staying untouched, typed buffer errors and zero-frame no-op.
+
+These are correctness checks. No wall-clock threshold runs in the CI gate. The measurement
+harness is separate and its numbers are below.
+
+Run them with:
+
+```text
+cargo test -p vn-audio
+cargo bench -p vn-audio --bench render --offline
+```
+
+## 3. Contract check map
+
+This is the A0 answer to "does every contract row have a check or a named gap?". The check may
+be an existing unit test, an integration test, an audit, or the record in this page.
+
+| Contract row in [`AUDIO.md`](AUDIO.md) | Existing check | What is not covered yet |
+| --- | --- | --- |
+| Signal and blocks | `block.rs` unit tests; `graph.rs` shape and external-input tests; conformance at three rates; `schedule.rs` checks the zero-frame no-op. | Channel layouts remain an adapter decision, as stated in the contract. |
+| Graph | `graph.rs` tests for refusals, external input, schedule overflow and reset; conformance and allocation tests use the full chain. | Topology beyond insertion-order construction; a graph compiler is not the engine's job. |
+| Time | `conformance.rs` proves partition and preparation-size invariance and compares direct, split and offline renders with the same targets and schedule. `schedule.rs` proves future retention, absolute-frame ordering and same-frame arrival order; the callback tests cover retention across sub-blocks and callbacks; `offline.rs` covers the public driver. | Transport, tempo and automation are **A5**. |
+| Control | `parameters.rs` checks metadata; `control.rs` checks the sorted map, target ordering, target rejection, duplicate-target resolution, readback, snapshot restore and reset for every reference target; `schedule.rs` checks late, invalid, duplicate and over-capacity rules and target priority under a full schedule; `offline.rs` checks the driver's first-target and buffer rules; `no_alloc.rs` covers targets and scheduled events; the target table has a concurrent-writer test and the callback render path has its own tests. | No serialized snapshot format is promised; automation/transport are **A5**. |
+| Graph lifecycle | No check. | Runtime replacement, stable identity and state transfer. **A2**; proposed contract in [`AUDIO-A2.md`](AUDIO-A2.md). |
+| Latency | No check. | Node latency and tails, graph path latency, compensation and the adapter value. **A2**; proposed contract in [`AUDIO-A2.md`](AUDIO-A2.md). |
+| Render path | `no_alloc.rs` covers selected built-in chains, targets and scheduled events with the full fixture; the `vn-audio-io` guard covers the callback render function, queue drain, target path, schedule and conversion. `xtask audit` covers our source boundary. | The cpal driver callback, queue saturation at the callback level, a long run and the trusted third-party boundary. **A3** (the cpal driver guard is added then; the trust issue is a permanent boundary). |
+| Device | `vn-audio-io` unit tests check shape refusal before a device opens; the protocol is recorded. | Capture, recovery, timestamps, stable identity, measured latency and a real hardware row. **A3**; platform order in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). |
+| Rate conversion | No check. | The explicit adapter, its quality and its latency. **A4.** |
+| Diagnostics | `status.rs` unit test covers finite peaks, clip, frame, error and dropped-event counters; `output.rs` tests late-event and full-queue counting. | A named observation window for each value, peak accumulation where a peak hold is claimed, and observation under real devices. **A3.** |
+| Evidence | The existing DSP tests, `conformance.rs`, the benchmark and this record. | A performance budget, a hardware matrix and a 24-hour soak. **A3** and later. |
+| Extension and licence | `unsafe` and layering audits; MIT crate manifests; this record. | A plugin host; plugin sandboxing stays out of scope. **A5.** |
+| Stability | The plan and the `0.x` policy. | A second real audio consumer's API review. |
+
+## 4. Findings from A0
+
+1. **Block and preparation size do not change the reference chain.** The conformance tests pass at
+   44.1, 48 and 96 kHz with the full stateful chain and a schedule that crosses block boundaries.
+   This is strong evidence for the current built-in processors; it is not a theorem about a
+   future processor.
+2. **Reset is a DSP reset, not a parameter reset.** A0 observed that `Engine::reset` clears DSP
+   state and the frame counter while keeping target values changed by events. A1 settles that as
+   the rule: `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter` and `Gain`
+   keep their targets, and the target rail restores settings explicitly. The conformance
+   harness still builds fresh graphs for its default-state comparisons.
+3. **The public event is now absolute — resolved by A1 slice 2.** The engine accepts
+   `ScheduledEvent`s with absolute frames, retains future events and orders them by frame and
+   arrival. The device callback submits each drained event once; a block or callback boundary no
+   longer discards a future event. The test-side driver no longer rebases engine events. Only the
+   processor-facing `Event` remains block-local, by design.
+4. **The diagnostics have no portable observation windows.** A peak is the last callback's peak;
+   the clip count is cumulative; the page samples the peak asynchronously. That is acceptable for
+   a meter and insufficient for a measurement claim. A3 must name the window and provide a peak
+   that is not missed between UI frames where such a claim is made.
+5. **The measurement baseline is CPU and node-buffer only.** It records host timing and the
+   explicit node I/O buffers. Schedule storage, event slots, processor state, allocator metadata
+   and the cost of the device callback are not part of it. Those appear when the corresponding
+   path has a harness; the numbers below do not pretend to be a complete memory or device
+   measurement.
+
+## 5. Measurement baseline
+
+The benchmark is [`crates/vn-audio/benches/render.rs`](../crates/vn-audio/benches/render.rs). It
+uses no harness crate and no third-party dependency. Build it with the workspace's bench profile
+and run:
+
+```text
+cargo bench -p vn-audio --bench render --offline
+```
+
+Each fixture runs 20,000 measured 64-frame blocks after 2,000 warm-up blocks at 48 kHz. The
+result is the wall-clock cost per rendered frame; the multiple of real time is computed as
+`(1e9 / ns_per_frame) / 48000` for one core. A lower number is faster. The full-chain event row
+preloads one gain event for each measured block during the warm-up; the schedule insertion is
+outside the measured window, and one event becomes due in each measured block. The target row
+passes five immediate targets on every block.
+
+Run on 2026-12-15, three runs, median and range:
+
+| Host | Value |
+| --- | --- |
+| CPU | AMD Ryzen 7 5800X3D, 8 cores / 16 threads, 3.4 GHz nominal |
+| OS | Windows 11 Home, 10.0.26300 |
+| Host target | `x86_64-pc-windows-msvc` |
+| Toolchain | rustc 1.99.0, cargo 1.99.0 |
+| Power plan | Balanced |
+| Render | 48 kHz, 64-frame blocks, 20,000 measured blocks after warm-up |
+| Device | none; engine called directly |
+
+| Chain | Median | Range | Multiple of real time | Fixed node I/O |
+| --- | ---: | ---: | ---: | ---: |
+| Sine + gain | 21.97 ns/frame | 20.77–22.12 | 948× | 3,072 B |
+| Signal + gain | 99.07 ns/frame | 92.01–101.41 | 210× | 3,072 B |
+| Full chain, no events | 293.56 ns/frame | 291.85–294.85 | 71× | 17,408 B |
+| Full chain, 5 targets | 285.39 ns/frame | 281.21–298.34 | 73× | 17,408 B |
+| Full chain, 1 scheduled event/block | 280.60 ns/frame | 273.87–289.93 | 74× | 17,408 B |
+
+The run-to-run range is wider than the differences among the three full-chain rows on this
+host; the rows are baselines, not a ranking. The A0 baseline's "19 events" row used the
+block-relative event API, which A1 replaced; it remains in git history and is not directly
+comparable to the preloaded scheduled row above.
+
+The node I/O figure is the sum of every node's input and output channels times the prepared
+block times 8 bytes: 6 channels for the two-node chains and 34 for the full chain. It is a
+calculated buffer footprint, not a heap measurement; schedule storage, event slots, processor
+state and allocator overhead are excluded.
+
+These numbers are a baseline for comparison on this machine and toolchain, not a budget and not
+a portability claim. The correctness gate remains allocation and semantics only; a wall-clock
+threshold belongs in a separate measurement policy once more builds are recorded.
+
+## 6. Known gap list
+
+The items the plan already assigns, kept in one place so the check map is not read as more than
+it is:
+
+- A2: runtime graph replacement, stable identity, node latency and tails, compensation. The
+  proposed contract, decisions and test matrix are in [`AUDIO-A2.md`](AUDIO-A2.md).
+- A3: capture/full duplex, callback timestamps, device recovery, stable identity, measured
+  latency, the cpal driver callback guard, hardware rows, a soak.
+- A4: bounded file decode/encode and explicit sample-rate conversion.
+- A5: MIDI, transport/tempo, automation and the CLAP-first host adapter; VST3 after a licence
+  decision.
+- A6: exclusive backends, dither, verified priority and jitter.
+
+A0 and A1 do not claim those phases. They establish the tests, definitions and baseline the
+next phase has to keep true.

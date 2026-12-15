@@ -1,9 +1,10 @@
 //! Atomics the audio callback writes and the window reads.
 //!
 //! None of these is a lock. A reading can land between a callback's peak store and its frame
-//! counter update; the values are diagnostics, not a transaction. The peak is the largest
-//! absolute sample of the last callback, already sanitised so a non-finite engine output is
-//! reported as zero rather than read back as a NaN meter.
+//! counter update; the values are diagnostics, not a transaction. A peak is the largest absolute
+//! sample of the last callback, already sanitised so a non-finite engine output is reported as
+//! zero rather than read back as a NaN meter. The left and right peaks are channels 0 and 1;
+//! the global peak is the maximum across every channel.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -11,6 +12,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[derive(Debug, Default)]
 pub struct OutputStatus {
     peak: AtomicU64,
+    peak_left: AtomicU64,
+    peak_right: AtomicU64,
     clipped: AtomicU64,
     frames: AtomicU64,
     callbacks: AtomicU64,
@@ -20,9 +23,26 @@ pub struct OutputStatus {
 
 impl OutputStatus {
     /// The peak absolute sample of the most recent callback, in `0.0..`.
+    ///
+    /// This is the maximum across every channel. A stereo meter uses [`peak_left`](Self::peak_left)
+    /// and [`peak_right`](Self::peak_right) instead.
     #[must_use]
     pub fn peak(&self) -> f64 {
         f64::from_bits(self.peak.load(Ordering::Relaxed))
+    }
+
+    /// The peak absolute sample of channel 0 in the most recent callback.
+    #[must_use]
+    pub fn peak_left(&self) -> f64 {
+        f64::from_bits(self.peak_left.load(Ordering::Relaxed))
+    }
+
+    /// The peak absolute sample of channel 1 in the most recent callback.
+    ///
+    /// A mono stream reports zero here.
+    #[must_use]
+    pub fn peak_right(&self) -> f64 {
+        f64::from_bits(self.peak_right.load(Ordering::Relaxed))
     }
 
     /// Samples above full scale seen since the stream started. Floating-point output is not
@@ -50,16 +70,20 @@ impl OutputStatus {
         self.errors.load(Ordering::Relaxed)
     }
 
-    /// Parameter events dropped because the callback's event buffer was full or an event
-    /// addressed a frame past the end of its callback.
+    /// Scheduled events the engine rejected (late, invalid or beyond its schedule capacity)
+    /// plus events refused by the control-side queue.
     #[must_use]
     pub fn dropped_events(&self) -> u64 {
         self.dropped_events.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn store_peak(&self, peak: f64, clipped: u64) {
-        let peak = if peak.is_finite() { peak.abs() } else { 0.0 };
-        self.peak.store(peak.to_bits(), Ordering::Relaxed);
+    pub(crate) fn store_peaks(&self, peak: f64, left: f64, right: f64, clipped: u64) {
+        let finite = |value: f64| {
+            if value.is_finite() { value.abs() } else { 0.0 }
+        };
+        self.peak.store(finite(peak).to_bits(), Ordering::Relaxed);
+        self.peak_left.store(finite(left).to_bits(), Ordering::Relaxed);
+        self.peak_right.store(finite(right).to_bits(), Ordering::Relaxed);
         if clipped > 0 {
             self.clipped.fetch_add(clipped, Ordering::Relaxed);
         }
@@ -88,18 +112,22 @@ mod tests {
     #[test]
     fn the_peak_is_finite_and_the_counters_accumulate() {
         let status = OutputStatus::default();
-        status.store_peak(0.25, 2);
+        status.store_peaks(0.25, 0.25, 0.125, 2);
         status.record_callback(128);
         status.record_callback(64);
         status.record_error();
         status.record_dropped_events(3);
         assert_eq!(status.peak(), 0.25);
+        assert_eq!(status.peak_left(), 0.25);
+        assert_eq!(status.peak_right(), 0.125);
         assert_eq!(status.clipped(), 2);
         assert_eq!(status.frames(), 192);
         assert_eq!(status.callbacks(), 2);
         assert_eq!(status.errors(), 1);
         assert_eq!(status.dropped_events(), 3);
-        status.store_peak(f64::NAN, 0);
+        status.store_peaks(f64::NAN, f64::NAN, f64::INFINITY, 0);
         assert_eq!(status.peak(), 0.0);
+        assert_eq!(status.peak_left(), 0.0);
+        assert_eq!(status.peak_right(), 0.0);
     }
 }

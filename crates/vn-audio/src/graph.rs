@@ -5,16 +5,17 @@
 //! finished [`Engine`] owns every block buffer and every node, and [`Engine::process`] needs
 //! no allocator in exchange for the block views and events it is given.
 
+use std::cmp::{Ordering, Reverse};
+use std::collections::BinaryHeap;
+
 use crate::block::{InputBlock, OutputBlock};
 use crate::error::{GraphError, RenderError};
-use crate::event::{Event, NodeId};
+use crate::event::{Event, NodeId, ParameterId, ParameterTarget, ScheduledEvent};
+use crate::parameter::ParameterInfo;
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 
-/// How many parameter events one node can receive in one block.
-///
-/// The vector is preallocated in [`EngineBuilder::build`]. An overflow is dropped and counted
-/// in [`Engine::dropped_events`], never waited on or allocated for on the audio thread.
-const NODE_EVENT_CAPACITY: usize = 256;
+/// How many scheduled events the engine retains by default.
+const DEFAULT_SCHEDULE_CAPACITY: usize = 1_024;
 
 /// Where one input reads from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +67,7 @@ pub struct EngineBuilder {
     output_channels: usize,
     nodes: Vec<BuilderNode>,
     outputs: Vec<Option<Source>>,
+    schedule_capacity: usize,
 }
 
 impl EngineBuilder {
@@ -95,7 +97,19 @@ impl EngineBuilder {
             output_channels,
             nodes: Vec::new(),
             outputs: vec![None; output_channels],
+            schedule_capacity: DEFAULT_SCHEDULE_CAPACITY,
         })
+    }
+
+    /// Set how many scheduled events the engine can retain before rejecting new ones.
+    ///
+    /// The same number of per-node event slots, plus one per declared parameter, is reserved,
+    /// so a full schedule and target commands cannot displace each other. A capacity of zero
+    /// refuses every scheduled event while targets still work. The default is 1024.
+    #[must_use]
+    pub fn with_scheduled_event_capacity(mut self, capacity: usize) -> Self {
+        self.schedule_capacity = capacity;
+        self
     }
 
     /// Add a processor and return the id that addresses it.
@@ -211,6 +225,7 @@ impl EngineBuilder {
             output_channels,
             nodes: builders,
             outputs: output_slots,
+            schedule_capacity,
         } = self;
 
         let mut outputs = Vec::with_capacity(output_channels);
@@ -226,6 +241,7 @@ impl EngineBuilder {
             max_block_frames,
         };
         let mut nodes = Vec::with_capacity(builders.len());
+        let mut parameters = Vec::new();
         for (index, builder) in builders.into_iter().enumerate() {
             let id = NodeId::new(index);
             let mut sources = Vec::with_capacity(builder.inputs);
@@ -243,6 +259,17 @@ impl EngineBuilder {
                 .checked_mul(max_block_frames)
                 .ok_or(GraphError::NodeChannelsOverflow { node: id })?;
             let mut processor = builder.processor;
+            let parameter_count = {
+                let descriptors = processor.parameters();
+                for descriptor in descriptors {
+                    parameters.push(ParameterInfo {
+                        node: id,
+                        descriptor: *descriptor,
+                    });
+                }
+                descriptors.len()
+            };
+            let event_capacity = schedule_capacity.saturating_add(parameter_count);
             processor.prepare(&prepare);
             nodes.push(Node {
                 id,
@@ -251,9 +278,11 @@ impl EngineBuilder {
                 outputs: builder.outputs,
                 sources,
                 io: vec![0.0; length],
-                events: Vec::with_capacity(NODE_EVENT_CAPACITY),
+                events: Vec::with_capacity(event_capacity),
+                event_capacity,
             });
         }
+        parameters.sort_by_key(|info| (info.node, info.descriptor.id));
 
         Ok(Engine {
             sample_rate,
@@ -262,9 +291,41 @@ impl EngineBuilder {
             output_channels,
             nodes,
             outputs,
+            parameters,
+            pending: BinaryHeap::with_capacity(schedule_capacity),
+            due: Vec::with_capacity(schedule_capacity),
+            schedule_capacity,
+            next_sequence: 0,
             frame_position: 0,
             dropped_events: 0,
+            dropped_targets: 0,
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PendingEvent {
+    event: ScheduledEvent,
+    sequence: u64,
+}
+
+impl PartialEq for PendingEvent {
+    fn eq(&self, other: &Self) -> bool {
+        (self.event.frame(), self.sequence) == (other.event.frame(), other.sequence)
+    }
+}
+
+impl Eq for PendingEvent {}
+
+impl PartialOrd for PendingEvent {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for PendingEvent {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.event.frame(), self.sequence).cmp(&(other.event.frame(), other.sequence))
     }
 }
 
@@ -276,6 +337,7 @@ struct Node {
     sources: Vec<Source>,
     io: Vec<f64>,
     events: Vec<Event>,
+    event_capacity: usize,
 }
 
 impl Node {
@@ -304,8 +366,14 @@ pub struct Engine {
     output_channels: usize,
     nodes: Vec<Node>,
     outputs: Vec<Source>,
+    parameters: Vec<ParameterInfo>,
+    pending: BinaryHeap<Reverse<PendingEvent>>,
+    due: Vec<ScheduledEvent>,
+    schedule_capacity: usize,
+    next_sequence: u64,
     frame_position: u64,
     dropped_events: u64,
+    dropped_targets: u64,
 }
 
 impl core::fmt::Debug for Engine {
@@ -317,8 +385,12 @@ impl core::fmt::Debug for Engine {
             .field("input_channels", &self.input_channels)
             .field("output_channels", &self.output_channels)
             .field("nodes", &self.nodes.len())
+            .field("parameters", &self.parameters.len())
+            .field("scheduled_events", &self.pending.len())
+            .field("schedule_capacity", &self.schedule_capacity)
             .field("frame_position", &self.frame_position)
             .field("dropped_events", &self.dropped_events)
+            .field("dropped_targets", &self.dropped_targets)
             .finish()
     }
 }
@@ -360,28 +432,59 @@ impl Engine {
         self.nodes.len()
     }
 
-    /// Parameter events dropped because a node's per-block event buffer was full.
+    /// The parameter addresses and descriptors the built graph declares, sorted by node and
+    /// then by parameter id.
+    #[must_use]
+    pub fn parameters(&self) -> &[ParameterInfo] {
+        &self.parameters
+    }
+
+    /// The target value of one node parameter, or `None` when the node or value is unknown.
+    ///
+    /// The value is the node's target, not the smoother's instantaneous state. This is an
+    /// off-audio readback; it takes no lock and allocates nothing.
+    #[must_use]
+    pub fn parameter_value(&self, node: NodeId, parameter: ParameterId) -> Option<f64> {
+        self.nodes.get(node.get())?.processor.parameter_value(parameter)
+    }
+
+    /// Scheduled events rejected since this engine was built because the schedule was full, an
+    /// address or value was invalid, or the event frame had already passed. [`reset`](Self::reset)
+    /// does not clear this counter.
     #[must_use]
     pub fn dropped_events(&self) -> u64 {
         self.dropped_events
     }
 
-    /// Reset every node and the engine's frame counter. This is off the audio thread and
-    /// frees nothing; it is how a render is restarted deterministically.
+    /// Parameter targets rejected since this engine was built because their address or value
+    /// was invalid, or because a target could not be reserved in a node's event buffer.
+    /// [`reset`](Self::reset) does not clear this counter.
+    #[must_use]
+    pub fn dropped_targets(&self) -> u64 {
+        self.dropped_targets
+    }
+
+    /// Reset every node, the pending scheduled timeline and the engine's frame counter. This is
+    /// off the audio thread and frees nothing. It clears DSP history and scheduled events, not
+    /// parameter targets: the values set by events and parameter targets stay in place. It also
+    /// keeps the cumulative dropped-event and dropped-target counters; build a fresh engine to
+    /// start them at zero. Use the target rail, or a fresh engine, to change parameters.
     pub fn reset(&mut self) {
         for node in &mut self.nodes {
             node.processor.reset();
         }
+        self.pending.clear();
+        self.due.clear();
+        self.next_sequence = 0;
         self.frame_position = 0;
-        self.dropped_events = 0;
     }
 
-    /// Render one block.
+    /// Render one block with no immediate parameter targets.
     ///
     /// `inputs` and `outputs` must have the channel counts the builder declared, the same
-    /// frame count, and fit their backing data. Events are filtered to each node; an event
-    /// for a frame outside this block is ignored, and more than the per-node capacity is
-    /// dropped and counted.
+    /// frame count, and fit their backing data. Scheduled events use absolute frames; future
+    /// events are retained, and an event whose frame has already passed is rejected and
+    /// counted.
     ///
     /// # Errors
     ///
@@ -390,8 +493,40 @@ impl Engine {
     pub fn process(
         &mut self,
         inputs: InputBlock<'_>,
+        outputs: OutputBlock<'_>,
+        events: &[ScheduledEvent],
+    ) -> Result<(), RenderError> {
+        self.process_with_targets(inputs, outputs, events, &[])
+    }
+
+    /// Render one block with scheduled events and immediate parameter targets.
+    ///
+    /// Accepted targets become parameter events at the first frame of the block, before any
+    /// scheduled event at that frame. A finite value outside the descriptor's range is
+    /// delivered; the processor applies its own safety clamp. A target for an unknown node or
+    /// parameter, or with a non-finite value, is rejected and counted in
+    /// [`dropped_targets`](Self::dropped_targets).
+    ///
+    /// Scheduled events are ordered by absolute frame and arrival order. An event for a frame
+    /// in the current block is applied there; a future event is retained. An event whose frame
+    /// is before the current block start is late, and an event that would exceed the schedule
+    /// capacity is rejected; both are counted in [`dropped_events`](Self::dropped_events).
+    /// Unknown addresses and non-finite values are rejected the same way.
+    ///
+    /// Every node reserves capacity for all of its parameter targets and for every event the
+    /// pending schedule can hold, so a full schedule and a target cannot displace each other.
+    /// A zero-frame block applies no target or event and accepts no schedule change.
+    ///
+    /// # Errors
+    ///
+    /// The block is refused before any node runs when its shape is wrong. A successful call
+    /// advances [`frame_position`](Self::frame_position) by the frame count.
+    pub fn process_with_targets(
+        &mut self,
+        inputs: InputBlock<'_>,
         mut outputs: OutputBlock<'_>,
-        events: &[Event],
+        events: &[ScheduledEvent],
+        targets: &[ParameterTarget],
     ) -> Result<(), RenderError> {
         let frames = inputs.frames();
         if outputs.frames() != frames {
@@ -428,6 +563,41 @@ impl Engine {
             return Ok(());
         }
 
+        let mut dropped_events = 0_u64;
+        let mut dropped_targets = 0_u64;
+        for target in targets {
+            if !target.value().is_finite()
+                || !has_parameter(&self.parameters, target.node(), target.parameter())
+            {
+                dropped_targets = dropped_targets.saturating_add(1);
+            }
+        }
+        for &event in events {
+            if !event.value().is_finite()
+                || !has_parameter(&self.parameters, event.node(), event.parameter())
+                || event.frame() < self.frame_position
+                || self.pending.len() >= self.schedule_capacity
+            {
+                dropped_events = dropped_events.saturating_add(1);
+                continue;
+            }
+            let sequence = self.next_sequence;
+            self.next_sequence = self.next_sequence.saturating_add(1);
+            self.pending.push(Reverse(PendingEvent { event, sequence }));
+        }
+        let block_end = self.frame_position.saturating_add(frames as u64);
+        self.due.clear();
+        while self
+            .pending
+            .peek()
+            .is_some_and(|pending| pending.0.event.frame() < block_end)
+        {
+            let Some(Reverse(pending)) = self.pending.pop() else {
+                break;
+            };
+            self.due.push(pending.event);
+        }
+
         let stride = self.max_block_frames;
         let sample_rate = self.sample_rate;
         let frame_position = self.frame_position;
@@ -436,81 +606,124 @@ impl Engine {
             frame: frame_position,
             block_frames: frames,
         };
-        let mut dropped = 0_u64;
 
-        for index in 0..self.nodes.len() {
-            let (earlier, later) = self.nodes.split_at_mut(index);
-            let Some(node) = later.first_mut() else {
-                return Err(RenderError::InvalidGraph);
-            };
-            let earlier: &[Node] = earlier;
+        {
+            let nodes = &mut self.nodes;
+            let parameters = &self.parameters;
+            let pending = &self.due;
+            for index in 0..nodes.len() {
+                let (earlier, later) = nodes.split_at_mut(index);
+                let Some(node) = later.first_mut() else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                let earlier: &[Node] = earlier;
 
-            for port in 0..node.inputs {
-                let Some(source) = node.sources.get(port).copied() else {
-                    return Err(RenderError::InvalidGraph);
-                };
-                let Some(start) = port.checked_mul(stride) else {
-                    return Err(RenderError::InvalidGraph);
-                };
-                let Some(end) = start.checked_add(frames) else {
-                    return Err(RenderError::InvalidGraph);
-                };
-                let Some(destination) = node.io.get_mut(start..end) else {
-                    return Err(RenderError::InvalidGraph);
-                };
-                match source {
-                    Source::Input { channel } => {
-                        let Some(sample) = inputs.channel(channel) else {
-                            return Err(RenderError::InvalidGraph);
-                        };
-                        if sample.len() != frames {
-                            return Err(RenderError::InvalidGraph);
+                for port in 0..node.inputs {
+                    let Some(source) = node.sources.get(port).copied() else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    let Some(start) = port.checked_mul(stride) else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    let Some(end) = start.checked_add(frames) else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    let Some(destination) = node.io.get_mut(start..end) else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    match source {
+                        Source::Input { channel } => {
+                            let Some(sample) = inputs.channel(channel) else {
+                                return Err(RenderError::InvalidGraph);
+                            };
+                            if sample.len() != frames {
+                                return Err(RenderError::InvalidGraph);
+                            }
+                            destination.copy_from_slice(sample);
                         }
-                        destination.copy_from_slice(sample);
+                        Source::Node {
+                            node: source_node,
+                            channel,
+                        } => {
+                            let Some(source_node) = earlier.get(source_node.get()) else {
+                                return Err(RenderError::InvalidGraph);
+                            };
+                            let Some(sample) = source_node.output_slice(channel, stride, frames) else {
+                                return Err(RenderError::InvalidGraph);
+                            };
+                            destination.copy_from_slice(sample);
+                        }
                     }
-                    Source::Node {
-                        node: source_node,
-                        channel,
-                    } => {
-                        let Some(source_node) = earlier.get(source_node.get()) else {
-                            return Err(RenderError::InvalidGraph);
-                        };
-                        let Some(sample) = source_node.output_slice(channel, stride, frames) else {
-                            return Err(RenderError::InvalidGraph);
-                        };
-                        destination.copy_from_slice(sample);
+                }
+
+                node.events.clear();
+                for target in targets {
+                    if target.node() != node.id {
+                        continue;
+                    }
+                    if !target.value().is_finite()
+                        || !has_parameter(parameters, target.node(), target.parameter())
+                    {
+                        continue;
+                    }
+                    let event = Event::parameter(node.id, target.parameter(), 0, target.value());
+                    let existing = node.events.iter_mut().find(|candidate| {
+                        matches!(
+                            candidate,
+                            Event::Parameter { parameter, .. } if *parameter == target.parameter()
+                        )
+                    });
+                    if let Some(slot) = existing {
+                        *slot = event;
+                    } else if node.events.len() < node.event_capacity {
+                        node.events.push(event);
+                    } else {
+                        dropped_targets = dropped_targets.saturating_add(1);
                     }
                 }
-            }
-
-            node.events.clear();
-            for event in events {
-                if event.node() != node.id || event.frame() as usize >= frames {
-                    continue;
+                for pending_event in pending {
+                    if pending_event.node() != node.id {
+                        continue;
+                    }
+                    let Some(offset) = pending_event.frame().checked_sub(frame_position) else {
+                        dropped_events = dropped_events.saturating_add(1);
+                        continue;
+                    };
+                    let Ok(local) = u32::try_from(offset) else {
+                        dropped_events = dropped_events.saturating_add(1);
+                        continue;
+                    };
+                    if node.events.len() < node.event_capacity {
+                        node.events.push(Event::parameter(
+                            node.id,
+                            pending_event.parameter(),
+                            local,
+                            pending_event.value(),
+                        ));
+                    } else {
+                        dropped_events = dropped_events.saturating_add(1);
+                    }
                 }
-                if node.events.len() < NODE_EVENT_CAPACITY {
-                    node.events.push(*event);
-                } else {
-                    dropped = dropped.saturating_add(1);
-                }
-            }
 
-            let Some(input_length) = node.inputs.checked_mul(stride) else {
-                return Err(RenderError::InvalidGraph);
-            };
-            let (input_region, output_region) = node.io.split_at_mut(input_length);
-            let Some(output_length) = node.outputs.checked_mul(stride) else {
-                return Err(RenderError::InvalidGraph);
-            };
-            let Some(output_region) = output_region.get_mut(..output_length) else {
-                return Err(RenderError::InvalidGraph);
-            };
-            output_region.fill(0.0);
-            let input_block = InputBlock::new(input_region, node.inputs, stride, frames);
-            let output_block = OutputBlock::new(output_region, node.outputs, stride, frames);
-            node.processor
-                .process(&context, input_block, output_block, &node.events);
+                let Some(input_length) = node.inputs.checked_mul(stride) else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                let (input_region, output_region) = node.io.split_at_mut(input_length);
+                let Some(output_length) = node.outputs.checked_mul(stride) else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                let Some(output_region) = output_region.get_mut(..output_length) else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                output_region.fill(0.0);
+                let input_block = InputBlock::new(input_region, node.inputs, stride, frames);
+                let output_block = OutputBlock::new(output_region, node.outputs, stride, frames);
+                node.processor
+                    .process(&context, input_block, output_block, &node.events);
+            }
         }
+
+        self.due.clear();
 
         for channel in 0..self.output_channels {
             let Some(source) = self.outputs.get(channel).copied() else {
@@ -545,9 +758,17 @@ impl Engine {
         }
 
         self.frame_position = self.frame_position.saturating_add(frames as u64);
-        self.dropped_events = self.dropped_events.saturating_add(dropped);
+        self.dropped_events = self.dropped_events.saturating_add(dropped_events);
+        self.dropped_targets = self.dropped_targets.saturating_add(dropped_targets);
         Ok(())
     }
+}
+
+/// Whether the built graph declares `node` and `parameter`.
+fn has_parameter(parameters: &[ParameterInfo], node: NodeId, parameter: ParameterId) -> bool {
+    parameters
+        .binary_search_by_key(&(node, parameter), |info| (info.node, info.descriptor.id))
+        .is_ok()
 }
 
 #[cfg(test)]
@@ -565,7 +786,7 @@ mod tests {
         builder.build().unwrap()
     }
 
-    fn process(engine: &mut Engine, frames: usize, events: &[Event]) -> Vec<f64> {
+    fn process(engine: &mut Engine, frames: usize, events: &[ScheduledEvent]) -> Vec<f64> {
         let mut output = vec![0.0; frames];
         engine
             .process(
@@ -585,7 +806,7 @@ mod tests {
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
-        let event = Event::parameter(gain, GAIN, 2, 0.25);
+        let event = ScheduledEvent::new(gain, GAIN, 2, 0.25);
         let output = process(&mut engine, 4, &[event]);
         let reference = process(&mut chain(), 4, &[]);
         assert_eq!(&output[0..2], &reference[0..2]);
@@ -703,18 +924,20 @@ mod tests {
     }
 
     #[test]
-    fn an_event_overflow_is_counted_not_waiting() {
-        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+    fn a_schedule_overflow_is_counted_not_waiting() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1)
+            .unwrap()
+            .with_scheduled_event_capacity(2);
         let sine = builder.add(Box::new(Sine::new(1, 440.0)));
         let gain = builder.add(Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)));
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
-        let events: Vec<Event> = (0..(NODE_EVENT_CAPACITY + 3))
-            .map(|_| Event::parameter(gain, GAIN, 0, 0.25))
+        let events: Vec<ScheduledEvent> = (0..3)
+            .map(|frame| ScheduledEvent::new(gain, GAIN, frame, 0.25))
             .collect();
         let _ = process(&mut engine, 8, &events);
-        assert_eq!(engine.dropped_events(), 3);
+        assert_eq!(engine.dropped_events(), 1);
     }
 
     #[test]
@@ -737,8 +960,8 @@ mod tests {
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
         let events = [
-            Event::parameter(gain, GAIN, 0, 0.5),
-            Event::parameter(sine, FREQUENCY, 2, 500.0),
+            ScheduledEvent::new(gain, GAIN, 0, 0.5),
+            ScheduledEvent::new(sine, FREQUENCY, 2, 500.0),
         ];
         let output = process(&mut engine, 4, &events);
         assert!(output.iter().all(|sample| sample.is_finite()));

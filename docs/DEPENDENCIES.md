@@ -36,9 +36,10 @@ headers and does not pull in the compressed-debug-section decoders the suite nev
 adds its own entry and no package (450 → 451).
 
 The audio foundation in 0.4.6 adds `cpal` and `rtrb` to the lockfile, plus the test-only
-`assert_no_alloc`. They are the first dependencies that require a system development package
-on Linux (ALSA); that cost is deliberate and named in [`AUDIO.md`](AUDIO.md). The example
-screens are opt-in, so an application that disables the `audio` feature does not compile them.
+`assert_no_alloc` used by both audio crates. They are the first dependencies that require a
+system development package on Linux (ALSA); that cost is deliberate and named in
+[`AUDIO.md`](AUDIO.md). The example screens are opt-in, so an application that disables the
+`audio` feature does not compile them.
 
 ## What was removed, and why
 

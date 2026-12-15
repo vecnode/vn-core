@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1061 tests" src="https://img.shields.io/badge/tests-1061-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1244 tests" src="https://img.shields.io/badge/tests-1244-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -32,8 +32,8 @@ It is two things:
 | **`vn-media`** | The media reader: an HTML player scan that says why a page names nothing, HLS master and media playlists, safe naming and caps, the downloader that writes through a part file, and a bounded `Range` probe with an ISO-BMFF box walk. The socket is a `Fetch` seam the caller implements. | `url` |
 | **`vn-docker`** | Docker as data: validated container and image identifiers, one argv per allowed operation (`ps`, `inspect`, `logs`, `stats`, `start`, `stop`, `restart`, `rm`, `rmi`), and total parsers for the CLI's JSON. No `run`, `exec`, `prune` or shell. | `serde_json` |
 | **`vn-graph`** | The headless dataflow model and its engine: nodes, typed pins, links, kinds, values, parameters, a deterministic plan, a bounded evaluation and a report — plus a versioned document (`GraphFile`, schema 1) behind an optional `file` feature. One wire per input, fan-out from an output, cycles refused with their path, every budget and id exhaustion a typed error. No UI, no I/O, no clock. | `vn-core`, `serde` (optional) |
-| **`vn-audio`** | The pure real-time audio engine: planar blocks, the `Processor` contract, an insertion-ordered compiled graph, sample-offset parameter events, gain and sine. `Engine::process` allocates nothing, and an `assert_no_alloc` test guards it. No I/O, clock, file, socket or `unsafe`. **MIT.** | none |
-| **`vn-audio-io`** | The device layer: cpal output streams, output-device listing, sample-format conversion, a lock-free event queue, and live peak/error/overflow counters. It never allocates or locks inside the callback. **MIT.** | `vn-audio`, `cpal`, `rtrb` |
+| **`vn-audio`** | The pure real-time audio engine: planar blocks, the `Processor` contract, an insertion-ordered compiled graph, an absolute scheduled-event timeline retained by the engine, block-local processor events, a lossless parameter-target path and target readback, a public deterministic offline render driver, engine-owned parameter descriptors, and a reference chain of `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` nodes (`Signal` covers sine, triangle, square, sawtooth, three noise colors and DC/impulse/sweep calibration). `Engine::process` allocates nothing, and the `assert_no_alloc` tests guard single nodes, the full chain, the target path and scheduled events. No I/O, clock, file, socket or `unsafe`. **MIT.** | none |
+| **`vn-audio-io`** | The device layer: cpal output streams, output-device listing, sample-format conversion, a lock-free queue of scheduled events that the engine retains, the per-parameter target table whose latest value survives event-queue pressure, and live left/right peak, clip, error and overflow counters. It never allocates or locks inside the callback. **MIT.** | `vn-audio`, `cpal`, `rtrb` |
 | **`vn-pdf`** | A bounded PDF **text** reader: the object graph, object streams and xref streams, the page tree, bounded FlateDecode, `/ToUnicode` and the WinAnsi/MacRoman/Standard encodings with `/Differences`, positioned runs and rows. No renderer. One dependency (`miniz_oxide`), no I/O, no `unsafe`. | `miniz_oxide` |
 | **`vn-signature`** | Body signatures as data: the hex vocabulary under a `Limits`, a match under a `Budget`, and `.ndb` lines that report their bad lines instead of disabling the library. No I/O, no `unsafe`. | `vn-core` |
 | **`vn-binary`** | The shape of an executable from its header: format, sections, writable-and-executable count, imports, entropy and appended bytes, with an import hash for a family. | `object` |
@@ -97,13 +97,13 @@ Depend on an exact tag, never a branch:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-core" }
-vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-doc" }
-vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-media" }
-vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-net" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.6", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.7", package = "vn-core" }
+vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.7", package = "vn-doc" }
+vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.7", package = "vn-media" }
+vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.7", package = "vn-net" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.7", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.7", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.4.7", package = "vn-shell" }
 ```
 
 ## Running it
@@ -129,12 +129,35 @@ than tens of minutes.
 - **No `unsafe` in our code.** `unsafe_code = "forbid"` in every crate, plus a textual
   audit over all sources. The audio device layer's FFI lives inside `cpal`, behind its safe
   API; that is what makes sound possible without the workspace writing `unsafe`.
-- **A render path with no allocator.** `vn-audio` compiles the graph and every scratch
-  buffer before the stream starts; `Engine::process` allocates nothing and a test asserts it
-  with `assert_no_alloc`. The device callback's conversion path adds no allocation either.
-- **No telemetry, no network by default.** `vn-core`, `vn-platform`, `vn-ui`, `vn-ui-test`
-  and `vn-shell` contain no socket. `vn-net` is the only crate that opens one, and the
-  audit proves the reference application's dependency graph does not contain it.
+- **A render path with no allocator.** `vn-audio` compiles the graph, every scratch buffer and
+  the pending event schedule before the stream starts; `Engine::process` and its target and
+  schedule paths allocate nothing and tests assert it with `assert_no_alloc`. The callback's
+  queue drain, schedule, target and conversion work is under the same guard.
+- **One path for live and offline renders.** `Engine::render_offline` drives the same prepared
+  graph, schedule and target rules from caller-owned planar buffers. It allocates its block
+  scratch once and is not a callback function; direct, split and offline renders are compared
+  sample for sample at 44.1, 48 and 96 kHz.
+- **An audio stream that opens silent, and a two-voice signal chain.** The Audio page opens the
+  device with two voice gates closed; `Tocar sinal` opens both and `Parar sinal` closes them
+  without closing the stream. Each voice has a source, an ADSR envelope, gain and pan; a mixer,
+  master gain, DC blocker and one-pole/biquad filter follow. A source can change between ten
+  shapes — including filtered white, pink and brown noise, DC, impulses and a logarithmic
+  sweep — while sounding, through a short crossfade. Its stereo meter shows per-channel peaks,
+  a decaying peak hold and a latched clip count; the hold and the latch stay on the control
+  side.
+- **The engine describes its own parameters.** Each reference node declares names, units,
+  ranges, defaults and choice labels in `vn-audio`, and the Audio page builds its editors from
+  those descriptors rather than duplicating them. The compiled parameter map also drives target
+  readback and the control adapter's lossless target slots; an immediate control write no longer
+  competes with the scheduled-event queue. A scheduled event names an absolute frame and is retained
+  until its block, so a block or callback boundary does not lose a future event. The audio tests
+  measure the engine, not just its types: harmonic and alias power, noise slopes, filter
+  cutoff/stopband responses at 44.1–96 kHz, pan and mixer laws, ADSR timing, target semantics,
+  schedule ordering and an allocation-free full chain.
+- **No telemetry, no network by default.** `vn-core`, `vn-platform`, `vn-ui`, `vn-ui-test`,
+  `vn-audio`, `vn-audio-io` and `vn-shell` contain no socket. `vn-net` is the only crate that
+  opens one, and the audit proves the reference application's dependency graph does not
+  contain it.
 - **Safe files.** Every write is a temporary file, `sync_all`, rename and directory sync;
   a corrupt settings file is reported and replaced by defaults, never a crash.
 - **A download is a file or nothing.** The bytes go to a part file and are hashed as they
@@ -166,7 +189,12 @@ cargo. There is no installer and no signing.
 | --- | --- |
 | [`docs/PLAN.md`](docs/PLAN.md) | what this repository is, the survey behind it, and the architecture |
 | [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) | the current wave: the graph model, the canvas and the Graph screen |
-| [`docs/AUDIO.md`](docs/AUDIO.md) | the audio engine's contract, its dependencies, the delivered slice, and the risks and non-goals still open |
+| [`docs/AUDIO.md`](docs/AUDIO.md) | the audio engine's contract, evidence, A0–A6 plan, dependencies, delivered signal chain and non-goals |
+| [`docs/AUDIO-CONTROL.md`](docs/AUDIO-CONTROL.md) | the A1 contract for absolute time, scheduled events, final targets, readback, reset and the offline driver |
+| [`docs/AUDIO-A2.md`](docs/AUDIO-A2.md) | the A2 plan for graph replacement, stable identity, state, latency, tails and compensation |
+| [`docs/AUDIO-PLATFORM.md`](docs/AUDIO-PLATFORM.md) | the Windows/macOS/Linux backend order and the work that follows A2 |
+| [`docs/AUDIO-CONFORMANCE.md`](docs/AUDIO-CONFORMANCE.md) | the audio conformance harness, contract check map and current measurement baseline |
+| [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |
 | [`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) | what the core should be next: the real-time-safe modules, and the three classes that admit one |

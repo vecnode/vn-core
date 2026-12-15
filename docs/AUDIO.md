@@ -1,25 +1,58 @@
 # Audio
 
-Status: **first slice, 0.4.6 — engine, one output path, one reference screen.** This page is the
-contract for the audio work and the honest list of what is still a gap. Music applications are
-not a domain of `vn-core`; the engine and the device layer are reusable parts, and the
-reference application's Audio screen is their first consumer.
+**Status (2026-12-15).** The audio foundation is in 0.4.6; 0.4.7 delivers A1 on top of it. The
+0.4.7 tree has ADSR voices, a mixer, a DC blocker, a filter, more signal sources and parameter
+descriptors, and the lossless target rail, readback, the absolute scheduled-event timeline and
+the public offline render driver. This page is the contract for the audio crates, the record of
+what has been measured, and the plan for what comes next. The reference application's Audio
+screen is a consumer and a test of the engine, not the engine's design target.
+
+**Revision (2026-12-14).** The earlier gap list and "Next" paragraph are replaced by a contract,
+an assessment, evidence gates and an ordered plan. A0 then added the conformance harness, the
+measurement baseline and the device protocol; no public engine API changed in A0. See
+[`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). The A1 contract is in
+[`AUDIO-CONTROL.md`](AUDIO-CONTROL.md). **Current phase (2026-12-15):** A0 and A1 delivered;
+A2 (graph lifecycle, state, latency and compensation) is next.
 
 The design decision behind everything here:
 
 > The engine is the product; a device API, a file format and a plugin format are adapters
 > around it.
 
-A future CLAP or VST3 wrapper should be a thin adapter around the same `Processor` and graph.
-Nothing in `vn-audio` knows what a device, a thread, a file or a plugin is.
+## 1. Scope and the standard
 
-## Crates and licence
+`vn-audio` is the signal engine. It takes planar sample blocks and control events and returns
+sample blocks. It does not open devices, read files, read a clock, spawn threads, log or know
+a plugin format. "Pure" describes that boundary, not a lack of state: filters, envelopes and
+oscillators carry history, and that history is the signal. "Real-time" describes the render
+path: no allocator, lock, blocking call, log, file or socket, no panic, and work bounded for the
+block it is given. Those promises apply to our code and to the built-in processors. The
+operating system, the driver and the device are measured, not promised. Every source file we
+write stays unsafe-free; cpal's FFI remains behind its safe API.
+
+`vn-audio-io` is the one device adapter. File formats, sample-rate conversion, MIDI transport,
+plugin formats and the reference screen are layers around it. An in-process `Processor` is
+trusted code held to the same contract; the engine is not a sandbox.
+
+The engine is judged by its sample-level result, not its node count. The standard this plan is
+written to:
+
+1. signal and time semantics hold at every block size and callback partition;
+2. a control change has a defined result, and its final state cannot be silently lost;
+3. a graph can be replaced or a device lost without stopping, allocating in, or corrupting
+   audio;
+4. every quality claim has a test, a measurement or a named-hardware record behind it.
+
+## 2. What is present
+
+### 2.1 Crates and licence
 
 | Crate | Licence | What it owns |
 | --- | --- | --- |
-| [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, sample-offset parameter events, `Gain` and `Sine`, deterministic tests. No I/O, threads, clocks, files, sockets or `unsafe`. |
-| [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output streams, output-device enumeration, sample-format conversion, a lock-free event queue, callback diagnostics and the tiny `Output`/`OutputHandle` split. |
-| `apps/vn-core-demo` | AGPL-3.0-only | The Audio screen and its worker: one sine → stereo gain graph, the device controls and the live meter. |
+| [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, absolute scheduled parameter events with a retained timeline, block-local processor events, a deterministic public offline driver, a lossless parameter-target command path, compiled parameter metadata and readback, and the reference nodes `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter` and the smaller `Gain` and `Sine`. No I/O, threads, clocks, files, sockets or `unsafe`. |
+| [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output streams, output-device enumeration, sample-format conversion, a lock-free queue of scheduled events with a control-side producer mutex, the per-parameter target table that keeps the final control value out of that queue, left/right global peaks, clip, error and dropped-event counters, and the `Output`/`OutputHandle` split. |
+| [`apps/vn-core-demo`](../apps/vn-core-demo) | AGPL-3.0-only | The Audio screen and its worker: two `Signal → Envelope → ChannelStrip` voices into a `Mixer`, `DcBlocker` and `Filter`, metadata-driven controls, device and source controls, and the live meter. |
 
 The two audio crates are the recorded licence exception to the workspace's AGPL-3.0-only rule:
 they carry no application policy and are meant to be reused in other audio software. The
@@ -28,148 +61,454 @@ binary that links the reference application is still AGPL as a whole. Future aud
 expected to follow the same MIT rule; a dependency with a copyleft licence needs its own
 decision rather than becoming an accidental one.
 
-## Shape
+### 2.2 Engine
 
-```text
-UI (egui) ── actions / OutputHandle.send_event ──┐
-                                                ▼
-                             worker: builds Engine, owns Output (cpal Stream)
-                                                │ engine moved into the callback
-                                                ▼
-                              vn-audio-io render callback (no allocation)
-                                                │
-                                                ▼
-                              vn-audio: prepared graph, blocks, events
-```
+The engine is built around one rule: **build off the audio thread, render on it without
+allocating**.
 
-- **`vn-audio` is pure.** The graph and every node are built on a control thread. `Engine::build`
-  calls `Processor::prepare` once, which may allocate. `Engine::process` then only reads the
-  blocks and events it was given and writes the blocks it was given. The engine owns its
-  scratch buffers; processors own their state; neither touches the allocator in the render
+- `InputBlock` and `OutputBlock` are planar `f64` views over caller-owned buffers. A processor
+  declares fixed channel counts, prepares once, resets off the audio thread, renders one block,
+  and may expose parameter descriptors.
+- `EngineBuilder` adds processors in order, connects each input to one external channel or one
+  earlier node's output, preallocates node I/O and calls `Processor::prepare`. It also collects
+  every node's descriptors into the engine's sorted parameter map. The graph is a DAG compiled
+  by insertion order: one source per input, fan-out from an output, no hidden reordering.
+  Feedback belongs inside a processor, where its delay is explicit. There is no structural
+  editing after build and no latency compensation.
+- `Engine::process` validates block shape before any node runs. It accepts absolute
+  `ScheduledEvent`s into a retained schedule ordered by `(frame, arrival sequence)`, converts
+  the due events to node-local `Event`s, copies each connection into the target's scratch
+  input, calls `Processor::process`, and copies the selected source to the graph output.
+  Events due in the block are applied at their frame; future events stay pending. A late,
+  unknown, non-finite or over-capacity event is rejected and counted. The schedule capacity is
+  set at build (`with_scheduled_event_capacity`, default 1024), and every node reserves enough
+  event slots for the whole schedule plus one per parameter, so a scheduled event and a target
+  cannot displace each other.
+- `ScheduledEvent` names a node, a parameter, an absolute frame and a value. It is the public
+  timeline input. `Event::Parameter` is the block-local form the engine delivers to a
+  processor; its `frame` is a zero-based offset inside the block, and the engine delivers a
+  node's events in non-decreasing frame order. The reference nodes smooth their targets.
+- `ParameterTarget` is the immediate control input. `Engine::process_with_targets` applies
+  accepted targets at the block's first frame, before scheduled events there. Unknown addresses
+  and non-finite values are rejected and counted; a finite value outside an editor range is
+  delivered for the processor's safety clamp. Target slots are reserved, so schedule pressure
+  cannot displace them. The non-target `Engine::process` is the same call with no targets.
+- Parameter descriptors carry id, name, unit, range, default, control kind, scale, precision,
+  formatting and choice labels. `Engine::parameters` exposes the sorted descriptor map.
+  `Processor::parameter_value` and `Engine::parameter_value` read the current target, not the
+  smoother's instantaneous state. `Engine::reset` clears DSP history, the pending schedule and
+  the frame count but keeps the target values and cumulative drop counters; reset is not a
+  preset recall.
+- The reference processors are the current coverage, not a statement of completeness. `Signal`
+  covers a sine, band-limited triangle, square and sawtooth, deterministic white, pink and
+  brown noise, DC, a one-sample impulse and a repeating 20 Hz–20 kHz logarithmic sweep.
+  `Envelope` is a linear ADSR; `ChannelStrip` is a smoothed dB gain and balance; `Mixer`,
+  `DcBlocker` and `Filter` complete the reference chain. The filter has low-pass, high-pass,
+  band-pass and notch responses, one-pole and biquad forms, a logarithmic cutoff and a Q. The
+  smaller `Gain` node declares a `0..2` editor range but safety-clamps a finite delivered value
+  to `0..16` (about +24 dB), so an out-of-range automation value cannot produce infinity.
+- The value graph is not the audio graph. `vn-graph` remains the authoring model and its
+  `Value` evaluator. `vn-audio` does not depend on it; a future bridge would compile an
+  authored graph into a prepared audio plan, not evaluate values per sample.
+
+### 2.3 Device path
+
+The first device slice uses **cpal's baseline host**: WASAPI (shared mode) on Windows,
+CoreAudio on macOS and ALSA on Linux. The engine is built for the exact rate the stream
+requests; a device that does not expose that rate is an error, not a silent resample.
+
+`Output::start` checks the engine's shape before any device is opened, builds a target slot for
+every parameter the engine declares, selects a device and configuration, builds a typed stream
+for each handled sample format, and moves the engine into the callback. The callback drains at
+most 128 queued scheduled events, passes each drained event to the engine once (the engine
+retains the future ones), splits a callback larger than the prepared block into sub-blocks,
+collects the target changes the writer published, calls the engine with targets and events,
+converts planar `f64` to the device's interleaved format with `dasp_sample`, replaces a
+non-finite sample with zero, and publishes peaks, clip count, callback count, frames, errors and
+dropped events. It does not allocate, lock, log, read a file or open a device. The
+`OutputHandle` gives the control side the target handle, the event producer, the status atomics
+and a copy of `OutputInfo`; the cpal stream stays with its owner. The queue producer and the
+target table's writer lock are control-side only; the callback never takes either.
+
+This implementation is output-only. There is no input stream, no device recovery, no callback
+timestamp use, no stable device identity, no sample-rate conversion, no dither, no measured
+latency and no high-rate or bit-perfect Windows path. Device errors are counted; the device is
+not reopened.
+A denied real-time priority promotion is reported by the host, not guaranteed.
+
+### 2.4 Reference consumer
+
+The Audio screen opens a stream **silent**: both voice envelopes are prepared with their gates
+closed, and `Tocar sinal` is the only thing that opens them. `Parar sinal` closes both gates and
+lets the envelopes release without closing the stream. Each voice is `Signal → Envelope →
+ChannelStrip`; the two enter a `Mixer` whose master gain sits on the master row, then a
+`DcBlocker` and a `Filter`. The page has source, frequency, ADSR, gain, pan, master gain, DC
+blocker, filter type, filter form, logarithmic cutoff, Q and the transport.
+
+Every control's label, unit, range, default and choice list comes from `vn-audio` descriptors.
+The page's numeric, log, pan, choice and switch controls are generic over a descriptor; the
+layout is bespoke, the parameter surface is not. The output meter is the stereo meter drawn in
+[`mockups/audio-meter.html`](mockups/audio-meter.html), with peak holds and a clip latch on the
+control side. The accepted [`mockups/audio-mixer.html`](mockups/audio-mixer.html) remains the
+design reference for the mixer page.
+
+This is a fixed two-voice demonstration. It is not a general signal-chain editor: adding or
+removing nodes means stop, rebuild and start, and the shape is not authored by the page.
+
+### 2.5 Evidence
+
+The audio tests live in [`crates/vn-audio/tests/`](../crates/vn-audio/tests) and share rendering
+and measurement helpers. They drive the public engine API and contain no platform code, so the
+same test binaries run on all three platforms in the gate.
+
+- `sources.rs` measures a sine's harmonic residual, the alias power of the triangle before and
+  after PolyBLAMP, the spectral slope of white, pink and brown noise, the high-band change from
+  the noise filter's frequency, DC and impulse positions, and the zero-crossing-rate rise of the
+  sweep. At 48 kHz the noise slopes are measured at about 0, −3.2 and −6.1 dB/octave; the
+  triangle's alias power at 5 and 10 kHz is at least 8 dB below the naive shape.
+- `processing.rs` measures per-channel gain and pan, the mixer sum and master gain, one-pole
+  and biquad low-pass/high-pass/band-pass/notch responses at cutoff, the biquad stopband, the
+  DC blocker and its bypass, the ADSR levels at sample-accurate times, and a smoothed gain
+  change. The filter cutoff response is also measured at 44.1 and 96 kHz. The cutoff responses
+  land at −3.01 dB, the test's stopband is below 0.2 amplitude and its passband above 0.95.
+- `parameters.rs` checks that every reference processor declares self-consistent metadata, that
+  its ids match the event constants, and that the page labels, units, ranges and choice labels
+  are the engine's values.
+- `control.rs` checks the sorted parameter map, initial and post-target readback for every
+  reference node, target-before-scheduled-event ordering, rejected targets, duplicate-target
+  resolution, snapshot restore, every reference target surviving reset, and an open gate
+  restarting the envelope after reset.
+- `schedule.rs` checks the absolute timeline: future retention, exact frame application, frame
+  and arrival ordering, same-frame last-writer resolution at 44.1, 48 and 96 kHz, block-end
+  boundaries, late and invalid events, finite out-of-range values and their safety clamp, a
+  full schedule, the zero-frame no-op, and reset clearing pending events while keeping targets
+  and cumulative drop counters.
+- `offline.rs` checks the public driver: it starts at the current frame, retains future events
+  across calls, copies external input over several blocks, leaves output beyond the span
+  untouched, rejects bad buffer shapes before rendering, and does not apply controls on a
+  zero-frame span.
+- `no_alloc.rs` runs the render path under `assert_no_alloc`: a gain, a signal generator, the
+  full two-voice mixer/filter chain with scheduled events, and the chain with parameter targets
+  over 64 consecutive blocks.
+- `conformance.rs` renders one full-chain fixture through block partitions and preparation sizes
+  at 44.1, 48 and 96 kHz. The absolute schedule includes the frames on both sides of block
+  boundaries and the last frame; every output sample is compared bit for bit. A second test
+  compares direct, mixed-partition and `Engine::render_offline` renders with the same targets and
+  schedule at all three rates.
+- The `vn-audio-io` target table has its own unit tests for bursts, same-value rewrites and
+  rejected addresses. Its callback render function is exercised under `assert_no_alloc`, with a
+  target applied through the table, the scheduled-event queue, sub-blocks and the conversion
   path.
-- **The graph is a DAG compiled by insertion order.** A node may read an output of an earlier
-  node or an external input, never itself or a later node. Feedback belongs inside one
-  processor, where its delay is explicit. There is no hidden reordering and no latency
-  compensation yet.
-- **Events are sample-offset parameters.** `Event::Parameter { node, parameter, frame, value }`
-  is applied by the node at that frame within the block. The reference nodes smooth their
-  targets, so a slider move does not click. Events for one node must be in frame order. The
-  entry point the UI uses sends frame 0.
-- **The audio callback is a conversion seam, not a scheduler.** It drains at most 128 queued
-  events, splits any device buffer larger than the engine's prepared maximum into sub-blocks,
-  calls `Engine::process`, converts the planar `f64` output to the device's interleaved format
-  with `dasp_sample`, and publishes atomics for peak, clipping, callback count, frames, errors
-  and overflow. It never locks, allocates, logs, reads a file or opens a device.
-- **The UI does not hold the engine.** The worker owns the `Output`, including the cpal
-  `Stream`; the page and the worker share only a cloneable `OutputHandle` (an `Arc<Mutex<…>>`
-  around the lock-free producer, so the mutex is control-side only) and atomics. Dropping the
-  `Output` stops the callback.
-- **The value graph is not the audio graph.** `vn-graph` remains the authoring model for the
-  canvas and its `Value` evaluator. `vn-audio` does not depend on it. A future bridge may
-  compile an authored graph into an audio plan, but a per-value evaluation is not a render
-  plan.
+- `benches/render.rs` is the dependency-free measurement harness. It records wall time and fixed
+  node I/O on a named machine, separately from the correctness gate.
+- The CI gate runs the tests on Ubuntu, Windows and macOS. That proves compilation and the
+  platform-neutral engine tests; it does not exercise a real audio device.
 
-### The real-time promise, and its limits
+The check map, definitions and first baseline are in
+[`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md); the manual hardware procedure is in
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
-`unsafe_code = "forbid"` is enforced for every source file we write. `vn-audio` is in the
-purity audit (`xtask audit`), so its production code cannot name a filesystem, process, socket
-or sleeping thread. The render path's allocation-free promise is tested by a separate
-`assert_no_alloc` test binary around 64 consecutive blocks.
+What the evidence does not establish is as important as what it does:
 
-It is a *memory-safety* promise, not by itself a real-time guarantee:
+- It deliberately does not assert wall-clock throughput. The gate uses an unoptimised test
+  profile, so a timer there would measure the machine rather than the engine. The separate
+  benchmark records a baseline from one named machine; no performance budget exists yet.
+- The allocation guard now covers the engine chains, the target path and the callback's
+  conversion render function. The cpal driver callback, queue saturation at the callback level
+  and a long run have no equivalent guard, and a third-party `Processor` may allocate, block or
+  panic despite the documented duty.
+- `Engine::reset` is deliberately DSP-only: its tests now assert that parameter targets persist.
+  A caller that wants a previous parameter set writes it through the target rail; a fresh
+  prepared graph needs a new engine.
+- The one hardware run was an earlier single-generator slice on a real S/PDIF endpoint: 48 kHz
+  stereo, 2-channel `f32`, a callback buffer reported as 480 frames, zero device errors and a
+  peak that matched the gain setting. The current two-voice chain has engine measurements but
+  has not had a new hardware run there. macOS and Linux are compiled and tested by the gate and
+  have no hardware run in this change.
+- The meter and clip counters are diagnostics, not a measurement of true peak or a continuous
+  record. A peak is published for the last callback, and a clip is a sample above full scale.
 
-- Operating-system audio needs FFI. `cpal` contains the `unsafe` that talks to WASAPI,
-  CoreAudio and ALSA. Our code stays safe; the binary does not have zero `unsafe`.
-- A host can crash or hang inside `cpal`; a device can disappear. This layer counts those
-  events; it does not pretend it can prevent them.
-- A third-party `Processor` can ignore the contract and allocate, block or panic. The trait
-  documents the duty; the engine does not catch unwinds around a node. The reference nodes
-  are tested and obey it.
-- Real-time thread priority is requested through cpal on the backends that support it. A
-  denied promotion is not fatal and not silent (cpal reports it); it is not a hard guarantee.
-- The `dasp_sample` conversion is not dithered. Integer device formats can carry the
-  truncation/rounding error of that conversion; a TPDF dither at the integer boundary is a
-  later quality item.
+## 3. Contract and the current position
 
-## Device stack
+This is the standard the audio work is held to. The **Now** column describes this tree, so a gap
+cannot be mistaken for a delivered guarantee.
 
-The first slice uses **cpal's baseline host**: WASAPI (shared mode) on Windows, CoreAudio on
-macOS, ALSA on Linux. The engine is built for the exact rate the stream requests; if the
-device does not expose that rate, opening fails rather than silently resampling. On Linux the
-build needs the ALSA development headers; this is not a pure-cargo build there. ASIO, JACK,
-PipeWire and PulseAudio are not enabled in the default feature set yet. Optional `realtime-dbus`
-on Linux uses rtkit through D-Bus and needs the distribution's D-Bus development package.
+| Contract | Now |
+| --- | --- |
+| **Signal and blocks.** Planar `f64` views over caller-owned buffers; fixed channel counts; exact engine rate; no hidden channel or rate conversion. | Delivered. |
+| **Graph.** Build then render; connections validated; scratch buffers and `prepare` off the audio thread; one source per input, fan-out, acyclic. | Delivered; no reordering and no latency compensation. |
+| **Time.** One monotonic sample time for rendering, events and transport; an event names an absolute sample; callback chunking is delivery, not meaning. | Partial: the absolute schedule, retained future events, public offline driver and callback-safe ordering are delivered; transport remains. |
+| **Control.** One rule for ordering, duplicate, invalid and out-of-range events; defined smoothing; a final target that is not lost under queue pressure; parameter state that can be read for save and restore. | Delivered for the A1 contract: target rail, scheduled-event ordering, compiled parameter map, readback, DSP-only reset and snapshot restore through the target rail. No serialized snapshot format is promised. |
+| **Graph lifecycle.** A running graph can be replaced at a block boundary without allocation or a lock on the audio side; node identity and parameter state survive the owner's edit. | Missing: stop, rebuild, start. |
+| **Latency.** Nodes declare latency and tail; the engine reports path latency, compensates parallel paths and exposes the result to adapters. | Missing. |
+| **Render path.** No allocation, lock, log, blocking call, I/O or panic; bounded work; no trust beyond the documented processor contract. | Partial: the engine chains, target path, schedule and callback render function are guarded; the cpal driver callback, queue saturation and a long run are not; a node's contract is trusted. |
+| **Device.** Output and capture, negotiated rates and formats, a device clock, recoverable stream loss, stable device identity and measured latency. | Partial: one output path, exact rate, baseline backend, device errors counted. |
+| **Rate conversion.** Explicit at an adapter edge with a stated quality and latency; no hidden resampling. | Missing as policy; opening at the exact engine rate is the only path. |
+| **Diagnostics.** Every peak, clip, drop and error value names its observation window and is not confused with a conformance measurement. | Partial: peaks are for the last callback, clip is a sample count above full scale, some drops are counted, and the page samples the values. |
+| **Evidence.** Correctness and invariance in the gate, stress, separate performance budgets, a named-hardware matrix and soak. | Partial: DSP measurements, conformance and allocation tests, plus a CPU baseline; no performance budget, hardware matrix or soak. |
+| **Extension and licence.** In-process nodes under contract; no sandbox; no `unsafe` in our sources; MIT audio crates; optional adapters. | Delivered as a boundary; plugin hosts are unbuilt. |
+| **Stability.** `0.x` until a second real audio consumer reviews the API; semantic changes are documented. | Stated, not yet exercised. |
 
-The tests on this machine were run on Windows with a real S/PDIF endpoint: a 48 kHz stereo
-stream, 2-channel f32, callback buffer reported as 480 frames, zero device errors and a peak
-that matched the gain setting. macOS and Linux are compiled by the gate but have not had a
-hardware run in this change; that is a test gap, not a claim.
+Some limits are deliberate, not gaps:
 
-## Dependencies and why
+- A node input accepts one source. Mixing is an explicit `Mixer`, not implicit fan-in.
+- The top-level graph is a DAG. Feedback is inside a processor, where its delay is explicit;
+  graph-level feedback needs a delay-bearing cycle semantic and is not implicit.
+- The engine runs at one sample rate. Rate conversion belongs at an adapter boundary with a
+  declared quality and latency; the engine does not hide it.
+- Built-in parameter metadata is static. Dynamic metadata for a loaded plugin belongs to the
+  adapter's registry unless a second consumer justifies changing the core interface.
+- Flat channel counts are the engine's contract. Speaker layout, channel naming and an
+  N-channel meter are adapter or consumer concerns until a format needs mapping.
+- The reference voice is a set of node demonstrations, not a synth. Voice allocation,
+  modulation matrices, presets and a larger node catalogue are consumer work, not engine
+  milestones.
+
+## 4. Where the foundation needs revision
+
+The current implementation is strongest where it is most foundational: no I/O in the engine,
+preallocated blocks, typed refusals, measured DSP and an allocator guard. Adding more reference
+nodes or adapters does not close the following.
+
+1. **The event API is now an absolute schedule — resolved by A1.** The old block offset,
+   callback drop and implicit next-callback convention are gone: the engine accepts
+   `ScheduledEvent`s, retains future events and submits each callback's drained batch once; a
+   target is separate and reaches the next block start. `Engine::render_offline` is the public
+   deterministic planar-buffer driver over the same path. The producer remains best-effort for
+   scheduled events and counts a refusal. The transport, MIDI and automation layers (A5) remain,
+   and can now be built on the absolute coordinate. Reset is DSP-only, with parameter targets
+   persisting through it.
+2. **A graph has one life.** `NodeId` is an insertion index in one build. Parameter readback and
+   target restoration now exist, but there is no stable identity across a rebuild and no safe
+   swap while audio runs. A plugin host and an editable screen both need those before they can
+   claim a graph is their own.
+3. **Latency and tails are absent from the model.** A future processor with lookahead or a
+   plugin wrapper needs to report its latency; parallel paths need alignment; an offline render
+   needs a tail length. This metadata belongs on the node and in the compiled plan, not in an
+   adapter's private table.
+4. **The real-time proof still has a boundary.** The allocation test covers the engine chains,
+   the target path and the callback's conversion render function, not the cpal driver callback,
+   queue saturation at the callback level or a long run. The `Processor` contract is trusted,
+   not enforced. The claim should name exactly those limits, and tests should close the cpal
+   driver path before it is repeated elsewhere.
+5. **The device layer is the least proven part.** There is no capture, no device recovery, no
+   device clock or xrun distinction, no stable identity and no hardware matrix. A device can be
+   selected by display name, which is not promised unique. The one hardware run was an earlier
+   slice and only on one platform.
+6. **The plan was ordered backwards.** Decoding, MIDI and plugin hosts were placed before the
+   offline render path, the clock and the graph semantics they depend on. An engine gets
+   professional by making its time and control model true first, then adding adapters that
+   inherit those guarantees.
+
+## 5. What counts as done
+
+A phase is not done because a crate compiles or a new node renders. The evidence classes are
+separate on purpose:
+
+- **Correctness in the gate.** Output against analytic references, known fixtures, block and
+  callback split invariance, sample-rate coverage, boundary and invalid inputs. This is where a
+  deterministic regression belongs. The gate keeps no wall-clock threshold.
+- **Real-time in the gate.** The render path under the allocation guard, all built-in graph
+  shapes exercised by that guard, the device callback path, queue saturation and a bounded-work
+  test. The audits for I/O, clock, logging and unsafe stay in the gate.
+- **Measurement outside the gate.** CPU per frame, real-time factor, memory per graph and block,
+  jitter and dropouts on a named machine and build. Budgets are set after a baseline, not
+  invented; a regression shows in the benchmark, not as a flaky unit test.
+- **Device evidence.** A hardware record names OS, backend, device, driver, sample rate, buffer
+  size, channels, format, build and duration. Opening, closing, default-device change, unplug
+  and replug, error counters, latency and soak belong in it. A platform is claimed only after
+  its row passes.
+- **API review.** A second real audio consumer, or a host adapter with its own contract, is the
+  point at which the public semantics are reviewed. Until then the audio crates stay `0.x`; a
+  change that alters the contract updates this page and carries an upgrading note.
+
+## 6. The plan
+
+The phases are local to the audio work and do not reuse the suite's `M` numbers. A phase ends
+at its exit condition, not at a release number. The order is deliberate: the pure engine first,
+then the device boundary, then adapters that depend on both.
+
+### A0 — Evidence baseline (delivered 2026-12-14)
+
+No public API change. The phase built the conformance harness that renders one prepared graph
+through a single block, split blocks and a test-side driver; added the dependency-free
+measurement harness; and wrote the device test protocol. The terms, check map and baseline are
+recorded in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md); the hardware procedure is in
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+
+**Exit (met).** Every contract row above has an executable check or an explicit tracked gap;
+the named machine has a CPU and node-buffer baseline; the protocol names configurations and
+pass criteria. The reset question found while building the harness is settled by A1: reset is a
+DSP reset, not a parameter reset.
+
+### A1 — Sample clock and reliable control
+
+Give time a single absolute sample coordinate. Move ordering, duplicate, invalid, out-of-range
+and same-sample conflict rules into one defined control contract. Keep a parameter's final
+target independent of queue pressure, and make parameter state readable for a later restore.
+Introduce a public offline render driver that uses the same prepared graph and event semantics
+as a live render. Keep chunking a delivery detail, not a semantic one.
+
+The timing, target-rail, readback, reset and offline-driver semantics are settled in
+[`AUDIO-CONTROL.md`](AUDIO-CONTROL.md). **A1 is delivered (2026-12-15):** the target rail,
+compiled parameter map, target readback, `OutputHandle::set_parameter`, DSP-only reset, the
+absolute scheduled timeline, retained future events, ordering and overflow rules, the callback
+that submits an event once, and `Engine::render_offline` with typed buffer refusals. The direct,
+split and offline conformance paths are compared bit for bit with the same targets and schedule
+at 44.1, 48 and 96 kHz.
+
+**Exit (met).** The same graph and schedule produce the same result through direct, split and offline
+rendering; a full queue or a callback boundary cannot lose the final target; invalid, duplicate
+and same-sample inputs have documented outcomes and tests at 44.1, 48 and 96 kHz; the render
+path still allocates nothing. No transport, tempo or MIDI protocol is part of this phase.
+
+### A2 — Graph lifecycle, state and latency
+
+Two slices of one graph contract. First, make a running graph replaceable at a block boundary:
+prepared off the audio thread, swapped without allocation or locking in the callback, old graph
+returned for destruction off the audio thread, parameters and state handled explicitly. Give
+node identity a lifetime beyond one build. Second, add node latency and tail metadata, graph
+path latency, compensation for parallel paths and the reported value an adapter needs.
+
+The proposed A2 contract, the decisions due in A2.0 and the implementation order are in
+[`AUDIO-A2.md`](AUDIO-A2.md). The plan keeps the engine pure and the replacement transport at
+the adapter boundary; it does not add platform code.
+
+**Exit.** A known-delay node is compensated to a null result at the aligned offset and the
+latency report is correct; a swap under load does not allocate on the audio side, clicks in a
+defined transition test or drops the owner's parameter state; snapshot and restore match; the
+old graph is freed on the control side. A test that asserts no real-time allocation covers the
+swap itself.
+
+### A3 — Device truth
+
+Add capture and full-duplex operation. Use the device callback's timestamps as the device-side
+clock and make block boundaries and xruns observable. Give devices a stable identity where the
+backend exposes one, recover a lost or default-changed device on the control side, and measure
+latency instead of deriving it from a buffer size. Put the callback and conversion path under
+the allocation guard. Decide the rate-conversion boundary here: the engine stays single-rate,
+so conversion is an explicit adapter with its own quality and latency report.
+
+**Exit.** Input and output run together; unplug, replug, default-device change and a stream
+error recover without the callback reopening a device or leaking a stream; test the callback
+path under the allocator guard and queue saturation; the first hardware rows have a 24-hour
+soak; a rate mismatch is a named adapter decision, not an implicit error. No bit-perfect claim
+is made without a tested path.
+
+The Windows/macOS/Linux order, the backend questions and the first concrete work are in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). A2 is platform-neutral; A3 is where device claims
+begin.
+
+### A4 — File and rate adapters
+
+Add a bounded file decoder and encoder, playback and recording through the same engine, and a
+sample-rate converter behind an explicit adapter. An offline driver already exists from A1;
+this phase adds content and conversion, not a second renderer. Keep codecs, file I/O and
+resampler dependencies out of `vn-audio`.
+
+**Exit.** A same-rate lossless fixture round-trip is bit-exact; streamed decode and encode are
+bounded in memory; resampling has an independent quality and latency report; an adapter reports
+its latency into the engine contract; the engine crates have no codec or file dependency.
+
+### A5 — Musical time and host adapters
+
+Add MIDI input timed to the sample clock, transport and tempo mapping, and automation on the
+schedule from A1. A plugin host adapter is a separate crate and a separate implementation of
+the contract; CLAP is first. Dynamic plugin metadata is resolved at the adapter edge unless
+that decision is revisited in a deliberate API change. The VST3 adapter is not scheduled until
+its licence and placement are decided and recorded.
+
+**Exit.** MIDI and automation events land on the correct sample across a block boundary;
+transport and tempo mapping pass seek and tempo-change tests; the CLAP adapter passes the
+validator and preserves state, latency and parameters in a host; the VST3 go/no-go is written
+before any implementation. No plugin SDK becomes a dependency of `vn-audio` or `vn-audio-io`.
+
+### A6 — Backend quality
+
+Only after the engine and device contracts are stable: WASAPI exclusive mode, ASIO, PipeWire,
+JACK and the other Linux paths as separately enabled backend work; integer-output dither and
+true-peak measurement policy; verified real-time priority and jitter. Each is a feature or
+feature set with its own licence, build and hardware cost.
+
+**Exit.** Every claimed platform and backend has passed the device matrix and a soak; the
+limitations of each are printed in the device information; dither has a test at integer
+formats; a denied priority request is visible; no claim of exclusive mode, bit-perfect output
+or hard real-time is made beyond what the record shows.
+
+## 7. Risks and decisions
+
+| Risk | Why it matters | Mitigation |
+| --- | --- | --- |
+| The reference screen drives the API. | The demo is one fixed consumer; designing the engine for it hides adapter needs. | The contract and tests stand ahead of the screen. A second real audio consumer reviews the API; app features stay in the app. |
+| Time is changed too late. | MIDI, automation, transport and latency compensation would be built on a block convention and then rewritten. | A1 delivered the absolute coordinate before adapters; no new scheduling feature is built on the old block frame. |
+| Latency and lifecycle cross every interface. | A plugin host needs both, and retrofitting either changes node and graph contracts. | A2 defines node metadata and swap semantics before adapter work; known-delay and swap tests are the gate. |
+| Hardware variation outruns the evidence. | A baseline host can pass one machine and fail another. | A named matrix, a written protocol, soak records and per-backend opt-in builds. |
+| A plugin licence conflicts with the MIT boundary. | A host SDK can bring its own licence and dependency tree. | CLAP first; VST3 waits for a recorded licence decision; adapters remain separate crates. |
+| Performance is never budgeted. | Correctness tests say nothing about a missed deadline. | A measurement harness and a baseline in A0; budgets after measurement, outside the correctness gate. |
+| The foundation generalises beyond its consumers. | A large node catalogue or an in-engine timeline turns an engine into a framework. | Deliberate limits above; adapters outside the core; a change needs a named consumer. |
+| Third-party processors are trusted. | The engine cannot promise a panic-free or allocation-free third party. | State the boundary; test our nodes and callback; plugin sandboxing stays a non-goal. |
+
+The plan relies on these decisions:
+
+- The engine has one sample rate; rate conversion is explicit at an adapter edge with a stated
+  latency.
+- The engine graph is an acyclic plan with one source per input and explicit mixing; feedback is
+  inside a node with an explicit delay.
+- Built-in parameter metadata is static; dynamic plugin metadata stays with the adapter.
+- In-process processors are trusted; there is no sandbox promise in these crates.
+- A hardware, latency or quality claim is made only with a record behind it.
+
+Decisions still open, each due before its phase: the A2.0 table in [`AUDIO-A2.md`](AUDIO-A2.md)
+(state transfer, fade law, tail aggregation, handoff ownership and stable-key addressing); the
+automation-lane interface (A5); the stable device-identity source on each backend (A3); the
+resampler, codec and lossless-format dependencies (A4); and the VST3 licence and placement (A5).
+
+## 8. Dependencies and licences
 
 | Dependency | Licence | Why it is here |
 | --- | --- | --- |
-| `cpal` 0.18 | Apache-2.0 | The only cross-platform device layer that is small, maintained and already has WASAPI/CoreAudio/ALSA with event callbacks and timestamps. It also carries the FFI and the real-time priority request. |
+| `cpal` 0.18 | Apache-2.0 | The cross-platform baseline device layer: WASAPI/CoreAudio/ALSA, event callbacks and timestamps, thread-priority request. It carries the FFI behind a safe API. |
 | `rtrb` 0.4 | MIT OR Apache-2.0 | The wait-free SPSC queue between the control side and the callback. Not invented here. |
 | `assert_no_alloc` 1.1 (tests only) | BSD-1-Clause | Fails a test if the render path calls the allocator. It is not linked into a playing build. |
 
-`fundsp`, `rubato`, `symphonia`, `hound`, `midir` and the plugin adapters remain planned
-dependencies of later milestones; none is used by this slice. The current DSP nodes are small
-on purpose: one oscillator, one gain and the block/graph machinery around them.
+The current DSP is deliberately small: one signal generator, one ADSR, one stereo channel
+strip, one stereo mixer, one DC blocker and one stereo filter. There is no oscillator bank,
+modulation matrix, resampler or plugin host behind them.
 
-## Risks and gaps (what later milestones must close)
+`fundsp`, `rubato`, `symphonia`, `hound`, `midir` and the plugin adapters are **candidate**
+dependencies of later phases, not commitments. Every new dependency must pass the licence
+policy, be optional for the consumer that does not need it, and be reviewed for real-time
+safety when it is near the render path. No codec, network stack or plugin SDK enters
+`vn-audio`; the engine remains without I/O.
 
-1. **No capture, recording or full duplex.** The engine refuses an engine with external input
-   channels in `Output::start`; there is no input stream implementation at all.
-2. **No device recovery.** Device changed/unplugged and stream errors are counted on
-   `OutputStatus`; the user stops and restarts. The callback never re-opens a device.
-3. **No internal resampling.** Files and streams at different rates need `rubato` and a clear
-   policy for which side is converted. Today that is an error.
-4. **No high-rate/bit-perfect Windows path.** WASAPI shared mode may resample. Exclusive mode
-   is not exposed by cpal 0.18 and ASIO is not integrated; neither should be promised until a
-   spike measures it on real hardware.
-5. **No dither at integer device formats.** Conversion is correct but undithered.
-6. **No latency compensation.** A future processor with lookahead needs the graph to report
-   and align latency. There is no such machinery yet.
-7. **No transport, tempo map, MIDI or automation timeline.** `Event` has only the parameter
-   variant; every node sees frame offsets within the current block. There is no public offline
-   render driver yet, although the engine is deterministic when called off the audio thread.
-8. **No structural graph editing while running.** Parameters are live; adding/removing nodes
-   means stop, rebuild and start. Lock-free graph swaps are a later feature, using a
-   preallocated engine and deferred destruction.
-9. **No plugin host or exporter.** There is no CLAP/VST3/AU/CLAP-validator surface yet, and no
-   in-app processor adapter beyond the internal trait. The engine was shaped so this can be an
-   adapter; it has not been built.
-10. **No VST2.** Old licensing and no clean modern path; not a goal.
-11. **No channel layout or downmix policy.** Channels are flat counts; a 5.1 file cannot ask
-    for a specific layout. A surround configuration is a later interface.
-12. **No engine/IO no-allocation guard around the device callback itself.** The engine render
-    path has one; the callback's conversion path is reviewed and simple, but the guard test
-    starts at the engine, not at cpal's callback closure.
-13. **Thread priority and Linux D-Bus are environment-dependent.** Denial is reported by the
-    host where its API exposes it; this is not a hard real-time operating system.
-14. **Only the reference application uses it.** The two-consumer admission rule is met by the
-    deliberate, recorded audio foundation exception; the next real audio application is the
-    API review.
-15. **Hardware matrix.** Only Windows was exercised by hand for this slice. macOS and Linux
-    need a real-device run before the quality claims in the plan are treated as measured.
+The VST3 SDK is not offered under the permissive terms of these crates. A VST3 adapter needs a
+recorded licence decision before it is scheduled. CLAP is the first host adapter to target.
 
-## Non-goals
+## 9. Non-goals
 
-- A DAW timeline, arrangement view, mixer automation lanes or a general visual audio
-  programming language.
+- A DAW application, arrangement view, mixer automation lane or general visual audio
+  programming language. The engine may carry automation and transport data for an adapter; it
+  does not own that product UI.
+- A plugin GUI host, plugin sandboxing or a plugin marketplace in this foundation. In-process
+  plugin processing is trusted code.
+- A synth or sampler product. Voice allocation, a modulation matrix, presets and a broad node
+  catalogue are consumer features; the reference nodes demonstrate the engine.
 - Network audio, streaming services and telemetry.
-- A plugin GUI host, plugin sandboxing or plugin marketplaces in this foundation.
 - VST2, DSD playback, mobile targets and a browser build.
-- Reimplementing lock-free queues, sample-rate converters, resamplers or codecs that the
-  ecosystem already has under a compatible licence.
+- A hidden sample-rate converter, channel-layout/downmix policy or N-channel meter in the
+  engine. Those are adapters or consumer features until a format forces a contract change.
+- Hard real-time guarantees from a general-purpose OS, bit-perfect output on every path, or a
+  true-peak claim without the measurement to support it.
+- Reimplementing lock-free queues, resamplers or codecs that the ecosystem has under a
+  compatible licence.
 
-## Next
+## 10. Next step
 
-The next slice is the one the plan calls M3: decode and play a file on a worker thread through
-the same engine, add MIDI input with timestamps from the stream clock, introduce `rubato` for
-the rate mismatch, add a public offline render/WAV path, then PDC and parameter metadata.
-After that comes the adapter crates for CLAP/VST3 (M4) and the platform/backend work (ASIO,
-exclusive mode, PipeWire/JACK, dither, soak and hardware matrix). Each should land with its own
-row in this page's gaps list and its own tests; nothing here counts as finished because a
-crate compiles.
+**A0 and A1 are delivered:** the conformance harness, benchmark and device protocol are in
+place, together with the lossless target rail, compiled parameter map, target readback,
+DSP-only reset, the absolute `ScheduledEvent` timeline, its ordering rules, callback-safe
+retention and the public offline driver. The next task is A2: graph lifecycle, state, latency
+and compensation. Its proposed contract and decision list are in
+[`AUDIO-A2.md`](AUDIO-A2.md); the Windows/macOS/Linux order after it is in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). File decoding, MIDI and plugin hosts still wait for
+their phases.
