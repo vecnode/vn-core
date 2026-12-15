@@ -27,6 +27,13 @@ The suite follows a single workspace version: every crate is released together.
   `NodeKey`; a prepared plan registers new parameters off-thread, surviving targets are sent
   again for the new plan's first block, and values for keys outside the current plan are kept
   but skipped. `OutputStatus` adds `installed_plans` and `rejected_plans`.
+- **Audio timing metadata and compensation** — `Processor` gains `latency_frames` and `tail`
+  with safe defaults; `Tail` is `Frames(u64)` or `Unbounded`. The graph compiler aligns shorter
+  node inputs and output channels with preallocated delay lines, refuses a path-latency overflow
+  with `GraphError::LatencyOverflow`, and reports graph latency/tail plus per-node `NodeInfo`
+  (declared and path values). The built-in frequency-dependent filters and the envelope declare
+  `Unbounded`; generators and memoryless nodes declare zero. `OutputStatus` reports the installed
+  plan's latency and tail. The fade-versus-cut click test is included.
 
 ### Changed
 

@@ -97,9 +97,10 @@ note; it is not the pass criterion.
 
 The lossless target rail, the absolute scheduled timeline and the public offline driver are
 delivered by A1; A2 stable `NodeKey` addressing, the `GraphPlan` install with cut/fade, the
-adapter replacement/return queues and stable-key target carry are in the tree, while the click
-test and the latency/tail reports are still to come. The device stage expects a scheduled frame
-to be honoured within the declared resolution, and records the engine and queue dropped-event
+adapter replacement/return queues, stable-key target carry, the click test and compile-time
+latency/tail reports are in the tree, while the measured device round trip, capture/recovery
+and the hardware rows are still to come. The device stage expects a scheduled frame to be
+honoured within the declared resolution, and records the engine and queue dropped-event
 counters around the run. The callback
 submits each drained event once; an event for a later callback is retained by the engine, not
 dropped at the block boundary.

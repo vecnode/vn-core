@@ -6,9 +6,10 @@ and the public offline render driver are implemented. Control addresses a stable
 `NodeId` remains the compiled slot and the processor-facing `Event` address. A prepared
 `GraphPlan` can replace the running graph at a block boundary, the adapter owns the bounded
 replacement/return queues, and the fixed target table resends surviving targets for the new
-plan's first block. The click test and the latency/tail reports are the next A2 slices. The A1
-exit conditions in §10 are covered by the tests named in §13 and in
-[`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
+plan's first block. Node latency and tail are compiled into the plan, reported per node and for
+the graph, and published on the output status. The Audio page and the remaining A2 conformance
+and measurement are the next A2 work. The A1 exit conditions in §10 are covered by the tests
+named in §13 and in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
 
 A0 found that a public event is a frame offset inside one block, that the device queue can
 reject the newest update, that no parameter state can be read back, and that reset does not

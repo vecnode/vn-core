@@ -33,7 +33,9 @@
 //! one replacement at a block boundary and returns the retired plan through a bounded queue;
 //! the control side calls [`OutputHandle::reclaim_retired`] to free it. The target table is
 //! fixed-capacity and keyed by stable `NodeKey`, so a plan can register new parameters and
-//! surviving targets are sent again for the new plan's first block.
+//! surviving targets are sent again for the new plan's first block. The status also reports the
+//! installed plan's compiled latency and conservative tail; the device's measured latency is
+//! separate.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![allow(unreachable_pub)]

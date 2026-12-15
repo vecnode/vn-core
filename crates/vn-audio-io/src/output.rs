@@ -571,6 +571,7 @@ fn render_with_plans<T>(
     if replacements.is_some() || retired.is_some() {
         install_pending(engine, replacements, retired, status);
     }
+    status.store_graph(engine.latency_frames(), engine.tail());
 
     let mut drained = [SILENT_EVENT; MAX_CALLBACK_EVENTS];
     let mut drained_count = 0_usize;

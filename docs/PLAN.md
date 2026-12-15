@@ -12,9 +12,9 @@ delivered N1–N5 in 0.3.3–0.3.6, and the port (M12) is delivered in 0.4.4. N6
 reference-product work is recorded in [`PLAN-NODES.md`](PLAN-NODES.md), and the audio contract,
 risks and non-goals are in [`AUDIO.md`](AUDIO.md), with the next audio phase in
 [`AUDIO-A2.md`](AUDIO-A2.md). A2 is in progress: its A2.0 decisions are recorded, stable
-`NodeKey` addressing is in the tree, and a prepared `GraphPlan` can be installed at a block
+`NodeKey` addressing is in the tree, a prepared `GraphPlan` can be installed at a block
 boundary with a cut or fade through the adapter's bounded queues and a fixed stable-key target
-table.
+table, and node latency/tail metadata is compiled and reported.
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,

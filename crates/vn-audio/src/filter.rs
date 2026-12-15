@@ -234,6 +234,10 @@ impl Processor for Filter {
         PARAMETERS
     }
 
+    fn tail(&self) -> crate::processor::Tail {
+        crate::processor::Tail::Unbounded
+    }
+
     fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
         match parameter {
             FILTER_TYPE => Some(self.type_target as f64),

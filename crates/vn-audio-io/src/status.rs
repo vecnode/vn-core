@@ -6,7 +6,9 @@
 //! zero rather than read back as a NaN meter. The left and right peaks are channels 0 and 1;
 //! the global peak is the maximum across every channel.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use vn_audio::Tail;
 
 /// Live counters for one output stream.
 #[derive(Debug, Default)]
@@ -21,6 +23,9 @@ pub struct OutputStatus {
     dropped_events: AtomicU64,
     installed_plans: AtomicU64,
     rejected_plans: AtomicU64,
+    latency_frames: AtomicU64,
+    tail_frames: AtomicU64,
+    tail_unbounded: AtomicBool,
 }
 
 impl OutputStatus {
@@ -91,6 +96,24 @@ impl OutputStatus {
         self.rejected_plans.load(Ordering::Relaxed)
     }
 
+    /// The installed plan's compiled path latency, in frames.
+    ///
+    /// This is the engine's alignment latency, not the device's measured round-trip latency.
+    #[must_use]
+    pub fn latency_frames(&self) -> u64 {
+        self.latency_frames.load(Ordering::Relaxed)
+    }
+
+    /// The installed plan's conservative ring-out after its sources stop.
+    #[must_use]
+    pub fn tail(&self) -> Tail {
+        if self.tail_unbounded.load(Ordering::Relaxed) {
+            Tail::Unbounded
+        } else {
+            Tail::Frames(self.tail_frames.load(Ordering::Relaxed))
+        }
+    }
+
     pub(crate) fn store_peaks(&self, peak: f64, left: f64, right: f64, clipped: u64) {
         let finite = |value: f64| {
             if value.is_finite() { value.abs() } else { 0.0 }
@@ -125,6 +148,20 @@ impl OutputStatus {
     pub(crate) fn record_rejected_plan(&self) {
         self.rejected_plans.fetch_add(1, Ordering::Relaxed);
     }
+
+    pub(crate) fn store_graph(&self, latency_frames: usize, tail: Tail) {
+        self.latency_frames
+            .store(latency_frames as u64, Ordering::Relaxed);
+        match tail {
+            Tail::Frames(frames) => {
+                self.tail_frames.store(frames, Ordering::Relaxed);
+                self.tail_unbounded.store(false, Ordering::Relaxed);
+            }
+            Tail::Unbounded => {
+                self.tail_unbounded.store(true, Ordering::Relaxed);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -141,8 +178,13 @@ mod tests {
         status.record_dropped_events(3);
         status.record_installed_plan();
         status.record_rejected_plan();
+        status.store_graph(4, Tail::Frames(10));
         assert_eq!(status.installed_plans(), 1);
         assert_eq!(status.rejected_plans(), 1);
+        assert_eq!(status.latency_frames(), 4);
+        assert_eq!(status.tail(), Tail::Frames(10));
+        status.store_graph(0, Tail::Unbounded);
+        assert_eq!(status.tail(), Tail::Unbounded);
         assert_eq!(status.peak(), 0.25);
         assert_eq!(status.peak_left(), 0.25);
         assert_eq!(status.peak_right(), 0.125);

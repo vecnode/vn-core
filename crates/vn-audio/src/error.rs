@@ -49,6 +49,11 @@ pub enum GraphError {
     },
     /// The plan's output mix buffer would not fit a `usize` length.
     OutputBufferOverflow,
+    /// A node's latency and its inputs' path latency would overflow the frame counter.
+    LatencyOverflow {
+        /// The node whose path latency could not be represented.
+        node: NodeId,
+    },
     /// A node would consume an output of a later (or its own) node.
     ///
     /// Such an edge is a feedback loop. Put the loop inside one processor, where its delay is
@@ -106,6 +111,9 @@ impl fmt::Display for GraphError {
             }
             Self::OutputBufferOverflow => {
                 write!(formatter, "the graph output buffer would not fit in memory")
+            }
+            Self::LatencyOverflow { node } => {
+                write!(formatter, "{node}'s latency path overflows the frame counter")
             }
             Self::SourceNotEarlier { target, source } => write!(
                 formatter,

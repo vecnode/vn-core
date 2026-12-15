@@ -328,7 +328,8 @@ prepared off-thread, installed at a block boundary by the engine, with the retir
 returned to the control side, plus node latency, tails and compensation — is defined in
 [`AUDIO-A2.md`](AUDIO-A2.md). Stable `NodeKey` identity, the `GraphPlan`/`Engine` split,
 block-boundary install, cut/fade, cut-time processor retention, the adapter replacement/return
-queues and stable-key target carry are implemented; the click test and latency/tails remain.
+queues, stable-key target carry, node latency/tail metadata, compile-time compensation and the
+click test are implemented; the Audio page and the remaining A2 conformance/measurement remain.
 The planned Windows/macOS/Linux order is in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) and is not
 implemented yet.
 

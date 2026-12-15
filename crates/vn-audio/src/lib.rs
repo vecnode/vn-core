@@ -85,6 +85,6 @@ pub use mixer::{MASTER_GAIN_DB, Mixer};
 pub use parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterInfo, ParameterKind, ParameterScale,
 };
-pub use processor::{PrepareContext, ProcessContext, Processor};
+pub use processor::{PrepareContext, ProcessContext, Processor, Tail};
 pub use signal::{SWEEP_END_HZ, SWEEP_SECONDS, SWEEP_START_HZ, Signal, WAVEFORM, Waveform};
 pub use sine::{FREQUENCY, Sine};

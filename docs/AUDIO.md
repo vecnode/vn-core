@@ -14,9 +14,10 @@ measurement baseline and the device protocol; no public engine API changed in A0
 [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). The A1 contract is in
 [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md). **Current phase (2026-12-15):** A0 and A1 delivered;
 A2.0's decisions are recorded, stable `NodeKey` identity is implemented, and a prepared
-`GraphPlan` can be installed at a block boundary with a cut or an equal-gain fade, and the
-output adapter owns the replacement/return queues and the stable-key target table. The click
-test, latency/tails and the Audio page are next.
+`GraphPlan` can be installed at a block boundary with a cut or an equal-gain fade, the output
+adapter owns the replacement/return queues and the stable-key target table, nodes declare
+latency and tail, and the compiler aligns paths and reports the timing. The Audio page rebuild
+and the remaining A2 conformance/measurement are next.
 
 The design decision behind everything here:
 
@@ -71,7 +72,8 @@ allocating**.
 
 - `InputBlock` and `OutputBlock` are planar `f64` views over caller-owned buffers. A processor
   declares fixed channel counts, prepares once, resets off the audio thread, renders one block,
-  and may expose parameter descriptors.
+  and may expose parameter descriptors plus prepared latency and tail metadata. The compiled
+  graph reads that metadata after `prepare` and aligns parallel paths and output channels.
 - `EngineBuilder` adds each processor under a stable [`NodeKey`](../crates/vn-audio/src/event.rs)
   and returns the compiled `NodeId` that wires this build. It connects each input to one
   external channel or one earlier node's output, preallocates node I/O and calls
@@ -79,8 +81,8 @@ allocating**.
   `(NodeKey, ParameterId)` map. The graph is a DAG compiled by insertion order: one source per
   input, fan-out from an output, no hidden reordering. Feedback belongs inside a processor,
   where its delay is explicit. There is no in-place structural editing after build; a prepared
-  replacement `GraphPlan` can instead be installed at a block boundary. There is no latency
-  compensation yet.
+  replacement `GraphPlan` can instead be installed at a block boundary. The compile inserts
+  preallocated alignment delays for declared node latency and reports the compiled path.
 - `GraphPlan` owns the compiled nodes, scratch, key map, parameter map and output buffer.
   `Engine` owns the plan plus the timeline, transition and counters. `Engine::install_plan`
   transfers a prepared plan at a block boundary: a cut can retain unchanged processors by
@@ -90,7 +92,8 @@ allocating**.
 - `Engine::process` validates block shape before any node runs. It accepts absolute
   `ScheduledEvent`s into a retained schedule ordered by `(frame, arrival sequence)`, converts
   the due events to node-local `Event`s, copies each connection into the target's scratch
-  input, calls `Processor::process`, and copies the selected source to the graph output.
+  input through its alignment delay, calls `Processor::process`, and copies the selected source
+  to the graph output through its output alignment delay.
   Events due in the block are applied at their frame; future events stay pending. A late,
   unknown, non-finite or over-capacity event is rejected and counted. The schedule capacity is
   set at build (`with_scheduled_event_capacity`, default 1024), and every node reserves enough
@@ -254,11 +257,11 @@ cannot be mistaken for a delivered guarantee.
 | Contract | Now |
 | --- | --- |
 | **Signal and blocks.** Planar `f64` views over caller-owned buffers; fixed channel counts; exact engine rate; no hidden channel or rate conversion. | Delivered. |
-| **Graph.** Build then render; connections validated; scratch buffers and `prepare` off the audio thread; one source per input, fan-out, acyclic. | Delivered; no reordering and no latency compensation. |
+| **Graph.** Build then render; connections validated; scratch buffers and `prepare` off the audio thread; one source per input, fan-out, acyclic. | Delivered; no reordering; latency compensation is compiled into the plan. |
 | **Time.** One monotonic sample time for rendering, events and transport; an event names an absolute sample; callback chunking is delivery, not meaning. | Partial: the absolute schedule, retained future events, public offline driver and callback-safe ordering are delivered; transport remains. |
 | **Control.** One rule for ordering, duplicate, invalid and out-of-range events; defined smoothing; a final target that is not lost under queue pressure; parameter state that can be read for save and restore. | Delivered for the A1 contract: target rail, scheduled-event ordering, compiled parameter map, readback, DSP-only reset and snapshot restore through the target rail. No serialized snapshot format is promised. |
-| **Graph lifecycle.** A running graph can be replaced at a block boundary without allocation or a lock on the audio side; node identity and parameter state survive the owner's edit. | Partial: stable keys, the `GraphPlan`/`Engine` split, block-boundary install, cut/fade, cut-time retention, the adapter replacement/return queues and stable-key target carry are delivered; the click test is missing. |
-| **Latency.** Nodes declare latency and tail; the engine reports path latency, compensates parallel paths and exposes the result to adapters. | Missing. |
+| **Graph lifecycle.** A running graph can be replaced at a block boundary without allocation or a lock on the audio side; node identity and parameter state survive the owner's edit. | Partial: stable keys, the `GraphPlan`/`Engine` split, block-boundary install, cut/fade, cut-time retention, the adapter replacement/return queues, stable-key target carry, timing reports and the click test are delivered; the Audio page is not yet rebuilt. |
+| **Latency.** Nodes declare latency and tail; the engine reports path latency, compensates parallel paths and exposes the result to adapters. | Delivered for A2 metadata and compile-time alignment; the device's measured round trip is A3. |
 | **Render path.** No allocation, lock, log, blocking call, I/O or panic; bounded work; no trust beyond the documented processor contract. | Partial: the engine chains, target path, schedule and callback render function are guarded; the cpal driver callback, queue saturation and a long run are not; a node's contract is trusted. |
 | **Device.** Output and capture, negotiated rates and formats, a device clock, recoverable stream loss, stable device identity and measured latency. | Partial: one output path, exact rate, baseline backend, device errors counted. |
 | **Rate conversion.** Explicit at an adapter edge with a stated quality and latency; no hidden resampling. | Missing as policy; opening at the exact engine rate is the only path. |
@@ -302,11 +305,11 @@ nodes or adapters does not close the following.
    the running graph at a block boundary, with a cut or an equal-gain fade and optional
    cut-time processor retention. The output adapter owns bounded replacement/return queues and
    a stable-key target table that resends surviving targets at the new plan's first block. The
-   click test remains.
-3. **Latency and tails are absent from the model.** A future processor with lookahead or a
-   plugin wrapper needs to report its latency; parallel paths need alignment; an offline render
-   needs a tail length. This metadata belongs on the node and in the compiled plan, not in an
-   adapter's private table.
+   click test compares a mismatched cut with an equal-gain fade.
+3. **Latency and tails are compiled, not guessed.** A processor declares its prepared latency
+   and tail; the plan aligns parallel paths and output channels with preallocated delay lines,
+   refuses a path-latency overflow, and reports the graph and per-node result. The device's
+   measured round trip remains a separate A3 report.
 4. **The real-time proof still has a boundary.** The allocation test covers the engine chains,
    the target path and the callback's conversion render function, not the cpal driver callback,
    queue saturation at the callback level or a long run. The `Processor` contract is trusted,
@@ -393,10 +396,12 @@ path latency, compensation for parallel paths and the reported value an adapter 
 
 The A2 contract, the recorded A2.0 decisions and the implementation order are in
 [`AUDIO-A2.md`](AUDIO-A2.md). **A2 progress (2026-12-15):** stable `NodeKey` addressing, the
-`GraphPlan`/`Engine` split, block-boundary install, cut/fade and cut-time processor retention
-are in the tree, including the adapter-owned replacement/return queues and stable-key target
-carry; the click test, latency/tails and the Audio page remain. The plan keeps the engine pure
-and the replacement transport at the adapter boundary; it does not add platform code.
+`GraphPlan`/`Engine` split, block-boundary install, cut/fade, cut-time processor retention,
+the adapter-owned replacement/return queues, stable-key target carry, latency/tail metadata,
+compile-time alignment, graph reports, the click test and the callback timing status are in the
+tree; the Audio page and the remaining A2 conformance/measurement remain. The plan keeps the
+engine pure and the replacement transport at the adapter boundary; it does not add platform
+code.
 
 **Exit.** A known-delay node is compensated to a null result at the aligned offset and the
 latency report is correct; a swap under load does not allocate on the audio side, clicks in a

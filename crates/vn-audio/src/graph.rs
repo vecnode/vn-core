@@ -15,7 +15,7 @@ use crate::block::{InputBlock, OutputBlock};
 use crate::error::{GraphError, InstallError, RenderError};
 use crate::event::{Event, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledEvent};
 use crate::parameter::ParameterInfo;
-use crate::processor::{PrepareContext, ProcessContext, Processor};
+use crate::processor::{PrepareContext, ProcessContext, Processor, Tail};
 
 /// How many scheduled events the engine retains by default.
 const DEFAULT_SCHEDULE_CAPACITY: usize = 1_024;
@@ -127,8 +127,8 @@ struct BuilderNode {
 /// Builds one prepared graph.
 ///
 /// A node may only read an earlier node's output, so insertion order is the processing order
-/// and a cycle is refused when the connection is made. The builder does not reorder nodes or
-/// insert latency compensation; those are later A2 work, not hidden behaviour.
+/// and a cycle is refused when the connection is made. The builder inserts the plan's alignment
+/// delays when it is built; it never reorders a node's own processing.
 pub struct EngineBuilder {
     sample_rate: f64,
     max_block_frames: usize,
@@ -367,6 +367,8 @@ impl EngineBuilder {
             };
             let event_capacity = schedule_capacity.saturating_add(parameter_count);
             processor.prepare(&prepare);
+            let latency_frames = processor.latency_frames();
+            let tail = processor.tail();
             nodes.push(Node {
                 id,
                 key: builder.key,
@@ -377,8 +379,73 @@ impl EngineBuilder {
                 io: vec![0.0; length],
                 events: Vec::with_capacity(event_capacity),
                 event_capacity,
+                latency_frames,
+                tail,
+                path_latency_frames: 0,
+                path_tail: Tail::Frames(0),
+                input_delays: Vec::new(),
             });
         }
+        for index in 0..nodes.len() {
+            let (earlier, later) = nodes.split_at_mut(index);
+            let Some(node) = later.first_mut() else {
+                continue;
+            };
+            let mut input_latency = 0_usize;
+            let mut input_tail = Tail::Frames(0);
+            let mut source_latencies = Vec::with_capacity(node.sources.len());
+            for source in &node.sources {
+                let (latency, tail) = match source {
+                    Source::Input { .. } => (0, Tail::Frames(0)),
+                    Source::Node {
+                        node: source_node, ..
+                    } => {
+                        let Some(source_node) = earlier.get(source_node.get()) else {
+                            return Err(GraphError::UnknownNode(*source_node));
+                        };
+                        (source_node.path_latency_frames, source_node.path_tail)
+                    }
+                };
+                input_latency = input_latency.max(latency);
+                input_tail = input_tail.max(tail);
+                source_latencies.push(latency);
+            }
+            let Some(path_latency) = input_latency.checked_add(node.latency_frames) else {
+                return Err(GraphError::LatencyOverflow { node: node.id });
+            };
+            node.path_latency_frames = path_latency;
+            node.path_tail = if node.inputs == 0 {
+                Tail::Frames(0)
+            } else {
+                input_tail.after(node.tail)
+            };
+            node.input_delays = source_latencies
+                .into_iter()
+                .map(|latency| DelayLine::new(input_latency.saturating_sub(latency)))
+                .collect();
+        }
+
+        let mut graph_latency = 0_usize;
+        let mut graph_tail = Tail::Frames(0);
+        let mut output_latencies = Vec::with_capacity(outputs.len());
+        for source in &outputs {
+            let (latency, tail) = match source {
+                Source::Input { .. } => (0, Tail::Frames(0)),
+                Source::Node { node, .. } => {
+                    let Some(node) = nodes.get(node.get()) else {
+                        return Err(GraphError::UnknownNode(*node));
+                    };
+                    (node.path_latency_frames, node.path_tail)
+                }
+            };
+            graph_latency = graph_latency.max(latency);
+            graph_tail = graph_tail.max(tail);
+            output_latencies.push(latency);
+        }
+        let output_delays = output_latencies
+            .into_iter()
+            .map(|latency| DelayLine::new(graph_latency.saturating_sub(latency)))
+            .collect();
         parameters.sort_by_key(|info| (info.node, info.descriptor.id));
         let mut key_order: Vec<(NodeKey, NodeId)> = nodes.iter().map(|node| (node.key, node.id)).collect();
         key_order.sort_by_key(|entry| entry.0);
@@ -397,6 +464,9 @@ impl EngineBuilder {
             outputs,
             parameters,
             output_buffer: vec![0.0; output_length],
+            latency_frames: graph_latency,
+            tail: graph_tail,
+            output_delays,
         })
     }
 }
@@ -427,6 +497,66 @@ impl Ord for PendingEvent {
     }
 }
 
+/// One node's compiled timing metadata, for an editor or a host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NodeInfo {
+    /// The node's stable key.
+    pub key: NodeKey,
+    /// The latency the node itself declared.
+    pub latency_frames: usize,
+    /// The compiled path latency from the graph input or source to this node's output.
+    pub path_latency_frames: usize,
+    /// The tail the node itself declared.
+    pub tail: Tail,
+    /// The conservative path tail from a stopped source to this node's output.
+    pub path_tail: Tail,
+    /// The node's input channel count.
+    pub input_channels: usize,
+    /// The node's output channel count.
+    pub output_channels: usize,
+}
+
+struct DelayLine {
+    frames: usize,
+    buffer: Vec<f64>,
+    position: usize,
+}
+
+impl DelayLine {
+    fn new(frames: usize) -> Self {
+        Self {
+            frames,
+            buffer: vec![0.0; frames],
+            position: 0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.buffer.fill(0.0);
+        self.position = 0;
+    }
+
+    fn process(&mut self, input: &[f64], output: &mut [f64]) {
+        if self.frames == 0 {
+            output.copy_from_slice(input);
+            return;
+        }
+        for (index, sample) in input.iter().enumerate() {
+            let delayed = self.buffer.get(self.position).copied().unwrap_or(0.0);
+            if let Some(slot) = self.buffer.get_mut(self.position) {
+                *slot = *sample;
+            }
+            self.position += 1;
+            if self.position >= self.frames {
+                self.position = 0;
+            }
+            if let Some(destination) = output.get_mut(index) {
+                *destination = delayed;
+            }
+        }
+    }
+}
+
 struct Node {
     id: NodeId,
     key: NodeKey,
@@ -437,6 +567,11 @@ struct Node {
     io: Vec<f64>,
     events: Vec<Event>,
     event_capacity: usize,
+    latency_frames: usize,
+    tail: Tail,
+    path_latency_frames: usize,
+    path_tail: Tail,
+    input_delays: Vec<DelayLine>,
 }
 
 impl Node {
@@ -470,6 +605,9 @@ pub struct GraphPlan {
     outputs: Vec<Source>,
     parameters: Vec<ParameterInfo>,
     output_buffer: Vec<f64>,
+    latency_frames: usize,
+    tail: Tail,
+    output_delays: Vec<DelayLine>,
 }
 
 impl core::fmt::Debug for GraphPlan {
@@ -483,7 +621,21 @@ impl core::fmt::Debug for GraphPlan {
             .field("schedule_capacity", &self.schedule_capacity)
             .field("nodes", &self.nodes.len())
             .field("parameters", &self.parameters.len())
+            .field("latency_frames", &self.latency_frames)
+            .field("tail", &self.tail)
             .finish()
+    }
+}
+
+fn node_info(node: &Node) -> NodeInfo {
+    NodeInfo {
+        key: node.key,
+        latency_frames: node.latency_frames,
+        path_latency_frames: node.path_latency_frames,
+        tail: node.tail,
+        path_tail: node.path_tail,
+        input_channels: node.inputs,
+        output_channels: node.outputs,
     }
 }
 
@@ -516,6 +668,33 @@ impl GraphPlan {
     #[must_use]
     pub fn schedule_capacity(&self) -> usize {
         self.schedule_capacity
+    }
+
+    /// The compiled path latency from any external input or source to the latest output.
+    ///
+    /// Parallel paths and output channels are aligned to this latency with preallocated delay
+    /// lines. A device layer still has to add its own measured round-trip latency.
+    #[must_use]
+    pub fn latency_frames(&self) -> usize {
+        self.latency_frames
+    }
+
+    /// The conservative ring-out after every source stops.
+    #[must_use]
+    pub fn tail(&self) -> Tail {
+        self.tail
+    }
+
+    /// One node's compiled timing metadata, if its stable key exists.
+    #[must_use]
+    pub fn node_info(&self, key: NodeKey) -> Option<NodeInfo> {
+        let node = self.nodes.get(self.key_index(key)?)?;
+        Some(node_info(node))
+    }
+
+    /// Every node's compiled timing metadata, in compiled order.
+    pub fn node_infos(&self) -> impl Iterator<Item = NodeInfo> + '_ {
+        self.nodes.iter().map(node_info)
     }
 
     /// How many nodes the plan owns.
@@ -563,6 +742,12 @@ impl GraphPlan {
     fn reset(&mut self) {
         for node in &mut self.nodes {
             node.processor.reset();
+            for delay in &mut node.input_delays {
+                delay.reset();
+            }
+        }
+        for delay in &mut self.output_delays {
+            delay.reset();
         }
     }
 
@@ -625,6 +810,9 @@ impl GraphPlan {
                 let Some(end) = start.checked_add(frames) else {
                     return Err(RenderError::InvalidGraph);
                 };
+                let Some(delay) = node.input_delays.get_mut(port) else {
+                    return Err(RenderError::InvalidGraph);
+                };
                 let Some(destination) = node.io.get_mut(start..end) else {
                     return Err(RenderError::InvalidGraph);
                 };
@@ -636,7 +824,7 @@ impl GraphPlan {
                         if sample.len() != frames {
                             return Err(RenderError::InvalidGraph);
                         }
-                        destination.copy_from_slice(sample);
+                        delay.process(sample, destination);
                     }
                     Source::Node {
                         node: source_node,
@@ -648,7 +836,7 @@ impl GraphPlan {
                         let Some(sample) = source_node.output_slice(channel, stride, frames) else {
                             return Err(RenderError::InvalidGraph);
                         };
-                        destination.copy_from_slice(sample);
+                        delay.process(sample, destination);
                     }
                 }
             }
@@ -739,6 +927,9 @@ impl GraphPlan {
             let Some(end) = start.checked_add(frames) else {
                 return Err(RenderError::InvalidGraph);
             };
+            let Some(delay) = self.output_delays.get_mut(channel) else {
+                return Err(RenderError::InvalidGraph);
+            };
             let Some(destination) = self.output_buffer.get_mut(start..end) else {
                 return Err(RenderError::InvalidGraph);
             };
@@ -750,7 +941,7 @@ impl GraphPlan {
                     if sample.len() != frames {
                         return Err(RenderError::InvalidGraph);
                     }
-                    destination.copy_from_slice(sample);
+                    delay.process(sample, destination);
                 }
                 Source::Node {
                     node: source_node,
@@ -762,7 +953,7 @@ impl GraphPlan {
                     let Some(sample) = source_node.output_slice(source_channel, stride, frames) else {
                         return Err(RenderError::InvalidGraph);
                     };
-                    destination.copy_from_slice(sample);
+                    delay.process(sample, destination);
                 }
             }
         }
@@ -779,6 +970,8 @@ impl GraphPlan {
             };
             if node.inputs != old_node.inputs
                 || node.outputs != old_node.outputs
+                || node.latency_frames != old_node.latency_frames
+                || node.tail != old_node.tail
                 || node.processor.parameters() != old_node.processor.parameters()
             {
                 return Err(InstallError::NodeContractMismatch { key: node.key });
@@ -916,6 +1109,29 @@ impl Engine {
     #[must_use]
     pub fn node_count(&self) -> usize {
         self.plan.node_count()
+    }
+
+    /// The active plan's compiled path latency, in frames.
+    #[must_use]
+    pub fn latency_frames(&self) -> usize {
+        self.plan.latency_frames()
+    }
+
+    /// The active plan's conservative ring-out after its sources stop.
+    #[must_use]
+    pub fn tail(&self) -> Tail {
+        self.plan.tail()
+    }
+
+    /// One active node's compiled timing metadata, if its stable key exists.
+    #[must_use]
+    pub fn node_info(&self, key: NodeKey) -> Option<NodeInfo> {
+        self.plan.node_info(key)
+    }
+
+    /// Every active node's compiled timing metadata, in compiled order.
+    pub fn node_infos(&self) -> impl Iterator<Item = NodeInfo> + '_ {
+        self.plan.node_infos()
     }
 
     /// The stable key of a node in the active plan, if the slot exists.
@@ -1598,6 +1814,211 @@ mod tests {
         }
     }
 
+    struct Delayed {
+        channels: usize,
+        delay: usize,
+        buffers: Vec<Vec<f64>>,
+        positions: Vec<usize>,
+    }
+
+    impl Delayed {
+        fn new(channels: usize, delay: usize) -> Self {
+            Self {
+                channels,
+                delay,
+                buffers: Vec::new(),
+                positions: vec![0; channels],
+            }
+        }
+    }
+
+    impl Processor for Delayed {
+        fn input_channels(&self) -> usize {
+            self.channels
+        }
+
+        fn output_channels(&self) -> usize {
+            self.channels
+        }
+
+        fn latency_frames(&self) -> usize {
+            self.delay
+        }
+
+        fn prepare(&mut self, _context: &PrepareContext) {
+            self.buffers = (0..self.channels).map(|_| vec![0.0; self.delay]).collect();
+            self.positions.fill(0);
+        }
+
+        fn process(
+            &mut self,
+            context: &ProcessContext,
+            inputs: InputBlock<'_>,
+            mut outputs: OutputBlock<'_>,
+            _events: &[Event],
+        ) {
+            for channel in 0..self.channels {
+                let Some(input) = inputs.channel(channel) else {
+                    return;
+                };
+                let Some(output) = outputs.channel_mut(channel) else {
+                    return;
+                };
+                if self.delay == 0 {
+                    output.copy_from_slice(input);
+                    continue;
+                }
+                let Some(buffer) = self.buffers.get_mut(channel) else {
+                    return;
+                };
+                let Some(position) = self.positions.get_mut(channel) else {
+                    return;
+                };
+                for frame in 0..context.block_frames {
+                    let Some(index) = buffer.get(*position).copied() else {
+                        return;
+                    };
+                    let Some(slot) = buffer.get_mut(*position) else {
+                        return;
+                    };
+                    *slot = input.get(frame).copied().unwrap_or(0.0);
+                    *position += 1;
+                    if *position >= self.delay {
+                        *position = 0;
+                    }
+                    if let Some(destination) = output.get_mut(frame) {
+                        *destination = index;
+                    }
+                }
+            }
+        }
+    }
+
+    struct Sum;
+
+    impl Processor for Sum {
+        fn input_channels(&self) -> usize {
+            2
+        }
+
+        fn output_channels(&self) -> usize {
+            1
+        }
+
+        fn prepare(&mut self, _context: &PrepareContext) {}
+
+        fn process(
+            &mut self,
+            _context: &ProcessContext,
+            inputs: InputBlock<'_>,
+            mut outputs: OutputBlock<'_>,
+            _events: &[Event],
+        ) {
+            let Some(left) = inputs.channel(0) else {
+                return;
+            };
+            let Some(right) = inputs.channel(1) else {
+                return;
+            };
+            let Some(output) = outputs.channel_mut(0) else {
+                return;
+            };
+            for frame in 0..output.len().min(left.len()).min(right.len()) {
+                output[frame] = left[frame] + right[frame];
+            }
+        }
+    }
+
+    struct TailNode {
+        tail: Tail,
+    }
+
+    impl Processor for TailNode {
+        fn input_channels(&self) -> usize {
+            1
+        }
+
+        fn output_channels(&self) -> usize {
+            1
+        }
+
+        fn tail(&self) -> Tail {
+            self.tail
+        }
+
+        fn prepare(&mut self, _context: &PrepareContext) {}
+
+        fn process(
+            &mut self,
+            _context: &ProcessContext,
+            inputs: InputBlock<'_>,
+            mut outputs: OutputBlock<'_>,
+            _events: &[Event],
+        ) {
+            let Some(input) = inputs.channel(0) else {
+                return;
+            };
+            let Some(output) = outputs.channel_mut(0) else {
+                return;
+            };
+            output.copy_from_slice(input);
+        }
+    }
+
+    struct HugeLatency;
+
+    impl Processor for HugeLatency {
+        fn input_channels(&self) -> usize {
+            1
+        }
+
+        fn output_channels(&self) -> usize {
+            1
+        }
+
+        fn latency_frames(&self) -> usize {
+            usize::MAX
+        }
+
+        fn prepare(&mut self, _context: &PrepareContext) {}
+
+        fn process(
+            &mut self,
+            _context: &ProcessContext,
+            _inputs: InputBlock<'_>,
+            _outputs: OutputBlock<'_>,
+            _events: &[Event],
+        ) {
+        }
+    }
+
+    struct UnboundedSource;
+
+    impl Processor for UnboundedSource {
+        fn input_channels(&self) -> usize {
+            0
+        }
+
+        fn output_channels(&self) -> usize {
+            1
+        }
+
+        fn tail(&self) -> Tail {
+            Tail::Unbounded
+        }
+
+        fn prepare(&mut self, _context: &PrepareContext) {}
+
+        fn process(
+            &mut self,
+            _context: &ProcessContext,
+            _inputs: InputBlock<'_>,
+            _outputs: OutputBlock<'_>,
+            _events: &[Event],
+        ) {
+        }
+    }
+
     struct PassThrough;
 
     impl Processor for PassThrough {
@@ -1689,6 +2110,284 @@ mod tests {
             )
             .unwrap();
         output
+    }
+
+    fn delayed_plan(delay: usize) -> GraphPlan {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 1, 1).unwrap();
+        let node = builder.add(NodeKey::new(1), Box::new(Delayed::new(1, delay)));
+        builder.connect(node, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::node(node, 0)).unwrap();
+        builder.build_plan().unwrap()
+    }
+
+    fn tail_plan(tail: Tail) -> GraphPlan {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let source = builder.add(
+            NodeKey::new(1),
+            Box::new(Counter {
+                step: 1.0,
+                value: 0.0,
+            }),
+        );
+        let node = builder.add(NodeKey::new(2), Box::new(TailNode { tail }));
+        builder.connect(node, 0, Source::node(source, 0)).unwrap();
+        builder.connect_output(0, Source::node(node, 0)).unwrap();
+        builder.build_plan().unwrap()
+    }
+
+    fn tail_engine(tail: Tail) -> Engine {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let source = builder.add(
+            NodeKey::new(1),
+            Box::new(Counter {
+                step: 1.0,
+                value: 0.0,
+            }),
+        );
+        let node = builder.add(NodeKey::new(2), Box::new(TailNode { tail }));
+        builder.connect(node, 0, Source::node(source, 0)).unwrap();
+        builder.connect_output(0, Source::node(node, 0)).unwrap();
+        builder.build().unwrap()
+    }
+
+    #[test]
+    fn parallel_paths_are_aligned_to_the_longest_path_at_each_reference_rate() {
+        for rate in [44_100.0, 48_000.0, 96_000.0] {
+            let mut builder = EngineBuilder::new(rate, 8, 1, 1).unwrap();
+            let delayed = builder.add(NodeKey::new(1), Box::new(Delayed::new(1, 4)));
+            let sum = builder.add(NodeKey::new(2), Box::new(Sum));
+            builder.connect(delayed, 0, Source::input(0)).unwrap();
+            builder.connect(sum, 0, Source::input(0)).unwrap();
+            builder.connect(sum, 1, Source::node(delayed, 0)).unwrap();
+            builder.connect_output(0, Source::node(sum, 0)).unwrap();
+            let mut engine = builder.build().unwrap();
+            assert_eq!(engine.latency_frames(), 4);
+
+            let input = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+            let mut output = [0.0; 8];
+            engine
+                .process(
+                    InputBlock::new(&input, 1, 8, 8),
+                    OutputBlock::new(&mut output, 1, 8, 8),
+                    &[],
+                )
+                .unwrap();
+            for (index, sample) in output.iter().enumerate() {
+                let expected = if index == 4 { 2.0 } else { 0.0 };
+                assert!(
+                    (sample - expected).abs() < 1e-12,
+                    "rate {rate}, frame {index}: {sample}"
+                );
+            }
+            let delayed_info = engine.node_info(NodeKey::new(1)).unwrap();
+            assert_eq!(delayed_info.latency_frames, 4);
+            assert_eq!(delayed_info.path_latency_frames, 4);
+            assert_eq!(engine.node_info(NodeKey::new(2)).unwrap().path_latency_frames, 4);
+        }
+    }
+
+    #[test]
+    fn a_serial_delay_chain_reports_the_sum() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 1, 1).unwrap();
+        let first = builder.add(NodeKey::new(1), Box::new(Delayed::new(1, 4)));
+        let second = builder.add(NodeKey::new(2), Box::new(Delayed::new(1, 3)));
+        builder.connect(first, 0, Source::input(0)).unwrap();
+        builder.connect(second, 0, Source::node(first, 0)).unwrap();
+        builder.connect_output(0, Source::node(second, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+        assert_eq!(engine.latency_frames(), 7);
+
+        let input = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let mut output = [0.0; 8];
+        engine
+            .process(
+                InputBlock::new(&input, 1, 8, 8),
+                OutputBlock::new(&mut output, 1, 8, 8),
+                &[],
+            )
+            .unwrap();
+        assert!((output[7] - 1.0).abs() < 1e-12);
+        assert_eq!(engine.node_info(NodeKey::new(1)).unwrap().path_latency_frames, 4);
+        assert_eq!(engine.node_info(NodeKey::new(2)).unwrap().path_latency_frames, 7);
+    }
+
+    #[test]
+    fn unrepresentable_path_latency_is_refused_with_a_typed_error() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let source = builder.add(
+            NodeKey::new(1),
+            Box::new(Counter {
+                step: 1.0,
+                value: 0.0,
+            }),
+        );
+        let first = builder.add(NodeKey::new(2), Box::new(HugeLatency));
+        let second = builder.add(NodeKey::new(3), Box::new(HugeLatency));
+        builder.connect(first, 0, Source::node(source, 0)).unwrap();
+        builder.connect(second, 0, Source::node(first, 0)).unwrap();
+        builder.connect_output(0, Source::node(second, 0)).unwrap();
+        assert!(matches!(
+            builder.build_plan(),
+            Err(GraphError::LatencyOverflow { .. })
+        ));
+    }
+
+    #[test]
+    fn graph_outputs_are_aligned_to_the_longest_path() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 1, 2).unwrap();
+        let delayed = builder.add(NodeKey::new(1), Box::new(Delayed::new(1, 4)));
+        builder.connect(delayed, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::input(0)).unwrap();
+        builder.connect_output(1, Source::node(delayed, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+        assert_eq!(engine.latency_frames(), 4);
+
+        let input = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let mut output = [0.0; 16];
+        engine
+            .process(
+                InputBlock::new(&input, 1, 8, 8),
+                OutputBlock::new(&mut output, 2, 8, 8),
+                &[],
+            )
+            .unwrap();
+        for channel in 0..2 {
+            for frame in 0..8 {
+                let sample = output[channel * 8 + frame];
+                let expected = if frame == 4 { 1.0 } else { 0.0 };
+                assert!(
+                    (sample - expected).abs() < 1e-12,
+                    "channel {channel} frame {frame}: {sample}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_graph_chain_sums_node_tails() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let source = builder.add(
+            NodeKey::new(1),
+            Box::new(Counter {
+                step: 1.0,
+                value: 0.0,
+            }),
+        );
+        let first = builder.add(
+            NodeKey::new(2),
+            Box::new(TailNode {
+                tail: Tail::Frames(10),
+            }),
+        );
+        let second = builder.add(
+            NodeKey::new(3),
+            Box::new(TailNode {
+                tail: Tail::Frames(20),
+            }),
+        );
+        builder.connect(first, 0, Source::node(source, 0)).unwrap();
+        builder.connect(second, 0, Source::node(first, 0)).unwrap();
+        builder.connect_output(0, Source::node(second, 0)).unwrap();
+        let engine = builder.build().unwrap();
+        assert_eq!(engine.tail(), Tail::Frames(30));
+        assert_eq!(
+            engine.node_info(NodeKey::new(2)).unwrap().path_tail,
+            Tail::Frames(10)
+        );
+        assert_eq!(
+            engine.node_info(NodeKey::new(3)).unwrap().path_tail,
+            Tail::Frames(30)
+        );
+    }
+
+    #[test]
+    fn a_parallel_branch_takes_the_largest_tail() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let source = builder.add(
+            NodeKey::new(1),
+            Box::new(Counter {
+                step: 1.0,
+                value: 0.0,
+            }),
+        );
+        let left = builder.add(
+            NodeKey::new(2),
+            Box::new(TailNode {
+                tail: Tail::Frames(10),
+            }),
+        );
+        let right = builder.add(
+            NodeKey::new(3),
+            Box::new(TailNode {
+                tail: Tail::Frames(25),
+            }),
+        );
+        let sum = builder.add(NodeKey::new(4), Box::new(Sum));
+        builder.connect(left, 0, Source::node(source, 0)).unwrap();
+        builder.connect(right, 0, Source::node(source, 0)).unwrap();
+        builder.connect(sum, 0, Source::node(left, 0)).unwrap();
+        builder.connect(sum, 1, Source::node(right, 0)).unwrap();
+        builder.connect_output(0, Source::node(sum, 0)).unwrap();
+        let engine = builder.build().unwrap();
+        assert_eq!(engine.tail(), Tail::Frames(25));
+    }
+
+    #[test]
+    fn an_unbounded_tail_propagates_and_a_source_contributes_zero() {
+        let engine = tail_engine(Tail::Unbounded);
+        assert_eq!(engine.tail(), Tail::Unbounded);
+
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let source = builder.add(NodeKey::new(1), Box::new(UnboundedSource));
+        builder.connect_output(0, Source::node(source, 0)).unwrap();
+        let engine = builder.build().unwrap();
+        assert_eq!(engine.tail(), Tail::Frames(0));
+        assert_eq!(engine.node_info(NodeKey::new(1)).unwrap().tail, Tail::Unbounded);
+    }
+
+    #[test]
+    fn an_iir_filter_declares_an_unbounded_tail() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let source = builder.add(
+            NodeKey::new(1),
+            Box::new(Counter {
+                step: 1.0,
+                value: 0.0,
+            }),
+        );
+        let filter = builder.add(NodeKey::new(2), Box::new(crate::filter::Filter::new(1)));
+        builder.connect(filter, 0, Source::node(source, 0)).unwrap();
+        builder.connect_output(0, Source::node(filter, 0)).unwrap();
+        let engine = builder.build().unwrap();
+        assert_eq!(engine.tail(), Tail::Unbounded);
+    }
+
+    #[test]
+    fn a_retained_node_that_changes_its_latency_contract_is_refused() {
+        let mut engine = {
+            let mut builder = EngineBuilder::new(48_000.0, 8, 1, 1).unwrap();
+            let node = builder.add(NodeKey::new(1), Box::new(Delayed::new(1, 4)));
+            builder.connect(node, 0, Source::input(0)).unwrap();
+            builder.connect_output(0, Source::node(node, 0)).unwrap();
+            builder.build().unwrap()
+        };
+        let (returned, error) = engine
+            .install_plan(delayed_plan(8), InstallOptions::cut())
+            .unwrap_err();
+        assert_eq!(error, InstallError::NodeContractMismatch { key: NodeKey::new(1) });
+        assert_eq!(returned.node_count(), 1);
+        assert_eq!(engine.latency_frames(), 4);
+    }
+
+    #[test]
+    fn a_retained_node_that_changes_its_tail_contract_is_refused() {
+        let mut engine = tail_engine(Tail::Frames(10));
+        let (returned, error) = engine
+            .install_plan(tail_plan(Tail::Frames(20)), InstallOptions::cut())
+            .unwrap_err();
+        assert_eq!(error, InstallError::NodeContractMismatch { key: NodeKey::new(2) });
+        assert_eq!(returned.node_count(), 2);
+        assert!(engine.can_install());
     }
 
     fn gain_engine_with_extra() -> Engine {
@@ -1850,6 +2549,34 @@ mod tests {
         assert_eq!(error, InstallError::MaxBlockFramesMismatch { engine: 8, plan: 4 });
         assert_eq!(returned.max_block_frames(), 4);
         assert!(engine.can_install());
+    }
+
+    #[test]
+    fn a_fade_reduces_the_step_of_a_mismatched_replacement() {
+        let mut cut = gain_engine(1.0);
+        cut.install_plan(gain_plan(0.0), InstallOptions::cut_fresh())
+            .unwrap();
+        let cut_output = gain_process(&mut cut, 8, 1.0);
+
+        let mut fade = gain_engine(1.0);
+        fade.install_plan(gain_plan(0.0), InstallOptions::fade(8))
+            .unwrap();
+        let fade_output = gain_process(&mut fade, 8, 1.0);
+
+        let step = |samples: &[f64]| {
+            let mut previous = 1.0_f64;
+            let mut maximum = 0.0_f64;
+            for sample in samples {
+                maximum = maximum.max((sample - previous).abs());
+                previous = *sample;
+            }
+            maximum
+        };
+        let cut_step = step(&cut_output);
+        let fade_step = step(&fade_output);
+        assert!((cut_step - 1.0).abs() < 1e-12);
+        assert!(fade_step < cut_step);
+        assert!((fade_step - 0.125).abs() < 1e-12);
     }
 
     #[test]

@@ -2,10 +2,12 @@
 
 **Status (2026-12-15).** In progress. The A2.0 decisions are recorded in section 13. Stable
 `NodeKey` identity, the `GraphPlan`/`Engine` split, block-boundary install, the cut/fade
-transition, cut-time processor retention, the adapter-owned replacement/return queues and the
-stable-key target carry are in the tree. The click test and the latency/tail reports remain, as
-does the Audio page rebuild. Type and method names below are provisional, while the behaviour
-and the test obligations are the commitment. This page is the plan, not a second contract.
+transition, cut-time processor retention, the adapter-owned replacement/return queues, the
+stable-key target carry, node latency/tail declarations, graph latency compensation and the
+click test are in the tree. The Audio page rebuild and the remaining A2 conformance/measurement
+(direct/split/offline install equality, the compensation benchmark row and the repeated-install
+soak) remain. Type and method names below are provisional, while the behaviour and the test
+obligations are the commitment. This page is the plan, not a second contract.
 
 **Progress.** Stable identity is delivered; `EngineBuilder::add` takes a `NodeKey`, duplicate
 keys return `GraphError::DuplicateNodeKey`, `ParameterInfo`, `Engine::parameter_value`,
@@ -17,7 +19,10 @@ can retain unchanged processors; a fade starts fresh state. The output adapter h
 replacement and return queues, installs at the callback boundary, drains retired plans via
 `OutputHandle::reclaim_retired`, and keeps a fixed target table keyed by stable `NodeKey`; a
 plan registers its new parameters off-thread and surviving targets are sent again at the new
-plan's first block. The next slices are the click test, latency/tails and the Audio page.
+plan's first block. Nodes declare latency and tail; the compiler aligns parallel paths and
+output channels with preallocated delay lines and reports the path latency and conservative
+tail, per node and for the graph. The callback publishes the installed plan's latency and tail
+on `OutputStatus`. The next slice is the Audio page.
 
 A1 gave the engine one clock, a durable target rail and an absolute event schedule. A2 gives a
 graph a life beyond one build: identity and state survive an edit, a prepared replacement is
@@ -160,7 +165,8 @@ in that guard; none may allocate, lock, block or drop on the audio thread.
 A graph install can change the signal discontinuously even when every block boundary is
 correct. **Delivered 2026-12-15:** the cut and the equal-gain linear fade are in the engine, the
 fade spans blocks by elapsed frames, and the old plan is returned after the window. The click
-test itself is still to be added. Two transitions were proposed:
+test compares the step of a mismatched cut with the same replacement under an equal-gain fade;
+the fade's steps are bounded by its window. Two transitions were proposed:
 
 - **Cut.** Install at the block boundary. The caller is responsible for arranging continuity
   (for example a muted graph or matching steady signal); a cut makes no click-free claim.
@@ -221,15 +227,16 @@ The processor contract gains a finite, prepared latency declaration and a tail d
 - tail is finite frames or explicitly unbounded, fixed after `prepare`;
 - both are metadata, not audio-thread work; querying them must allocate nothing.
 
-Proposed declarations:
+**Delivered declarations (2026-12-15):**
 
 ```text
 Processor::latency_frames(&self) -> usize        // default 0
-Processor::tail_frames(&self) -> Tail             // default Tail::Frames(0)
+Processor::tail(&self) -> Tail                    // default Tail::Frames(0)
 ```
 
-The exact trait shape is provisional; the requirement is a value that the compiled graph can
-read after preparation without allocation or panic.
+`Tail` is `Frames(u64)` or `Unbounded`; both declarations are read after `prepare` and the
+graph compile only queries them as metadata. The built-in frequency-dependent filters and the
+envelope declare `Unbounded`; generators and memoryless nodes declare zero.
 
 The graph compile computes latency along every path. The rule to validate is:
 
@@ -253,6 +260,14 @@ known value at 44.1, 48 and 96 kHz. A serial chain must report the sum of node l
 multichannel output must report one aligned value. The latency report is metadata the adapter
 uses; A2 does not claim a measured device round trip.
 
+**Delivered 2026-12-15.** `GraphPlan` and `Engine` report the compiled path latency, the graph
+tail and per-node `NodeInfo` (declared latency/tail, path latency/tail, channel counts). The
+compile inserts preallocated `DelayLine`s at shorter node inputs and at shorter output channels,
+reports the maximum path latency, refuses a path-latency overflow with
+`GraphError::LatencyOverflow`, and resets the delay lines with the plan. The known-delay tests
+cover serial, parallel and multichannel alignment. `OutputStatus` reports the installed plan's
+latency and tail; the device's measured latency remains A3.
+
 ## 9. Tails
 
 A tail is the frames a processor may keep producing after its declared inputs become silent.
@@ -273,6 +288,10 @@ paths of the **sum** of node tails along that path, and `Tail::Unbounded` propag
 report is the downstream ring-out after the caller stops the generation; it does not claim the
 source itself will become silent. A generator, a decaying filter and a deliberate unbounded
 feedback processor are the tests that pin this meaning.
+
+**Delivered 2026-12-15.** The chain sum, branch maximum, source-zero, unbounded propagation and
+an IIR filter's `Unbounded` declaration are tested. `NodeInfo` reports both the node's declared
+tail and its compiled path tail; the graph and the callback status report the maximum.
 
 ## 10. What the A2 tests must prove
 
@@ -309,14 +328,16 @@ and the changelog where the contract changes.
    installed at a block boundary; the old plan is returned by `Engine::take_retired_plan` and
    the adapter's bounded replacement/return queues drive the callback. Queue saturation, a
    shape-mismatched publish and a control-side reclaim are covered.
-3. **State and transition — engine and adapter state delivered.** Retained-node transfer on a
-   cut, the equal-gain fade, fresh-state fade and stable-key target carry through the fixed
-   adapter table are in the tree. The click test remains.
-4. **Latency and tails.** Processor declarations, path compile, compensation, the latency
-   report and the tail report. Add known-delay and tail test processors.
-5. **A2 conformance and measurement.** The full test matrix, the callback path under the guard,
-   the direct/split/offline equality with a plan install, a benchmark row for the compensation
-   path and a short soak of repeated installs.
+3. **State and transition — delivered.** Retained-node transfer on a cut, the equal-gain fade,
+   fresh-state fade and stable-key target carry through the fixed adapter table are in the
+   tree. The click test compares a mismatched cut with an equal-gain fade and passes.
+4. **Latency and tails — delivered 2026-12-15.** Processor declarations, path compile,
+   preallocated input/output compensation, the graph and per-node reports, the tail aggregate,
+   typed latency overflow, and the retained latency/tail contract checks are in the tree.
+5. **A2 conformance and measurement — partly delivered.** The callback path is under the
+   allocation guard, the known-delay and tail tests are in, and the click test is in. The
+   direct/split/offline equality with a plan install, a benchmark row for the compensation path
+   and a short soak of repeated installs remain.
 
 A2.0 is the design-spike slice: it settles the decisions in this page and records the selected
 rules before any public type is changed. Starting with the latency report before the plan split

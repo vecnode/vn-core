@@ -44,14 +44,16 @@ fn installing_a_graph_plan_and_fading_allocates_nothing() {
     let mut engine = engine();
     let mut replacement = Some(replacement_plan());
     let mut output = vec![0.0; 2 * 64];
+    let events = vec![ScheduledEvent::new(NodeKey::new(1), FREQUENCY, 100_000, 440.0); 1_024];
     assert_no_alloc(|| {
         engine
             .install_plan(replacement.take().unwrap(), InstallOptions::fade(8))
             .unwrap();
         engine
-            .process(
+            .process_with_targets(
                 InputBlock::empty(64),
                 OutputBlock::new(&mut output, 2, 64, 64),
+                &events,
                 &[],
             )
             .unwrap();
