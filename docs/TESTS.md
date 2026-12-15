@@ -13,16 +13,16 @@ two-tab Audio and stereo/window/smoothing spectrum work:
 cargo test --workspace --all-features -- --list
 ```
 
-The all-features workspace is **1,297 tests**:
+The all-features workspace is **1,300 tests**:
 
 | Type | Count |
 | --- | --- |
-| Unit tests (`#[test]` in libraries and the reference application) | 1,198 |
+| Unit tests (`#[test]` in libraries and the reference application) | 1,201 |
 | Integration tests (`crates/*/tests/*.rs`) | 93 |
 | Doctests | 6 |
-| **Total** | **1,297** |
+| **Total** | **1,300** |
 
-The default workspace run is 1,293 tests; the feature-gated tests account for the difference.
+The default workspace run is 1,296 tests; the feature-gated tests account for the difference.
 The gate runs the default workspace suite and the all-features suites for `vn-ui`,
 `vn-core-demo`, `vn-audio-file` and `vn-audio-session`.
 
@@ -41,9 +41,9 @@ The categories are assigned by test binary so a test is counted once.
 | Graph | 77 | Value graph compilation, cycles, budgets, evaluation, memoization and the versioned graph document. |
 | Network and media | 125 | Bounded HTTP, downloads, cache, Ollama data, HTML/HLS/media parsing and network failure paths. |
 | Platform and system | 110 | Files, locks, processes, paths, jobs, hashing, autostart, watches, git, machine inventory. |
-| Shell and reference app | 161 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition tests. |
-| UI kit and headless | 169 | Palette/contrast, widgets, charts (including the spectrum chart), document painting, node canvas and the headless egui harness. |
-| **Total** | **1,297** | |
+| Shell and reference app | 164 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests. |
+| UI kit and headless | 169 | Palette/contrast, widgets, charts (including the spectrum chart and peak label), document painting, node canvas and the headless egui harness. |
+| **Total** | **1,300** | |
 
 Audio subcategory detail:
 
@@ -93,8 +93,9 @@ Audio subcategory detail:
    dual traces, overlap/zero-padding, a window-shape choice and a calibrated measurement claim
    are not implemented. Those are extension work, not hidden behavior.
 7. **The UI test suite is headless and behavioral, not visual.** The two-tab Audio page is
-   implemented; no pixel/visual-regression review of the published screenshots or a complete
-   accessibility review of the tab strip exists yet.
+   implemented and its dark-theme screenshots are captured from the running window in
+   [`AUDIO-UI.md`](AUDIO-UI.md); pixel/visual-regression review and a complete accessibility
+   review of the tab strip are still open.
 8. **Property tests are light outside audio.** The graph, parsers and codecs would benefit
    from small randomized/property suites; the existing fuzz tests are concentrated in the PDF
    reader.

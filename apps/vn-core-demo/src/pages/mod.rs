@@ -14,7 +14,7 @@
 
 mod apps;
 #[cfg(feature = "audio")]
-mod audio;
+pub(crate) mod audio;
 pub mod demo;
 mod home;
 #[cfg(feature = "net")]

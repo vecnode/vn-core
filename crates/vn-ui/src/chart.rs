@@ -514,6 +514,7 @@ pub struct SpectrumChart<'a> {
     min_db: f64,
     max_db: f64,
     marker: Option<(f64, f64)>,
+    marker_label: Option<&'a str>,
 }
 
 impl<'a> SpectrumChart<'a> {
@@ -530,6 +531,7 @@ impl<'a> SpectrumChart<'a> {
             min_db: -120.0,
             max_db: 0.0,
             marker: None,
+            marker_label: None,
         }
     }
 
@@ -576,6 +578,13 @@ impl<'a> SpectrumChart<'a> {
         self
     }
 
+    /// A label drawn at the top of the peak marker, elided if it would leave the plot.
+    #[must_use]
+    pub fn marker_label(mut self, label: &'a str) -> Self {
+        self.marker_label = Some(label);
+        self
+    }
+
     /// Draw the spectrum in the available width.
     pub fn show(self, ui: &mut Ui) -> ChartResponse {
         let style = resolved_style(ui, self.style, self.height);
@@ -595,7 +604,7 @@ impl<'a> SpectrumChart<'a> {
             };
         };
         let plot = Rect::from_min_max(
-            pos2(rect.left() + 46.0, rect.top() + style.padding),
+            pos2(rect.left() + 46.0, rect.top() + style.padding + 12.0),
             pos2(rect.right() - style.padding, rect.bottom() - 18.0),
         );
         if plot.width() <= 1.0 || plot.height() <= 1.0 {
@@ -608,7 +617,7 @@ impl<'a> SpectrumChart<'a> {
         }
         let painter = ui.painter().with_clip_rect(rect);
         painter.text(
-            pos2(rect.left() + 4.0, rect.top()),
+            pos2(rect.left() + 4.0, rect.top() + 2.0),
             Align2::LEFT_TOP,
             "dBFS",
             FontId::proportional(style.font_size),
@@ -642,12 +651,29 @@ impl<'a> SpectrumChart<'a> {
             && db <= self.max_db
         {
             let x = frequency.log10();
+            let marker = style.series[3];
             if let Some(point) = project(x, db, bounds, plot) {
                 painter.line_segment(
                     [pos2(point.x, plot.top()), pos2(point.x, plot.bottom())],
-                    Stroke::new(1.0, style.axis),
+                    Stroke::new(1.0, marker),
                 );
-                painter.circle_filled(point, style.line_width + 2.0, style.line);
+                painter.circle_filled(point, style.line_width + 2.0, marker);
+                if let Some(label) = self.marker_label
+                    && !label.is_empty()
+                {
+                    let at = if point.x + 126.0 > plot.right() {
+                        (pos2(point.x - 6.0, plot.top() + 2.0), Align2::RIGHT_TOP)
+                    } else {
+                        (pos2(point.x + 6.0, plot.top() + 2.0), Align2::LEFT_TOP)
+                    };
+                    painter.text(
+                        at.0,
+                        at.1,
+                        elide(label, 32).as_ref(),
+                        FontId::proportional(style.font_size),
+                        marker,
+                    );
+                }
             }
         }
         ChartResponse {
@@ -713,9 +739,16 @@ fn draw_spectrum_grid(painter: &egui::Painter, plot: Rect, bounds: Bounds, style
             [pos2(x, plot.top()), pos2(x, plot.bottom())],
             Stroke::new(1.0, style.grid),
         );
+        let align = if x > plot.right() - 26.0 {
+            Align2::RIGHT_TOP
+        } else if x < plot.left() + 26.0 {
+            Align2::LEFT_TOP
+        } else {
+            Align2::CENTER_TOP
+        };
         painter.text(
             pos2(x, plot.bottom() + 2.0),
-            Align2::CENTER_TOP,
+            align,
             label,
             FontId::proportional(style.font_size),
             style.text,
@@ -1253,6 +1286,7 @@ mod tests {
             let response = SpectrumChart::new(&values, 48_000.0 / 1_024.0)
                 .height(220.0)
                 .marker(4_687.5, -6.0)
+                .marker_label("pico -6 dBFS")
                 .show(ui);
             assert!(response.points > 100);
             assert!(response.y_range.1 > response.y_range.0);
@@ -1260,6 +1294,7 @@ mod tests {
         let text = painted_text(&output.shapes);
         assert!(text.iter().any(|line| line.contains("dBFS")));
         assert!(text.iter().any(|line| line.contains("1 kHz")));
+        assert!(text.iter().any(|line| line.contains("pico -6 dBFS")));
         assert!(output.shapes.len() > 10);
     }
 

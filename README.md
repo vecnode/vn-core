@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1297 tests" src="https://img.shields.io/badge/tests-1297-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1300 tests" src="https://img.shields.io/badge/tests-1300-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -101,8 +101,8 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,297 tests** — 1,198 unit, 93 integration and 6
-doctests. The default workspace run is 1,293; the feature-gated tests account for the
+The all-features workspace suite is **1,300 tests** — 1,201 unit, 93 integration and 6
+doctests. The default workspace run is 1,296; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
@@ -116,9 +116,9 @@ difference.
 | Graph | 77 |
 | Network and media | 125 |
 | Platform and system | 110 |
-| Shell and reference app | 161 |
+| Shell and reference app | 164 |
 | UI kit and headless | 169 |
-| **Total** | **1,297** |
+| **Total** | **1,300** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).

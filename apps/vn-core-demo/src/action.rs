@@ -129,7 +129,7 @@ impl Screen {
             Self::Graph => "Um grafo de dados tipado: uma ponta, uma ligação, uma avaliação.",
             Self::Canvas => "O mesmo grafo, desenhado: arrastar, ligar, desfazer, avaliar.",
             #[cfg(feature = "audio")]
-            Self::Audio => "Um motor de áudio em tempo real: fontes, mixer, filtro e dispositivo.",
+            Self::Audio => "Um motor, um grafo preparado e um caminho de dispositivo honesto.",
             Self::Log => "O que a aplicação escreveu, ao vivo e filtrado pelo módulo.",
             Self::Settings => "A aparência, o Ollama e os caminhos.",
             Self::About => "O que esta aplicação faz, e o que nunca fará.",

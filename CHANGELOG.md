@@ -16,7 +16,7 @@ The suite follows a single workspace version: every crate is released together.
   latency separate from a measured device report. Offline tests cover direct and
   44.1→48 kHz feeding; no automation opens a real device.
 - **Test inventory and gate coverage** — [`docs/TESTS.md`](docs/TESTS.md) adds a categorized
-  view of the 1,297-test all-features suite and the improvement targets. The gate's
+  view of the 1,300-test all-features suite and the improvement targets. The gate's
   all-features run now includes `vn-audio-file` and `vn-audio-session`, so the optional FLAC
   tests run in CI.
 - **Two-tab Audio page and live spectrum** — the Audio page now has the existing
@@ -29,6 +29,18 @@ The suite follows a single workspace version: every crate is released together.
   and [`docs/mockups/audio-studio.html`](docs/mockups/audio-studio.html) are updated with the
   implementation status and renders. No hardware measurement is claimed, and the spectrum
   still does not enter `Engine::process`.
+
+### Changed
+
+- **Audio page matches the mockup** — the Audio page now uses the mockup's four summary cards
+  (with a responsive 4 → 2 → 1 layout), the two-line tab kickers and raised active tab, the
+  voice/level columns, and the analysis session, latency, spectrum-path and honesty cards. The
+  page header carries the live rate, channel layout, buffer and stream state; the spectrum
+  controls are compact inline dropdowns; the chart labels stay inside the plot and the peak
+  marker carries its label; and the type across both tabs is smaller so the cards stay compact.
+  No hardware measurement is claimed. The test inventory is now 1,300 all-features (1,296
+  default), and the shipped window's dark-theme captures are in
+  [`docs/screenshots/`](docs/screenshots/).
 
 ## 0.4.9 — audio A4 file and rate adapters (2026-12-15)
 
