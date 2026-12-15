@@ -23,6 +23,11 @@
 //! the typed reason, and [`Output::restart`]/[`Duplex::restart`] stop the old stream and open a
 //! replacement on the control side. The callback only records; it never opens a device.
 //!
+//! [`measure_round_trip`] is the control-side measurement core for an external loopback: it
+//! correlates a known stimulus with one or more captures and reports the measured round trip,
+//! the recorded external path, the resulting device path and the spread. Its [`LatencyReport`]
+//! keeps the clock relation exactly as supplied; it never infers one from the captures.
+//!
 //! # What it is honest about
 //!
 //! - **Output and full-duplex; no capture-only public stream yet.** [`Output`] is output-only
@@ -65,6 +70,7 @@ static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisable
 mod device;
 mod duplex;
 mod error;
+mod latency;
 mod output;
 mod status;
 mod targets;
@@ -72,5 +78,6 @@ mod targets;
 pub use device::{DeviceKind, DeviceSelection, InterfaceKind, OutputDevice, output_devices};
 pub use duplex::{ClockRelation, Duplex, DuplexHandle, DuplexInfo, DuplexRequest, InputInfo};
 pub use error::{Error, PublishError, StreamError, StreamFailure, StreamSource};
+pub use latency::{LatencyReport, measure_round_trip};
 pub use output::{Output, OutputHandle, OutputInfo, Request};
 pub use status::{InputTiming, OutputStatus, OutputTiming};

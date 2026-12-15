@@ -596,6 +596,32 @@ mod tests {
     }
 
     #[test]
+    fn a_saturated_input_ring_and_its_drain_allocate_nothing() {
+        let (mut producer, consumer) = RingBuffer::<f64>::new(8);
+        let status = OutputStatus::default();
+        let data = [0.25_f32; 8];
+        assert_no_alloc(|| {
+            for _ in 0..10 {
+                push_frames(&data, 1, &mut producer, &status);
+            }
+        });
+        assert_eq!(status.input_frames(), 80);
+        assert_eq!(status.input_overruns(), 72);
+        assert_eq!(status.input_errors(), 0);
+
+        let mut input = InputFeed::new(consumer, 1, 8);
+        let mut underruns = 0_u64;
+        assert_no_alloc(|| {
+            for _ in 0..4 {
+                let (block, missing) = input.fill_block(8, 8);
+                let _ = block.frames();
+                underruns += missing;
+            }
+        });
+        assert_eq!(underruns, 24);
+    }
+
+    #[test]
     fn invalid_ring_sizes_and_output_only_engines_are_refused_before_device_work() {
         let mut builder = EngineBuilder::new(48_000.0, 8, 1, 1).unwrap();
         let gain = builder.add(vn_audio::NodeKey::new(1), Box::new(vn_audio::Gain::new(1, 1.0)));

@@ -1,10 +1,11 @@
 # Audio device test protocol
 
-**Status (2026-12-15).** Current through A2 delivery, the A3.4 callback-guard slice, A3.1
-capture and clock and A3.2 identity and recovery; A3.3 measured latency is the next slice. This
-page defines how a device run is made and recorded. It claims no device support by existing: a
-support claim is a set of completed rows. The current tree has no completed row; the one
-earlier hardware observation is recorded at the end and does not satisfy this protocol.
+**Status (2026-12-15).** Current through A2 delivery, A3.1 capture and clock, A3.2 identity
+and recovery, the A3.3 measurement core and the A3.4 guard/stress close; **A3.5 hardware rows
+and the 24-hour soak are next**. This page defines how a device run is made and recorded. It
+claims no device support by existing: a support claim is a set of completed rows. The current
+tree has no completed row; the one earlier hardware observation is recorded at the end and
+does not satisfy this protocol.
 
 The engine checks live in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). The platform order
 and cpal audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md), and the A3 contract, decisions
@@ -135,12 +136,12 @@ external loopback whose own delay is known and recorded:
 - subtract the known external path and record the resulting device path;
 - repeat at every supported buffer size and sample rate; report spread, not only one sample.
 
-A2 provides the engine's declared path latency, and A3.1 provides capture plus separate
-per-stream timing observations. A3.3's measurement procedure and hardware instrument are still
-required to measure a round trip, so this stage is **not run**. The report must name the clock
-relation as unmeasured unless a shared origin is verified or a calibration is recorded. The
-protocol forbids wording that implies a measured latency when only a buffer size, a declaration
-or two unrelated stream instants are known.
+A2 provides the engine's declared path latency, A3.1 provides capture plus separate per-stream
+timing observations, and A3.3 provides the correlation measurement core and `LatencyReport`.
+The hardware loopback capture and its recorded row are still owed to A3.5, so this stage is
+**not run**. The report must name the clock relation as unmeasured unless a shared origin is
+verified or a calibration is recorded. The protocol forbids wording that implies a measured
+latency when only a buffer size, a declaration or two unrelated stream instants are known.
 
 ### 3.6 Soak
 

@@ -327,13 +327,15 @@ available with structured metadata and a default flag that prefers identity over
 Stream error callbacks classify cpal `ErrorKind` into `StreamError` and record the last
 `StreamFailure`; `OutputStatus` and the handles expose `last_error` and `recovery_needed`, and
 `Output::restart`/`Duplex::restart` stop the old stream and open a replacement on the control
-side without the callback reopening a device. The Audio page draws its stereo meter from those
-peaks; the peak hold and clip latch stay on the control side. `OutputHandle` gives the control
-side the target handle, that queue, those atomics and a clone of `OutputInfo`; `DuplexHandle`
-adds the input format and the shared status. The cpal stream stays on its owner. The layer is
-exact-rate, baseline-backend and has no dither, no clock calibration, no measured latency and no
-completed hardware recovery row; the full risk and non-goal list is in
-[`AUDIO.md`](AUDIO.md).
+side without the callback reopening a device. `measure_round_trip` correlates a known stimulus
+with captured loopback and returns a `LatencyReport` that keeps the measured round trip, the
+recorded external path, the device path, the spread and the supplied clock relation separate.
+The Audio page draws its stereo meter from those peaks; the peak hold and clip latch stay on
+the control side. `OutputHandle` gives the control side the target handle, that queue, those
+atomics and a clone of `OutputInfo`; `DuplexHandle` adds the input format and the shared
+status. The cpal stream stays on its owner. The layer is exact-rate, baseline-backend and has
+no dither, no clock calibration, no hardware loopback row and no completed hardware recovery
+row; the full risk and non-goal list is in [`AUDIO.md`](AUDIO.md).
 
 The current audio section describes A1, the delivered A2 and the in-progress A3. The A2 split —
 a `GraphPlan` prepared off-thread, installed at a block boundary by the engine, with the
@@ -342,9 +344,9 @@ defined in [`AUDIO-A2.md`](AUDIO-A2.md). Stable `NodeKey` identity, the `GraphPl
 split, block-boundary install, cut/fade, cut-time processor retention, the adapter
 replacement/return queues, stable-key target carry, node latency/tail metadata, compile-time
 compensation, the click test, the rebuilt Audio page and the A2 conformance/measurement are
-delivered. A3 device truth is in progress in [`AUDIO-A3.md`](AUDIO-A3.md) with its first
-callback-guard slice, A3.1 capture and clock and A3.2 identity and recovery delivered, with
-A3.3 measured latency next. The platform order and cpal audit are in
+delivered. A3 device truth is in progress in [`AUDIO-A3.md`](AUDIO-A3.md) with A3.1 capture and
+clock, A3.2 identity and recovery, the A3.3 measurement core and the A3.4 guard/stress close
+delivered; **A3.5 hardware rows and soak are next**. The platform order and cpal audit are in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); no device row is claimed yet.
 
 The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in

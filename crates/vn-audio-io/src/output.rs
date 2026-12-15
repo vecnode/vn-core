@@ -1172,6 +1172,54 @@ mod tests {
     }
 
     #[test]
+    fn a_long_full_duplex_callback_run_allocates_nothing() {
+        let mut builder = EngineBuilder::new(48_000.0, 64, 1, 1).unwrap();
+        let gain = builder.add(
+            NodeKey::new(1),
+            Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)),
+        );
+        builder.connect(gain, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+
+        let (mut producer, consumer) = RingBuffer::<f64>::new(1_024);
+        for index in 0..1_024 {
+            producer.push((index as f64 * 0.01).sin() * 0.5).unwrap();
+        }
+        let mut feed = InputFeed::new(consumer, 1, 64);
+        let handle = ParameterHandle::from_engine(&engine);
+        let mut targets = handle.reader();
+        let (_event_producer, mut event_queue) = RingBuffer::<ScheduledEvent>::new(4);
+        let mut replacements = None;
+        let mut retired = None;
+        let mut scratch = [0.0_f64; 64];
+        let status = OutputStatus::default();
+        let mut data = [0.0_f32; 64];
+        const CALLBACKS: u64 = 2_000;
+
+        assert_no_alloc(|| {
+            for _ in 0..CALLBACKS {
+                render_with_plans_and_input(
+                    &mut engine,
+                    &mut event_queue,
+                    &mut targets,
+                    &mut replacements,
+                    &mut retired,
+                    &mut scratch,
+                    &status,
+                    Some(&mut feed),
+                    &mut data,
+                );
+            }
+        });
+        assert_eq!(status.errors(), 0);
+        assert_eq!(status.callbacks(), CALLBACKS);
+        assert_eq!(status.frames(), CALLBACKS * 64);
+        assert_eq!(status.input_underruns(), CALLBACKS * 64 - 1_024);
+        assert!(data.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
     fn a_scheduled_event_survives_the_callback_partition() {
         let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
         let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));

@@ -1,11 +1,12 @@
 # Audio platform plan — Windows, macOS and Linux
 
 **Status (2026-12-15).** A1 and A2 are delivered on `dev`; A3 is in progress with its
-platform-neutral callback allocation-guard slice, A3.1 capture and clock and A3.2 identity and
-recovery delivered. The cpal capability audit is recorded in section 8. The A3 contract,
-decisions and slice plan are in [`AUDIO-A3.md`](AUDIO-A3.md). A3.3 measured latency is next. No
-platform row below is a current support claim. The device procedure and the evidence rules are
-in [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+platform-neutral callback allocation-guard/stress slice, A3.1 capture and clock, A3.2 identity
+and recovery and the A3.3 measurement core delivered. The cpal capability audit is recorded in
+section 8. The A3 contract, decisions and slice plan are in [`AUDIO-A3.md`](AUDIO-A3.md).
+**A3.5 hardware rows and the 24-hour soak are next.** No platform row below is a current
+support claim. The device procedure and the evidence rules are in
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
 A platform claim is a set of recorded hardware rows, not a build result. The CI gate on three
 operating systems proves compilation and platform-neutral engine tests; it is not a device
@@ -130,10 +131,14 @@ operator decisions with a visible result.
    row passes. A3.1 is delivered: `Duplex` pairs an input and output stream over a bounded ring
    with overrun/underrun counters and separate per-stream timestamp observations. A3.2 is
    delivered: typed selection by stable identity, structured device metadata, classified stream
-   errors and the control-side `restart` procedure. The first A3.4 slice is delivered: the
-   callback render body is under the allocation guard for a saturated event queue, a
-   2,000-callback run and every handled output format. A3.3 measured latency is next. The cpal
-   closure itself, a real-device callback, hardware recovery rows and measured latency remain.
+   errors and the control-side `restart` procedure. A3.3's measurement core is delivered:
+   `measure_round_trip` correlates a known stimulus with captured loopback and reports the
+   round trip, external path, device path and spread with the supplied clock relation. The
+   A3.4 guard/stress slice is delivered: the callback render body is under the allocation guard
+   for a saturated event queue, a saturated input ring, a 2,000-callback run (including a
+   full-duplex run) and every handled input/output format. **A3.5 hardware rows and the
+   24-hour soak are next**; the cpal closure itself, a real-device callback, the hardware
+   loopback capture and recorded rows remain.
 4. Only then start A4 content/rate and A5 musical time and host work, with A6 backend quality
    after that.
 

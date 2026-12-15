@@ -1,13 +1,13 @@
 # Audio A3 — device truth
 
 **Status (2026-12-15).** In progress. The A3.0 decisions are recorded in section 3; the
-platform-neutral A3.4 allocation-guard slice, **A3.1 capture and clock** and **A3.2 identity,
-default change and recovery** are delivered. A3.3 measured latency is the next slice; the
-remaining guard work and A3.5 hardware rows and soak follow. The cpal capability audit is
-recorded in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8. This page is the contract for that
-phase and the order in which it is earned. The platform order is in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure and evidence rules are in
-[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+platform-neutral A3.4 allocation-guard/stress slice, A3.1 capture and clock, A3.2 identity,
+default change and recovery and the A3.3 measurement core are delivered. **A3.5 hardware rows
+and the 24-hour soak remain**, along with the real-device validation of the platform-neutral
+slices. The cpal capability audit is recorded in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8.
+This page is the contract for that phase and the order in which it is earned. The platform
+order is in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure and evidence rules
+are in [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
 A0–A2 delivered a pure engine with a sample clock, a lossless target rail, a retained schedule,
 stable node identity, a replaceable graph plan and compiled latency and tails. A3 is the first
@@ -158,7 +158,7 @@ A3.5; the real stream-release check is a hardware check.
 reopening a device or leaking a stream; an application can select a device by identity and can
 fall back visibly when the backend does not expose one.
 
-### A3.3 — measured latency
+### A3.3 — measured latency (measurement core delivered 2026-12-15)
 
 Extend the per-stream observations with the external-loopback measurement procedure: play an
 impulse or correlated signal, capture it on the input path, subtract the recorded external path
@@ -169,7 +169,15 @@ path; a sample file is not a loopback and does not substitute for one. A determi
 impulse/chirp is the test stimulus; a free instrument-sample corpus, if added, is content-test
 material for later phases with its licence and provenance recorded beside it.
 
-**Clock relation.** The report must say `ClockRelation::Unmeasured` unless the backend's shared
+**Delivered.** `measure_round_trip` correlates a known stimulus with one or more captures and
+returns a `LatencyReport` with the upper-median round trip, the recorded external path, the
+resulting device path, the spread across captures, the capture count and the supplied
+`ClockRelation`. It refuses a zero rate, empty or zero-energy input, zero captures, a zero
+capture and a round trip shorter than the recorded external path. Tests cover known delays at
+44.1, 48 and 96 kHz, multiple captures with a median and spread, and every refusal. The hardware
+loopback capture itself remains A3.5: no hardware row has been recorded yet.
+
+**Clock relation.** The report keeps `ClockRelation::Unmeasured` unless the backend's shared
 origin has been verified or a calibration has been recorded. It never infers a relation from
 two unrelated stream instants. Add the verified-relation and calibration variants only with
 the hardware test that demonstrates them.
@@ -182,19 +190,23 @@ hardware. A buffer size alone never passes this slice.
 states the clock relation and the spread; no claim of measured latency exists from a buffer size
 alone.
 
-### A3.4 — allocation guard, saturation and stress
+### A3.4 — allocation guard, saturation and stress (delivered 2026-12-15)
 
-The first slice is delivered: the callback render body is under `assert_no_alloc` for a
-saturated 256-event queue over a 2,000-callback run and every handled output sample format.
-A3.1 adds the input conversion for every handled format, the full-duplex render over the ring,
-and the overrun/underrun paths. The remaining work is queue saturation at the input ring, a long
-device callback run and the cpal closure itself as far as it can be exercised without a device.
+The callback render body is under `assert_no_alloc` for a saturated 256-event queue over a
+2,000-callback run and every handled output sample format. A3.1 adds the input conversion for
+every handled format, the full-duplex render over the ring and the overrun/underrun paths. The
+A3.4 close adds a saturated input ring with its overrun count and drain under the guard, and a
+2,000-callback full-duplex run whose input ring empties into counted underruns under the guard.
+The cpal closure itself, a real-device callback and a long device run remain A3.5; the
+platform-neutral guard cannot see the driver.
 
 **Tests.** Existing callback, target, schedule, conversion and plan-install tests stay green;
-input push/pop and full/empty ring paths join the guard; the gate keeps no wall-clock threshold.
+input push/pop and full/empty ring paths are under the guard; the gate keeps no wall-clock
+threshold.
 
-**Exit.** The complete callback and conversion path is guarded, saturation and a long run are
-explicit cases, and the boundary that still needs a real device is named rather than implied.
+**Exit (platform-neutral met).** The complete callback and conversion path is guarded,
+saturation and a long run are explicit cases, and the boundary that still needs a real device is
+named rather than implied.
 
 ### A3.5 — first hardware rows and soak
 
@@ -234,14 +246,17 @@ At 44.1, 48 and 96 kHz where the claim depends on the rate:
 10. every device claim is backed by a protocol row, with the external instrument and result
     recorded.
 
-**Delivered for the platform-neutral portion:** A3.1 covers items 1–4, the input half of 7 and
-the ring path of 8; the full-duplex partition test runs at 44.1, 48 and 96 kHz. A3.2 covers
-items 5–6 at the type and status layer: typed identity selection, the identity-first default
-match with a visible name fallback, classified stream errors, and the control-side `restart`
-operation that drops the old stream before opening a replacement. Item 7's verified-relation
-half, the remaining saturation/long-device-run work, every hardware row and the stream-release
-check under a real device remain for the following slices. Item 9's unchanged suites stay
-green. The gate keeps no wall-clock threshold.
+**Delivered for the platform-neutral portion:** A3.1 covers items 1–4 and the input half of
+item 7; the full-duplex partition test runs at 44.1, 48 and 96 kHz. A3.2 covers items 5–6 at the
+type and status layer: typed identity selection, the identity-first default match with a
+visible name fallback, classified stream errors and the control-side `restart` operation.
+A3.3 adds the measurement core for item 7 and item 10 at the algorithm level: a correlation
+measurement that reports the detected round trip, external path, device path and spread while
+keeping the supplied clock relation unmeasured. A3.4 covers item 8 for the platform-neutral
+path, including the saturated input ring and the long full-duplex run. Item 7's verified
+relation, every hardware row, the stream-release check under a real device and item 10's
+recorded instrument remain for A3.5. Item 9's unchanged suites stay green. The gate keeps no
+wall-clock threshold.
 
 ## 6. Implementation order
 
@@ -252,11 +267,12 @@ green. The gate keeps no wall-clock threshold.
    callback, timestamp observation and overload counters.
 3. **A3.2 identity and recovery — delivered.** Device identity as a typed selection, structured
    metadata, typed error observation and the control-side `restart` procedure.
-4. **A3.3 measured latency — next.** The per-stream observations and loopback measurement
-   procedure, with the clock relation reported rather than inferred.
-5. **A3.4 guard and stress — first slice and A3.1 capture guard delivered.** Extend the guard
-   to the remaining saturation cases and the long device run.
-6. **A3.5 hardware rows and soak.** Earn the first per-platform rows and the 24-hour record.
+4. **A3.3 measured latency — measurement core delivered.** The correlation measurement and
+   report are in; the hardware loopback capture and recorded instrument are A3.5.
+5. **A3.4 guard and stress — delivered.** The saturated input ring and the long full-duplex
+   callback run are under the guard; the cpal closure and a real-device long run remain A3.5.
+6. **A3.5 hardware rows and soak — next.** Earn the first per-platform rows and the 24-hour
+   record.
 
 Each slice updates this page, the procedure or conformance record, and the changelog where the
 contract changes. No A3 work adds a platform API or a device dependency to `vn-audio`.

@@ -13,11 +13,13 @@ recovery, stable identity, measured latency and the first hardware rows. The del
 slices guard the complete callback stress path (a saturated event queue, a 2,000-callback run
 and every handled output format), deliver A3.1 capture and clock (`Duplex` pairs an input and
 output stream on one device over a bounded ring, with overrun/underrun counters and separate
-per-stream timestamp observations), and deliver A3.2 identity, default change and recovery
-(typed device selection by stable identity, structured metadata, classified stream errors and
-the control-side `restart` procedure). A3.3 measured latency is the next slice. This page is
-the contract for the audio crates, the record of what has been measured, and the plan for what
-comes next. The reference application's Audio screen is a consumer and a test of the engine,
+per-stream timestamp observations), deliver A3.2 identity, default change and recovery (typed
+device selection by stable identity, structured metadata, classified stream errors and the
+control-side `restart` procedure), deliver the A3.3 measurement core (a correlation round-trip
+report that keeps the recorded external path, the device path and the spread separate), and
+close the A3.4 guard with the saturated input ring and the long full-duplex callback run.
+**A3.5 hardware rows and the 24-hour soak are next.** This page is the contract for the audio
+crates, the record of what has been measured, and the plan for what comes next. The reference application's Audio screen is a consumer and a test of the engine,
 not the engine's design target.
 
 **Contract map.** The standing timing and control contract is in
@@ -260,7 +262,10 @@ same test binaries run on all three platforms in the gate.
   handled format are guarded too; the ring tests cover overrun, underrun and shape refusal. The
   device tests cover identity-first default matching with a name fallback, the typed selection
   and metadata mapping, every classified stream error and the recovery advice; the control-side
-  restart operation is part of the same surface.
+  restart operation is part of the same surface. The latency measurement tests cover known
+  delays at 44.1, 48 and 96 kHz, the median/spread report, the settled external path and every
+  refusal; the A3.4 stress tests cover the saturated input ring and a 2,000-callback
+  full-duplex run under the allocation guard.
 - `benches/render.rs` is the dependency-free measurement harness. It records wall time and fixed
   node I/O on a named machine, separately from the correctness gate, and includes a
   compensated-parallel row measuring the compiler's alignment lines.
@@ -304,8 +309,8 @@ cannot be mistaken for a delivered guarantee.
 | **Time.** One monotonic sample time for rendering, events and transport; an event names an absolute sample; callback chunking is delivery, not meaning. | Partial: the absolute schedule, retained future events, public offline driver and callback-safe ordering are delivered; transport remains. |
 | **Control.** One rule for ordering, duplicate, invalid and out-of-range events; defined smoothing; a final target that is not lost under queue pressure; parameter state that can be read for save and restore. | Delivered for the A1 contract: target rail, scheduled-event ordering, compiled parameter map, readback, DSP-only reset and snapshot restore through the target rail. No serialized snapshot format is promised. |
 | **Graph lifecycle.** A running graph can be replaced at a block boundary without allocation or a lock on the audio side; node identity and parameter state survive the owner's edit. | Delivered for A2: stable keys, the `GraphPlan`/`Engine` split, block-boundary install, cut/fade, cut-time retention, the adapter replacement/return queues, stable-key target carry, timing reports, the click test, the rebuilt Audio page, the direct/split/offline install comparison, the 256-install allocation-guarded soak and the compensation benchmark row. |
-| **Latency.** Nodes declare latency and tail; the engine reports path latency, compensates parallel paths and exposes the result to adapters. | Delivered for A2 metadata and compile-time alignment; the device's measured round trip is A3. |
-| **Render path.** No allocation, lock, log, blocking call, I/O or panic; bounded work; no trust beyond the documented processor contract. | Partial: the engine chains, target path, schedule, plan install/fade and callback render body are guarded, including a saturated queue, a 2,000-callback run and every handled output format; the cpal driver closure itself, a real-device callback and recovery are not; a node's contract is trusted. |
+| **Latency.** Nodes declare latency and tail; the engine reports path latency, compensates parallel paths and exposes the result to adapters. | Delivered for A2 metadata and compile-time alignment. A3.3 delivers the correlation measurement core (`measure_round_trip`, `LatencyReport`), which keeps the measured round trip, the recorded external path, the device path and the spread separate; the hardware loopback row and the verified clock relation are A3.5. |
+| **Render path.** No allocation, lock, log, blocking call, I/O or panic; bounded work; no trust beyond the documented processor contract. | Partial: the engine chains, target path, schedule, plan install/fade and callback render body are guarded, including a saturated event queue, a saturated input ring, a 2,000-callback full-duplex run and every handled input/output format; the cpal driver closure itself and a real-device callback are not; a node's contract is trusted. |
 | **Device.** Output and capture, negotiated rates and formats, a device clock, recoverable stream loss, stable device identity and measured latency. | Partial: baseline output and full-duplex paths at the exact engine rate, a bounded input ring with overrun/underrun counters, separate per-stream timestamp observations, typed device selection with stable identity and structured metadata, classified stream errors and a control-side restart procedure; no capture-only public stream, no hardware recovery proof, no clock calibration and no measured round trip yet. |
 | **Rate conversion.** Explicit at an adapter edge with a stated quality and latency; no hidden resampling. | Missing as policy; opening at the exact engine rate is the only path. |
 | **Diagnostics.** Every peak, clip, drop and error value names its observation window and is not confused with a conformance measurement. | Partial: peaks are for the last callback, clip is a sample count above full scale, some drops are counted, and the page samples the values. |
@@ -355,17 +360,17 @@ nodes or adapters does not close the following.
    measured round trip remains a separate A3 report.
 4. **The real-time proof still has a boundary.** The allocation test covers the engine chains,
    the target path, plan install/fade, the 256-install engine soak, the callback render body
-   for a saturated queue, a 2,000-callback run and every handled output format, the input
-   conversion for every handled format and the full-duplex render over the input ring. It does
-   not cover the cpal closure itself, a real-device callback or a long device run. The
-   `Processor` contract is trusted, not enforced. The claim should name exactly those limits,
-   and tests should close the cpal driver path before it is repeated elsewhere.
+   for a saturated event queue, a 2,000-callback run and every handled output format, the input
+   conversion for every handled format, the saturated input ring and a 2,000-callback
+   full-duplex run. It does not cover the cpal closure itself, a real-device callback or a long
+   device run. The `Processor` contract is trusted, not enforced. The claim should name exactly
+   those limits, and tests should close the cpal driver path before it is repeated elsewhere.
 5. **The device layer is the least proven part.** Capture and full duplex exist, with typed
-   selection by stable identity, structured metadata, classified stream errors and a
-   control-side restart procedure. There is still no hardware recovery proof, no device clock
-   calibration, no measured latency and no hardware matrix. The two stream clocks are recorded
-   separately rather than assumed shared. The one hardware run was an earlier slice and only on
-   one platform.
+   selection by stable identity, structured metadata, classified stream errors, a control-side
+   restart procedure and a correlation measurement core. There is still no hardware recovery
+   proof, no verified device clock relation, no measured hardware row and no hardware matrix.
+   The two stream clocks are recorded separately rather than assumed shared. The one hardware
+   run was an earlier slice and only on one platform.
 6. **The plan was ordered backwards.** Decoding, MIDI and plugin hosts were placed before the
    offline render path, the clock and the graph semantics they depend on. An engine gets
    professional by making its time and control model true first, then adding adapters that
@@ -466,12 +471,11 @@ latency instead of deriving it from a buffer size. Put the callback and conversi
 the allocation guard. Decide the rate-conversion boundary here: the engine stays single-rate,
 so conversion is an explicit adapter with its own quality and latency report.
 
-**Progress (2026-12-15).** A3.0's decisions are recorded. A3.1 capture and clock is delivered
-(`Duplex`, the bounded input ring, overload counters and per-stream timestamp observations),
-A3.2 identity and recovery is delivered (typed selection by stable identity, structured
-metadata, classified stream errors and the control-side `restart` procedure), and the A3.4
-callback render body is guarded for saturated queues, a long run and every handled format.
-A3.3 measured latency, the remaining guard work and A3.5 hardware rows and soak remain.
+**Progress (2026-12-15).** A3.0's decisions are recorded. A3.1 capture and clock, A3.2 identity
+and recovery and the A3.3 measurement core are delivered; the A3.4 callback render body is
+guarded, including the saturated input ring and the long full-duplex run. **A3.5 hardware rows
+and the 24-hour soak remain**, together with the real-device validation of the
+platform-neutral slices.
 
 **Exit.** Input and output run together; unplug, replug, default-device change and a stream
 error recover without the callback reopening a device or leaking a stream; test the callback
@@ -594,10 +598,10 @@ place, together with the lossless target rail, compiled parameter map, target re
 DSP-only reset, the absolute `ScheduledEvent` timeline, its ordering rules, callback-safe
 retention, the public offline driver, stable `NodeKey` identity, the prepared `GraphPlan`/`Engine`
 split, block-boundary install with cut/fade and retirement, latency/tail metadata and
-compensation, and the A2 conformance and measurement record. **A3 is in progress:** its first
-callback-guard slice, A3.1 capture and clock, and A3.2 identity and recovery are delivered; the
-next slice is A3.3 measured latency, followed by the remaining guard work and the hardware
-rows. Its contract, decisions and slice plan are in
+compensation, and the A2 conformance and measurement record. **A3 is in progress:** the
+callback-guard slice, A3.1 capture and clock, A3.2 identity and recovery, the A3.3 measurement
+core and the A3.4 guard/stress close are delivered; **A3.5 hardware rows and the 24-hour soak
+are next**. Its contract, decisions and slice plan are in
 [`AUDIO-A3.md`](AUDIO-A3.md); its platform order and backend questions are in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). The A2 contract and evidence are in
 [`AUDIO-A2.md`](AUDIO-A2.md) and [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). File decoding,

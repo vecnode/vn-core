@@ -70,6 +70,13 @@ The suite follows a single workspace version: every crate is released together.
   `StreamFailure`; `OutputStatus` and both handles expose `last_error` and `recovery_needed`.
   `Output::restart` and `Duplex::restart` stop the old stream and open a replacement on the
   control side. `DeviceChanged` is reported but is not a rebuild suggestion.
+- **A3.3 measurement core and A3.4 guard/stress close** — `measure_round_trip` correlates a
+  known stimulus with one or more captures and returns a `LatencyReport` with the upper-median
+  round trip, the recorded external path, the device path, the spread, the capture count and
+  the supplied `ClockRelation`; it refuses empty, zero-energy, zero-capture and
+  external-path-as-long-as-the-round-trip cases. The allocation guard now also covers the
+  saturated input ring and its drain and a 2,000-callback full-duplex run. The hardware
+  loopback capture, the cpal closure and the real-device rows remain A3.5.
 
 ### Changed
 
