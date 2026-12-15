@@ -281,32 +281,36 @@ A canvas that used to re-run every node on every edit now re-runs the dirty bran
 buffers. `Processor` is one stateful unit; its channel counts are fixed at construction, and
 `prepare` is the one method that may allocate. `EngineBuilder` takes nodes, inputs and outputs
 in insertion order, refuses a source that is not earlier than its target, collects each node's
-descriptors into the sorted parameter map, fills every scratch buffer and calls `prepare`;
-`Engine::process` then renders a block with no allocator, lock, file or clock.
-`Event::Parameter` changes a node parameter at a frame offset inside the block.
-`ParameterTarget` is the immediate control input: `Engine::process_with_targets` applies
-accepted targets at frame 0, before caller events, and reserves event slots so caller-event
-overflow cannot displace them. `Processor::parameter_value` and `Engine::parameter_value` read
-the target value, and `Engine::parameters` exposes the sorted address and descriptor list.
+descriptors into the sorted parameter map, sizes the pending schedule, fills every scratch
+buffer and calls `prepare`; `Engine::process` then renders a block with no allocator, lock, file
+or clock. `ScheduledEvent` is the public timeline input: it names an absolute frame, the engine
+retains future events in a schedule ordered by frame and arrival, and it converts due events to
+the block-local `Event`s a `Processor` receives. `ParameterTarget` is the immediate control
+input: `Engine::process_with_targets` applies accepted targets at frame 0, before scheduled
+events, and reserves event slots so a full schedule or target cannot displace the other.
+`Processor::parameter_value` and `Engine::parameter_value` read the target value, and
+`Engine::parameters` exposes the sorted address and descriptor list.
 `Gain`, `Sine` and `Signal` are the reference smooth nodes; `Signal` covers ten source shapes,
 including three noise colors, DC, impulse and a logarithmic sweep, and crossfades between
 shapes. `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` form the reference voice
 and signal chain; each node declares its controls through `Processor::parameters()`. The
 ABI-shaped guarantees are checked by the `assert_no_alloc` test binary, including the full
-two-voice chain and the target path, not only by review. `vn-audio` deliberately does not depend
-on `vn-graph`: the value graph is an authoring model, not a block scheduler.
+two-voice chain, the target path and the scheduled event path, not only by review. `vn-audio`
+deliberately does not depend on `vn-graph`: the value graph is an authoring model, not a block
+scheduler.
 
 `vn-audio-io` is the only crate that opens an audio device. `output_devices` lists cpal outputs.
 `Output::start(request, engine)` checks the engine's shape, builds one target slot per declared
 parameter, selects a cpal config for the exact rate and channel count, builds the typed stream
 for every sample format it handles, moves the engine into the callback and starts the stream.
-The callback drains a bounded `rtrb` queue of events, reads changed target slots from the
-separate target table, splits callbacks longer than the prepared block, converts planar `f64`
-to the device's interleaved format, and updates the left/right/global peak and counter atomics
-on `OutputStatus`. The Audio page draws its stereo meter from those peaks; the peak hold and
-clip latch stay on the control side. `OutputHandle` gives the control side the target handle,
-that queue, those atomics and a clone of `OutputInfo`; the cpal stream stays on its owner.
-The first slice is output-only, exact-rate, baseline-backend and has no dither; the full risk
+The callback drains a bounded `rtrb` queue of scheduled events, reads changed target slots from
+the separate target table, submits each drained event once, splits callbacks longer than the
+prepared block, converts planar `f64` to the device's interleaved format, and updates the
+left/right/global peak and counter atomics on `OutputStatus`. The engine retains any event due
+in a later sub-block or callback. The Audio page draws its stereo meter from those peaks; the
+peak hold and clip latch stay on the control side. `OutputHandle` gives the control side the
+target handle, that queue, those atomics and a clone of `OutputInfo`; the cpal stream stays on its
+owner. The layer is output-only, exact-rate, baseline-backend and has no dither; the full risk
 and non-goal list is in [`AUDIO.md`](AUDIO.md).
 
 The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in

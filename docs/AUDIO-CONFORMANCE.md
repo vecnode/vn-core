@@ -1,31 +1,35 @@
 # Audio conformance and measurement
 
-**Status (2026-12-15).** A0 record, updated with A1 slice 1. This page defines the terms the
-audio tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks that exist, and records
-the first measurement baseline. A missing check is named with the phase that owns it; it is not
-quietly treated as covered.
+**Status (2026-12-15).** A0 record, updated with A1 slices 1 and 2. This page defines the terms
+the audio tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks that exist, and
+records the current measurement baseline. A missing check is named with the phase that owns it;
+it is not quietly treated as covered.
 
 A0 added a test-side conformance driver, a dependency-free benchmark, and this record. A1
 slice 1 adds the target rail, compiled parameter map, readback, the DSP-only reset rule and
 their tests; the table's own tests live in [`crates/vn-audio-io/src/targets.rs`](../crates/vn-audio-io/src/targets.rs).
-The device side has its own [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+A1 slice 2 replaces the public block-relative event input with an absolute `ScheduledEvent`
+timeline retained by the engine, and the device callback submits drained events once instead of
+discarding future ones. The callback tests remain in
+[`crates/vn-audio-io/src/output.rs`](../crates/vn-audio-io/src/output.rs). The device side has its
+own [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
 ## 1. Terms
 
 | Term | Meaning in this project |
 | --- | --- |
-| **Render clock** | The monotonic count of output frames the engine has rendered. `Engine::frame_position` exposes it. It is the seed of the absolute schedule; the public event currently speaks in block-relative offsets. |
+| **Render clock** | The monotonic count of output frames the engine has rendered. `Engine::frame_position` exposes it. Scheduled events use this absolute coordinate; a processor event is block-local. |
 | **Block** | The frames handed to one `Engine::process` call. |
 | **Partition** | The ordered sequence of block sizes covering a render. Two partitions can have the same total frames and different boundaries. |
 | **Prepared graph** | An `Engine` built for a sample rate and maximum block, with every processor prepared and its scratch buffers allocated. |
-| **Global frame** | A frame position counted from the start of a test render. The test schedule uses global frames; the harness rebases each event to the block that receives it. |
-| **Test-side driver** | The helper that renders a prepared graph in a chosen partition and rebases the schedule. It calls `Engine::process` directly. It is not a public offline API yet. |
-| **Final target** | The parameter value a caller intends the engine to hold after all queued changes. A1 slice 1 gives it a lossless rail in the control adapter; the scheduled-event path is still best effort. The engine's absolute schedule is not yet in place. |
+| **Global frame** | A frame position counted from the start of a test render. The engine schedule uses absolute frames; the processor-level helper converts to a block-local offset only at the processor boundary. |
+| **Test-side driver** | The helper that renders a prepared graph in a chosen partition and hands the engine its absolute schedule once. It calls `Engine::process` directly. It is not a public offline API yet. |
+| **Final target** | The parameter value a caller intends the engine to hold after all queued changes. A1 slice 1 gives it a lossless rail in the control adapter; a scheduled event may still override it at its frame by design. The engine schedule itself is now in place. |
 | **Latency** | The delay, in frames, between an input or event and its effect at the output. It is not represented on a node or compiled into a path today. |
 | **Tail** | The frames a processor needs after its input becomes silent before its own output becomes silent. It is not represented on a node today. |
-| **Drop** | A sample or event not delivered or not rendered. Some event drops are counted; queue-full rejection and a silent output substitution are not all represented as one observation. |
+| **Drop** | A sample or event not delivered or not rendered. Engine event rejections and control-queue refusals are counted; a silent output substitution and some callback drops are not all represented as one observation. |
 | **Observation window** | The interval a diagnostic describes. The present peak is for the last callback; the clip count is cumulative; the UI samples the peak asynchronously. A value is only meaningful with its window stated. |
-| **Reset** | `Engine::reset` rewinds the frame counter and calls `Processor::reset` on every node. A1 settles that it does not restore parameter targets; parameters are settings, not DSP history. |
+| **Reset** | `Engine::reset` rewinds the frame counter, clears the pending schedule, and calls `Processor::reset` on every node. A1 settles that it does not restore parameter targets; parameters are settings, not DSP history. |
 
 ## 2. The conformance harness
 
@@ -49,7 +53,16 @@ through the prepared graph and compares every output sample bit for bit:
 The comparisons use two fresh preparations rather than resetting one engine after events,
 because reset is now deliberately DSP-only: it keeps the parameter targets written by those
 events. A1 settled that rule, and [`tests/control.rs`](../crates/vn-audio/tests/control.rs)
-codifies it.
+codifies it. The test-side driver hands the engine its absolute schedule before the first
+block; future events are retained by the engine, not rebased by the harness.
+
+[`tests/schedule.rs`](../crates/vn-audio/tests/schedule.rs) covers the timeline rules directly:
+future retention, exact sample application, ordering by frame and same-frame arrival, block-end
+boundaries, late and invalid events, finite out-of-range values, a full schedule, reset
+discarding pending events, target priority under a full schedule, and the zero-frame no-op. The callback tests in
+[`crates/vn-audio-io/src/output.rs`](../crates/vn-audio-io/src/output.rs) cover event retention
+across sub-blocks and callbacks, late-event counting on the status, queue fullness and the
+allocation guard for the callback render function.
 
 These are correctness checks. No wall-clock threshold runs in the CI gate. The measurement
 harness is separate and its numbers are below.
@@ -68,16 +81,16 @@ be an existing unit test, an integration test, an audit, or the record in this p
 
 | Contract row in [`AUDIO.md`](AUDIO.md) | Existing check | What is not covered yet |
 | --- | --- | --- |
-| Signal and blocks | `block.rs` unit tests; `graph.rs` shape and external-input tests; conformance at three rates. | Channel layouts remain an adapter decision, as stated in the contract. A zero-frame block is not a conformance case. |
-| Graph | `graph.rs` tests for refusals, external input, event overflow and no-event reset; conformance and allocation tests use the full chain. | Topology beyond insertion-order construction; a graph compiler is not the engine's job. |
-| Time | `conformance.rs` proves partition and preparation-size invariance of the reference chain. `frame_position` is exercised by the graph tests. | A public absolute sample schedule, future events and event ordering across callbacks. **A1 slice 2.** |
-| Control | `parameters.rs` checks metadata; `control.rs` checks the sorted map, target ordering, target rejection, reserved capacity, readback and reset; `no_alloc.rs` covers targets; the target table and callback render path have their own tests; the target rail is separate from the event queue. | A single rule for ordering, duplicate and invalid *block* events; the absolute schedule; a public snapshot format is not promised. **A1 slice 2.** |
+| Signal and blocks | `block.rs` unit tests; `graph.rs` shape and external-input tests; conformance at three rates; `schedule.rs` checks the zero-frame no-op. | Channel layouts remain an adapter decision, as stated in the contract. |
+| Graph | `graph.rs` tests for refusals, external input, schedule overflow and reset; conformance and allocation tests use the full chain. | Topology beyond insertion-order construction; a graph compiler is not the engine's job. |
+| Time | `conformance.rs` proves partition and preparation-size invariance of the reference chain with the absolute schedule table. `schedule.rs` proves future retention, absolute-frame ordering and same-frame arrival order; the callback tests cover retention across sub-blocks and callbacks. | The public offline render driver and end-to-end offline conformance. **A1 slice 3.** |
+| Control | `parameters.rs` checks metadata; `control.rs` checks the sorted map, target ordering, target rejection, reserved capacity, readback and reset; `schedule.rs` checks late, invalid, duplicate and over-capacity rules and target priority under a full schedule; `no_alloc.rs` covers targets and scheduled events; the target table and callback render path have their own tests. | The public offline render driver; a public snapshot format is not promised. **A1 slice 3** and scope choice. |
 | Graph lifecycle | No check. | Runtime replacement, stable identity and state transfer. **A2.** |
 | Latency | No check. | Node latency and tails, graph path latency, compensation and the adapter value. **A2.** |
-| Render path | `no_alloc.rs` covers selected built-in chains and targets with the full fixture; the `vn-audio-io` guard covers the callback render function, target path and conversion. `xtask audit` covers our source boundary. | The cpal driver callback, queue saturation at the callback level, a long run and the trusted third-party boundary. **A3** (the cpal driver guard is added then; the trust issue is a permanent boundary). |
+| Render path | `no_alloc.rs` covers selected built-in chains, targets and scheduled events with the full fixture; the `vn-audio-io` guard covers the callback render function, queue drain, target path, schedule and conversion. `xtask audit` covers our source boundary. | The cpal driver callback, queue saturation at the callback level, a long run and the trusted third-party boundary. **A3** (the cpal driver guard is added then; the trust issue is a permanent boundary). |
 | Device | `vn-audio-io` unit tests check shape refusal before a device opens; the protocol is recorded. | Capture, recovery, timestamps, stable identity, measured latency and a real hardware row. **A3.** |
 | Rate conversion | No check. | The explicit adapter, its quality and its latency. **A4.** |
-| Diagnostics | `status.rs` unit test covers finite peaks, clip, frame and error counters. | A named observation window for each value, peak accumulation where a peak hold is claimed, and observation under real devices. **A1/A3.** |
+| Diagnostics | `status.rs` unit test covers finite peaks, clip, frame, error and dropped-event counters; `output.rs` tests late-event and full-queue counting. | A named observation window for each value, peak accumulation where a peak hold is claimed, and observation under real devices. **A1/A3.** |
 | Evidence | The existing DSP tests, `conformance.rs`, the benchmark and this record. | A performance budget, a hardware matrix and a 24-hour soak. **A3** and later. |
 | Extension and licence | `unsafe` and layering audits; MIT crate manifests; this record. | A plugin host; plugin sandboxing stays out of scope. **A5.** |
 | Stability | The plan and the `0.x` policy. | A second real audio consumer's API review. |
@@ -93,18 +106,20 @@ be an existing unit test, an integration test, an audit, or the record in this p
    the rule: `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter` and `Gain`
    keep their targets, and the target rail restores settings explicitly. The conformance
    harness still builds fresh graphs for its default-state comparisons.
-3. **The public event is still block-relative.** The test driver rebases global frames to the
-   current block. That is a test convenience, not the public API: a caller cannot yet enqueue a
-   future event, and an event for a later callback is dropped by the device drain. This is the
-   next A1 change, after the target rail delivered here.
+3. **The public event is now absolute — resolved by A1 slice 2.** The engine accepts
+   `ScheduledEvent`s with absolute frames, retains future events and orders them by frame and
+   arrival. The device callback submits each drained event once; a block or callback boundary no
+   longer discards a future event. The test-side driver no longer rebases engine events. Only the
+   processor-facing `Event` remains block-local, by design.
 4. **The diagnostics have no portable observation windows.** A peak is the last callback's peak;
    the clip count is cumulative; the page samples the peak asynchronously. That is acceptable for
    a meter and insufficient for a measurement claim. A1/A3 must name the window and provide a
    peak that is not missed between UI frames where such a claim is made.
 5. **The measurement baseline is CPU and node-buffer only.** It records host timing and the
-   explicit node I/O buffers. Event slots, processor state, allocator metadata and the cost of
-   the device callback are not part of it. Those appear when the corresponding path has a
-   harness; the numbers below do not pretend to be a complete memory or device measurement.
+   explicit node I/O buffers. Schedule storage, event slots, processor state, allocator metadata
+   and the cost of the device callback are not part of it. Those appear when the corresponding
+   path has a harness; the numbers below do not pretend to be a complete memory or device
+   measurement.
 
 ## 5. Measurement baseline
 
@@ -118,9 +133,12 @@ cargo bench -p vn-audio --bench render --offline
 
 Each fixture runs 20,000 measured 64-frame blocks after 2,000 warm-up blocks at 48 kHz. The
 result is the wall-clock cost per rendered frame; the multiple of real time is computed as
-`(1e9 / ns_per_frame) / 48000` for one core. A lower number is faster.
+`(1e9 / ns_per_frame) / 48000` for one core. A lower number is faster. The full-chain event row
+preloads one gain event for each measured block during the warm-up; the schedule insertion is
+outside the measured window, and one event becomes due in each measured block. The target row
+passes five immediate targets on every block.
 
-Run on 2026-12-14, three runs, median and range:
+Run on 2026-12-15, three runs, median and range:
 
 | Host | Value |
 | --- | --- |
@@ -134,28 +152,34 @@ Run on 2026-12-14, three runs, median and range:
 
 | Chain | Median | Range | Multiple of real time | Fixed node I/O |
 | --- | ---: | ---: | ---: | ---: |
-| Sine + gain | 19.95 ns/frame | 19.87–22.40 | 1,044× | 3,072 B |
-| Signal + gain | 89.60 ns/frame | 89.46–89.64 | 233× | 3,072 B |
-| Full chain, no events | 272.67 ns/frame | 270.60–274.02 | 76× | 17,408 B |
-| Full chain, 19 events | 278.63 ns/frame | 277.17–279.72 | 75× | 17,408 B |
+| Sine + gain | 21.97 ns/frame | 20.77–22.12 | 948× | 3,072 B |
+| Signal + gain | 99.07 ns/frame | 92.01–101.41 | 210× | 3,072 B |
+| Full chain, no events | 293.56 ns/frame | 291.85–294.85 | 71× | 17,408 B |
+| Full chain, 5 targets | 285.39 ns/frame | 281.21–298.34 | 73× | 17,408 B |
+| Full chain, 1 scheduled event/block | 280.60 ns/frame | 273.87–289.93 | 74× | 17,408 B |
+
+The run-to-run range is wider than the differences among the three full-chain rows on this
+host; the rows are baselines, not a ranking. The A0 baseline's "19 events" row used the
+block-relative event API, which A1 replaced; it remains in git history and is not directly
+comparable to the preloaded scheduled row above.
 
 The node I/O figure is the sum of every node's input and output channels times the prepared
 block times 8 bytes: 6 channels for the two-node chains and 34 for the full chain. It is a
-calculated buffer footprint, not a heap measurement; event slots, processor state and allocator
-overhead are excluded.
+calculated buffer footprint, not a heap measurement; schedule storage, event slots, processor
+state and allocator overhead are excluded.
 
 These numbers are a baseline for comparison on this machine and toolchain, not a budget and not
 a portability claim. The correctness gate remains allocation and semantics only; a wall-clock
 threshold belongs in a separate measurement policy once more builds are recorded.
 
-## 6. Known gap list carried out of A0
+## 6. Known gap list
 
 The items the plan already assigns, kept in one place so the check map is not read as more than
 it is:
 
-- A1 slice 2: absolute sample schedule, event ordering and invalid-value rules, and the public
-  offline render driver. The target rail, readback and DSP-only reset are delivered. The
-  contract for this phase is [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md).
+- A1 slice 3: the public offline render driver and the end-to-end A1 conformance cutover. The
+  target rail, readback, DSP-only reset, absolute schedule, ordering and callback retention are
+  delivered. The contract for this phase is [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md).
 - A2: runtime graph replacement, stable identity, node latency and tails, compensation.
 - A3: capture/full duplex, callback timestamps, device recovery, stable identity, measured
   latency, the cpal driver callback guard, hardware rows, a soak.
@@ -164,5 +188,5 @@ it is:
   decision.
 - A6: exclusive backends, dither, verified priority and jitter.
 
-A0 does not claim those phases. It establishes the tests, definitions and baseline the next
-phase has to keep true.
+A0 and A1 do not claim those phases. They establish the tests, definitions and baseline the
+next phase has to keep true.

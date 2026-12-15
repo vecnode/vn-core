@@ -70,8 +70,8 @@ impl OutputStatus {
         self.errors.load(Ordering::Relaxed)
     }
 
-    /// Parameter events dropped because the callback's event buffer was full or an event
-    /// addressed a frame past the end of its callback.
+    /// Scheduled events the engine rejected (late, invalid or beyond its schedule capacity)
+    /// plus events refused by the control-side queue.
     #[must_use]
     pub fn dropped_events(&self) -> u64 {
         self.dropped_events.load(Ordering::Relaxed)

@@ -1,9 +1,9 @@
 # Audio timing and control
 
-**Status (2026-12-15).** A1 design. Slice 1 — the target rail and parameter readback — is
-implemented. The public type and method names below were provisional during design; the names
-now in the tree are recorded in §13. The absolute schedule, event-ordering rules and public
-offline driver remain.
+**Status (2026-12-15).** A1 contract. Slices 1 and 2 — the target rail/readback and the
+absolute event schedule with the callback cutover — are implemented. The public type and method
+names below were provisional during design; the names now in the tree are recorded in §13. The
+public offline driver and the end-to-end conformance cutover remain.
 
 A0 found that a public event is a frame offset inside one block, that the device queue can
 reject the newest update, that no parameter state can be read back, and that reset does not
@@ -32,8 +32,9 @@ and does not rely on frame `0` happening to mean the next callback.
   event only in the block that contains its frame.
 - Callback and file partition boundaries are delivery details. A block boundary does not drop
   a future event and does not redefine its time.
-- The engine owns a bounded pending schedule allocated at build. The capacity is fixed for the
-  lifetime of the compiled graph; an event that would exceed it is rejected and counted.
+- The engine owns a bounded pending schedule allocated at build. The builder sets its capacity
+  with `with_scheduled_event_capacity` (default 1024); the compiled graph's capacity is fixed
+  for its lifetime. An event that would exceed it is rejected and counted.
 - The engine assigns each accepted scheduled event a monotonic arrival sequence. The order
   within the schedule is `(frame, arrival sequence)`. A caller may hand events in any order;
   the engine inserts them into that order.
@@ -148,9 +149,8 @@ and makes no blocking call.
 
 The exact Rust shape can be one `BlockControl` value or two slices; that is an implementation
 choice. The order and priority are not: targets, then scheduled events, with the frame and
-arrival-sequence rules above. Slice 1 implements the target half as
-`Engine::process_with_targets`; the existing `Engine::process` is that call with no targets
-until slice 2 replaces its event input.
+arrival-sequence rules above. The tree now has `Engine::process_with_targets` taking scheduled
+events and targets; `Engine::process` is the same call with no targets.
 
 ## 7. Offline rendering
 
@@ -187,12 +187,13 @@ audio crate; file encoding and decoding stay downstream in A4.
 | Target write while the scheduled queue is full | Still accepted; the final target is not queue work. |
 | Same target value written again | Accepted and delivered again; generation distinguishes it. |
 | Scheduled event after a target | May change the effective value; it does not rewrite the adapter's desired target. |
+| Zero-frame block | A no-op: apply no target or event, accept no schedule change, and queue nothing. Submit controls with a non-zero block. |
 | Reset | Clear DSP history, frame count and pending schedule; keep targets. |
 | Queue pressure | Only scheduled events can be dropped; targets cannot. |
 
 ## 9. Device boundary
 
-`OutputHandle` gains a parameter-target interface beside its scheduled-event queue:
+`OutputHandle` has a parameter-target interface beside its scheduled-event queue:
 
 - Immediate controls write targets. They do not construct a block-local `Event` at frame `0`.
 - Timed controls use scheduled events with absolute frames. The event queue remains bounded and
@@ -218,7 +219,8 @@ rate:
 3. the ordering table above holds for sorted input, shuffled input, duplicates, unknown
    addresses, non-finite values and late events;
 4. target and schedule handling allocate nothing in the engine render path or in the adapter's
-   target-table callback work; the full device callback under the allocation guard remains A3;
+   target-table callback work; the crate's callback render function (queue drain, schedule,
+   targets and conversion) is under the guard, while the cpal host callback remains A3;
 5. target readback and reset semantics match this page, and a snapshot restored through the
    target rail reproduces the target values;
 6. the target table passes its own test under writer bursts without an audio-side lock.
@@ -268,10 +270,15 @@ The tree must stay green after each slice:
    `Engine::parameter_value`, `Engine::dropped_targets`, the `vn-audio-io` target table,
    `OutputHandle::set_parameter` and the reference screen's target writes. Tests cover target
    order, rejection, reserved capacity, readback, burst coalescing, the DSP-only reset and the
-   no-allocation target path. The block-event path remains unchanged for this slice.
-2. **Absolute schedule.** Replace the public block-local event input with scheduled events,
-   add the pending schedule and arrival ordering, count late/overflow/unknown events, and
-   update the device callback to pass future events instead of discarding them.
+   no-allocation target path.
+2. **Absolute schedule — delivered 2026-12-15.** `ScheduledEvent`, the engine-owned pending
+   schedule (heap-ordered by frame and arrival sequence), `with_scheduled_event_capacity`,
+   late/invalid/overflow counting, reset of the pending timeline, and the device callback
+   passing future events once. The engine now accepts scheduled events, not block-local
+   `Event`s. `tests/schedule.rs` covers future retention, exact frame application, sorting,
+   same-frame arrival order, invalid/late events, full capacity, finite out-of-range values and
+   reset. The callback tests cover retention, late counting, a full control queue and the
+   allocation guard. The reference application's engine tests use the scheduled API.
 3. **Offline driver and cutover.** Add the public offline driver and the conformance tests and
    rules from this page.
 

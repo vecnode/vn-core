@@ -389,7 +389,7 @@ impl AudioUi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vn_audio::{Event, InputBlock, OutputBlock};
+    use vn_audio::{InputBlock, OutputBlock, ScheduledEvent};
 
     #[test]
     fn the_opened_stream_starts_silent() {
@@ -417,16 +417,17 @@ mod tests {
         let mut engine = test_signal_engine(48_000).expect("the test graph");
         let mut output = [0.0; 2 * 64];
         let events = [
-            Event::parameter(ENVELOPE_A_NODE, GATE, 0, 1.0),
-            Event::parameter(ENVELOPE_B_NODE, GATE, 0, 1.0),
+            ScheduledEvent::new(ENVELOPE_A_NODE, GATE, 0, 1.0),
+            ScheduledEvent::new(ENVELOPE_B_NODE, GATE, 0, 1.0),
         ];
         let mut peak = 0.0_f64;
-        for _ in 0..200 {
+        for block in 0..200 {
+            let events = if block == 0 { &events[..] } else { &[] };
             engine
                 .process(
                     InputBlock::empty(64),
                     OutputBlock::new(&mut output, 2, 64, 64),
-                    &events,
+                    events,
                 )
                 .expect("a prepared block");
             peak = peak.max(output.iter().fold(0.0, |peak, sample| peak.max(sample.abs())));

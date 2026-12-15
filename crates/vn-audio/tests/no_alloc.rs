@@ -9,8 +9,8 @@ mod common;
 
 use assert_no_alloc::assert_no_alloc;
 use vn_audio::{
-    ATTACK, CUTOFF, ENABLED, Engine, EngineBuilder, Event, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN,
-    GAIN_DB, GATE, Gain, InputBlock, MASTER_GAIN_DB, NodeId, OutputBlock, PAN, ParameterTarget, Q, SUSTAIN,
+    ATTACK, CUTOFF, ENABLED, Engine, EngineBuilder, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN, GAIN_DB, GATE,
+    Gain, InputBlock, MASTER_GAIN_DB, NodeId, OutputBlock, PAN, ParameterTarget, Q, SUSTAIN, ScheduledEvent,
     Signal, Sine, Source, WAVEFORM, Waveform,
 };
 
@@ -32,33 +32,35 @@ fn engine() -> Engine {
 fn rendering_allocates_nothing() {
     let mut engine = engine();
     let mut output = vec![0.0; 2 * 64];
-    let events = [
-        Event::parameter(NodeId::new(1), GAIN, 0, 0.25),
-        Event::parameter(NodeId::new(0), FREQUENCY, 32, 660.0),
-    ];
-    // Warm every code path once outside the guard: the graph, a parameter event and the
-    // second channel. A first call that happened to allocate would otherwise fail here for
-    // the wrong reason.
+    // Warm the graph and both channels outside the guard. The scheduled events below are
+    // accepted inside it, including a future one that is retained.
     engine
         .process(
             InputBlock::empty(64),
             OutputBlock::new(&mut output, 2, 64, 64),
-            &events,
+            &[],
         )
         .unwrap();
+    let base = engine.frame_position();
+    let events = [
+        ScheduledEvent::new(NodeId::new(1), GAIN, base, 0.25),
+        ScheduledEvent::new(NodeId::new(0), FREQUENCY, base + 32, 660.0),
+        ScheduledEvent::new(NodeId::new(0), FREQUENCY, base + 1_024, 550.0),
+    ];
 
     assert_no_alloc(|| {
-        for _ in 0..64 {
+        for iteration in 0..64 {
+            let events = if iteration == 0 { &events[..] } else { &[] };
             engine
                 .process(
                     InputBlock::empty(64),
                     OutputBlock::new(&mut output, 2, 64, 64),
-                    &events,
+                    events,
                 )
                 .unwrap();
         }
     });
-    assert!(engine.frame_position() >= 64 * 64);
+    assert!(engine.frame_position() >= base + 64 * 64);
 }
 
 fn signal_engine() -> Engine {
@@ -76,32 +78,34 @@ fn signal_engine() -> Engine {
 fn rendering_a_signal_generator_allocates_nothing() {
     let mut engine = signal_engine();
     let mut output = vec![0.0; 2 * 64];
-    let events = [
-        Event::parameter(NodeId::new(1), GAIN, 0, 0.25),
-        Event::parameter(NodeId::new(0), FREQUENCY, 32, 660.0),
-        Event::parameter(NodeId::new(0), WAVEFORM, 16, Waveform::Noise.code()),
-    ];
     // Warm the crossfade and the noise path once outside the guard.
     engine
         .process(
             InputBlock::empty(64),
             OutputBlock::new(&mut output, 2, 64, 64),
-            &events,
+            &[],
         )
         .unwrap();
+    let base = engine.frame_position();
+    let events = [
+        ScheduledEvent::new(NodeId::new(1), GAIN, base, 0.25),
+        ScheduledEvent::new(NodeId::new(0), FREQUENCY, base + 32, 660.0),
+        ScheduledEvent::new(NodeId::new(0), WAVEFORM, base + 16, Waveform::Noise.code()),
+    ];
 
     assert_no_alloc(|| {
-        for _ in 0..64 {
+        for iteration in 0..64 {
+            let events = if iteration == 0 { &events[..] } else { &[] };
             engine
                 .process(
                     InputBlock::empty(64),
                     OutputBlock::new(&mut output, 2, 64, 64),
-                    &events,
+                    events,
                 )
                 .unwrap();
         }
     });
-    assert!(engine.frame_position() >= 64 * 64);
+    assert!(engine.frame_position() >= base + 64 * 64);
 }
 
 fn full_mix_engine() -> (Engine, common::FullChainNodes) {
@@ -112,46 +116,48 @@ fn full_mix_engine() -> (Engine, common::FullChainNodes) {
 fn rendering_the_full_mix_chain_allocates_nothing() {
     let (mut engine, nodes) = full_mix_engine();
     let mut output = vec![0.0; 2 * 64];
-    let events = [
-        Event::parameter(nodes.signal_a, WAVEFORM, 0, Waveform::Brown.code()),
-        Event::parameter(nodes.signal_a, FREQUENCY, 16, 660.0),
-        Event::parameter(nodes.envelope_a, GATE, 0, 1.0),
-        Event::parameter(nodes.envelope_a, ATTACK, 0, 5.0),
-        Event::parameter(nodes.envelope_a, SUSTAIN, 0, 80.0),
-        Event::parameter(nodes.strip_a, GAIN_DB, 0, -6.0),
-        Event::parameter(nodes.strip_a, PAN, 0, 35.0),
-        Event::parameter(nodes.signal_b, WAVEFORM, 0, Waveform::Sweep.code()),
-        Event::parameter(nodes.signal_b, FREQUENCY, 32, 880.0),
-        Event::parameter(nodes.envelope_b, GATE, 0, 1.0),
-        Event::parameter(nodes.envelope_b, ATTACK, 0, 5.0),
-        Event::parameter(nodes.strip_b, GAIN_DB, 0, -6.0),
-        Event::parameter(nodes.strip_b, PAN, 0, -35.0),
-        Event::parameter(nodes.mixer, MASTER_GAIN_DB, 0, -3.0),
-        Event::parameter(nodes.dc, ENABLED, 0, 0.0),
-        Event::parameter(nodes.filter, FILTER_TYPE, 0, 3.0),
-        Event::parameter(nodes.filter, FILTER_FORM, 0, 0.0),
-        Event::parameter(nodes.filter, CUTOFF, 0, 2_000.0),
-        Event::parameter(nodes.filter, Q, 0, 2.0),
-    ];
     engine
         .process(
             InputBlock::empty(64),
             OutputBlock::new(&mut output, 2, 64, 64),
-            &events,
+            &[],
         )
         .unwrap();
+    let base = engine.frame_position();
+    let events = [
+        ScheduledEvent::new(nodes.signal_a, WAVEFORM, base, Waveform::Brown.code()),
+        ScheduledEvent::new(nodes.signal_a, FREQUENCY, base + 16, 660.0),
+        ScheduledEvent::new(nodes.envelope_a, GATE, base, 1.0),
+        ScheduledEvent::new(nodes.envelope_a, ATTACK, base, 5.0),
+        ScheduledEvent::new(nodes.envelope_a, SUSTAIN, base, 80.0),
+        ScheduledEvent::new(nodes.strip_a, GAIN_DB, base, -6.0),
+        ScheduledEvent::new(nodes.strip_a, PAN, base, 35.0),
+        ScheduledEvent::new(nodes.signal_b, WAVEFORM, base, Waveform::Sweep.code()),
+        ScheduledEvent::new(nodes.signal_b, FREQUENCY, base + 32, 880.0),
+        ScheduledEvent::new(nodes.envelope_b, GATE, base, 1.0),
+        ScheduledEvent::new(nodes.envelope_b, ATTACK, base, 5.0),
+        ScheduledEvent::new(nodes.strip_b, GAIN_DB, base, -6.0),
+        ScheduledEvent::new(nodes.strip_b, PAN, base, -35.0),
+        ScheduledEvent::new(nodes.mixer, MASTER_GAIN_DB, base, -3.0),
+        ScheduledEvent::new(nodes.dc, ENABLED, base, 0.0),
+        ScheduledEvent::new(nodes.filter, FILTER_TYPE, base, 3.0),
+        ScheduledEvent::new(nodes.filter, FILTER_FORM, base, 0.0),
+        ScheduledEvent::new(nodes.filter, CUTOFF, base, 2_000.0),
+        ScheduledEvent::new(nodes.filter, Q, base, 2.0),
+    ];
     assert_no_alloc(|| {
-        for _ in 0..64 {
+        for iteration in 0..64 {
+            let events = if iteration == 0 { &events[..] } else { &[] };
             engine
                 .process(
                     InputBlock::empty(64),
                     OutputBlock::new(&mut output, 2, 64, 64),
-                    &events,
+                    events,
                 )
                 .unwrap();
         }
     });
-    assert!(engine.frame_position() >= 64 * 64);
+    assert!(engine.frame_position() >= base + 64 * 64);
     assert!(output.iter().all(|sample| sample.is_finite()));
 }
 

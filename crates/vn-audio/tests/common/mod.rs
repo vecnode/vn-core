@@ -9,7 +9,7 @@ use std::f64::consts::TAU;
 
 use vn_audio::{
     ChannelStrip, DcBlocker, Engine, EngineBuilder, Envelope, Event, Filter, InputBlock, Mixer, NodeId,
-    OutputBlock, PrepareContext, ProcessContext, Processor, Signal, Source, Waveform,
+    OutputBlock, PrepareContext, ProcessContext, Processor, ScheduledEvent, Signal, Source, Waveform,
 };
 
 /// The sample rate every measurement test runs at unless it says otherwise.
@@ -117,16 +117,16 @@ pub fn full_chain_engine(sample_rate: f64, max_block_frames: usize) -> (Engine, 
 
 /// Render an engine with an explicit partition of the frames into blocks.
 ///
-/// Events are supplied at **global** frame offsets and are rebased to each block before the
-/// engine sees them. This is the test-side offline driver: no device, clock or callback takes
-/// part, and the caller chooses every block boundary. It does not reset the engine. For a
-/// comparison after parameter events, build a fresh graph: `Engine::reset` does not currently
-/// restore parameter targets written by those events.
+/// Events are supplied with absolute frames and handed to the engine once, with the first
+/// block; the engine retains the future ones. This is the test-side offline driver: no device,
+/// clock or callback takes part, and the caller chooses every block boundary. It does not reset
+/// the engine. For a comparison after parameter events, build a fresh graph: reset keeps
+/// parameter targets.
 pub fn render_engine_with_blocks(
     engine: &mut Engine,
     inputs: &[Vec<f64>],
     blocks: &[usize],
-    events: &[Event],
+    events: &[ScheduledEvent],
 ) -> Vec<Vec<f64>> {
     assert_eq!(inputs.len(), engine.input_channels());
     assert!(!blocks.is_empty());
@@ -141,15 +141,15 @@ pub fn render_engine_with_blocks(
     let mut scratch_in = vec![0.0; inputs.len() * max_block];
     let mut scratch_out = vec![0.0; channels * max_block];
     let mut start = 0;
-    for &count in blocks {
-        for (index, channel) in inputs.iter().enumerate() {
-            let offset = index * max_block;
+    for (index, &count) in blocks.iter().enumerate() {
+        for (input, channel) in inputs.iter().enumerate() {
+            let offset = input * max_block;
             scratch_in[offset..offset + count].copy_from_slice(&channel[start..start + count]);
         }
-        let block_events = events_in_block(events, start, count);
+        let block_events = if index == 0 { events } else { &[] };
         let input_block = InputBlock::new(&scratch_in, inputs.len(), max_block, count);
         let output_block = OutputBlock::new(&mut scratch_out, channels, max_block, count);
-        engine.process(input_block, output_block, &block_events).unwrap();
+        engine.process(input_block, output_block, block_events).unwrap();
         for (channel, target) in output.iter_mut().enumerate() {
             let offset = channel * max_block;
             target[start..start + count].copy_from_slice(&scratch_out[offset..offset + count]);
@@ -159,8 +159,7 @@ pub fn render_engine_with_blocks(
     output
 }
 
-/// Render an engine in fixed-size blocks, passing external inputs and events at global frame
-/// offsets.
+/// Render an engine in fixed-size blocks, passing external inputs and absolute scheduled events.
 ///
 /// Tests allocate their own buffers; the render path itself does not, which is covered by the
 /// allocation guard in `no_alloc.rs`.
@@ -169,7 +168,7 @@ pub fn render_engine(
     inputs: &[Vec<f64>],
     frames: usize,
     block_frames: usize,
-    events: &[Event],
+    events: &[ScheduledEvent],
 ) -> Vec<Vec<f64>> {
     assert!(block_frames > 0);
     let blocks: Vec<usize> = (0..frames)

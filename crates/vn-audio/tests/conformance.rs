@@ -14,8 +14,8 @@ mod common;
 
 use common::{FullChainNodes, SAMPLE_RATE, full_chain_engine, render_engine_with_blocks};
 use vn_audio::{
-    ATTACK, CUTOFF, DECAY, ENABLED, Event, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN_DB, GATE,
-    MASTER_GAIN_DB, PAN, Q, RELEASE, SUSTAIN, WAVEFORM, Waveform,
+    ATTACK, CUTOFF, DECAY, ENABLED, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN_DB, GATE, MASTER_GAIN_DB, PAN,
+    Q, RELEASE, SUSTAIN, ScheduledEvent, WAVEFORM, Waveform,
 };
 
 /// Frames in the conformance render. It is deliberately not a power of two of blocks: the
@@ -28,35 +28,35 @@ const RATES: [f64; 3] = [44_100.0, SAMPLE_RATE, 96_000.0];
 ///
 /// The frames include block boundaries (63/64/65 and 127/128), interior positions, the last
 /// frame, and an event that changes a shape while its crossfade is still settling.
-fn schedule(nodes: &FullChainNodes) -> Vec<Event> {
+fn schedule(nodes: &FullChainNodes) -> Vec<ScheduledEvent> {
     let mut events = vec![
-        Event::parameter(nodes.envelope_a, GATE, 0, 1.0),
-        Event::parameter(nodes.envelope_b, GATE, 0, 1.0),
-        Event::parameter(nodes.envelope_a, ATTACK, 0, 8.0),
-        Event::parameter(nodes.envelope_b, ATTACK, 0, 20.0),
-        Event::parameter(nodes.envelope_a, DECAY, 0, 120.0),
-        Event::parameter(nodes.envelope_b, SUSTAIN, 0, 75.0),
-        Event::parameter(nodes.filter, FILTER_FORM, 63, 0.0),
-        Event::parameter(nodes.filter, CUTOFF, 64, 2_000.0),
-        Event::parameter(nodes.filter, FILTER_TYPE, 65, 1.0),
-        Event::parameter(nodes.signal_a, WAVEFORM, 127, Waveform::Triangle.code()),
-        Event::parameter(nodes.signal_b, WAVEFORM, 255, Waveform::Brown.code()),
-        Event::parameter(nodes.signal_b, FREQUENCY, 256, 220.0),
-        Event::parameter(nodes.mixer, MASTER_GAIN_DB, 513, -9.0),
-        Event::parameter(nodes.envelope_a, SUSTAIN, 1_024, 80.0),
-        Event::parameter(nodes.signal_a, FREQUENCY, 1_535, 660.0),
-        Event::parameter(nodes.filter, Q, 2_048, 2.0),
-        Event::parameter(nodes.strip_a, GAIN_DB, 2_047, -6.0),
-        Event::parameter(nodes.strip_b, PAN, 4_096, -20.0),
-        Event::parameter(nodes.filter, FILTER_TYPE, 4_097, 2.0),
-        Event::parameter(nodes.filter, FILTER_FORM, 4_098, 1.0),
-        Event::parameter(nodes.dc, ENABLED, 6_143, 0.0),
-        Event::parameter(nodes.envelope_a, GATE, 7_000, 0.0),
-        Event::parameter(nodes.envelope_b, RELEASE, 7_001, 50.0),
-        Event::parameter(
+        ScheduledEvent::new(nodes.envelope_a, GATE, 0, 1.0),
+        ScheduledEvent::new(nodes.envelope_b, GATE, 0, 1.0),
+        ScheduledEvent::new(nodes.envelope_a, ATTACK, 0, 8.0),
+        ScheduledEvent::new(nodes.envelope_b, ATTACK, 0, 20.0),
+        ScheduledEvent::new(nodes.envelope_a, DECAY, 0, 120.0),
+        ScheduledEvent::new(nodes.envelope_b, SUSTAIN, 0, 75.0),
+        ScheduledEvent::new(nodes.filter, FILTER_FORM, 63, 0.0),
+        ScheduledEvent::new(nodes.filter, CUTOFF, 64, 2_000.0),
+        ScheduledEvent::new(nodes.filter, FILTER_TYPE, 65, 1.0),
+        ScheduledEvent::new(nodes.signal_a, WAVEFORM, 127, Waveform::Triangle.code()),
+        ScheduledEvent::new(nodes.signal_b, WAVEFORM, 255, Waveform::Brown.code()),
+        ScheduledEvent::new(nodes.signal_b, FREQUENCY, 256, 220.0),
+        ScheduledEvent::new(nodes.mixer, MASTER_GAIN_DB, 513, -9.0),
+        ScheduledEvent::new(nodes.envelope_a, SUSTAIN, 1_024, 80.0),
+        ScheduledEvent::new(nodes.signal_a, FREQUENCY, 1_535, 660.0),
+        ScheduledEvent::new(nodes.filter, Q, 2_048, 2.0),
+        ScheduledEvent::new(nodes.strip_a, GAIN_DB, 2_047, -6.0),
+        ScheduledEvent::new(nodes.strip_b, PAN, 4_096, -20.0),
+        ScheduledEvent::new(nodes.filter, FILTER_TYPE, 4_097, 2.0),
+        ScheduledEvent::new(nodes.filter, FILTER_FORM, 4_098, 1.0),
+        ScheduledEvent::new(nodes.dc, ENABLED, 6_143, 0.0),
+        ScheduledEvent::new(nodes.envelope_a, GATE, 7_000, 0.0),
+        ScheduledEvent::new(nodes.envelope_b, RELEASE, 7_001, 50.0),
+        ScheduledEvent::new(
             nodes.signal_a,
             WAVEFORM,
-            (FRAMES - 1) as u32,
+            (FRAMES - 1) as u64,
             Waveform::Sine.code(),
         ),
     ];

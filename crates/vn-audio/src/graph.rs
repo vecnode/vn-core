@@ -5,19 +5,17 @@
 //! finished [`Engine`] owns every block buffer and every node, and [`Engine::process`] needs
 //! no allocator in exchange for the block views and events it is given.
 
+use std::cmp::{Ordering, Reverse};
+use std::collections::BinaryHeap;
+
 use crate::block::{InputBlock, OutputBlock};
 use crate::error::{GraphError, RenderError};
-use crate::event::{Event, NodeId, ParameterId, ParameterTarget};
+use crate::event::{Event, NodeId, ParameterId, ParameterTarget, ScheduledEvent};
 use crate::parameter::ParameterInfo;
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 
-/// The base number of caller parameter events one node can receive in one block.
-///
-/// Each node additionally reserves one slot per declared parameter for immediate targets, so
-/// target delivery cannot be displaced by caller events. The vector is preallocated in
-/// [`EngineBuilder::build`]. An overflow is dropped and counted in
-/// [`Engine::dropped_events`], never waited on or allocated for on the audio thread.
-const NODE_EVENT_CAPACITY: usize = 256;
+/// How many scheduled events the engine retains by default.
+const DEFAULT_SCHEDULE_CAPACITY: usize = 1_024;
 
 /// Where one input reads from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +67,7 @@ pub struct EngineBuilder {
     output_channels: usize,
     nodes: Vec<BuilderNode>,
     outputs: Vec<Option<Source>>,
+    schedule_capacity: usize,
 }
 
 impl EngineBuilder {
@@ -98,7 +97,19 @@ impl EngineBuilder {
             output_channels,
             nodes: Vec::new(),
             outputs: vec![None; output_channels],
+            schedule_capacity: DEFAULT_SCHEDULE_CAPACITY,
         })
+    }
+
+    /// Set how many scheduled events the engine can retain before rejecting new ones.
+    ///
+    /// The same number of per-node event slots, plus one per declared parameter, is reserved,
+    /// so a full schedule and target commands cannot displace each other. A capacity of zero
+    /// refuses every scheduled event while targets still work. The default is 1024.
+    #[must_use]
+    pub fn with_scheduled_event_capacity(mut self, capacity: usize) -> Self {
+        self.schedule_capacity = capacity;
+        self
     }
 
     /// Add a processor and return the id that addresses it.
@@ -214,6 +225,7 @@ impl EngineBuilder {
             output_channels,
             nodes: builders,
             outputs: output_slots,
+            schedule_capacity,
         } = self;
 
         let mut outputs = Vec::with_capacity(output_channels);
@@ -257,7 +269,7 @@ impl EngineBuilder {
                 }
                 descriptors.len()
             };
-            let event_capacity = NODE_EVENT_CAPACITY.saturating_add(parameter_count);
+            let event_capacity = schedule_capacity.saturating_add(parameter_count);
             processor.prepare(&prepare);
             nodes.push(Node {
                 id,
@@ -280,10 +292,40 @@ impl EngineBuilder {
             nodes,
             outputs,
             parameters,
+            pending: BinaryHeap::with_capacity(schedule_capacity),
+            due: Vec::with_capacity(schedule_capacity),
+            schedule_capacity,
+            next_sequence: 0,
             frame_position: 0,
             dropped_events: 0,
             dropped_targets: 0,
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PendingEvent {
+    event: ScheduledEvent,
+    sequence: u64,
+}
+
+impl PartialEq for PendingEvent {
+    fn eq(&self, other: &Self) -> bool {
+        (self.event.frame(), self.sequence) == (other.event.frame(), other.sequence)
+    }
+}
+
+impl Eq for PendingEvent {}
+
+impl PartialOrd for PendingEvent {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for PendingEvent {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.event.frame(), self.sequence).cmp(&(other.event.frame(), other.sequence))
     }
 }
 
@@ -325,6 +367,10 @@ pub struct Engine {
     nodes: Vec<Node>,
     outputs: Vec<Source>,
     parameters: Vec<ParameterInfo>,
+    pending: BinaryHeap<Reverse<PendingEvent>>,
+    due: Vec<ScheduledEvent>,
+    schedule_capacity: usize,
+    next_sequence: u64,
     frame_position: u64,
     dropped_events: u64,
     dropped_targets: u64,
@@ -340,6 +386,8 @@ impl core::fmt::Debug for Engine {
             .field("output_channels", &self.output_channels)
             .field("nodes", &self.nodes.len())
             .field("parameters", &self.parameters.len())
+            .field("scheduled_events", &self.pending.len())
+            .field("schedule_capacity", &self.schedule_capacity)
             .field("frame_position", &self.frame_position)
             .field("dropped_events", &self.dropped_events)
             .field("dropped_targets", &self.dropped_targets)
@@ -400,7 +448,8 @@ impl Engine {
         self.nodes.get(node.get())?.processor.parameter_value(parameter)
     }
 
-    /// Parameter events dropped because a node's per-block event buffer was full.
+    /// Scheduled events rejected because the schedule was full, an address or value was
+    /// invalid, or the event frame had already passed.
     #[must_use]
     pub fn dropped_events(&self) -> u64 {
         self.dropped_events
@@ -413,14 +462,17 @@ impl Engine {
         self.dropped_targets
     }
 
-    /// Reset every node and the engine's frame counter. This is off the audio thread and
-    /// frees nothing. It clears DSP history, not parameter targets: the values set by events
-    /// and parameter targets stay in place. Use the target rail, or a fresh engine, to change
-    /// them.
+    /// Reset every node, the pending scheduled timeline and the engine's frame counter. This is
+    /// off the audio thread and frees nothing. It clears DSP history and scheduled events, not
+    /// parameter targets: the values set by events and parameter targets stay in place. Use
+    /// the target rail, or a fresh engine, to change them.
     pub fn reset(&mut self) {
         for node in &mut self.nodes {
             node.processor.reset();
         }
+        self.pending.clear();
+        self.due.clear();
+        self.next_sequence = 0;
         self.frame_position = 0;
         self.dropped_events = 0;
         self.dropped_targets = 0;
@@ -429,9 +481,9 @@ impl Engine {
     /// Render one block with no immediate parameter targets.
     ///
     /// `inputs` and `outputs` must have the channel counts the builder declared, the same
-    /// frame count, and fit their backing data. Events are filtered to each node; an event
-    /// for a frame outside this block is ignored, and more than the per-node capacity is
-    /// dropped and counted.
+    /// frame count, and fit their backing data. Scheduled events use absolute frames; future
+    /// events are retained, and an event whose frame has already passed is rejected and
+    /// counted.
     ///
     /// # Errors
     ///
@@ -441,22 +493,28 @@ impl Engine {
         &mut self,
         inputs: InputBlock<'_>,
         outputs: OutputBlock<'_>,
-        events: &[Event],
+        events: &[ScheduledEvent],
     ) -> Result<(), RenderError> {
         self.process_with_targets(inputs, outputs, events, &[])
     }
 
-    /// Render one block with target changes followed by block events.
+    /// Render one block with scheduled events and immediate parameter targets.
     ///
-    /// Accepted targets become parameter events at the first frame of the block, before the
-    /// caller's events at that frame. A finite value outside the descriptor's range is
+    /// Accepted targets become parameter events at the first frame of the block, before any
+    /// scheduled event at that frame. A finite value outside the descriptor's range is
     /// delivered; the processor applies its own safety clamp. A target for an unknown node or
     /// parameter, or with a non-finite value, is rejected and counted in
     /// [`dropped_targets`](Self::dropped_targets).
     ///
-    /// Every node reserves capacity for all of its parameter targets before any caller event
-    /// is admitted, so a caller event overflow cannot displace a target. A zero-frame block
-    /// applies neither targets nor events.
+    /// Scheduled events are ordered by absolute frame and arrival order. An event for a frame
+    /// in the current block is applied there; a future event is retained. An event whose frame
+    /// is before the current block start is late, and an event that would exceed the schedule
+    /// capacity is rejected; both are counted in [`dropped_events`](Self::dropped_events).
+    /// Unknown addresses and non-finite values are rejected the same way.
+    ///
+    /// Every node reserves capacity for all of its parameter targets and for every event the
+    /// pending schedule can hold, so a full schedule and a target cannot displace each other.
+    /// A zero-frame block applies no target or event and accepts no schedule change.
     ///
     /// # Errors
     ///
@@ -466,7 +524,7 @@ impl Engine {
         &mut self,
         inputs: InputBlock<'_>,
         mut outputs: OutputBlock<'_>,
-        events: &[Event],
+        events: &[ScheduledEvent],
         targets: &[ParameterTarget],
     ) -> Result<(), RenderError> {
         let frames = inputs.frames();
@@ -504,6 +562,7 @@ impl Engine {
             return Ok(());
         }
 
+        let mut dropped_events = 0_u64;
         let mut dropped_targets = 0_u64;
         for target in targets {
             if !target.value().is_finite()
@@ -511,6 +570,31 @@ impl Engine {
             {
                 dropped_targets = dropped_targets.saturating_add(1);
             }
+        }
+        for &event in events {
+            if !event.value().is_finite()
+                || !has_parameter(&self.parameters, event.node(), event.parameter())
+                || event.frame() < self.frame_position
+                || self.pending.len() >= self.schedule_capacity
+            {
+                dropped_events = dropped_events.saturating_add(1);
+                continue;
+            }
+            let sequence = self.next_sequence;
+            self.next_sequence = self.next_sequence.saturating_add(1);
+            self.pending.push(Reverse(PendingEvent { event, sequence }));
+        }
+        let block_end = self.frame_position.saturating_add(frames as u64);
+        self.due.clear();
+        while self
+            .pending
+            .peek()
+            .is_some_and(|pending| pending.0.event.frame() < block_end)
+        {
+            let Some(Reverse(pending)) = self.pending.pop() else {
+                break;
+            };
+            self.due.push(pending.event);
         }
 
         let stride = self.max_block_frames;
@@ -521,11 +605,11 @@ impl Engine {
             frame: frame_position,
             block_frames: frames,
         };
-        let mut dropped_events = 0_u64;
 
         {
             let nodes = &mut self.nodes;
             let parameters = &self.parameters;
+            let pending = &self.due;
             for index in 0..nodes.len() {
                 let (earlier, later) = nodes.split_at_mut(index);
                 let Some(node) = later.first_mut() else {
@@ -596,12 +680,25 @@ impl Engine {
                         dropped_targets = dropped_targets.saturating_add(1);
                     }
                 }
-                for event in events {
-                    if event.node() != node.id || event.frame() as usize >= frames {
+                for pending_event in pending {
+                    if pending_event.node() != node.id {
                         continue;
                     }
+                    let Some(offset) = pending_event.frame().checked_sub(frame_position) else {
+                        dropped_events = dropped_events.saturating_add(1);
+                        continue;
+                    };
+                    let Ok(local) = u32::try_from(offset) else {
+                        dropped_events = dropped_events.saturating_add(1);
+                        continue;
+                    };
                     if node.events.len() < node.event_capacity {
-                        node.events.push(*event);
+                        node.events.push(Event::parameter(
+                            node.id,
+                            pending_event.parameter(),
+                            local,
+                            pending_event.value(),
+                        ));
                     } else {
                         dropped_events = dropped_events.saturating_add(1);
                     }
@@ -624,6 +721,8 @@ impl Engine {
                     .process(&context, input_block, output_block, &node.events);
             }
         }
+
+        self.due.clear();
 
         for channel in 0..self.output_channels {
             let Some(source) = self.outputs.get(channel).copied() else {
@@ -686,7 +785,7 @@ mod tests {
         builder.build().unwrap()
     }
 
-    fn process(engine: &mut Engine, frames: usize, events: &[Event]) -> Vec<f64> {
+    fn process(engine: &mut Engine, frames: usize, events: &[ScheduledEvent]) -> Vec<f64> {
         let mut output = vec![0.0; frames];
         engine
             .process(
@@ -706,7 +805,7 @@ mod tests {
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
-        let event = Event::parameter(gain, GAIN, 2, 0.25);
+        let event = ScheduledEvent::new(gain, GAIN, 2, 0.25);
         let output = process(&mut engine, 4, &[event]);
         let reference = process(&mut chain(), 4, &[]);
         assert_eq!(&output[0..2], &reference[0..2]);
@@ -824,23 +923,20 @@ mod tests {
     }
 
     #[test]
-    fn an_event_overflow_is_counted_not_waiting() {
-        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+    fn a_schedule_overflow_is_counted_not_waiting() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1)
+            .unwrap()
+            .with_scheduled_event_capacity(2);
         let sine = builder.add(Box::new(Sine::new(1, 440.0)));
         let gain = builder.add(Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)));
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
-        let gain_parameters = engine
-            .parameters()
-            .iter()
-            .filter(|info| info.node == gain)
-            .count();
-        let events: Vec<Event> = (0..(NODE_EVENT_CAPACITY + gain_parameters + 3))
-            .map(|_| Event::parameter(gain, GAIN, 0, 0.25))
+        let events: Vec<ScheduledEvent> = (0..3)
+            .map(|frame| ScheduledEvent::new(gain, GAIN, frame, 0.25))
             .collect();
         let _ = process(&mut engine, 8, &events);
-        assert_eq!(engine.dropped_events(), 3);
+        assert_eq!(engine.dropped_events(), 1);
     }
 
     #[test]
@@ -863,8 +959,8 @@ mod tests {
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
         let events = [
-            Event::parameter(gain, GAIN, 0, 0.5),
-            Event::parameter(sine, FREQUENCY, 2, 500.0),
+            ScheduledEvent::new(gain, GAIN, 0, 0.5),
+            ScheduledEvent::new(sine, FREQUENCY, 2, 500.0),
         ];
         let output = process(&mut engine, 4, &events);
         assert!(output.iter().all(|sample| sample.is_finite()));

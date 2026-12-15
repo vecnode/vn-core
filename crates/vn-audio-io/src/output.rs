@@ -9,13 +9,13 @@ use cpal::{
     BufferSize, Device, FromSample, Stream, StreamConfig, SupportedStreamConfig, SupportedStreamConfigRange,
 };
 use rtrb::{Consumer, Producer, RingBuffer};
-use vn_audio::{Engine, Event, InputBlock, NodeId, OutputBlock, ParameterId};
+use vn_audio::{Engine, InputBlock, NodeId, OutputBlock, ParameterId, ScheduledEvent};
 
 use crate::error::Error;
 use crate::status::OutputStatus;
 use crate::targets::{ParameterHandle, TargetReader};
 
-/// How many parameter events may wait for the callback.
+/// How many scheduled events may wait for the callback.
 const QUEUE_CAPACITY: usize = 256;
 
 /// How many queued events one callback drains at most. The rest wait for the next callback;
@@ -23,8 +23,8 @@ const QUEUE_CAPACITY: usize = 256;
 const MAX_CALLBACK_EVENTS: usize = 128;
 
 /// The array initialiser for an event slot that is overwritten before it is read.
-const SILENT_EVENT: Event =
-    Event::parameter(NodeId::new(usize::MAX), ParameterId::new(u16::MAX), u32::MAX, 0.0);
+const SILENT_EVENT: ScheduledEvent =
+    ScheduledEvent::new(NodeId::new(usize::MAX), ParameterId::new(u16::MAX), u64::MAX, 0.0);
 
 /// The device and format to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,12 +56,12 @@ pub struct OutputInfo {
 /// A control-side handle to a running stream.
 ///
 /// Cloning is cheap. [`set_parameter`](Self::set_parameter) writes the lossless target table;
-/// [`send_event`](Self::send_event) queues one block-local event. Both are safe to call from
-/// the UI thread and use control-side locks only. The callback reads its consumer, the shared
+/// [`send_event`](Self::send_event) queues one scheduled event. Both are safe to call from the
+/// UI thread and use control-side locks only. The callback reads its consumer, the shared
 /// target slots and the atomics in [`status`](Self::status), and never takes a lock.
 #[derive(Clone)]
 pub struct OutputHandle {
-    events: Arc<Mutex<Producer<Event>>>,
+    events: Arc<Mutex<Producer<ScheduledEvent>>>,
     parameters: ParameterHandle,
     status: Arc<OutputStatus>,
     info: OutputInfo,
@@ -78,17 +78,25 @@ impl fmt::Debug for OutputHandle {
 }
 
 impl OutputHandle {
-    /// Queue one block-local parameter event for the audio callback.
+    /// Queue one scheduled parameter event for the audio callback.
     ///
-    /// Returns `false` when the bounded queue is full or its lock is poisoned. A full queue
-    /// drops the newest event instead of blocking the UI or the device thread. This is the
-    /// best-effort event path; use [`set_parameter`](Self::set_parameter) for a final target.
+    /// The event's frame is absolute; the engine retains it until the block that contains it.
+    /// Returns `false` when the bounded queue is full or its lock is poisoned. A refused push
+    /// is counted in [`dropped_events`](OutputStatus::dropped_events); it never blocks the UI
+    /// or the device thread. This is the best-effort event path; use
+    /// [`set_parameter`](Self::set_parameter) for a final target.
     #[must_use]
-    pub fn send_event(&self, event: Event) -> bool {
+    pub fn send_event(&self, event: ScheduledEvent) -> bool {
         let Ok(mut queue) = self.events.lock() else {
+            self.status.record_dropped_events(1);
             return false;
         };
-        queue.push(event).is_ok()
+        if queue.push(event).is_ok() {
+            true
+        } else {
+            self.status.record_dropped_events(1);
+            false
+        }
     }
 
     /// Publish a parameter target for the next block.
@@ -180,7 +188,7 @@ impl Output {
             None => BufferSize::Default,
         };
 
-        let (producer, consumer) = RingBuffer::<Event>::new(QUEUE_CAPACITY);
+        let (producer, consumer) = RingBuffer::<ScheduledEvent>::new(QUEUE_CAPACITY);
         let parameters = ParameterHandle::from_engine(&engine);
         let target_reader = parameters.reader();
         let status = Arc::new(OutputStatus::default());
@@ -368,7 +376,7 @@ fn build<T>(
     device: &Device,
     config: StreamConfig,
     mut engine: Engine,
-    mut queue: Consumer<Event>,
+    mut queue: Consumer<ScheduledEvent>,
     mut targets: TargetReader,
     status: Arc<OutputStatus>,
 ) -> Result<Stream, Error>
@@ -396,7 +404,7 @@ where
 
 fn render<T>(
     engine: &mut Engine,
-    queue: &mut Consumer<Event>,
+    queue: &mut Consumer<ScheduledEvent>,
     targets: &mut TargetReader,
     scratch: &mut [f64],
     status: &OutputStatus,
@@ -421,20 +429,15 @@ fn render<T>(
 
     let mut drained = [SILENT_EVENT; MAX_CALLBACK_EVENTS];
     let mut drained_count = 0_usize;
-    let mut dropped = 0_u64;
     while drained_count < MAX_CALLBACK_EVENTS {
         let Ok(event) = queue.pop() else {
             break;
         };
-        if event.frame() as usize >= frames {
-            dropped = dropped.saturating_add(1);
-            continue;
-        }
         drained[drained_count] = event;
         drained_count += 1;
     }
-    status.record_dropped_events(dropped);
 
+    let dropped_before = engine.dropped_events();
     let mut peak = 0.0_f64;
     let mut left_peak = 0.0_f64;
     let mut right_peak = 0.0_f64;
@@ -443,20 +446,18 @@ fn render<T>(
     while started < frames {
         let chunk_frames = (frames - started).min(max_block);
         let chunk_end = started.saturating_add(chunk_frames);
-        let mut chunk_events = [SILENT_EVENT; MAX_CALLBACK_EVENTS];
-        let mut chunk_event_count = 0_usize;
-        for event in &drained[..drained_count] {
-            let offset = event.frame() as usize;
-            if offset >= started && offset < chunk_end {
-                chunk_events[chunk_event_count] = event.with_frame((offset - started) as u32);
-                chunk_event_count += 1;
-            }
-        }
-
+        // The engine owns the absolute timeline. Every drained event is submitted once, with
+        // the callback's first sub-block; the engine retains those due in later sub-blocks or
+        // callbacks and counts any that are late or overflow the schedule.
+        let block_events = if started == 0 {
+            &drained[..drained_count]
+        } else {
+            &[]
+        };
         let result = engine.process_with_targets(
             InputBlock::empty(chunk_frames),
             OutputBlock::new(&mut scratch[..], channels, max_block, chunk_frames),
-            &chunk_events[..chunk_event_count],
+            block_events,
             targets.prepare(),
         );
         if result.is_err() {
@@ -492,6 +493,7 @@ fn render<T>(
         }
         started = chunk_end;
     }
+    status.record_dropped_events(engine.dropped_events().saturating_sub(dropped_before));
 
     status.store_peaks(peak, left_peak, right_peak, clipped);
     status.record_callback(frames as u64);
@@ -517,7 +519,7 @@ mod tests {
         let mut targets = handle.reader();
         assert!(handle.set(gain, GAIN, 0.25));
 
-        let (_producer, mut queue) = RingBuffer::<Event>::new(4);
+        let (_producer, mut queue) = RingBuffer::<ScheduledEvent>::new(4);
         let mut scratch = [0.0_f64; 8];
         let status = OutputStatus::default();
         let mut data = [0.0_f32; 1024];
@@ -541,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn the_callback_target_path_allocates_nothing() {
+    fn the_callback_render_path_allocates_nothing() {
         let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
         let sine = builder.add(Box::new(Sine::new(1, 440.0)));
         let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
@@ -553,7 +555,12 @@ mod tests {
         let mut targets = handle.reader();
         assert!(handle.set(gain, GAIN, 0.25));
 
-        let (_producer, mut queue) = RingBuffer::<Event>::new(4);
+        let (mut producer, mut queue) = RingBuffer::<ScheduledEvent>::new(8);
+        for frame in [10, 20, 30] {
+            producer
+                .push(ScheduledEvent::new(gain, GAIN, frame, 0.5))
+                .unwrap();
+        }
         let mut scratch = [0.0_f64; 8];
         let status = OutputStatus::default();
         let mut data = [0.0_f32; 1024];
@@ -569,6 +576,158 @@ mod tests {
             );
         });
         assert_eq!(status.errors(), 0);
+        assert_eq!(status.dropped_events(), 0);
+        assert_eq!(engine.parameter_value(gain, GAIN), Some(0.5));
+    }
+
+    #[test]
+    fn a_scheduled_event_survives_the_callback_partition() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+
+        let (mut producer, mut queue) = RingBuffer::<ScheduledEvent>::new(4);
+        producer.push(ScheduledEvent::new(gain, GAIN, 10, 0.25)).unwrap();
+        let handle = ParameterHandle::from_engine(&engine);
+        let mut targets = handle.reader();
+        let mut scratch = [0.0_f64; 8];
+        let status = OutputStatus::default();
+        let mut data = [0.0_f32; 1024];
+
+        render(
+            &mut engine,
+            &mut queue,
+            &mut targets,
+            &mut scratch,
+            &status,
+            &mut data,
+        );
+
+        assert_eq!(status.errors(), 0);
+        assert_eq!(status.dropped_events(), 0);
+        assert_eq!(
+            engine.parameter_value(gain, GAIN),
+            Some(0.25),
+            "the callback must submit the event once and the engine retain it"
+        );
+    }
+
+    #[test]
+    fn a_future_event_survives_a_callback_boundary() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+
+        let (mut producer, mut queue) = RingBuffer::<ScheduledEvent>::new(4);
+        producer
+            .push(ScheduledEvent::new(gain, GAIN, 1_030, 0.25))
+            .unwrap();
+        let handle = ParameterHandle::from_engine(&engine);
+        let mut targets = handle.reader();
+        let mut scratch = [0.0_f64; 8];
+        let status = OutputStatus::default();
+        let mut data = [0.0_f32; 1024];
+
+        render(
+            &mut engine,
+            &mut queue,
+            &mut targets,
+            &mut scratch,
+            &status,
+            &mut data,
+        );
+        assert_eq!(engine.parameter_value(gain, GAIN), Some(1.0));
+
+        render(
+            &mut engine,
+            &mut queue,
+            &mut targets,
+            &mut scratch,
+            &status,
+            &mut data,
+        );
+        assert_eq!(status.errors(), 0);
+        assert_eq!(status.dropped_events(), 0);
+        assert_eq!(
+            engine.parameter_value(gain, GAIN),
+            Some(0.25),
+            "the event was for the second callback, not the first"
+        );
+    }
+
+    #[test]
+    fn a_late_event_is_counted_on_the_status() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+
+        let (mut producer, mut queue) = RingBuffer::<ScheduledEvent>::new(4);
+        let handle = ParameterHandle::from_engine(&engine);
+        let mut targets = handle.reader();
+        let mut scratch = [0.0_f64; 8];
+        let status = OutputStatus::default();
+        let mut data = [0.0_f32; 1024];
+
+        render(
+            &mut engine,
+            &mut queue,
+            &mut targets,
+            &mut scratch,
+            &status,
+            &mut data,
+        );
+        producer.push(ScheduledEvent::new(gain, GAIN, 0, 0.25)).unwrap();
+        render(
+            &mut engine,
+            &mut queue,
+            &mut targets,
+            &mut scratch,
+            &status,
+            &mut data,
+        );
+
+        assert_eq!(status.dropped_events(), 1);
+        assert_eq!(engine.parameter_value(gain, GAIN), Some(1.0));
+    }
+
+    #[test]
+    fn a_full_event_queue_is_counted_as_dropped() {
+        let mut builder = EngineBuilder::new(48_000.0, 64, 0, 1).unwrap();
+        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(Box::new(Gain::new(1, 0.25)));
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let engine = builder.build().unwrap();
+
+        let parameters = ParameterHandle::from_engine(&engine);
+        let (producer, _consumer) = RingBuffer::<ScheduledEvent>::new(1);
+        let status = Arc::new(OutputStatus::default());
+        let handle = OutputHandle {
+            events: Arc::new(Mutex::new(producer)),
+            parameters,
+            status: Arc::clone(&status),
+            info: OutputInfo {
+                device: String::new(),
+                sample_rate: 48_000,
+                channels: 1,
+                sample_format: String::new(),
+                buffer_frames: None,
+            },
+        };
+        let event = ScheduledEvent::new(gain, GAIN, 0, 0.5);
+
+        assert!(handle.send_event(event));
+        assert!(!handle.send_event(event));
+        assert_eq!(status.dropped_events(), 1);
     }
 
     #[test]

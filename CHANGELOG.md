@@ -57,9 +57,17 @@ The suite follows a single workspace version: every crate is released together.
   `ParameterInfo` map from `Engine::parameters`, `Processor::parameter_value` and
   `Engine::parameter_value` (target readback, not smoothed DSP state),
   `Engine::process_with_targets`, and the target table behind `OutputHandle::set_parameter`.
-  Targets apply at the next block start before events at that frame, have reserved per-node
-  capacity, and never travel through the timed-event queue. This is slice 1 of
-  `docs/AUDIO-CONTROL.md`; the absolute event schedule and public offline driver are next.
+  Targets apply at the next block start before scheduled events at that frame, have reserved
+  per-node capacity, and never travel through the scheduled-event queue. This was the first A1
+  slice in `docs/AUDIO-CONTROL.md`; the public offline driver remains.
+- **Absolute audio event scheduling** — `ScheduledEvent` names an absolute frame, and the engine
+  retains future events in a schedule ordered by frame and arrival sequence. `EngineBuilder`
+  sizes it with `with_scheduled_event_capacity` (default 1024). Late, unknown, non-finite and
+  over-capacity events are rejected and counted; same-frame events apply in arrival order; a
+  target still wins at the block's first frame and survives a full schedule. `Engine::reset`
+  clears the pending schedule and keeps targets. The device callback queues scheduled events,
+  submits each drained event once, and reports engine rejections and queue refusals through
+  `OutputStatus::dropped_events`. The benchmark gains target and scheduled-event rows.
 
 ### Changed
 
@@ -74,9 +82,24 @@ The suite follows a single workspace version: every crate is released together.
 - **The Audio page's immediate controls use the target rail.** Each control writes a
   `ParameterTarget` through `OutputHandle::set_parameter` instead of constructing a frame-zero
   event. Queue pressure can no longer lose the final control value.
-- **Audio reset is documented as DSP-only.** `Engine::reset` clears node DSP history and the
-  frame count but keeps parameter targets; a caller restores settings through the target rail.
-  The reference processors already behaved this way; the contract and tests now say so.
+- **Audio reset is documented as DSP-only.** `Engine::reset` clears node DSP history, the frame
+  count and pending scheduled events but keeps parameter targets; a caller restores settings
+  through the target rail. The reference processors already behaved this way; the contract and
+  tests now say so.
+- **Breaking: the engine's public event input is absolute.** `Engine::process` and
+  `Engine::process_with_targets` now take `&[ScheduledEvent]`, not `&[Event]`; `Event` remains
+  the block-local value a `Processor` receives. `OutputHandle::send_event` takes a
+  `ScheduledEvent`. The reference application's immediate controls already use targets and need
+  no change.
+
+### Upgrading
+
+- An application that called `Engine::process` or `OutputHandle::send_event` with a block-local
+  `Event` must construct a `ScheduledEvent` with an absolute frame (usually the current
+  `Engine::frame_position` plus the intended offset) or use `ParameterTarget` for an immediate
+  control. A processor still implements `Processor::process` over `Event`. Engines that need
+  more than the default 1024 pending events must call
+  `EngineBuilder::with_scheduled_event_capacity` before `build`.
 
 ## 0.4.6 — capabilities as modules and the audio foundation (2026-12-14)
 

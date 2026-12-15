@@ -9,9 +9,9 @@ mod common;
 
 use common::{SAMPLE_RATE, full_chain_engine};
 use vn_audio::{
-    ATTACK, CUTOFF, DECAY, ENABLED, Event, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN, GAIN_DB, GATE, Gain,
+    ATTACK, CUTOFF, DECAY, ENABLED, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN, GAIN_DB, GATE, Gain,
     InputBlock, MASTER_GAIN_DB, NodeId, OutputBlock, PAN, ParameterId, ParameterInfo, ParameterTarget, Q,
-    RELEASE, SUSTAIN, Sine, Source, WAVEFORM, Waveform,
+    RELEASE, SUSTAIN, ScheduledEvent, Sine, Source, WAVEFORM, Waveform,
 };
 
 /// Render `frames` from an engine with the given targets and events.
@@ -19,7 +19,7 @@ fn process(
     engine: &mut vn_audio::Engine,
     frames: usize,
     targets: &[ParameterTarget],
-    events: &[Event],
+    events: &[ScheduledEvent],
 ) -> Vec<f64> {
     let max_block = engine.max_block_frames();
     let channels = engine.output_channels();
@@ -178,35 +178,12 @@ fn a_target_is_applied_before_an_event_at_the_same_frame() {
         &mut engine,
         1,
         &[ParameterTarget::new(gain, GAIN, 0.25)],
-        &[Event::parameter(gain, GAIN, 0, 0.5)],
+        &[ScheduledEvent::new(gain, GAIN, 0, 0.5)],
     );
     assert_eq!(
         value(&engine, gain, GAIN),
         0.5,
         "the block event must win over a target at the same frame"
-    );
-}
-
-#[test]
-fn a_target_survives_more_block_events_than_the_node_capacity() {
-    let (mut engine, nodes) = full_chain_engine(SAMPLE_RATE, 64);
-    let events: Vec<Event> = (0..300)
-        .map(|_| Event::parameter(nodes.filter, CUTOFF, 0, 1_000.0))
-        .collect();
-
-    process(
-        &mut engine,
-        1,
-        &[ParameterTarget::new(nodes.filter, Q, 2.0)],
-        &events,
-    );
-
-    assert!(engine.dropped_events() > 0, "the caller events must overflow");
-    assert_eq!(engine.dropped_targets(), 0);
-    assert_eq!(
-        value(&engine, nodes.filter, Q),
-        2.0,
-        "the reserved target slot was displaced by caller events"
     );
 }
 

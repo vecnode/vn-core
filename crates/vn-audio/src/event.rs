@@ -1,11 +1,13 @@
-//! Stable identifiers and the sample-offset events the engine carries.
+//! Stable identifiers, the block-local event a processor receives, and the absolute timeline
+//! event the engine accepts.
 
 use core::fmt;
 
 /// A node in one compiled [`Engine`](crate::Engine).
 ///
 /// The id is the node's insertion index in its builder. It is stable for the life of that
-/// engine and is what a caller puts on a parameter event; it is not a global namespace.
+/// engine and is what a caller puts on a scheduled event or target; it is not a global
+/// namespace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NodeId(usize);
 
@@ -56,16 +58,17 @@ impl fmt::Display for ParameterId {
     }
 }
 
-/// One event addressed to a parameter.
+/// One block-local event delivered to a processor.
 ///
 /// `frame` is a zero-based offset **inside the block being processed**, not an absolute
-/// timeline position. A value arriving on frame 0 changes the parameter before the first
-/// sample; a value on frame 31 changes it before sample 31. A processor that consumes the
-/// event at the right sample is sample-accurate; the engine does not split blocks for it.
+/// timeline position. A value on frame 0 changes the parameter before the first sample; a
+/// value on frame 31 changes it before sample 31. A processor that consumes the event at the
+/// right sample is sample-accurate; the engine does not split blocks for it.
 ///
-/// Events for one node must be in non-decreasing frame order. Callers that build automation
-/// out of order should sort it before the callback. Values that are not finite are ignored by
-/// the reference processors; a processor must never let a bad value turn into a panic.
+/// The engine builds these from [`ScheduledEvent`]s and delivers them to a node in
+/// non-decreasing frame order. Direct processor tests may construct them; values that are not
+/// finite are ignored by the reference processors, and a processor must never let a bad value
+/// turn into a panic.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
     /// Change one parameter, at a frame offset within the current block.
@@ -164,6 +167,57 @@ impl ParameterTarget {
     }
 
     /// The desired value, in the parameter's own units.
+    #[must_use]
+    pub const fn value(self) -> f64 {
+        self.value
+    }
+}
+
+/// A timed parameter change on the engine's absolute sample timeline.
+///
+/// The frame is an absolute render frame, not an offset inside a block. The engine retains a
+/// future event and applies it in the block that contains its frame. Events are ordered by
+/// frame and arrival sequence; same-frame commands apply in arrival order. The processor sees
+/// a block-local [`Event`] built from this value by the engine.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScheduledEvent {
+    node: NodeId,
+    parameter: ParameterId,
+    frame: u64,
+    value: f64,
+}
+
+impl ScheduledEvent {
+    /// A scheduled parameter change at an absolute frame.
+    #[must_use]
+    pub const fn new(node: NodeId, parameter: ParameterId, frame: u64, value: f64) -> Self {
+        Self {
+            node,
+            parameter,
+            frame,
+            value,
+        }
+    }
+
+    /// The node this event addresses.
+    #[must_use]
+    pub const fn node(self) -> NodeId {
+        self.node
+    }
+
+    /// The parameter this event addresses.
+    #[must_use]
+    pub const fn parameter(self) -> ParameterId {
+        self.parameter
+    }
+
+    /// The absolute frame at which this event takes effect.
+    #[must_use]
+    pub const fn frame(self) -> u64 {
+        self.frame
+    }
+
+    /// The requested value, in the parameter's own units.
     #[must_use]
     pub const fn value(self) -> f64 {
         self.value

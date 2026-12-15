@@ -2,19 +2,20 @@
 
 **Status (2026-12-15).** The audio foundation is in 0.4.6. The current tree extends it with ADSR
 voices, a mixer, a DC blocker, a filter, more signal sources and parameter descriptors, and
-begins A1 with a lossless parameter-target path and readback. This page is the contract for the
-audio crates, the record of what has been measured, and the plan for what comes next. The
-reference application's Audio screen is a consumer and a test of the engine, not the engine's
-design target.
+carries A1 through the lossless target rail, readback and an absolute scheduled-event timeline.
+This page is the contract for the audio crates, the record of what has been measured, and the
+plan for what comes next. The reference application's Audio screen is a consumer and a test of
+the engine, not the engine's design target.
 
 **Revision (2026-12-14).** The earlier gap list and "Next" paragraph are replaced by a contract,
 an assessment, evidence gates and an ordered plan. A0 then added the conformance harness, the
 measurement baseline and the device protocol; no public engine API changed in A0. See
 [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
-[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). The A1 design is in
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). The A1 contract is in
 [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md). **Current phase (2026-12-15):** A0 delivered; A1
-slice 1 delivered (target rail, parameter map, readback and DSP-only reset); the absolute event
-schedule and public offline driver are next.
+slices 1 and 2 delivered (target rail, parameter map, readback, DSP-only reset, absolute
+scheduled timeline and callback retention); the public offline driver and A1 conformance
+cutover are next.
 
 The design decision behind everything here:
 
@@ -51,8 +52,8 @@ written to:
 
 | Crate | Licence | What it owns |
 | --- | --- | --- |
-| [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, sample-offset parameter events, a lossless parameter-target command path, compiled parameter metadata and readback, and the reference nodes `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter` and the smaller `Gain` and `Sine`. No I/O, threads, clocks, files, sockets or `unsafe`. |
-| [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output streams, output-device enumeration, sample-format conversion, a lock-free event queue with a control-side producer mutex, the per-parameter target table that keeps the final control value out of that queue, left/right/global peak, clip, error and overflow counters, and the `Output`/`OutputHandle` split. |
+| [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, absolute scheduled parameter events with a retained timeline, block-local processor events, a lossless parameter-target command path, compiled parameter metadata and readback, and the reference nodes `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter` and the smaller `Gain` and `Sine`. No I/O, threads, clocks, files, sockets or `unsafe`. |
+| [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output streams, output-device enumeration, sample-format conversion, a lock-free queue of scheduled events with a control-side producer mutex, the per-parameter target table that keeps the final control value out of that queue, left/right global peaks, clip, error and dropped-event counters, and the `Output`/`OutputHandle` split. |
 | [`apps/vn-core-demo`](../apps/vn-core-demo) | AGPL-3.0-only | The Audio screen and its worker: two `Signal → Envelope → ChannelStrip` voices into a `Mixer`, `DcBlocker` and `Filter`, metadata-driven controls, device and source controls, and the live meter. |
 
 The two audio crates are the recorded licence exception to the workspace's AGPL-3.0-only rule:
@@ -76,24 +77,24 @@ allocating**.
   by insertion order: one source per input, fan-out from an output, no hidden reordering.
   Feedback belongs inside a processor, where its delay is explicit. There is no structural
   editing after build and no latency compensation.
-- `Engine::process` validates block shape before any node runs, copies each connection into
-  the target's scratch input, zeroes the node's output region, filters the events addressed to
-  the node and calls `Processor::process`; the selected source is then copied to the graph
-  output. An event for a node whose frame is outside the block is ignored; the node's base
-  event capacity of 256 is reserved beside one extra slot per declared parameter, so a target
-  cannot be displaced by caller events. Overflow is dropped and counted.
-- `Event::Parameter { node, parameter, frame, value }` changes one node parameter. `frame` is
-  a zero-based offset **inside the block being processed**, not an absolute time. Callers must
-  supply events for one node in non-decreasing frame order and sort them off the audio thread.
-  The reference nodes smooth their targets. The engine's `frame_position` is monotonic, but a
-  public event is still not a scheduled future event; the absolute schedule is the next A1
-  slice.
+- `Engine::process` validates block shape before any node runs. It accepts absolute
+  `ScheduledEvent`s into a retained schedule ordered by `(frame, arrival sequence)`, converts
+  the due events to node-local `Event`s, copies each connection into the target's scratch
+  input, calls `Processor::process`, and copies the selected source to the graph output.
+  Events due in the block are applied at their frame; future events stay pending. A late,
+  unknown, non-finite or over-capacity event is rejected and counted. The schedule capacity is
+  set at build (`with_scheduled_event_capacity`, default 1024), and every node reserves enough
+  event slots for the whole schedule plus one per parameter, so a scheduled event and a target
+  cannot displace each other.
+- `ScheduledEvent` names a node, a parameter, an absolute frame and a value. It is the public
+  timeline input. `Event::Parameter` is the block-local form the engine delivers to a
+  processor; its `frame` is a zero-based offset inside the block, and the engine delivers a
+  node's events in non-decreasing frame order. The reference nodes smooth their targets.
 - `ParameterTarget` is the immediate control input. `Engine::process_with_targets` applies
-  accepted targets at frame 0, before caller events at that frame. Unknown addresses and
+  accepted targets at frame 0, before scheduled events at that frame. Unknown addresses and
   non-finite values are rejected and counted; a finite value outside an editor range is
-  delivered for the processor's safety clamp. Target slots are reserved, so caller-event
-  overflow cannot displace them. The non-target `Engine::process` is the same call with no
-  targets.
+  delivered for the processor's safety clamp. Target slots are reserved, so schedule pressure
+  cannot displace them. The non-target `Engine::process` is the same call with no targets.
 - Parameter descriptors carry id, name, unit, range, default, control kind, scale, precision,
   formatting and choice labels. `Engine::parameters` exposes the sorted descriptor map.
   `Processor::parameter_value` and `Engine::parameter_value` read the current target, not the
@@ -118,7 +119,8 @@ requests; a device that does not expose that rate is an error, not a silent resa
 `Output::start` checks the engine's shape before any device is opened, builds a target slot for
 every parameter the engine declares, selects a device and configuration, builds a typed stream
 for each handled sample format, and moves the engine into the callback. The callback drains at
-most 128 queued events, splits a callback larger than the prepared block into sub-blocks,
+most 128 queued scheduled events, passes each drained event to the engine once (the engine
+retains the future ones), splits a callback larger than the prepared block into sub-blocks,
 collects the target changes the writer published, calls the engine with targets and events,
 converts planar `f64` to the device's interleaved format with `dasp_sample`, replaces a
 non-finite sample with zero, and publishes peaks, clip count, callback count, frames, errors and
@@ -127,9 +129,10 @@ dropped events. It does not allocate, lock, log, read a file or open a device. T
 and a copy of `OutputInfo`; the cpal stream stays with its owner. The queue producer and the
 target table's writer lock are control-side only; the callback never takes either.
 
-This slice is output-only. There is no input stream, no device recovery, no callback timestamp
-use, no stable device identity, no sample-rate conversion, no dither, no measured latency and
-no high-rate or bit-perfect Windows path. Device errors are counted; the device is not reopened.
+This implementation is output-only. There is no input stream, no device recovery, no callback
+timestamp use, no stable device identity, no sample-rate conversion, no dither, no measured
+latency and no high-rate or bit-perfect Windows path. Device errors are counted; the device is
+not reopened.
 A denied real-time priority promotion is reported by the host, not guaranteed.
 
 ### 2.4 Reference consumer
@@ -171,17 +174,22 @@ same test binaries run on all three platforms in the gate.
   its ids match the event constants, and that the page labels, units, ranges and choice labels
   are the engine's values.
 - `control.rs` checks the sorted parameter map, initial and post-target readback for every
-  reference node, target-before-event ordering, rejected targets, targets that survive caller
-  event overflow, and the DSP-only reset rule.
+  reference node, target-before-scheduled-event ordering, rejected targets, snapshot restore and
+  the DSP-only reset rule.
+- `schedule.rs` checks the absolute timeline: future retention, exact frame application, frame
+  and arrival ordering, same-frame last-writer resolution at 44.1, 48 and 96 kHz, block-end
+  boundaries, late and invalid events, finite out-of-range values, a full schedule, and reset
+  clearing pending events while keeping targets.
 - `no_alloc.rs` runs the render path under `assert_no_alloc`: a gain, a signal generator, the
-  full two-voice mixer/filter chain with parameter events, and the chain with parameter targets
+  full two-voice mixer/filter chain with scheduled events, and the chain with parameter targets
   over 64 consecutive blocks.
 - `conformance.rs` renders one full-chain fixture through block partitions and preparation sizes
-  at 44.1, 48 and 96 kHz. The event schedule includes the frames on both sides of block
+  at 44.1, 48 and 96 kHz. The absolute schedule includes the frames on both sides of block
   boundaries and the last frame; every output sample is compared bit for bit.
 - The `vn-audio-io` target table has its own unit tests for bursts, same-value rewrites and
   rejected addresses. Its callback render function is exercised under `assert_no_alloc`, with a
-  target applied through the table, the event queue and the conversion path.
+  target applied through the table, the scheduled-event queue, sub-blocks and the conversion
+  path.
 - `benches/render.rs` is the dependency-free measurement harness. It records wall time and fixed
   node I/O on a named machine, separately from the correctness gate.
 - The CI gate runs the tests on Ubuntu, Windows and macOS. That proves compilation and the
@@ -220,11 +228,11 @@ cannot be mistaken for a delivered guarantee.
 | --- | --- |
 | **Signal and blocks.** Planar `f64` views over caller-owned buffers; fixed channel counts; exact engine rate; no hidden channel or rate conversion. | Delivered. |
 | **Graph.** Build then render; connections validated; scratch buffers and `prepare` off the audio thread; one source per input, fan-out, acyclic. | Delivered; no reordering and no latency compensation. |
-| **Time.** One monotonic sample time for rendering, events and transport; an event names an absolute sample; callback chunking is delivery, not meaning. | Partial: `frame_position` is monotonic, but public event frames are block-relative and there is no scheduler. |
-| **Control.** One rule for ordering, duplicate, invalid and out-of-range events; defined smoothing; a final target that is not lost under queue pressure; parameter state that can be read for save and restore. | Partial: the target rail, compiled parameter map, target readback and DSP-only reset are delivered; block-event ordering and the absolute schedule remain. |
+| **Time.** One monotonic sample time for rendering, events and transport; an event names an absolute sample; callback chunking is delivery, not meaning. | Partial: the absolute schedule, retained future events and callback-safe ordering are delivered; the public offline driver and transport remain. |
+| **Control.** One rule for ordering, duplicate, invalid and out-of-range events; defined smoothing; a final target that is not lost under queue pressure; parameter state that can be read for save and restore. | Partial: target rail, scheduled-event ordering, compiled parameter map, readback and DSP-only reset are delivered; the public offline driver and A1 conformance cutover remain. |
 | **Graph lifecycle.** A running graph can be replaced at a block boundary without allocation or a lock on the audio side; node identity and parameter state survive the owner's edit. | Missing: stop, rebuild, start. |
 | **Latency.** Nodes declare latency and tail; the engine reports path latency, compensates parallel paths and exposes the result to adapters. | Missing. |
-| **Render path.** No allocation, lock, log, blocking call, I/O or panic; bounded work; no trust beyond the documented processor contract. | Partial: the engine chains, target path and callback conversion render function are guarded; the cpal driver callback, queue saturation and a long run are not; a node's contract is trusted. |
+| **Render path.** No allocation, lock, log, blocking call, I/O or panic; bounded work; no trust beyond the documented processor contract. | Partial: the engine chains, target path, schedule and callback render function are guarded; the cpal driver callback, queue saturation and a long run are not; a node's contract is trusted. |
 | **Device.** Output and capture, negotiated rates and formats, a device clock, recoverable stream loss, stable device identity and measured latency. | Partial: one output path, exact rate, baseline backend, device errors counted. |
 | **Rate conversion.** Explicit at an adapter edge with a stated quality and latency; no hidden resampling. | Missing as policy; opening at the exact engine rate is the only path. |
 | **Diagnostics.** Every peak, clip, drop and error value names its observation window and is not confused with a conformance measurement. | Partial: peaks are for the last callback, clip is a sample count above full scale, some drops are counted, and the page samples the values. |
@@ -253,13 +261,13 @@ The current implementation is strongest where it is most foundational: no I/O in
 preallocated blocks, typed refusals, measured DSP and an allocator guard. Adding more reference
 nodes or adapters does not close the following.
 
-1. **The event API is a delivery format, not a schedule.** A frame offset is relative to the
-   block being processed. The callback drops an event whose frame is past its end and does not
-   retain it for a later callback; the producer rejects a new event when its bounded queue is
-   full. Future MIDI, automation, transport and latency compensation need an absolute sample
-   schedule and a defined final state; they must not be built on an implicit "next callback"
-   convention. This is the first semantic change to make. A1 has settled reset as a DSP-only
-   reset, with parameter targets persisting through it.
+1. **The event API is now an absolute schedule — resolved by A1 slices 1–2.** The old block
+   offset, callback drop and implicit next-callback convention are gone: the engine accepts
+   `ScheduledEvent`s, retains future events and submits each callback's drained batch once; a
+   target is separate and reaches the next block start. The producer remains best-effort for
+   scheduled events and counts a refusal. The public offline driver (A1 slice 3) and the
+   transport, MIDI and automation layers (A5) remain, and can now be built on the absolute
+   coordinate. Reset is DSP-only, with parameter targets persisting through it.
 2. **A graph has one life.** `NodeId` is an insertion index in one build. Parameter readback and
    target restoration now exist, but there is no stable identity across a rebuild and no safe
    swap while audio runs. A plugin host and an editable screen both need those before they can
@@ -320,7 +328,8 @@ recorded in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md); the hardware procedu
 
 **Exit (met).** Every contract row above has an executable check or an explicit tracked gap;
 the named machine has a CPU and node-buffer baseline; the protocol names configurations and
-pass criteria. The reset question found while building the harness is carried into A1.
+pass criteria. The reset question found while building the harness is settled by A1: reset is a
+DSP reset, not a parameter reset.
 
 ### A1 — Sample clock and reliable control
 
@@ -331,10 +340,11 @@ Introduce a public offline render driver that uses the same prepared graph and e
 as a live render. Keep chunking a delivery detail, not a semantic one.
 
 The timing, target-rail, readback, reset and offline-driver semantics are settled in
-[`AUDIO-CONTROL.md`](AUDIO-CONTROL.md). **Slice 1 is delivered (2026-12-15):** the target rail,
-the compiled parameter map, target readback, `OutputHandle::set_parameter`, DSP-only reset and
-their tests. The absolute scheduled timeline, the event-ordering rules and the public offline
-driver remain.
+[`AUDIO-CONTROL.md`](AUDIO-CONTROL.md). **Slices 1 and 2 are delivered (2026-12-15):** the target
+rail, compiled parameter map, target readback, `OutputHandle::set_parameter`, DSP-only reset,
+the absolute scheduled timeline, retained future events, ordering and overflow rules, and the
+callback that submits an event once instead of discarding future ones. The public offline
+driver and the end-to-end A1 conformance cutover remain.
 
 **Exit.** The same graph and schedule produce the same result through direct, split and offline
 rendering; a full queue or a callback boundary cannot lose the final target; invalid, duplicate
@@ -429,10 +439,10 @@ The plan relies on these decisions:
 - In-process processors are trusted; there is no sandbox promise in these crates.
 - A hardware, latency or quality claim is made only with a record behind it.
 
-Decisions still open, each due before its phase: the exact public event and automation
-interface (A1); whether graph replacement carries node state automatically or through an owner
-callback (A2); the stable device-identity source on each backend (A3); the resampler, codec and
-lossless-format dependencies (A4); and the VST3 licence and placement (A5).
+Decisions still open, each due before its phase: the public offline driver's shape (A1); the
+automation-lane interface (A5); whether graph replacement carries node state automatically or
+through an owner callback (A2); the stable device-identity source on each backend (A3); the
+resampler, codec and lossless-format dependencies (A4); and the VST3 licence and placement (A5).
 
 ## 8. Dependencies and licences
 
@@ -475,8 +485,8 @@ recorded licence decision before it is scheduled. CLAP is the first host adapter
 
 ## 10. Next step
 
-**A0 and A1 slice 1 are delivered:** the conformance harness, baseline and device protocol are in
-place, together with the lossless target rail, compiled parameter map, target readback and the
-DSP-only reset decision. The next task is A1 slice 2: the absolute `ScheduledEvent` timeline,
-its ordering rules and callback-safe retention. The public offline driver and the event-path
-cutover follow. File decoding, MIDI and plugin hosts still wait for that event contract.
+**A0 and A1 slices 1–2 are delivered:** the conformance harness, benchmark and device protocol
+are in place, together with the lossless target rail, compiled parameter map, target readback,
+DSP-only reset, the absolute `ScheduledEvent` timeline, its ordering rules and callback-safe
+retention. The next task is A1 slice 3: the public offline render driver and the A1 conformance
+cutover. File decoding, MIDI and plugin hosts still wait for that event contract.

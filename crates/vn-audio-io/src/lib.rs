@@ -2,10 +2,12 @@
 //!
 //! [`Output::start`] takes a prepared [`vn_audio::Engine`], opens one output stream through
 //! [cpal](https://docs.rs/cpal), and moves the engine into the callback. The callback drains a
-//! lock-free queue of [`vn_audio::Event`]s, takes the latest targets from a separate lossless
-//! table, renders in sub-blocks no larger than the engine's prepared maximum, converts the
-//! planar `f64` result to the negotiated device format, and publishes a few atomics for meters
-//! and diagnostics. It never allocates, locks, logs, opens a file or waits for another thread.
+//! lock-free queue of [`vn_audio::ScheduledEvent`]s, takes the latest targets from a separate
+//! lossless table, renders in sub-blocks no larger than the engine's prepared maximum, converts
+//! the planar `f64` result to the negotiated device format, and publishes a few atomics for
+//! meters and diagnostics. The engine retains future events, so the callback submits a drained
+//! event once and never drops one merely because it belongs to a later callback. It never
+//! allocates, locks, logs, opens a file or waits for another thread.
 //!
 //! # What it is honest about
 //!
@@ -24,7 +26,7 @@
 //!
 //! The engine ready to run is built on a control thread; [`Output`] is created off the UI
 //! thread for the same reason. The handle it returns is cheap to clone. It can publish
-//! parameter target values through a lossless per-parameter table, and block-local events
+//! parameter target values through a lossless per-parameter table, and scheduled events
 //! through the bounded queue; event-queue pressure cannot remove a target.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
