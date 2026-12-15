@@ -23,9 +23,10 @@ use std::time::Instant;
 /// `vn-pdf`, `vn-doc` and `vn-docker` are pure in the same sense as `vn-core`: one takes
 /// bytes and returns pages, another takes Markdown and returns pages, the last takes
 /// strings and returns an argv, and an application's file and process policy stays in
-/// the application. `vn-audio` takes a prepared graph and blocks and returns samples; its
-/// device layer is the separate `vn-audio-io`.
-const PURE_CRATES: [&str; 9] = [
+/// the application. `vn-audio` takes a prepared graph and blocks and returns samples;
+/// `vn-audio-rate` converts caller-owned blocks with no I/O; their device and file layers are
+/// the separate `vn-audio-io` and `vn-audio-file` crates.
+const PURE_CRATES: [&str; 10] = [
     "vn-core",
     "vn-doc",
     "vn-ui",
@@ -35,6 +36,7 @@ const PURE_CRATES: [&str; 9] = [
     "vn-signature",
     "vn-binary",
     "vn-audio",
+    "vn-audio-rate",
 ];
 
 /// Crates that may not touch the filesystem, a process or a socket, but may own threads.
@@ -356,7 +358,8 @@ fn notices_page() -> String {
     page.push_str("# Third-party notices\n\n");
     page.push_str(
         "The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE) — except the\n\
-         audio crates `vn-audio` and `vn-audio-io`, which are MIT. This page lists the\n\
+         audio crates `vn-audio`, `vn-audio-file`, `vn-audio-io` and `vn-audio-rate`, which\n\
+         are MIT. This page lists the\n\
          third-party crates the lockfile resolves, with the licence each one declares. The\n\
          four applications inherit this lockfile, so a dependency added here appears in their\n\
          notices too. The list is conservative: it includes the crates only the tests use. The\n\

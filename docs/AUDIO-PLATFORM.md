@@ -39,7 +39,8 @@ measure or host it. The order is therefore:
    observable block/xrun state, stable identity, default-device change and recovery, measured
    loopback latency, the callback allocation guard, a hardware row per claimed platform and a
    24-hour soak.
-3. **A4** — bounded file decode/encode and the explicit sample-rate adapter.
+3. **A4** — bounded file decode/encode and the explicit sample-rate adapter. The A4 contract
+   and next steps are in [`AUDIO-A4.md`](AUDIO-A4.md).
 4. **A5** — MIDI, transport/tempo, automation and the CLAP-first host adapter; VST3 only after
    its licence decision is recorded.
 5. **A6** — backend quality: exclusive backends, dither, verified priority and jitter.
@@ -144,8 +145,9 @@ operator decisions with a visible result.
    next**; the real input callback and the recorded rows remain. A probe of the development
    host on 2026-12-15 listed two Windows output endpoints and no input endpoint, so it could
    not produce a loopback row.
-4. Only then start A4 content/rate and A5 musical time and host work, with A6 backend quality
-   after that.
+4. A4 content/rate adapters are delivered in `vn-audio-file` and `vn-audio-rate`; next is A5
+   musical time and host work, with A6 backend quality after that. The A4 record is in
+   [`AUDIO-A4.md`](AUDIO-A4.md).
 
 The target is a Rust platform that is honest at every edge: the pure engine stays pure, the
 adapter owns the OS, the hardware record owns the claim, and the next phase is chosen on
@@ -166,7 +168,7 @@ designed.
 | Device identity | `DeviceTrait::id()` returns a `DeviceId` (host id plus a device-specific string) that implements `Display` and `FromStr`; `description()` exposes name, manufacturer, driver, type, interface, direction and address where the backend provides them; `supports_input`/`supports_output` report direction. | Exposing the stable id beside the display name, selecting by id rather than a non-unique name, and keeping the fallback when a backend returns no id. |
 | Default-device change | There is no host-wide device-change subscription in the trait. cpal's stream error callback can report `ErrorKind::DeviceChanged`, and unplugged devices surface `DeviceNotAvailable`; the WASAPI, CoreAudio and PipeWire paths carry those paths. | A typed error observation in the adapter, and control-side recovery that stops and rebuilds instead of reopening from the callback. |
 | Stream errors and recovery | The error callback receives `cpal::Error`; the stream has `play`, `pause` and `buffer_size`; build calls accept a timeout. | A control-side recovery policy, stream replacement and leak checks. The callback only records; the adapter does not reopen a device there. |
-| Sample rate and format | Supported config ranges, exact-rate selection with `try_with_sample_rate`, fixed or default buffer size, stream sample format and `stream.buffer_size()`. | The explicit rate-conversion adapter (A4) and any buffer-size negotiation policy beyond the current exact-rate path. |
+| Sample rate and format | Supported config ranges, exact-rate selection with `try_with_sample_rate`, fixed or default buffer size, stream sample format and `stream.buffer_size()`. The explicit adapter now lives in `vn-audio-rate` (A4). | Device-level composition of the rate adapter with a stream and any buffer-size negotiation policy beyond the current exact-rate path. |
 | Latency | Callback timestamps give capture and playback instants per stream; no measured round trip exists. | The external loopback row and the clock decision; the engine's declared latency is not a device measurement. |
 | Exclusive and quality backends | Not part of this baseline; later backend work stays outside the current dependency. | A6 decisions, with their own licence, build and hardware cost. |
 

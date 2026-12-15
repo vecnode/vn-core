@@ -1,0 +1,19 @@
+[package]
+name = "vn-audio-rate"
+version.workspace = true
+edition.workspace = true
+# The audio crates are MIT while the application and the rest of the foundation remain
+# AGPL-3.0-only. They contain no application policy and are meant to be reusable.
+license = "MIT"
+rust-version.workspace = true
+repository.workspace = true
+description = "Explicit streaming sample-rate conversion with named quality profiles and a latency report"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+rubato = { workspace = true }

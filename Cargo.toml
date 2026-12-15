@@ -2,7 +2,9 @@
 resolver = "3"
 members = [
   "crates/vn-audio",
+  "crates/vn-audio-file",
   "crates/vn-audio-io",
+  "crates/vn-audio-rate",
   "crates/vn-binary",
   "crates/vn-core",
   "crates/vn-docker",
@@ -25,7 +27,7 @@ members = [
 default-members = ["apps/vn-core-demo"]
 
 [workspace.package]
-version = "0.4.8"
+version = "0.4.9"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.95"
@@ -56,7 +58,12 @@ semicolon_if_nothing_returned = "warn"
 
 [workspace.dependencies]
 vn-audio = { path = "crates/vn-audio" }
+vn-audio-file = { path = "crates/vn-audio-file" }
 vn-audio-io = { path = "crates/vn-audio-io" }
+vn-audio-rate = { path = "crates/vn-audio-rate" }
+# Streaming sample-rate conversion; rubato is MIT OR Apache-2.0. The FFT feature is not needed
+# for the async sinc/poly profiles, so it stays off.
+rubato = { version = "5.1.1", default-features = false }
 vn-binary = { path = "crates/vn-binary" }
 vn-core = { path = "crates/vn-core" }
 vn-docker = { path = "crates/vn-docker" }
