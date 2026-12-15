@@ -1,9 +1,10 @@
 # Audio timing and control
 
-**Status (2026-12-15).** A1 contract. Slices 1 and 2 — the target rail/readback and the
-absolute event schedule with the callback cutover — are implemented. The public type and method
-names below were provisional during design; the names now in the tree are recorded in §13. The
-public offline driver and the end-to-end conformance cutover remain.
+**Status (2026-12-15).** A1 delivered. The target rail/readback, the absolute event schedule
+with the callback cutover, and the public offline render driver are implemented. The public type
+and method names below were provisional during design; the names now in the tree are recorded in
+§13. The A1 exit conditions in §10 are covered by the tests named in §13 and in
+[`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
 
 A0 found that a public event is a frame offset inside one block, that the device queue can
 reject the newest update, that no parameter state can be read back, and that reset does not
@@ -154,20 +155,30 @@ events and targets; `Engine::process` is the same call with no targets.
 
 ## 7. Offline rendering
 
-The public offline driver is a thin user of the same engine, not a second renderer:
+The public offline driver is `Engine::render_offline`, a thin user of the same engine and not a
+second renderer:
 
-- It starts at the engine's current frame and renders caller-owned planar input and output
-  storage for a chosen span.
-- It takes the initial target commands and the absolute schedule as inputs. It uses the same
+- It starts at the engine's current frame and renders `frames` frames into caller-owned planar
+  input and output buffers. The span is processed in blocks of at most
+  `min(max_block_frames, frames)`.
+- The buffers are validated first: exact channel counts and at least the requested span in every
+  channel. Output beyond the span is untouched.
+- It takes the initial target commands and the absolute schedule as inputs, applies the targets
+  with the first block and submits the schedule once with that block. It uses the same
   scheduling, validation, target priority and processor dispatch as a live block.
 - It calls no device, reads no wall clock and spawns no thread. It is not a transport, tempo
   or file layer.
 - It does not implicitly reset the engine. A retained future event stays pending after the
   driver returns.
-- Its job is to make a deterministic offline render cheap to write. Its result must equal the
-  same graph, targets and schedule rendered manually with any compatible block partition.
+- It allocates its block scratch once before rendering. It is an offline convenience, not a
+  callback path; the engine block calls it makes remain allocation-free.
+- A zero-frame span validates the buffers and returns without applying targets, submitting
+  events or advancing the clock.
+- Its result must equal the same graph, targets and schedule rendered manually with any
+  compatible block partition.
 
-The driver is the public counterpart of the test-side driver A0 added. It lives in the pure
+The driver returns typed `OfflineError` refusals for the buffer shape and for any engine
+refusal. It is the public counterpart of the test-side driver A0 added. It lives in the pure
 audio crate; file encoding and decoding stay downstream in A4.
 
 ## 8. Rules at a glance
@@ -209,7 +220,7 @@ A1 does not add capture, recovery, timestamps or measured latency. Those remain 
 
 ## 10. What the implementation must prove
 
-The A1 tests have to show these properties, at 44.1, 48 and 96 kHz where the claim is about
+The delivered A1 tests show these properties, at 44.1, 48 and 96 kHz where the claim is about
 rate:
 
 1. the same prepared graph, targets and absolute schedule produce the same samples through a
@@ -220,7 +231,9 @@ rate:
    addresses, non-finite values and late events;
 4. target and schedule handling allocate nothing in the engine render path or in the adapter's
    target-table callback work; the crate's callback render function (queue drain, schedule,
-   targets and conversion) is under the guard, while the cpal host callback remains A3;
+   targets and conversion) is under the guard, while the cpal host callback remains A3. The
+   public offline driver's one-time block scratch is outside the callback path and is not part
+   of that guard;
 5. target readback and reset semantics match this page, and a snapshot restored through the
    target rail reproduces the target values;
 6. the target table passes its own test under writer bursts without an audio-side lock.
@@ -279,8 +292,12 @@ The tree must stay green after each slice:
    same-frame arrival order, invalid/late events, full capacity, finite out-of-range values and
    reset. The callback tests cover retention, late counting, a full control queue and the
    allocation guard. The reference application's engine tests use the scheduled API.
-3. **Offline driver and cutover.** Add the public offline driver and the conformance tests and
-   rules from this page.
+3. **Offline driver — delivered 2026-12-15.** `Engine::render_offline`, `OfflineError`, the
+   planar input/output driver, typed buffer refusals, zero-frame handling and the third A1
+   conformance path. `tests/offline.rs` covers current-frame start, future retention across
+   driver calls, external-input copies, output beyond the span, buffer errors and zero-frame
+   no-ops. The full-chain conformance test compares direct, split and offline output with the
+   same targets and schedule at 44.1, 48 and 96 kHz.
 
 Each slice updates [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) with the check that now
 exists, and each retains the A0 evidence that block partition and preparation size do not

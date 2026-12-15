@@ -288,6 +288,9 @@ retains future events in a schedule ordered by frame and arrival, and it convert
 the block-local `Event`s a `Processor` receives. `ParameterTarget` is the immediate control
 input: `Engine::process_with_targets` applies accepted targets at frame 0, before scheduled
 events, and reserves event slots so a full schedule or target cannot displace the other.
+`Engine::render_offline` is the public deterministic planar-buffer driver over the same block
+path; it starts at the current frame, validates the channel shape, allocates its block scratch
+once, submits the first targets and schedule once, and returns `OfflineError` for a bad buffer.
 `Processor::parameter_value` and `Engine::parameter_value` read the target value, and
 `Engine::parameters` exposes the sorted address and descriptor list.
 `Gain`, `Sine` and `Signal` are the reference smooth nodes; `Signal` covers ten source shapes,

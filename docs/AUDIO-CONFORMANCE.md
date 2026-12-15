@@ -1,16 +1,19 @@
 # Audio conformance and measurement
 
-**Status (2026-12-15).** A0 record, updated with A1 slices 1 and 2. This page defines the terms
-the audio tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks that exist, and
-records the current measurement baseline. A missing check is named with the phase that owns it;
-it is not quietly treated as covered.
+**Status (2026-12-15).** A0 record, updated through A1. This page defines the terms the audio
+tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks that exist, and records the
+current measurement baseline. A missing check is named with the phase that owns it; it is not
+quietly treated as covered.
 
 A0 added a test-side conformance driver, a dependency-free benchmark, and this record. A1
 slice 1 adds the target rail, compiled parameter map, readback, the DSP-only reset rule and
 their tests; the table's own tests live in [`crates/vn-audio-io/src/targets.rs`](../crates/vn-audio-io/src/targets.rs).
 A1 slice 2 replaces the public block-relative event input with an absolute `ScheduledEvent`
 timeline retained by the engine, and the device callback submits drained events once instead of
-discarding future ones. The callback tests remain in
+discarding future ones. A1 slice 3 adds `Engine::render_offline`; its tests are in
+[`crates/vn-audio/tests/offline.rs`](../crates/vn-audio/tests/offline.rs), and the full-chain
+conformance test now compares direct, split and offline renders with the same targets and
+schedule. The callback tests remain in
 [`crates/vn-audio-io/src/output.rs`](../crates/vn-audio-io/src/output.rs). The device side has its
 own [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
@@ -23,7 +26,7 @@ own [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 | **Partition** | The ordered sequence of block sizes covering a render. Two partitions can have the same total frames and different boundaries. |
 | **Prepared graph** | An `Engine` built for a sample rate and maximum block, with every processor prepared and its scratch buffers allocated. |
 | **Global frame** | A frame position counted from the start of a test render. The engine schedule uses absolute frames; the processor-level helper converts to a block-local offset only at the processor boundary. |
-| **Test-side driver** | The helper that renders a prepared graph in a chosen partition and hands the engine its absolute schedule once. It calls `Engine::process` directly. It is not a public offline API yet. |
+| **Test-side driver** | The helper that renders a prepared graph in a chosen partition and hands the engine its absolute schedule once. It calls `Engine::process` directly. The public counterpart is `Engine::render_offline`. |
 | **Final target** | The parameter value a caller intends the engine to hold after all queued changes. A1 slice 1 gives it a lossless rail in the control adapter; a scheduled event may still override it at its frame by design. The engine schedule itself is now in place. |
 | **Latency** | The delay, in frames, between an input or event and its effect at the output. It is not represented on a node or compiled into a path today. |
 | **Tail** | The frames a processor needs after its input becomes silent before its own output becomes silent. It is not represented on a node today. |
@@ -59,10 +62,17 @@ block; future events are retained by the engine, not rebased by the harness.
 [`tests/schedule.rs`](../crates/vn-audio/tests/schedule.rs) covers the timeline rules directly:
 future retention, exact sample application, ordering by frame and same-frame arrival, block-end
 boundaries, late and invalid events, finite out-of-range values, a full schedule, reset
-discarding pending events, target priority under a full schedule, and the zero-frame no-op. The callback tests in
-[`crates/vn-audio-io/src/output.rs`](../crates/vn-audio-io/src/output.rs) cover event retention
-across sub-blocks and callbacks, late-event counting on the status, queue fullness and the
-allocation guard for the callback render function.
+discarding pending events, target priority under a full schedule, and the zero-frame no-op. The
+callback tests in [`crates/vn-audio-io/src/output.rs`](../crates/vn-audio-io/src/output.rs) cover
+event retention across sub-blocks and callbacks, late-event counting on the status, queue
+fullness and the allocation guard for the callback render function.
+
+[`tests/conformance.rs`](../crates/vn-audio/tests/conformance.rs) also renders the same full
+chain with the same targets and absolute schedule through one direct block, a mixed partition and
+[`Engine::render_offline`](../crates/vn-audio/src/offline.rs) at 44.1, 48 and 96 kHz; every
+sample is compared bit for bit. [`tests/offline.rs`](../crates/vn-audio/tests/offline.rs) covers
+the driver's current-frame start, future retention across calls, external-input copying, output
+beyond the span staying untouched, typed buffer errors and zero-frame no-op.
 
 These are correctness checks. No wall-clock threshold runs in the CI gate. The measurement
 harness is separate and its numbers are below.
@@ -83,14 +93,14 @@ be an existing unit test, an integration test, an audit, or the record in this p
 | --- | --- | --- |
 | Signal and blocks | `block.rs` unit tests; `graph.rs` shape and external-input tests; conformance at three rates; `schedule.rs` checks the zero-frame no-op. | Channel layouts remain an adapter decision, as stated in the contract. |
 | Graph | `graph.rs` tests for refusals, external input, schedule overflow and reset; conformance and allocation tests use the full chain. | Topology beyond insertion-order construction; a graph compiler is not the engine's job. |
-| Time | `conformance.rs` proves partition and preparation-size invariance of the reference chain with the absolute schedule table. `schedule.rs` proves future retention, absolute-frame ordering and same-frame arrival order; the callback tests cover retention across sub-blocks and callbacks. | The public offline render driver and end-to-end offline conformance. **A1 slice 3.** |
-| Control | `parameters.rs` checks metadata; `control.rs` checks the sorted map, target ordering, target rejection, reserved capacity, readback and reset; `schedule.rs` checks late, invalid, duplicate and over-capacity rules and target priority under a full schedule; `no_alloc.rs` covers targets and scheduled events; the target table and callback render path have their own tests. | The public offline render driver; a public snapshot format is not promised. **A1 slice 3** and scope choice. |
+| Time | `conformance.rs` proves partition and preparation-size invariance and compares direct, split and offline renders with the same targets and schedule. `schedule.rs` proves future retention, absolute-frame ordering and same-frame arrival order; the callback tests cover retention across sub-blocks and callbacks; `offline.rs` covers the public driver. | Transport, tempo and automation are **A5**. |
+| Control | `parameters.rs` checks metadata; `control.rs` checks the sorted map, target ordering, target rejection, reserved capacity, readback and reset; `schedule.rs` checks late, invalid, duplicate and over-capacity rules and target priority under a full schedule; `offline.rs` checks the driver's first-target and buffer rules; `no_alloc.rs` covers targets and scheduled events; the target table and callback render path have their own tests. | No serialized snapshot format is promised; automation/transport are **A5**. |
 | Graph lifecycle | No check. | Runtime replacement, stable identity and state transfer. **A2.** |
 | Latency | No check. | Node latency and tails, graph path latency, compensation and the adapter value. **A2.** |
 | Render path | `no_alloc.rs` covers selected built-in chains, targets and scheduled events with the full fixture; the `vn-audio-io` guard covers the callback render function, queue drain, target path, schedule and conversion. `xtask audit` covers our source boundary. | The cpal driver callback, queue saturation at the callback level, a long run and the trusted third-party boundary. **A3** (the cpal driver guard is added then; the trust issue is a permanent boundary). |
 | Device | `vn-audio-io` unit tests check shape refusal before a device opens; the protocol is recorded. | Capture, recovery, timestamps, stable identity, measured latency and a real hardware row. **A3.** |
 | Rate conversion | No check. | The explicit adapter, its quality and its latency. **A4.** |
-| Diagnostics | `status.rs` unit test covers finite peaks, clip, frame, error and dropped-event counters; `output.rs` tests late-event and full-queue counting. | A named observation window for each value, peak accumulation where a peak hold is claimed, and observation under real devices. **A1/A3.** |
+| Diagnostics | `status.rs` unit test covers finite peaks, clip, frame, error and dropped-event counters; `output.rs` tests late-event and full-queue counting. | A named observation window for each value, peak accumulation where a peak hold is claimed, and observation under real devices. **A3.** |
 | Evidence | The existing DSP tests, `conformance.rs`, the benchmark and this record. | A performance budget, a hardware matrix and a 24-hour soak. **A3** and later. |
 | Extension and licence | `unsafe` and layering audits; MIT crate manifests; this record. | A plugin host; plugin sandboxing stays out of scope. **A5.** |
 | Stability | The plan and the `0.x` policy. | A second real audio consumer's API review. |
@@ -113,8 +123,8 @@ be an existing unit test, an integration test, an audit, or the record in this p
    processor-facing `Event` remains block-local, by design.
 4. **The diagnostics have no portable observation windows.** A peak is the last callback's peak;
    the clip count is cumulative; the page samples the peak asynchronously. That is acceptable for
-   a meter and insufficient for a measurement claim. A1/A3 must name the window and provide a
-   peak that is not missed between UI frames where such a claim is made.
+   a meter and insufficient for a measurement claim. A3 must name the window and provide a peak
+   that is not missed between UI frames where such a claim is made.
 5. **The measurement baseline is CPU and node-buffer only.** It records host timing and the
    explicit node I/O buffers. Schedule storage, event slots, processor state, allocator metadata
    and the cost of the device callback are not part of it. Those appear when the corresponding
@@ -177,9 +187,6 @@ threshold belongs in a separate measurement policy once more builds are recorded
 The items the plan already assigns, kept in one place so the check map is not read as more than
 it is:
 
-- A1 slice 3: the public offline render driver and the end-to-end A1 conformance cutover. The
-  target rail, readback, DSP-only reset, absolute schedule, ordering and callback retention are
-  delivered. The contract for this phase is [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md).
 - A2: runtime graph replacement, stable identity, node latency and tails, compensation.
 - A3: capture/full duplex, callback timestamps, device recovery, stable identity, measured
   latency, the cpal driver callback guard, hardware rows, a soak.

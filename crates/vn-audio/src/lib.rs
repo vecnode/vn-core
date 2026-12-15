@@ -18,6 +18,9 @@
 //!   a node's controls, with their units, ranges, defaults and choice labels;
 //! - [`Engine::parameters`], [`Processor::parameter_value`] and [`Engine::parameter_value`]
 //!   expose the compiled parameter map and read back current targets;
+//! - [`Engine::render_offline`] is a deterministic planar-buffer driver over the same block
+//!   path: it starts at the current frame, applies the first targets and schedule, and retains
+//!   future events. It allocates its block scratch once and is not a callback function;
 //! - [`Gain`], [`Sine`], [`Signal`], [`Envelope`], [`ChannelStrip`], [`Mixer`], [`DcBlocker`] and
 //!   [`Filter`] are the reference processors; `Signal` covers sine, triangle, square, sawtooth,
 //!   three deterministic noise colors, DC, impulse and a logarithmic sweep.
@@ -59,6 +62,7 @@ mod filter;
 mod gain;
 mod graph;
 mod mixer;
+mod offline;
 mod parameter;
 mod processor;
 mod signal;
@@ -69,7 +73,7 @@ pub use block::{InputBlock, OutputBlock};
 pub use channel::{ChannelStrip, GAIN_DB, PAN};
 pub use dc::{DcBlocker, ENABLED};
 pub use envelope::{ATTACK, DECAY, Envelope, GATE, RELEASE, SUSTAIN};
-pub use error::{GraphError, RenderError};
+pub use error::{GraphError, OfflineError, RenderError};
 pub use event::{Event, NodeId, ParameterId, ParameterTarget, ScheduledEvent};
 pub use filter::{CUTOFF, FILTER_FORM, FILTER_TYPE, Filter, Q};
 pub use gain::{GAIN, Gain};

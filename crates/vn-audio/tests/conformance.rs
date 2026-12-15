@@ -12,10 +12,12 @@
 
 mod common;
 
-use common::{FullChainNodes, SAMPLE_RATE, full_chain_engine, render_engine_with_blocks};
+use common::{
+    FullChainNodes, SAMPLE_RATE, full_chain_engine, render_engine_with_blocks, render_engine_with_controls,
+};
 use vn_audio::{
     ATTACK, CUTOFF, DECAY, ENABLED, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN_DB, GATE, MASTER_GAIN_DB, PAN,
-    Q, RELEASE, SUSTAIN, ScheduledEvent, WAVEFORM, Waveform,
+    ParameterTarget, Q, RELEASE, SUSTAIN, ScheduledEvent, WAVEFORM, Waveform,
 };
 
 /// Frames in the conformance render. It is deliberately not a power of two of blocks: the
@@ -62,6 +64,31 @@ fn schedule(nodes: &FullChainNodes) -> Vec<ScheduledEvent> {
     ];
     events.sort_by_key(|event| event.frame());
     events
+}
+
+/// Immediate controls that do not share the schedule's frame-zero assignments.
+///
+/// Some of these values are later overridden by the scheduled timeline; others stay in force
+/// long enough that a driver which ignored targets would not match the manual renders.
+fn targets(nodes: &FullChainNodes) -> Vec<ParameterTarget> {
+    vec![
+        ParameterTarget::new(nodes.signal_a, WAVEFORM, Waveform::Triangle.code()),
+        ParameterTarget::new(nodes.signal_a, FREQUENCY, 330.0),
+        ParameterTarget::new(nodes.signal_b, WAVEFORM, Waveform::Brown.code()),
+        ParameterTarget::new(nodes.signal_b, FREQUENCY, 550.0),
+        ParameterTarget::new(nodes.envelope_a, ATTACK, 5.0),
+        ParameterTarget::new(nodes.envelope_a, GATE, 1.0),
+        ParameterTarget::new(nodes.strip_a, GAIN_DB, -9.0),
+        ParameterTarget::new(nodes.strip_a, PAN, 15.0),
+        ParameterTarget::new(nodes.strip_b, GAIN_DB, -14.0),
+        ParameterTarget::new(nodes.strip_b, PAN, -30.0),
+        ParameterTarget::new(nodes.mixer, MASTER_GAIN_DB, -8.0),
+        ParameterTarget::new(nodes.dc, ENABLED, 0.0),
+        ParameterTarget::new(nodes.filter, FILTER_TYPE, 1.0),
+        ParameterTarget::new(nodes.filter, FILTER_FORM, 0.0),
+        ParameterTarget::new(nodes.filter, CUTOFF, 1_500.0),
+        ParameterTarget::new(nodes.filter, Q, 0.8),
+    ]
 }
 
 /// A mixed partition of [`FRAMES`] with blocks from one frame to a long tail.
@@ -124,5 +151,50 @@ fn a_preparation_size_does_not_change_the_full_chain() {
         let small = render_engine_with_blocks(&mut small_engine, &[], &small_blocks, &small_events);
 
         assert_identical(&large, &small);
+    }
+}
+
+#[test]
+fn targets_and_schedule_match_direct_split_and_offline_rendering() {
+    for sample_rate in RATES {
+        let blocks = varied_partition();
+
+        let (mut direct_engine, direct_nodes) = full_chain_engine(sample_rate, FRAMES);
+        let direct_events = schedule(&direct_nodes);
+        let direct_targets = targets(&direct_nodes);
+        let direct = render_engine_with_controls(
+            &mut direct_engine,
+            &[],
+            &[FRAMES],
+            &direct_events,
+            &direct_targets,
+        );
+
+        let (mut split_engine, split_nodes) = full_chain_engine(sample_rate, FRAMES);
+        let split_events = schedule(&split_nodes);
+        let split_targets = targets(&split_nodes);
+        let split =
+            render_engine_with_controls(&mut split_engine, &[], &blocks, &split_events, &split_targets);
+
+        let (mut offline_engine, offline_nodes) = full_chain_engine(sample_rate, 64);
+        let offline_events = schedule(&offline_nodes);
+        let offline_targets = targets(&offline_nodes);
+        let mut offline = vec![vec![0.0; FRAMES]; 2];
+        {
+            let mut offline_slices: Vec<&mut [f64]> = offline.iter_mut().map(Vec::as_mut_slice).collect();
+            let no_inputs: [&[f64]; 0] = [];
+            offline_engine
+                .render_offline(
+                    &no_inputs,
+                    &mut offline_slices,
+                    FRAMES,
+                    &offline_events,
+                    &offline_targets,
+                )
+                .unwrap();
+        }
+
+        assert_identical(&direct, &split);
+        assert_identical(&direct, &offline);
     }
 }

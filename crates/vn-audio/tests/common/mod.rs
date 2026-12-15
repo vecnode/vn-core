@@ -9,7 +9,8 @@ use std::f64::consts::TAU;
 
 use vn_audio::{
     ChannelStrip, DcBlocker, Engine, EngineBuilder, Envelope, Event, Filter, InputBlock, Mixer, NodeId,
-    OutputBlock, PrepareContext, ProcessContext, Processor, ScheduledEvent, Signal, Source, Waveform,
+    OutputBlock, ParameterTarget, PrepareContext, ProcessContext, Processor, ScheduledEvent, Signal, Source,
+    Waveform,
 };
 
 /// The sample rate every measurement test runs at unless it says otherwise.
@@ -128,6 +129,20 @@ pub fn render_engine_with_blocks(
     blocks: &[usize],
     events: &[ScheduledEvent],
 ) -> Vec<Vec<f64>> {
+    render_engine_with_controls(engine, inputs, blocks, events, &[])
+}
+
+/// Render an engine with an explicit partition and initial parameter targets.
+///
+/// The targets and events are handed to the engine with the first block; the engine retains the
+/// future events. This is the manual counterpart of [`Engine::render_offline`].
+pub fn render_engine_with_controls(
+    engine: &mut Engine,
+    inputs: &[Vec<f64>],
+    blocks: &[usize],
+    events: &[ScheduledEvent],
+    targets: &[ParameterTarget],
+) -> Vec<Vec<f64>> {
     assert_eq!(inputs.len(), engine.input_channels());
     assert!(!blocks.is_empty());
     let frames: usize = blocks.iter().sum();
@@ -146,10 +161,13 @@ pub fn render_engine_with_blocks(
             let offset = input * max_block;
             scratch_in[offset..offset + count].copy_from_slice(&channel[start..start + count]);
         }
-        let block_events = if index == 0 { events } else { &[] };
+        let (block_events, block_targets): (&[ScheduledEvent], &[ParameterTarget]) =
+            if index == 0 { (events, targets) } else { (&[], &[]) };
         let input_block = InputBlock::new(&scratch_in, inputs.len(), max_block, count);
         let output_block = OutputBlock::new(&mut scratch_out, channels, max_block, count);
-        engine.process(input_block, output_block, block_events).unwrap();
+        engine
+            .process_with_targets(input_block, output_block, block_events, block_targets)
+            .unwrap();
         for (channel, target) in output.iter_mut().enumerate() {
             let offset = channel * max_block;
             target[start..start + count].copy_from_slice(&scratch_out[offset..offset + count]);

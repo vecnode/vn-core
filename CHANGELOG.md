@@ -59,7 +59,7 @@ The suite follows a single workspace version: every crate is released together.
   `Engine::process_with_targets`, and the target table behind `OutputHandle::set_parameter`.
   Targets apply at the next block start before scheduled events at that frame, have reserved
   per-node capacity, and never travel through the scheduled-event queue. This was the first A1
-  slice in `docs/AUDIO-CONTROL.md`; the public offline driver remains.
+  slice in `docs/AUDIO-CONTROL.md`; the public offline driver followed in slice 3.
 - **Absolute audio event scheduling** — `ScheduledEvent` names an absolute frame, and the engine
   retains future events in a schedule ordered by frame and arrival sequence. `EngineBuilder`
   sizes it with `with_scheduled_event_capacity` (default 1024). Late, unknown, non-finite and
@@ -68,6 +68,13 @@ The suite follows a single workspace version: every crate is released together.
   clears the pending schedule and keeps targets. The device callback queues scheduled events,
   submits each drained event once, and reports engine rejections and queue refusals through
   `OutputStatus::dropped_events`. The benchmark gains target and scheduled-event rows.
+- **Public audio offline render driver** — `Engine::render_offline` renders a chosen span from
+  the engine's current frame into caller-owned planar buffers in bounded blocks. It validates
+  channel counts and lengths first, applies the first targets and schedule once, retains future
+  events, copies external input and returns typed `OfflineError` refusals. It allocates its block
+  scratch once and is not a callback function. Tests cover current-frame start, future retention
+  across calls, external input, buffer errors, zero-frame no-ops and bit-exact equality with
+  direct and split renders with the same targets and schedule at 44.1, 48 and 96 kHz.
 
 ### Changed
 
