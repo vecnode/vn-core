@@ -236,7 +236,8 @@ it is:
   soak and the compensated-parallel benchmark row are recorded above and in
   [`AUDIO-A2.md`](AUDIO-A2.md).
 - A3: capture/full duplex, callback timestamps, device recovery, stable identity, measured
-  latency, the cpal driver callback guard, hardware rows, a soak.
+  latency, the cpal driver callback guard, hardware rows, a soak. The contract, decisions and
+  slice plan are in [`AUDIO-A3.md`](AUDIO-A3.md).
 - A4: bounded file decode/encode and explicit sample-rate conversion.
 - A5: MIDI, transport/tempo, automation and the CLAP-first host adapter; VST3 after a licence
   decision.

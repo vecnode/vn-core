@@ -23,7 +23,8 @@ phase: A3, device truth** — capture and full duplex, callback timestamps, devi
 stable identity, measured latency and the first hardware rows. The first A3 slice guards the
 complete callback stress path (a saturated event queue, a 2,000-callback run and every handled
 output format); capture, identity/recovery, measured latency and hardware rows remain. The
-platform order and capability audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md).
+platform order and capability audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the A3
+contract, decisions and slice plan are in [`AUDIO-A3.md`](AUDIO-A3.md).
 
 The design decision behind everything here:
 
@@ -553,7 +554,8 @@ retention, the public offline driver, stable `NodeKey` identity, the prepared `G
 split, block-boundary install with cut/fade and retirement, latency/tail metadata and
 compensation, and the A2 conformance and measurement record. The next task is A3: device truth
 — capture and full duplex, callback timestamps, recovery, stable identity, measured latency and
-the first hardware rows. Its platform order and backend questions are in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the A2 contract and evidence are in
+the first hardware rows. Its contract, decisions and slice plan are in
+[`AUDIO-A3.md`](AUDIO-A3.md); its platform order and backend questions are in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). The A2 contract and evidence are in
 [`AUDIO-A2.md`](AUDIO-A2.md) and [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). File decoding,
 MIDI and plugin hosts still wait for their phases.

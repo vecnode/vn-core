@@ -2,8 +2,10 @@
 
 **Status (2026-12-15).** A1 and A2 are delivered on `dev`; A3 is in progress with its
 platform-neutral callback allocation-guard slice delivered and the cpal capability audit
-recorded in section 8. No platform row below is a current support claim. The device procedure
-and the evidence rules are in [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+recorded in section 8. The A3 contract, decisions and slice plan are in
+[`AUDIO-A3.md`](AUDIO-A3.md). No platform row below is a current support claim. The device
+procedure and the evidence rules are in
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
 A platform claim is a set of recorded hardware rows, not a build result. The CI gate on three
 operating systems proves compilation and platform-neutral engine tests; it is not a device
@@ -119,7 +121,8 @@ operator decisions with a visible result.
 1. A2 is delivered; its contract, decisions and evidence are in
    [`AUDIO-A2.md`](AUDIO-A2.md) and [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
 2. The **A3 capability audit** of cpal 0.18.2 is recorded in section 8. It adds no backend and
-   no dependency.
+   no dependency. The A3 contract, decisions and slice plan are in
+   [`AUDIO-A3.md`](AUDIO-A3.md).
 3. A3.1 capture and clock; A3.2 identity, default change and recovery; A3.3 measured latency;
    A3.4 the allocation guard, callback saturation and stress; A3.5 the first hardware rows and
    soak. The first three can be reviewed independently, but no platform is claimed until its

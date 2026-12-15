@@ -51,6 +51,9 @@ The suite follows a single workspace version: every crate is released together.
   allocation guard for a saturated 256-event queue over a 2,000-callback run and for every
   handled output sample format (float, signed and unsigned integer, and 24-bit). The cpal
   closure itself, real-device recovery and the capture path remain A3 work.
+- **A3 plan recorded** — `docs/AUDIO-A3.md` states the device-truth contract, the A3.0
+  decisions to settle before the adapter types change, the A3.1–A3.5 slices, the test matrix
+  and the hardware evidence still owed.
 
 ### Changed
 
