@@ -323,15 +323,15 @@ target handle, that queue, those atomics and a clone of `OutputInfo`; the cpal s
 owner. The layer is output-only, exact-rate, baseline-backend and has no dither; the full risk
 and non-goal list is in [`AUDIO.md`](AUDIO.md).
 
-The current audio section describes A1 and the first A2 slice. The A2 split — a `GraphPlan`
-prepared off-thread, installed at a block boundary by the engine, with the retiring plan
-returned to the control side, plus node latency, tails and compensation — is defined in
+The current audio section describes A1 and A2. The A2 split — a `GraphPlan` prepared
+off-thread, installed at a block boundary by the engine, with the retiring plan returned to
+the control side, plus node latency, tails and compensation — is defined in
 [`AUDIO-A2.md`](AUDIO-A2.md). Stable `NodeKey` identity, the `GraphPlan`/`Engine` split,
 block-boundary install, cut/fade, cut-time processor retention, the adapter replacement/return
-queues, stable-key target carry, node latency/tail metadata, compile-time compensation and the
-click test are implemented; the Audio page and the remaining A2 conformance/measurement remain.
-The planned Windows/macOS/Linux order is in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) and is not
-implemented yet.
+queues, stable-key target carry, node latency/tail metadata, compile-time compensation, the
+click test, the rebuilt Audio page and the A2 conformance/measurement are delivered. The next
+phase is A3; the planned Windows/macOS/Linux order is in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) and is not implemented yet.
 
 The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in
 [`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio` and `vn-audio-io` are admitted as a

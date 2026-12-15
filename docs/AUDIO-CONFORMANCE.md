@@ -1,6 +1,6 @@
 # Audio conformance and measurement
 
-**Status (2026-12-15).** A0 record, updated through A1 and the first A2 slice. This page defines
+**Status (2026-12-15).** A0 record, updated through A1 and the delivered A2. This page defines
 the terms the audio tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks that
 exist, and records the current measurement baseline. A missing check is named with the phase
 that owns it; it is not quietly treated as covered.
@@ -32,8 +32,24 @@ after a plan install, a callback-installed plan and return of the old plan on th
 a full replacement queue, a shape-mismatched plan returned to control, and the allocation guard
 around the callback install/return path. The click test, the node latency/tail declarations, the
 known-delay compensation tests, the tail aggregation tests, the typed path-latency overflow and
-the callback's reported latency/tail are in the tree. The direct/split/offline install equality,
-a compensation benchmark row and a repeated-install soak remain for A2.
+the callback's reported latency/tail are in the tree. The Audio page tests cover the engine
+strip, signal-flow lane, ADSR curves, prepared graph, transition labels and apply/discard
+controls; the app also tests the graph summary, the filter-node replacement and the transition
+mapping.
+
+The A2 conformance close adds the install to the same conformance surface:
+`a_plan_install_matches_direct_split_and_offline_rendering` renders the full chain through one
+direct block, the mixed partition and the public offline driver around an install at frame
+2,169 - a call boundary that is not aligned to the offline driver's 64-frame blocks - at 44.1,
+48 and 96 kHz. It runs the install as a state-retaining cut, a fresh cut and a 96-frame fade
+that spans blocks in the split and offline drivers; the schedule is retained across the install
+and surviving targets are sent again at the new plan's first block. Every output sample is
+compared bit for bit. `repeated_cut_and_fade_installs_allocate_nothing_and_return_every_plan`
+runs 256 alternating cut/fade installs of the full chain under the allocator guard, processes a
+block after each, and returns every retired plan to a pre-reserved control-side vector without
+allocating in the callback. The benchmark now has a compensated-parallel row: one generator
+split into a direct and a 32-frame declared-latency path, whose shorter path receives the
+compiler's alignment lines. The A2 test matrix in [`AUDIO-A2.md`](AUDIO-A2.md) §10 is covered.
 
 ## 1. Terms
 
@@ -115,13 +131,13 @@ be an existing unit test, an integration test, an audit, or the record in this p
 | Graph | `graph.rs` tests for refusals, external input, schedule overflow and reset; conformance and allocation tests use the full chain. | Topology beyond insertion-order construction; a graph compiler is not the engine's job. |
 | Time | `conformance.rs` proves partition and preparation-size invariance and compares direct, split and offline renders with the same targets and schedule. `schedule.rs` proves future retention, absolute-frame ordering and same-frame arrival order; the callback tests cover retention across sub-blocks and callbacks; `offline.rs` covers the public driver. | Transport, tempo and automation are **A5**. |
 | Control | `parameters.rs` checks metadata; `control.rs` checks the sorted map, target ordering, target rejection, duplicate-target resolution, readback, snapshot restore and reset for every reference target; `schedule.rs` checks late, invalid, duplicate and over-capacity rules and target priority under a full schedule; `offline.rs` checks the driver's first-target and buffer rules; `no_alloc.rs` covers targets and scheduled events; the target table has a concurrent-writer test and the callback render path has its own tests. | No serialized snapshot format is promised; automation/transport are **A5**. |
-| Graph lifecycle | `graph.rs` checks unique `NodeKey` refusal and key lookup after a compiled slot moves; `control.rs` checks the key-sorted map; `graph.rs` also covers `GraphPlan` install, timeline survival, pending-key rejection, the equal-gain fade, retired-plan return, cut-time processor retention, a latency/tail contract refusal and the fade-versus-cut click test. `no_alloc.rs` guards install and fade. `output.rs` and `targets.rs` cover the adapter replacement/return queues, target resend after install and the fixed target table. | The Audio page rebuild and the remaining A2 conformance/measurement. **A2**; contract in [`AUDIO-A2.md`](AUDIO-A2.md). |
+| Graph lifecycle | `graph.rs` checks unique `NodeKey` refusal and key lookup after a compiled slot moves; `control.rs` checks the key-sorted map; `graph.rs` also covers `GraphPlan` install, timeline survival, pending-key rejection, the equal-gain fade, retired-plan return, cut-time processor retention, a latency/tail contract refusal and the fade-versus-cut click test. `no_alloc.rs` guards install and fade, including 256 alternating cut/fade installs with every retired plan reclaimed. `conformance.rs` compares direct, split and offline renders around an install at three rates. `output.rs` and `targets.rs` cover the adapter replacement/return queues, target resend after install and the fixed target table. The Audio page tests cover the engine strip, signal flow, ADSR curves, prepared graph and transition labels; the app tests the summary and replacement plan. | None known inside A2; the device callback and recovery are **A3**. |
 | Latency | `graph.rs` covers known-delay serial, parallel and multichannel alignment, path-latency overflow, tail chain/branch/source/unbounded aggregation, the IIR filter's unbounded declaration, and the retained latency/tail contract. `NodeInfo` and `OutputStatus` expose the compiled value; `output.rs` publishes it from the callback. | The device's measured round trip. **A3**; contract in [`AUDIO-A2.md`](AUDIO-A2.md). |
 | Render path | `no_alloc.rs` covers selected built-in chains, targets and scheduled events with the full fixture; the `vn-audio-io` guard covers the callback render function, queue drain, target path, schedule and conversion. `xtask audit` covers our source boundary. | The cpal driver callback, queue saturation at the callback level, a long run and the trusted third-party boundary. **A3** (the cpal driver guard is added then; the trust issue is a permanent boundary). |
 | Device | `vn-audio-io` unit tests check shape refusal before a device opens; the protocol is recorded. | Capture, recovery, timestamps, stable identity, measured latency and a real hardware row. **A3**; platform order in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). |
 | Rate conversion | No check. | The explicit adapter, its quality and its latency. **A4.** |
 | Diagnostics | `status.rs` unit test covers finite peaks, clip, frame, error and dropped-event counters; `output.rs` tests late-event and full-queue counting. | A named observation window for each value, peak accumulation where a peak hold is claimed, and observation under real devices. **A3.** |
-| Evidence | The existing DSP tests, `conformance.rs`, the benchmark and this record. | A performance budget, a hardware matrix and a 24-hour soak. **A3** and later. |
+| Evidence | The existing DSP tests, `conformance.rs` including the plan-install comparison, the benchmark including the compensated-parallel row, the repeated-install soak and this record. | A performance budget, a hardware matrix and a 24-hour soak. **A3** and later. |
 | Extension and licence | `unsafe` and layering audits; MIT crate manifests; this record. | A plugin host; plugin sandboxing stays out of scope. **A5.** |
 | Stability | The plan and the `0.x` policy. | A second real audio consumer's API review. |
 
@@ -182,21 +198,28 @@ Run on 2026-12-15, three runs, median and range:
 
 | Chain | Median | Range | Multiple of real time | Fixed node I/O |
 | --- | ---: | ---: | ---: | ---: |
-| Sine + gain | 21.97 ns/frame | 20.77–22.12 | 948× | 3,072 B |
-| Signal + gain | 99.07 ns/frame | 92.01–101.41 | 210× | 3,072 B |
-| Full chain, no events | 293.56 ns/frame | 291.85–294.85 | 71× | 17,408 B |
-| Full chain, 5 targets | 285.39 ns/frame | 281.21–298.34 | 73× | 17,408 B |
-| Full chain, 1 scheduled event/block | 280.60 ns/frame | 273.87–289.93 | 74× | 17,408 B |
+| Sine + gain | 20.51 ns/frame | 20.44–20.54 | 1016× | 3,072 B |
+| Signal + gain | 90.52 ns/frame | 89.69–91.55 | 230× | 3,072 B |
+| Parallel delay, compensated | 27.60 ns/frame | 27.51–27.61 | 755× | 6,144 B |
+| Full chain, no events | 274.77 ns/frame | 274.16–275.91 | 76× | 17,408 B |
+| Full chain, 5 targets | 286.19 ns/frame | 284.64–287.40 | 73× | 17,408 B |
+| Full chain, 1 scheduled event/block | 280.75 ns/frame | 277.56–281.51 | 74× | 17,408 B |
 
 The run-to-run range is wider than the differences among the three full-chain rows on this
 host; the rows are baselines, not a ranking. The A0 baseline's "19 events" row used the
 block-relative event API, which A1 replaced; it remains in git history and is not directly
 comparable to the preloaded scheduled row above.
 
+The compensated-parallel row is one sine generator split into a direct path and a 32-frame
+declared-latency path summed by a mixer. The compiler inserts a 32-frame alignment line on the
+direct path, so the row measures the compensation buffers on the render path. It is not a
+device measurement and not a claim about a faster or slower graph.
+
 The node I/O figure is the sum of every node's input and output channels times the prepared
-block times 8 bytes: 6 channels for the two-node chains and 34 for the full chain. It is a
-calculated buffer footprint, not a heap measurement; schedule storage, event slots, processor
-state and allocator overhead are excluded.
+block times 8 bytes: 6 channels for the two-node chains, 12 for the compensated-parallel row
+and 34 for the full chain. It is a calculated buffer footprint, not a heap measurement;
+schedule storage, event slots, processor state, the compensation delay lines and allocator
+overhead are excluded.
 
 These numbers are a baseline for comparison on this machine and toolchain, not a budget and not
 a portability claim. The correctness gate remains allocation and semantics only; a wall-clock
@@ -207,8 +230,10 @@ threshold belongs in a separate measurement policy once more builds are recorded
 The items the plan already assigns, kept in one place so the check map is not read as more than
 it is:
 
-- A2: runtime graph replacement, stable identity, node latency and tails, compensation. The
-  proposed contract, decisions and test matrix are in [`AUDIO-A2.md`](AUDIO-A2.md).
+- A2: delivered 2026-12-15. Runtime graph replacement, stable identity, node latency and tails,
+  compensation, the direct/split/offline install comparison, the 256-install allocation-guarded
+  soak and the compensated-parallel benchmark row are recorded above and in
+  [`AUDIO-A2.md`](AUDIO-A2.md).
 - A3: capture/full duplex, callback timestamps, device recovery, stable identity, measured
   latency, the cpal driver callback guard, hardware rows, a soak.
 - A4: bounded file decode/encode and explicit sample-rate conversion.
@@ -216,5 +241,5 @@ it is:
   decision.
 - A6: exclusive backends, dither, verified priority and jitter.
 
-A0 and A1 do not claim those phases. They establish the tests, definitions and baseline the
+A0, A1 and A2 do not claim A3 or later. They establish the tests, definitions and baseline the
 next phase has to keep true.

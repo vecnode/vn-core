@@ -1,13 +1,14 @@
 # Audio A2 — graph lifecycle, state and latency
 
-**Status (2026-12-15).** In progress. The A2.0 decisions are recorded in section 13. Stable
+**Status (2026-12-15).** Delivered. The A2.0 decisions are recorded in section 13. Stable
 `NodeKey` identity, the `GraphPlan`/`Engine` split, block-boundary install, the cut/fade
 transition, cut-time processor retention, the adapter-owned replacement/return queues, the
-stable-key target carry, node latency/tail declarations, graph latency compensation and the
-click test are in the tree. The Audio page rebuild and the remaining A2 conformance/measurement
-(direct/split/offline install equality, the compensation benchmark row and the repeated-install
-soak) remain. Type and method names below are provisional, while the behaviour and the test
-obligations are the commitment. This page is the plan, not a second contract.
+stable-key target carry, node latency/tail declarations, graph latency compensation, the
+click test and the rebuilt Audio page are in the tree, and the A2 conformance/measurement is
+in: direct/split/offline install equality at three rates, the compensated-parallel benchmark
+row and the 256-install allocation-guarded soak. The contract, decisions and test obligations
+below are the commitment; the evidence is recorded in
+[`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). This page is the plan, not a second contract.
 
 **Progress.** Stable identity is delivered; `EngineBuilder::add` takes a `NodeKey`, duplicate
 keys return `GraphError::DuplicateNodeKey`, `ParameterInfo`, `Engine::parameter_value`,
@@ -22,7 +23,14 @@ plan registers its new parameters off-thread and surviving targets are sent agai
 plan's first block. Nodes declare latency and tail; the compiler aligns parallel paths and
 output channels with preallocated delay lines and reports the path latency and conservative
 tail, per node and for the graph. The callback publishes the installed plan's latency and tail
-on `OutputStatus`. The next slice is the Audio page.
+on `OutputStatus`. The Audio page now shows the engine strip, the signal-flow lane with stable
+keys and timing, the ADSR curves, the prepared graph with its transition choice, the output
+meter and the diagnostics. The page's prepared filter replacement gives the filter a new stable
+key and retains the other eight nodes on a cut; the default fade starts all nine fresh. The A2
+conformance/measurement is delivered: `conformance.rs` compares the full chain through direct,
+split and offline rendering around an install at 44.1, 48 and 96 kHz with state-retaining cut,
+fresh cut and fade transitions; `no_alloc.rs` soaks 256 alternating cut/fade installs under the
+allocation guard and reclaims every retired plan; the benchmark has a compensated-parallel row.
 
 A1 gave the engine one clock, a durable target rail and an absolute event schedule. A2 gives a
 graph a life beyond one build: identity and state survive an edit, a prepared replacement is
@@ -316,6 +324,11 @@ At 44.1, 48 and 96 kHz where the claim depends on the rate:
 10. a graph install with a full event schedule never allocates in the engine or in the
     adapter callback.
 
+**Delivered 2026-12-15.** Items 1–4 and 6–9 are covered by the engine and adapter tests named
+in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). Item 5 and item 10 are covered by the
+allocation-guarded install, fade and full-schedule tests plus the 256-install soak; item 8 is
+covered by the adapter queue tests. Item 9 is the unchanged A1 suite, still green.
+
 ## 11. Implementation order
 
 The tree stays green after each slice, and each slice updates this page, the conformance record
@@ -334,10 +347,13 @@ and the changelog where the contract changes.
 4. **Latency and tails — delivered 2026-12-15.** Processor declarations, path compile,
    preallocated input/output compensation, the graph and per-node reports, the tail aggregate,
    typed latency overflow, and the retained latency/tail contract checks are in the tree.
-5. **A2 conformance and measurement — partly delivered.** The callback path is under the
+5. **A2 conformance and measurement — delivered 2026-12-15.** The callback path is under the
    allocation guard, the known-delay and tail tests are in, and the click test is in. The
-   direct/split/offline equality with a plan install, a benchmark row for the compensation path
-   and a short soak of repeated installs remain.
+   direct/split/offline comparison now includes a plan install (state-retaining cut, fresh cut
+   and a 96-frame fade spanning blocks, at 44.1, 48 and 96 kHz); the benchmark has the
+   compensated-parallel row; and the allocation-guarded soak runs 256 alternating cut/fade
+   installs and reclaims every retired plan. The measurements are recorded in
+   [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
 
 A2.0 is the design-spike slice: it settles the decisions in this page and records the selected
 rules before any public type is changed. Starting with the latency report before the plan split
@@ -368,12 +384,16 @@ evidenced.
 
 ## 14. Proposed Audio screen
 
-The A2 UI direction has a design reference in
-[`mockups/audio-a2.html`](mockups/audio-a2.html). It keeps the approved two-channel mixer,
-filter and meter composition and adds an engine strip (device, rate, block, reported latency,
-maximum tail and graph state), a signal-flow lane with stable keys and per-node latency and
-tail badges, an ADSR curve, and a prepared-graph card with the diff, retained state, fade and
-apply/discard actions. It is a proposal, not an A2 acceptance condition; the engine work does
-not depend on it and the values are illustrative. The mockup shows retained state and a fade
-together; sections 6 and 13 make those mutually exclusive. The implemented page will present a
-transition choice: a cut can retain node state, while a fade starts fresh processors.
+**Delivered 2026-12-15.** The page now follows
+[`mockups/audio-a2.html`](mockups/audio-a2.html): the engine strip (device, rate, block, reported
+latency, maximum tail and graph state), the signal-flow lane with stable keys and per-node
+latency and tail badges, the ADSR curves, the prepared-graph card with its diff, retained-state
+count, transition choice and apply/discard actions, the output meter and the diagnostics.
+
+The page's prepared change replaces the filter node under a new stable key. On a cut that
+retains state the other eight nodes survive; a cut fresh and the default 20 ms fade start all
+nine fresh. The mockup shows retained state and a fade together; sections 6 and 13 make those
+mutually exclusive, and the page shows the transition choice that resolves it. The displayed
+latency and tail are the graph's declarations, not a measured device round trip. An actual
+capture of the implemented page is in
+[`mockups/audio-a2-actual.png`](mockups/audio-a2-actual.png).

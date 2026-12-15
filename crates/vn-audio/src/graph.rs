@@ -1048,7 +1048,13 @@ impl core::fmt::Debug for Engine {
 }
 
 impl Engine {
-    fn new(plan: GraphPlan) -> Self {
+    /// Start an engine from one prepared plan.
+    ///
+    /// This is the path for a caller that already built a [`GraphPlan`] off the audio thread.
+    /// The engine takes the plan, its preallocated schedule and its counters; it allocates
+    /// nothing further.
+    #[must_use]
+    pub fn new(plan: GraphPlan) -> Self {
         let schedule_capacity = plan.schedule_capacity;
         Self {
             plan,

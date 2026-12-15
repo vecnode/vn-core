@@ -3,21 +3,25 @@
 **Status (2026-12-15).** The audio foundation is in 0.4.6; 0.4.7 delivers A1 on top of it. The
 0.4.7 tree has ADSR voices, a mixer, a DC blocker, a filter, more signal sources and parameter
 descriptors, and the lossless target rail, readback, the absolute scheduled-event timeline and
-the public offline render driver. This page is the contract for the audio crates, the record of
+the public offline render driver. The development line now also delivers A2: stable `NodeKey`
+identity, the prepared `GraphPlan`/`Engine` split, a block-boundary install with cut or
+equal-gain fade, cut-time processor retention, adapter-owned replacement/return queues,
+stable-key target carry, node latency and tail metadata, compiled path alignment and
+compensation, and the rebuilt Audio page. Its conformance and measurement are delivered and
+recorded in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
+[`AUDIO-A2.md`](AUDIO-A2.md). This page is the contract for the audio crates, the record of
 what has been measured, and the plan for what comes next. The reference application's Audio
 screen is a consumer and a test of the engine, not the engine's design target.
 
-**Revision (2026-12-14).** The earlier gap list and "Next" paragraph are replaced by a contract,
-an assessment, evidence gates and an ordered plan. A0 then added the conformance harness, the
+**Revision (2026-12-15).** The earlier gap list and "Next" paragraph are replaced by a contract,
+an assessment, evidence gates and an ordered plan. A0 added the conformance harness, the
 measurement baseline and the device protocol; no public engine API changed in A0. See
 [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
 [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). The A1 contract is in
-[`AUDIO-CONTROL.md`](AUDIO-CONTROL.md). **Current phase (2026-12-15):** A0 and A1 delivered;
-A2.0's decisions are recorded, stable `NodeKey` identity is implemented, and a prepared
-`GraphPlan` can be installed at a block boundary with a cut or an equal-gain fade, the output
-adapter owns the replacement/return queues and the stable-key target table, nodes declare
-latency and tail, and the compiler aligns paths and reports the timing. The Audio page rebuild
-and the remaining A2 conformance/measurement are next.
+[`AUDIO-CONTROL.md`](AUDIO-CONTROL.md). **A0, A1 and A2 are delivered (2026-12-15). Current
+phase: A3, device truth** — capture and full duplex, callback timestamps, device recovery,
+stable identity, measured latency and the first hardware rows. The platform order is in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md).
 
 The design decision behind everything here:
 
@@ -56,7 +60,7 @@ written to:
 | --- | --- | --- |
 | [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, absolute scheduled parameter events with a retained timeline, block-local processor events, a deterministic public offline driver, a lossless parameter-target command path, compiled parameter metadata and readback, and the reference nodes `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter` and the smaller `Gain` and `Sine`. No I/O, threads, clocks, files, sockets or `unsafe`. |
 | [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output streams, output-device enumeration, sample-format conversion, a lock-free queue of scheduled events with a control-side producer mutex, the per-parameter target table that keeps the final control value out of that queue, left/right global peaks, clip, error and dropped-event counters, and the `Output`/`OutputHandle` split. |
-| [`apps/vn-core-demo`](../apps/vn-core-demo) | AGPL-3.0-only | The Audio screen and its worker: two `Signal → Envelope → ChannelStrip` voices into a `Mixer`, `DcBlocker` and `Filter`, metadata-driven controls, device and source controls, and the live meter. |
+| [`apps/vn-core-demo`](../apps/vn-core-demo) | AGPL-3.0-only | The Audio screen and its worker: two `Signal → Envelope → ChannelStrip` voices into a `Mixer`, `DcBlocker` and `Filter`, an engine strip with latency/tail/graph state, a signal-flow lane, ADSR curves, a prepared-graph card with cut/fade transitions, device and source controls, and the live meter. |
 
 The two audio crates are the recorded licence exception to the workspace's AGPL-3.0-only rule:
 they carry no application policy and are meant to be reused in other audio software. The
@@ -170,11 +174,11 @@ control side. The accepted [`mockups/audio-mixer.html`](mockups/audio-mixer.html
 design reference for the mixer page. The A2 page proposal is
 [`mockups/audio-a2.html`](mockups/audio-a2.html); it keeps that composition and adds the
 engine strip, per-node stable keys with latency and tail, the ADSR curve and the
-prepared-graph transition. It is a design reference for A2, not implemented in 0.4.7.
+prepared-graph transition. The page is implemented on the development line for A2.
 
-This is a fixed two-voice demonstration. The engine can install a prepared replacement plan,
-but this page does not author a graph: changing the screen's shape is still a build change, not
-an in-place edit.
+This is still a fixed two-voice shape. The page can prepare a filter-node replacement and
+install it at a cut or fade, but it does not author an arbitrary graph: changing the two-voice
+shape itself is a build change, not an in-place edit.
 
 ### 2.5 Evidence
 
@@ -210,18 +214,21 @@ same test binaries run on all three platforms in the gate.
   zero-frame span.
 - `no_alloc.rs` runs the render path under `assert_no_alloc`: a gain, a signal generator, the
   full two-voice mixer/filter chain with scheduled events, and the chain with parameter targets
-  over 64 consecutive blocks.
+  over 64 consecutive blocks. It also guards plan install and fade, including a 256-install
+  alternating cut/fade soak that reclaims every retired plan.
 - `conformance.rs` renders one full-chain fixture through block partitions and preparation sizes
   at 44.1, 48 and 96 kHz. The absolute schedule includes the frames on both sides of block
   boundaries and the last frame; every output sample is compared bit for bit. A second test
   compares direct, mixed-partition and `Engine::render_offline` renders with the same targets and
-  schedule at all three rates.
+  schedule at all three rates. A third compares those same three drivers around a plan install -
+  state-retaining cut, fresh cut and a 96-frame fade spanning blocks - at all three rates.
 - The `vn-audio-io` target table has its own unit tests for bursts, same-value rewrites and
   rejected addresses. Its callback render function is exercised under `assert_no_alloc`, with a
   target applied through the table, the scheduled-event queue, sub-blocks and the conversion
   path.
 - `benches/render.rs` is the dependency-free measurement harness. It records wall time and fixed
-  node I/O on a named machine, separately from the correctness gate.
+  node I/O on a named machine, separately from the correctness gate, and includes a
+  compensated-parallel row measuring the compiler's alignment lines.
 - The CI gate runs the tests on Ubuntu, Windows and macOS. That proves compilation and the
   platform-neutral engine tests; it does not exercise a real audio device.
 
@@ -260,13 +267,13 @@ cannot be mistaken for a delivered guarantee.
 | **Graph.** Build then render; connections validated; scratch buffers and `prepare` off the audio thread; one source per input, fan-out, acyclic. | Delivered; no reordering; latency compensation is compiled into the plan. |
 | **Time.** One monotonic sample time for rendering, events and transport; an event names an absolute sample; callback chunking is delivery, not meaning. | Partial: the absolute schedule, retained future events, public offline driver and callback-safe ordering are delivered; transport remains. |
 | **Control.** One rule for ordering, duplicate, invalid and out-of-range events; defined smoothing; a final target that is not lost under queue pressure; parameter state that can be read for save and restore. | Delivered for the A1 contract: target rail, scheduled-event ordering, compiled parameter map, readback, DSP-only reset and snapshot restore through the target rail. No serialized snapshot format is promised. |
-| **Graph lifecycle.** A running graph can be replaced at a block boundary without allocation or a lock on the audio side; node identity and parameter state survive the owner's edit. | Partial: stable keys, the `GraphPlan`/`Engine` split, block-boundary install, cut/fade, cut-time retention, the adapter replacement/return queues, stable-key target carry, timing reports and the click test are delivered; the Audio page is not yet rebuilt. |
+| **Graph lifecycle.** A running graph can be replaced at a block boundary without allocation or a lock on the audio side; node identity and parameter state survive the owner's edit. | Delivered for A2: stable keys, the `GraphPlan`/`Engine` split, block-boundary install, cut/fade, cut-time retention, the adapter replacement/return queues, stable-key target carry, timing reports, the click test, the rebuilt Audio page, the direct/split/offline install comparison, the 256-install allocation-guarded soak and the compensation benchmark row. |
 | **Latency.** Nodes declare latency and tail; the engine reports path latency, compensates parallel paths and exposes the result to adapters. | Delivered for A2 metadata and compile-time alignment; the device's measured round trip is A3. |
 | **Render path.** No allocation, lock, log, blocking call, I/O or panic; bounded work; no trust beyond the documented processor contract. | Partial: the engine chains, target path, schedule and callback render function are guarded; the cpal driver callback, queue saturation and a long run are not; a node's contract is trusted. |
 | **Device.** Output and capture, negotiated rates and formats, a device clock, recoverable stream loss, stable device identity and measured latency. | Partial: one output path, exact rate, baseline backend, device errors counted. |
 | **Rate conversion.** Explicit at an adapter edge with a stated quality and latency; no hidden resampling. | Missing as policy; opening at the exact engine rate is the only path. |
 | **Diagnostics.** Every peak, clip, drop and error value names its observation window and is not confused with a conformance measurement. | Partial: peaks are for the last callback, clip is a sample count above full scale, some drops are counted, and the page samples the values. |
-| **Evidence.** Correctness and invariance in the gate, stress, separate performance budgets, a named-hardware matrix and soak. | Partial: DSP measurements, conformance and allocation tests, plus a CPU baseline; no performance budget, hardware matrix or soak. |
+| **Evidence.** Correctness and invariance in the gate, stress, separate performance budgets, a named-hardware matrix and soak. | Partial: DSP measurements, A0–A2 conformance and allocation tests, the CPU baseline including the compensation row, and the short install soak; no performance budget, hardware matrix or device soak. |
 | **Extension and licence.** In-process nodes under contract; no sandbox; no `unsafe` in our sources; MIT audio crates; optional adapters. | Delivered as a boundary; plugin hosts are unbuilt. |
 | **Stability.** `0.x` until a second real audio consumer reviews the API; semantic changes are documented. | Stated, not yet exercised. |
 
@@ -311,10 +318,11 @@ nodes or adapters does not close the following.
    refuses a path-latency overflow, and reports the graph and per-node result. The device's
    measured round trip remains a separate A3 report.
 4. **The real-time proof still has a boundary.** The allocation test covers the engine chains,
-   the target path and the callback's conversion render function, not the cpal driver callback,
-   queue saturation at the callback level or a long run. The `Processor` contract is trusted,
-   not enforced. The claim should name exactly those limits, and tests should close the cpal
-   driver path before it is repeated elsewhere.
+   the target path, plan install/fade, the 256-install engine soak and the callback's conversion
+   render function, not the cpal driver callback, queue saturation at the callback level or a
+   long device run. The `Processor` contract is trusted, not enforced. The claim should name
+   exactly those limits, and tests should close the cpal driver path before it is repeated
+   elsewhere.
 5. **The device layer is the least proven part.** There is no capture, no device recovery, no
    device clock or xrun distinction, no stable identity and no hardware matrix. A device can be
    selected by display name, which is not promised unique. The one hardware run was an earlier
@@ -395,17 +403,18 @@ node identity a lifetime beyond one build. Second, add node latency and tail met
 path latency, compensation for parallel paths and the reported value an adapter needs.
 
 The A2 contract, the recorded A2.0 decisions and the implementation order are in
-[`AUDIO-A2.md`](AUDIO-A2.md). **A2 progress (2026-12-15):** stable `NodeKey` addressing, the
+[`AUDIO-A2.md`](AUDIO-A2.md). **A2 delivered (2026-12-15):** stable `NodeKey` addressing, the
 `GraphPlan`/`Engine` split, block-boundary install, cut/fade, cut-time processor retention,
 the adapter-owned replacement/return queues, stable-key target carry, latency/tail metadata,
-compile-time alignment, graph reports, the click test and the callback timing status are in the
-tree; the Audio page and the remaining A2 conformance/measurement remain. The plan keeps the
-engine pure and the replacement transport at the adapter boundary; it does not add platform
-code.
+compile-time alignment, graph reports, the click test, the callback timing status and the
+rebuilt Audio page are in the tree, with the direct/split/offline install comparison at three
+rates, the 256-install allocation-guarded soak and the compensated-parallel benchmark row. The
+plan keeps the engine pure and the replacement transport at the adapter boundary; it does not
+add platform code.
 
-**Exit.** A known-delay node is compensated to a null result at the aligned offset and the
-latency report is correct; a swap under load does not allocate on the audio side, clicks in a
-defined transition test or drops the owner's parameter state; snapshot and restore match; the
+**Exit (met).** A known-delay node is compensated to a null result at the aligned offset and
+the latency report is correct; a swap under load does not allocate on the audio side, clicks in
+a defined transition test or drops the owner's parameter state; snapshot and restore match; the
 old graph is freed on the control side. A test that asserts no real-time allocation covers the
 swap itself.
 
@@ -487,10 +496,11 @@ The plan relies on these decisions:
 - In-process processors are trusted; there is no sandbox promise in these crates.
 - A hardware, latency or quality claim is made only with a record behind it.
 
-Decisions still open, each due before its phase: the A2.0 table in [`AUDIO-A2.md`](AUDIO-A2.md)
-(state transfer, fade law, tail aggregation, handoff ownership and stable-key addressing); the
-automation-lane interface (A5); the stable device-identity source on each backend (A3); the
-resampler, codec and lossless-format dependencies (A4); and the VST3 licence and placement (A5).
+Decisions still open, each due before its phase: the automation-lane interface (A5); the stable
+device-identity source on each backend (A3); the resampler, codec and lossless-format
+dependencies (A4); and the VST3 licence and placement (A5). The A2.0 decisions in
+[`AUDIO-A2.md`](AUDIO-A2.md) (state transfer, fade law, tail aggregation, handoff ownership and
+stable-key addressing) are delivered.
 
 ## 8. Dependencies and licences
 
@@ -533,11 +543,14 @@ recorded licence decision before it is scheduled. CLAP is the first host adapter
 
 ## 10. Next step
 
-**A0 and A1 are delivered:** the conformance harness, benchmark and device protocol are in
+**A0, A1 and A2 are delivered:** the conformance harness, benchmark and device protocol are in
 place, together with the lossless target rail, compiled parameter map, target readback,
 DSP-only reset, the absolute `ScheduledEvent` timeline, its ordering rules, callback-safe
-retention and the public offline driver. The next task is A2: graph lifecycle, state, latency
-and compensation. Its proposed contract and decision list are in
-[`AUDIO-A2.md`](AUDIO-A2.md); the Windows/macOS/Linux order after it is in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). File decoding, MIDI and plugin hosts still wait for
-their phases.
+retention, the public offline driver, stable `NodeKey` identity, the prepared `GraphPlan`/`Engine`
+split, block-boundary install with cut/fade and retirement, latency/tail metadata and
+compensation, and the A2 conformance and measurement record. The next task is A3: device truth
+— capture and full duplex, callback timestamps, recovery, stable identity, measured latency and
+the first hardware rows. Its platform order and backend questions are in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the A2 contract and evidence are in
+[`AUDIO-A2.md`](AUDIO-A2.md) and [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). File decoding,
+MIDI and plugin hosts still wait for their phases.

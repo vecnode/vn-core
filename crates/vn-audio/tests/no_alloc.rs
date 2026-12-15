@@ -40,6 +40,60 @@ fn replacement_plan() -> GraphPlan {
 }
 
 #[test]
+fn repeated_cut_and_fade_installs_allocate_nothing_and_return_every_plan() {
+    const CYCLES: usize = 256;
+    const FADE_FRAMES: usize = 16;
+    let (mut engine, _nodes) = common::full_chain_engine(48_000.0, 64);
+    let mut plans: Vec<GraphPlan> = (0..CYCLES)
+        .map(|_| common::full_chain_plan(48_000.0, 64, 800.0).0)
+        .collect();
+    // Both vectors reserve their full capacity before the guard; the plans themselves are
+    // dropped after it, on the control side.
+    let mut retired: Vec<GraphPlan> = Vec::with_capacity(CYCLES);
+    let mut output = vec![0.0; 2 * 64];
+    assert_no_alloc(|| {
+        for cycle in 0..CYCLES {
+            let Some(plan) = plans.pop() else {
+                return;
+            };
+            let options = if cycle % 2 == 0 {
+                InstallOptions::cut()
+            } else {
+                InstallOptions::fade(FADE_FRAMES)
+            };
+            let refused = match engine.install_plan(plan, options) {
+                Ok(()) => None,
+                Err((plan, _)) => Some(plan),
+            };
+            if let Some(plan) = refused {
+                plans.push(plan);
+                return;
+            }
+            if engine
+                .process(
+                    InputBlock::empty(64),
+                    OutputBlock::new(&mut output, 2, 64, 64),
+                    &[],
+                )
+                .is_err()
+            {
+                return;
+            }
+            if let Some(old) = engine.take_retired_plan() {
+                retired.push(old);
+            }
+        }
+    });
+    assert!(plans.is_empty(), "every plan must have been installed");
+    assert_eq!(retired.len(), CYCLES, "every retired plan must be reclaimed");
+    assert!(engine.can_install());
+    assert_eq!(engine.frame_position(), (CYCLES * 64) as u64);
+    assert_eq!(engine.dropped_events(), 0);
+    assert_eq!(engine.dropped_targets(), 0);
+    assert!(output.iter().all(|sample| sample.is_finite()));
+}
+
+#[test]
 fn installing_a_graph_plan_and_fading_allocates_nothing() {
     let mut engine = engine();
     let mut replacement = Some(replacement_plan());

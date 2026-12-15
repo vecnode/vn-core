@@ -13,9 +13,9 @@ use std::mem::size_of;
 use std::time::Instant;
 
 use vn_audio::{
-    ChannelStrip, DcBlocker, Engine, EngineBuilder, Envelope, FREQUENCY, Filter, GAIN_DB, GATE, Gain,
-    GraphError, InputBlock, MASTER_GAIN_DB, Mixer, NodeKey, OutputBlock, ParameterTarget, Q, RenderError,
-    ScheduledEvent, Signal, Sine, Source, Waveform,
+    ChannelStrip, DcBlocker, Engine, EngineBuilder, Envelope, Event, FREQUENCY, Filter, GAIN_DB, GATE, Gain,
+    GraphError, InputBlock, MASTER_GAIN_DB, Mixer, NodeKey, OutputBlock, ParameterTarget, PrepareContext,
+    ProcessContext, Processor, Q, RenderError, ScheduledEvent, Signal, Sine, Source, Waveform,
 };
 
 const SAMPLE_RATE: f64 = 48_000.0;
@@ -64,6 +64,106 @@ fn signal_gain() -> Result<Engine, GraphError> {
     builder.connect(gain, 1, Source::node(signal, 1))?;
     builder.connect_output(0, Source::node(gain, 0))?;
     builder.connect_output(1, Source::node(gain, 1))?;
+    builder.build()
+}
+
+/// A delay line that declares its own latency, so the compiler aligns the parallel path.
+///
+/// The reference nodes declare no latency; this fixture is the measurement stand-in for a
+/// lookahead node. Its buffer is allocated in `prepare`, off the audio thread.
+struct CompensatingDelay {
+    channels: usize,
+    delay: usize,
+    buffers: Vec<Vec<f64>>,
+    positions: Vec<usize>,
+}
+
+impl CompensatingDelay {
+    fn new(channels: usize, delay: usize) -> Self {
+        Self {
+            channels,
+            delay,
+            buffers: Vec::new(),
+            positions: vec![0; channels],
+        }
+    }
+}
+
+impl Processor for CompensatingDelay {
+    fn input_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn output_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn latency_frames(&self) -> usize {
+        self.delay
+    }
+
+    fn prepare(&mut self, _context: &PrepareContext) {
+        self.buffers = (0..self.channels).map(|_| vec![0.0; self.delay]).collect();
+        self.positions.fill(0);
+    }
+
+    fn process(
+        &mut self,
+        context: &ProcessContext,
+        inputs: InputBlock<'_>,
+        mut outputs: OutputBlock<'_>,
+        _events: &[Event],
+    ) {
+        for channel in 0..self.channels {
+            let Some(input) = inputs.channel(channel) else {
+                return;
+            };
+            let Some(output) = outputs.channel_mut(channel) else {
+                return;
+            };
+            let Some(buffer) = self.buffers.get_mut(channel) else {
+                return;
+            };
+            let Some(position) = self.positions.get_mut(channel) else {
+                return;
+            };
+            for frame in 0..context.block_frames {
+                let Some(index) = buffer.get(*position).copied() else {
+                    return;
+                };
+                let Some(slot) = buffer.get_mut(*position) else {
+                    return;
+                };
+                *slot = input.get(frame).copied().unwrap_or(0.0);
+                *position += 1;
+                if *position >= self.delay {
+                    *position = 0;
+                }
+                if let Some(destination) = output.get_mut(frame) {
+                    *destination = index;
+                }
+            }
+        }
+    }
+}
+
+/// A generator split into a direct path and a declared-latency path, summed by the mixer.
+///
+/// The direct path receives the compiler's alignment delay, so this row measures the cost of
+/// the compensation buffers on the render path rather than an unaligned graph.
+fn compensated_parallel() -> Result<Engine, GraphError> {
+    let mut builder = EngineBuilder::new(SAMPLE_RATE, BLOCK_FRAMES, 0, 2)?;
+    let source = builder.add(NodeKey::new(1), Box::new(Sine::new(2, 440.0)));
+    let delayed = builder.add(NodeKey::new(2), Box::new(CompensatingDelay::new(2, 32)));
+    builder.connect(delayed, 0, Source::node(source, 0))?;
+    builder.connect(delayed, 1, Source::node(source, 1))?;
+    let mixer = builder.add(NodeKey::new(3), Box::new(Mixer::new(2, 0.0)));
+    builder.connect(mixer, 0, Source::node(source, 0))?;
+    builder.connect(mixer, 1, Source::node(source, 1))?;
+    builder.connect(mixer, 2, Source::node(delayed, 0))?;
+    builder.connect(mixer, 3, Source::node(delayed, 1))?;
+    builder.connect_output(0, Source::node(mixer, 0))?;
+    builder.connect_output(1, Source::node(mixer, 1))?;
     builder.build()
 }
 
@@ -228,6 +328,9 @@ fn main() {
 
     let mut engine = build("signal + gain", signal_gain);
     measure("signal + gain", &mut engine, &[], &[], 6);
+
+    let mut engine = build("parallel delay, compensated", compensated_parallel);
+    measure("parallel delay, compensated", &mut engine, &[], &[], 12);
 
     let mut chain = match full_chain(None) {
         Ok(chain) => chain,

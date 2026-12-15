@@ -34,6 +34,19 @@ The suite follows a single workspace version: every crate is released together.
   (declared and path values). The built-in frequency-dependent filters and the envelope declare
   `Unbounded`; generators and memoryless nodes declare zero. `OutputStatus` reports the installed
   plan's latency and tail. The fade-versus-cut click test is included.
+- **Audio page rebuilt toward the A2 mockup** — the screen now has an engine strip (device,
+  rate, block, graph latency, maximum tail and graph state), a signal-flow lane with stable
+  keys and per-node latency/tail, ADSR curves on both channels, a prepared-graph card with the
+  diff, retained-state count, transition choice and apply/discard controls, plus the output
+  meter and diagnostics. A prepared filter replacement gives the filter a new stable key; a cut
+  retains the other eight nodes, while a cut fresh or the default 20 ms fade starts all nine
+  fresh. `Engine::new(plan)` is public for callers that build a `GraphPlan` off-thread.
+- **A2 conformance and measurement** — the audio conformance test now compares direct, split
+  and offline renders around a plan install (state-retaining cut, fresh cut and a 96-frame fade
+  spanning blocks) at 44.1, 48 and 96 kHz. The allocation-guarded suite adds a 256-install
+  alternating cut/fade soak that reclaims every retired plan. The render benchmark adds a
+  compensated-parallel row for the compiler's alignment delay lines, and the baseline in
+  `docs/AUDIO-CONFORMANCE.md` is refreshed.
 
 ### Changed
 

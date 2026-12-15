@@ -10,11 +10,14 @@ bibliography finds the managers on disk, and the network page names the service 
 port. The 0.2 plan and the 0.3.x line are executed, except C3's update spike; the node graph
 delivered N1–N5 in 0.3.3–0.3.6, and the port (M12) is delivered in 0.4.4. N6 stays deferred; the
 reference-product work is recorded in [`PLAN-NODES.md`](PLAN-NODES.md), and the audio contract,
-risks and non-goals are in [`AUDIO.md`](AUDIO.md), with the next audio phase in
-[`AUDIO-A2.md`](AUDIO-A2.md). A2 is in progress: its A2.0 decisions are recorded, stable
-`NodeKey` addressing is in the tree, a prepared `GraphPlan` can be installed at a block
+risks and non-goals are in [`AUDIO.md`](AUDIO.md), with the A2 record in
+[`AUDIO-A2.md`](AUDIO-A2.md) and the next audio phase in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). A2 is delivered: its A2.0 decisions are recorded,
+stable `NodeKey` addressing is in the tree, a prepared `GraphPlan` can be installed at a block
 boundary with a cut or fade through the adapter's bounded queues and a fixed stable-key target
-table, and node latency/tail metadata is compiled and reported.
+table, node latency/tail metadata is compiled and reported, and the Audio page is rebuilt with
+the engine strip, signal flow and prepared graph. The A2 conformance and measurement are
+recorded in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,

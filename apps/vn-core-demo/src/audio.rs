@@ -9,8 +9,9 @@ use std::time::Instant;
 
 use vn_audio::{
     ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope, FILTER_FORM,
-    FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, MASTER_GAIN_DB, Mixer, NodeId, NodeKey, PAN,
-    ParameterDescriptor, ParameterId, Q, RELEASE, SUSTAIN, Signal, Source, WAVEFORM, Waveform,
+    FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan, InstallOptions, MASTER_GAIN_DB, Mixer, NodeId,
+    NodeKey, PAN, ParameterDescriptor, ParameterId, Q, RELEASE, SUSTAIN, Signal, Source, Tail, WAVEFORM,
+    Waveform,
 };
 use vn_audio_io::{OutputDevice, OutputHandle};
 
@@ -45,6 +46,154 @@ pub const SAMPLE_RATES: [u32; 4] = [44_100, 48_000, 96_000, 192_000];
 /// The fixed buffer choices; `None` is the host's own default.
 pub const BUFFER_FRAMES: [Option<u32>; 5] = [None, Some(64), Some(128), Some(256), Some(512)];
 
+/// The reference fade length for a prepared graph, in milliseconds.
+pub const FADE_MS: f64 = 20.0;
+
+/// One node's compiled timing, copied from the engine for the signal-flow lane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NodeTiming {
+    /// The node's stable key.
+    pub key: NodeKey,
+    /// The node's own declared latency.
+    pub latency_frames: usize,
+    /// The node's own declared tail.
+    pub tail: Tail,
+    /// The compiled path latency to this node's output.
+    pub path_latency_frames: usize,
+    /// The compiled path tail to this node's output.
+    pub path_tail: Tail,
+}
+
+/// The compiled graph summary the page can show without touching the callback.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphSummary {
+    /// The nodes in compiled order.
+    pub nodes: Vec<NodeTiming>,
+    /// The compiled graph path latency.
+    pub latency_frames: usize,
+    /// The compiled graph tail.
+    pub tail: Tail,
+}
+
+impl Default for GraphSummary {
+    fn default() -> Self {
+        Self {
+            nodes: Vec::new(),
+            latency_frames: 0,
+            tail: Tail::Frames(0),
+        }
+    }
+}
+
+impl GraphSummary {
+    /// Copy the timing of a prepared plan.
+    #[must_use]
+    pub fn of_plan(plan: &GraphPlan) -> Self {
+        Self {
+            nodes: plan
+                .node_infos()
+                .map(|info| NodeTiming {
+                    key: info.key,
+                    latency_frames: info.latency_frames,
+                    tail: info.tail,
+                    path_latency_frames: info.path_latency_frames,
+                    path_tail: info.path_tail,
+                })
+                .collect(),
+            latency_frames: plan.latency_frames(),
+            tail: plan.tail(),
+        }
+    }
+
+    /// Copy the timing of an engine's active plan.
+    #[must_use]
+    pub fn of_engine(engine: &Engine) -> Self {
+        Self {
+            nodes: engine
+                .node_infos()
+                .map(|info| NodeTiming {
+                    key: info.key,
+                    latency_frames: info.latency_frames,
+                    tail: info.tail,
+                    path_latency_frames: info.path_latency_frames,
+                    path_tail: info.path_tail,
+                })
+                .collect(),
+            latency_frames: engine.latency_frames(),
+            tail: engine.tail(),
+        }
+    }
+
+    /// One node's timing by stable key.
+    #[must_use]
+    pub fn node(&self, key: NodeKey) -> Option<NodeTiming> {
+        self.nodes.iter().copied().find(|node| node.key == key)
+    }
+}
+
+/// The filter node settings of a replacement plan.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FilterSettings {
+    /// The stable key the filter node will have in the replacement.
+    pub node: NodeKey,
+    /// The filter response code.
+    pub filter_type: f64,
+    /// The filter form: `0` one pole, `1` biquad.
+    pub form: f64,
+    /// The cutoff in hertz.
+    pub cutoff: f64,
+    /// The quality factor.
+    pub q: f64,
+}
+
+impl Default for FilterSettings {
+    fn default() -> Self {
+        Self {
+            node: FILTER_KEY,
+            filter_type: default_of(Filter::PARAMETERS, FILTER_TYPE),
+            form: default_of(Filter::PARAMETERS, FILTER_FORM),
+            cutoff: default_of(Filter::PARAMETERS, CUTOFF),
+            q: default_of(Filter::PARAMETERS, Q),
+        }
+    }
+}
+
+/// How a prepared graph replaces the running one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GraphTransition {
+    /// A cut that keeps the state of every node whose key and contract survive.
+    CutRetain,
+    /// A cut that starts every node fresh.
+    CutFresh,
+    /// An equal-gain linear fade over [`FADE_MS`], with fresh nodes.
+    #[default]
+    Fade,
+}
+
+impl GraphTransition {
+    /// The install options for a stream at `sample_rate`.
+    #[must_use]
+    pub fn options(self, sample_rate: u32) -> InstallOptions {
+        match self {
+            Self::CutRetain => InstallOptions::cut(),
+            Self::CutFresh => InstallOptions::cut_fresh(),
+            Self::Fade => {
+                let frames = ((FADE_MS * f64::from(sample_rate)) / 1_000.0).round() as usize;
+                InstallOptions::fade(frames.max(1))
+            }
+        }
+    }
+}
+
+/// The graph summary and handle a worker sends when a stream opens.
+#[derive(Debug, Clone)]
+pub struct AudioReady {
+    /// The live stream handle.
+    pub handle: OutputHandle,
+    /// The prepared graph's timing metadata.
+    pub graph: GraphSummary,
+}
+
 fn default_of(parameters: &'static [ParameterDescriptor], id: ParameterId) -> f64 {
     parameters
         .iter()
@@ -61,7 +210,13 @@ fn connect_stereo(builder: &mut EngineBuilder, target: NodeId, source: NodeId) -
     Ok(())
 }
 
-/// Build the stereo test-signal graph for `sample_rate`.
+/// Build the stereo test-signal graph for `sample_rate` with the reference filter settings.
+pub fn test_signal_engine(sample_rate: u32) -> Result<Engine, String> {
+    let plan = test_signal_plan(sample_rate, FilterSettings::default())?;
+    Ok(Engine::new(plan))
+}
+
+/// Build the stereo test-signal graph for `sample_rate` and one filter node.
 ///
 /// Source A and source B each pass through an ADSR voice and a gain/pan strip, are summed by
 /// the mixer, then pass the DC blocker and the master filter. The two voice gates start
@@ -72,7 +227,7 @@ fn connect_stereo(builder: &mut EngineBuilder, target: NodeId, source: NodeId) -
 ///
 /// The graph builder refuses an invalid rate or a channel budget it cannot carry; the message
 /// is for the window's notice, not for a log in the callback.
-pub fn test_signal_engine(sample_rate: u32) -> Result<Engine, String> {
+pub fn test_signal_plan(sample_rate: u32, filter: FilterSettings) -> Result<GraphPlan, String> {
     let mut builder = EngineBuilder::new(f64::from(sample_rate), MAX_BLOCK_FRAMES, 0, 2)
         .map_err(|error| error.to_string())?;
 
@@ -109,13 +264,13 @@ pub fn test_signal_engine(sample_rate: u32) -> Result<Engine, String> {
     let dc = builder.add(DC_KEY, Box::new(DcBlocker::new(2)));
     connect_stereo(&mut builder, dc, mixer)?;
     let filter = builder.add(
-        FILTER_KEY,
+        filter.node,
         Box::new(
             Filter::new(2)
-                .with_type(default_of(Filter::PARAMETERS, FILTER_TYPE))
-                .with_form(default_of(Filter::PARAMETERS, FILTER_FORM))
-                .with_cutoff(default_of(Filter::PARAMETERS, CUTOFF))
-                .with_q(default_of(Filter::PARAMETERS, Q)),
+                .with_type(filter.filter_type)
+                .with_form(filter.form)
+                .with_cutoff(filter.cutoff)
+                .with_q(filter.q),
         ),
     );
     connect_stereo(&mut builder, filter, dc)?;
@@ -125,7 +280,7 @@ pub fn test_signal_engine(sample_rate: u32) -> Result<Engine, String> {
             .connect_output(channel, Source::node(filter, channel))
             .map_err(|error| error.to_string())?;
     }
-    builder.build().map_err(|error| error.to_string())
+    builder.build_plan().map_err(|error| error.to_string())
 }
 
 /// The controls for one source/mixer channel.
@@ -215,8 +370,18 @@ pub struct AudioUi {
     pub dc_enabled: bool,
     /// The filter response code from the engine's `TYPE_CHOICES`.
     pub filter_type: f64,
-    /// The filter form: `0` is one pole, `1` is biquad.
+    /// The filter form of the active filter node: `0` is one pole, `1` is biquad.
     pub filter_form: f64,
+    /// The filter form of the prepared replacement node.
+    pub prepared_filter_form: f64,
+    /// The active filter node's stable key; a form change replaces the node with a new key.
+    pub filter_key: NodeKey,
+    /// How the prepared graph will replace the running one.
+    pub transition: GraphTransition,
+    /// The last control-side publication failure for a prepared graph.
+    pub prepared_error: Option<String>,
+    /// The compiled timing the signal-flow lane shows.
+    pub graph: GraphSummary,
     /// The filter cutoff in hertz.
     pub filter_cutoff_hz: f64,
     /// The filter quality factor.
@@ -235,6 +400,10 @@ pub struct AudioUi {
 
 impl Default for AudioUi {
     fn default() -> Self {
+        let filter_form = default_of(Filter::PARAMETERS, FILTER_FORM);
+        let graph = test_signal_plan(48_000, FilterSettings::default())
+            .map(|plan| GraphSummary::of_plan(&plan))
+            .unwrap_or_default();
         Self {
             devices: Vec::new(),
             device: None,
@@ -248,7 +417,12 @@ impl Default for AudioUi {
             master_gain_db: default_of(Mixer::PARAMETERS, MASTER_GAIN_DB),
             dc_enabled: default_of(DcBlocker::PARAMETERS, ENABLED) >= 0.5,
             filter_type: default_of(Filter::PARAMETERS, FILTER_TYPE),
-            filter_form: default_of(Filter::PARAMETERS, FILTER_FORM),
+            filter_form,
+            prepared_filter_form: filter_form,
+            filter_key: FILTER_KEY,
+            transition: GraphTransition::Fade,
+            prepared_error: None,
+            graph,
             filter_cutoff_hz: default_of(Filter::PARAMETERS, CUTOFF),
             filter_q: default_of(Filter::PARAMETERS, Q),
             signal_on: false,
@@ -290,10 +464,14 @@ impl AudioUi {
     ///
     /// A stopped or replaced stream forgets a signal that was sounding; the next stream also
     /// opens silent and waits for the page's signal control.
-    pub fn set_handle(&mut self, handle: Option<OutputHandle>) {
+    pub fn set_handle(&mut self, ready: Option<AudioReady>) {
         self.starting = false;
+        let handle = ready.as_ref().map(|ready| ready.handle.clone());
         if handle.is_none() {
             self.signal_on = false;
+        }
+        if let Some(ready) = &ready {
+            self.graph = ready.graph.clone();
         }
         self.hold_left = 0.0;
         self.hold_right = 0.0;
@@ -361,6 +539,79 @@ impl AudioUi {
         self.handle.as_ref().map_or(0, OutputHandle::reclaim_retired)
     }
 
+    /// Whether the page has a filter form change waiting for a plan.
+    #[must_use]
+    pub fn prepared_changed(&self) -> bool {
+        (self.prepared_filter_form - self.filter_form).abs() > 1e-9
+    }
+
+    /// How many of the current nodes a cut would keep after the prepared replacement.
+    ///
+    /// A form change replaces the filter node under a new key, so the other eight survive a
+    /// cut that retains state. A cut fresh or a fade starts every node fresh.
+    #[must_use]
+    pub fn prepared_preserved_nodes(&self) -> usize {
+        if self.transition == GraphTransition::CutRetain {
+            self.graph.nodes.len().saturating_sub(1)
+        } else {
+            0
+        }
+    }
+
+    /// Publish the prepared filter replacement to the running stream.
+    ///
+    /// The new plan gives the filter a fresh stable key and starts that node from the form the
+    /// page prepared; the other nodes keep their keys. The publication is control-side. The
+    /// plan is built here, off the audio thread, and the returned failure is shown on the card.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when no stream is open, the plan cannot be built, or the adapter
+    /// refuses the publication. A refused plan is dropped on this control thread.
+    pub fn apply_prepared_graph(&mut self) -> Result<(), String> {
+        let Some(handle) = self.handle.clone() else {
+            return Err("não há uma saída aberta para receber o grafo".to_owned());
+        };
+        if !self.prepared_changed() {
+            return Ok(());
+        }
+        let Some(node) = self.filter_key.get().checked_add(1) else {
+            return Err("a chave estável do filtro esgotou o contador".to_owned());
+        };
+        let settings = FilterSettings {
+            node: NodeKey::new(node),
+            filter_type: self.filter_type,
+            form: self.prepared_filter_form,
+            cutoff: self.filter_cutoff_hz,
+            q: self.filter_q,
+        };
+        let plan = match test_signal_plan(self.sample_rate, settings) {
+            Ok(plan) => plan,
+            Err(error) => {
+                self.prepared_error = Some(error.clone());
+                return Err(error);
+            }
+        };
+        let graph = GraphSummary::of_plan(&plan);
+        let options = self.transition.options(self.sample_rate);
+        match handle.install_plan(plan, options) {
+            Ok(()) => {
+                self.filter_key = NodeKey::new(node);
+                self.filter_form = self.prepared_filter_form;
+                self.graph = graph;
+                self.prepared_error = None;
+                self.push_parameters();
+                Ok(())
+            }
+            Err((plan, error)) => {
+                drop(plan);
+                let message = error.to_string();
+                self.prepared_error = Some(message.clone());
+                Err(message)
+            }
+        }
+    }
+
     /// Publish one parameter target for the next block, if a stream is open.
     pub fn send_parameter(&self, node: NodeKey, parameter: ParameterId, value: f64) {
         if let Some(handle) = &self.handle {
@@ -374,10 +625,9 @@ impl AudioUi {
         self.push_channel(SIGNAL_B_KEY, ENVELOPE_B_KEY, STRIP_B_KEY, &self.channel_b);
         self.send_parameter(MIXER_KEY, MASTER_GAIN_DB, self.master_gain_db);
         self.send_parameter(DC_KEY, ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
-        self.send_parameter(FILTER_KEY, FILTER_TYPE, self.filter_type);
-        self.send_parameter(FILTER_KEY, FILTER_FORM, self.filter_form);
-        self.send_parameter(FILTER_KEY, CUTOFF, self.filter_cutoff_hz);
-        self.send_parameter(FILTER_KEY, Q, self.filter_q);
+        self.send_parameter(self.filter_key, FILTER_TYPE, self.filter_type);
+        self.send_parameter(self.filter_key, CUTOFF, self.filter_cutoff_hz);
+        self.send_parameter(self.filter_key, Q, self.filter_q);
     }
 
     fn push_channel(&self, signal: NodeKey, envelope: NodeKey, strip: NodeKey, channel: &ChannelUi) {
@@ -397,7 +647,7 @@ impl AudioUi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vn_audio::{InputBlock, OutputBlock, ScheduledEvent};
+    use vn_audio::{InputBlock, OutputBlock, ScheduledEvent, StateTransfer, Transition};
 
     #[test]
     fn the_opened_stream_starts_silent() {
@@ -473,5 +723,62 @@ mod tests {
             default_of(Mixer::PARAMETERS, MASTER_GAIN_DB)
         );
         assert_eq!(audio.filter_cutoff_hz, default_of(Filter::PARAMETERS, CUTOFF));
+        assert_eq!(audio.prepared_filter_form, audio.filter_form);
+        assert_eq!(audio.filter_key, FILTER_KEY);
+    }
+
+    #[test]
+    fn the_reference_graph_reports_nine_nodes_and_a_timing_summary() {
+        let audio = AudioUi::default();
+        assert_eq!(audio.graph.nodes.len(), 9);
+        assert_eq!(audio.graph.latency_frames, 0);
+        assert_eq!(audio.graph.tail, Tail::Unbounded);
+        let filter = audio.graph.node(FILTER_KEY).expect("the filter node");
+        assert_eq!(filter.key, FILTER_KEY);
+        assert_eq!(filter.latency_frames, 0);
+        assert_eq!(filter.tail, Tail::Unbounded);
+    }
+
+    #[test]
+    fn the_prepared_graph_replaces_the_filter_and_reports_the_transition() {
+        let mut audio = AudioUi::default();
+        assert!(!audio.prepared_changed());
+        audio.prepared_filter_form = if audio.filter_form == 0.0 { 1.0 } else { 0.0 };
+        assert!(audio.prepared_changed());
+        audio.transition = GraphTransition::CutRetain;
+        assert_eq!(audio.prepared_preserved_nodes(), 8);
+        audio.transition = GraphTransition::CutFresh;
+        assert_eq!(audio.prepared_preserved_nodes(), 0);
+        audio.transition = GraphTransition::Fade;
+        assert_eq!(audio.prepared_preserved_nodes(), 0);
+        assert!(audio.apply_prepared_graph().is_err());
+
+        let replacement = test_signal_plan(
+            48_000,
+            FilterSettings {
+                node: NodeKey::new(10),
+                form: 1.0,
+                ..FilterSettings::default()
+            },
+        )
+        .expect("the replacement plan");
+        assert_eq!(replacement.node_count(), 9);
+        assert!(replacement.node_id(FILTER_KEY).is_none());
+        assert_eq!(replacement.node_id(NodeKey::new(10)).map(NodeId::get), Some(8));
+        let summary = GraphSummary::of_plan(&replacement);
+        assert_eq!(summary.nodes.len(), 9);
+        assert!(summary.node(NodeKey::new(10)).is_some());
+    }
+
+    #[test]
+    fn the_transition_choice_maps_to_the_install_options() {
+        let fade = GraphTransition::Fade.options(48_000);
+        assert_eq!(fade.transition, Transition::Fade { frames: 960 });
+        assert_eq!(fade.state, StateTransfer::Fresh);
+        let cut = GraphTransition::CutRetain.options(48_000);
+        assert_eq!(cut.transition, Transition::Cut);
+        assert_eq!(cut.state, StateTransfer::Retain);
+        let fresh = GraphTransition::CutFresh.options(48_000);
+        assert_eq!(fresh.state, StateTransfer::Fresh);
     }
 }

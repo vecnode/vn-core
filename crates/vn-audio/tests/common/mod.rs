@@ -8,9 +8,9 @@
 use std::f64::consts::TAU;
 
 use vn_audio::{
-    ChannelStrip, DcBlocker, Engine, EngineBuilder, Envelope, Event, Filter, InputBlock, Mixer, NodeKey,
-    OutputBlock, ParameterTarget, PrepareContext, ProcessContext, Processor, ScheduledEvent, Signal, Source,
-    Waveform,
+    ChannelStrip, DcBlocker, Engine, EngineBuilder, Envelope, Event, Filter, GraphPlan, InputBlock, Mixer,
+    NodeKey, OutputBlock, ParameterTarget, PrepareContext, ProcessContext, Processor, ScheduledEvent, Signal,
+    Source, Waveform,
 };
 
 /// The sample rate every measurement test runs at unless it says otherwise.
@@ -59,6 +59,29 @@ pub struct FullChainNodes {
 /// with different preparation sizes is deliberate; a conforming graph is expected to make
 /// the sample result independent of how the caller partitions the work.
 pub fn full_chain_engine(sample_rate: f64, max_block_frames: usize) -> (Engine, FullChainNodes) {
+    let (builder, nodes) = full_chain_builder(sample_rate, max_block_frames, 800.0);
+    (builder.build().unwrap(), nodes)
+}
+
+/// A prepared replacement plan for the two-voice chain, with a chosen filter cutoff.
+///
+/// The plan uses the same stable keys and node contracts as [`full_chain_engine`], so it can be
+/// installed at a block boundary. The cutoff is the only editable default, which makes a fresh
+/// install observably different from the graph it replaces.
+pub fn full_chain_plan(
+    sample_rate: f64,
+    max_block_frames: usize,
+    filter_cutoff: f64,
+) -> (GraphPlan, FullChainNodes) {
+    let (builder, nodes) = full_chain_builder(sample_rate, max_block_frames, filter_cutoff);
+    (builder.build_plan().unwrap(), nodes)
+}
+
+fn full_chain_builder(
+    sample_rate: f64,
+    max_block_frames: usize,
+    filter_cutoff: f64,
+) -> (EngineBuilder, FullChainNodes) {
     let mut builder = EngineBuilder::new(sample_rate, max_block_frames, 0, 2).unwrap();
     let signal_a_key = NodeKey::new(1);
     let envelope_a_key = NodeKey::new(2);
@@ -104,7 +127,7 @@ pub fn full_chain_engine(sample_rate: f64, max_block_frames: usize) -> (Engine, 
             Filter::new(2)
                 .with_type(1.0)
                 .with_form(1.0)
-                .with_cutoff(800.0)
+                .with_cutoff(filter_cutoff)
                 .with_q(0.71),
         ),
     );
@@ -124,7 +147,7 @@ pub fn full_chain_engine(sample_rate: f64, max_block_frames: usize) -> (Engine, 
         dc: dc_key,
         filter: filter_key,
     };
-    (builder.build().unwrap(), nodes)
+    (builder, nodes)
 }
 
 /// Render an engine with an explicit partition of the frames into blocks.
