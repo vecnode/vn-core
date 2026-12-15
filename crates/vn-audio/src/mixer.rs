@@ -96,6 +96,10 @@ impl Processor for Mixer {
         PARAMETERS
     }
 
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        (parameter == MASTER_GAIN_DB).then_some(self.target_gain_db)
+    }
+
     fn prepare(&mut self, context: &PrepareContext) {
         self.coefficient = smooth::coefficient(self.smoothing_seconds, context.sample_rate);
         self.target_gain = smooth::decibels_to_linear(self.target_gain_db);

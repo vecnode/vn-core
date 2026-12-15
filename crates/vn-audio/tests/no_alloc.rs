@@ -10,8 +10,8 @@ mod common;
 use assert_no_alloc::assert_no_alloc;
 use vn_audio::{
     ATTACK, CUTOFF, ENABLED, Engine, EngineBuilder, Event, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN,
-    GAIN_DB, GATE, Gain, InputBlock, MASTER_GAIN_DB, NodeId, OutputBlock, PAN, Q, SUSTAIN, Signal, Sine,
-    Source, WAVEFORM, Waveform,
+    GAIN_DB, GATE, Gain, InputBlock, MASTER_GAIN_DB, NodeId, OutputBlock, PAN, ParameterTarget, Q, SUSTAIN,
+    Signal, Sine, Source, WAVEFORM, Waveform,
 };
 
 #[global_allocator]
@@ -152,5 +152,41 @@ fn rendering_the_full_mix_chain_allocates_nothing() {
         }
     });
     assert!(engine.frame_position() >= 64 * 64);
+    assert!(output.iter().all(|sample| sample.is_finite()));
+}
+
+#[test]
+fn rendering_with_parameter_targets_allocates_nothing() {
+    let (mut engine, nodes) = common::full_chain_engine(48_000.0, 64);
+    let mut output = vec![0.0; 2 * 64];
+    let targets = [
+        ParameterTarget::new(nodes.signal_a, FREQUENCY, 660.0),
+        ParameterTarget::new(nodes.envelope_a, GATE, 1.0),
+        ParameterTarget::new(nodes.strip_a, GAIN_DB, -6.0),
+        ParameterTarget::new(nodes.mixer, MASTER_GAIN_DB, -3.0),
+        ParameterTarget::new(nodes.filter, Q, 2.0),
+    ];
+    // Warm the target-event path and the nodes that receive one, then measure the path.
+    engine
+        .process_with_targets(
+            InputBlock::empty(64),
+            OutputBlock::new(&mut output, 2, 64, 64),
+            &[],
+            &targets,
+        )
+        .unwrap();
+    assert_no_alloc(|| {
+        for _ in 0..64 {
+            engine
+                .process_with_targets(
+                    InputBlock::empty(64),
+                    OutputBlock::new(&mut output, 2, 64, 64),
+                    &[],
+                    &targets,
+                )
+                .unwrap();
+        }
+    });
+    assert_eq!(engine.dropped_targets(), 0);
     assert!(output.iter().all(|sample| sample.is_finite()));
 }

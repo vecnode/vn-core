@@ -49,6 +49,17 @@ The suite follows a single workspace version: every crate is released together.
   blocker; a master filter with a log cutoff; a metadata-driven editor; and the existing stereo
   meter. The source picker, ADSR, gain, pan, master, DC switch, filter type/form/cutoff/Q and
   their labels and ranges all come from engine descriptors.
+- **The Audio A0 evidence baseline** — bit-exact conformance tests for block partitions and
+  preparation sizes at 44.1, 48 and 96 kHz, a dependency-free render benchmark on a named
+  machine, the first edge-case review, and a written device-test protocol. The contract check
+  map and measurement record live in `docs/AUDIO-CONFORMANCE.md`.
+- **Lossless audio parameter targets and readback** — `ParameterTarget`, the sorted
+  `ParameterInfo` map from `Engine::parameters`, `Processor::parameter_value` and
+  `Engine::parameter_value` (target readback, not smoothed DSP state),
+  `Engine::process_with_targets`, and the target table behind `OutputHandle::set_parameter`.
+  Targets apply at the next block start before events at that frame, have reserved per-node
+  capacity, and never travel through the timed-event queue. This is slice 1 of
+  `docs/AUDIO-CONTROL.md`; the absolute event schedule and public offline driver are next.
 
 ### Changed
 
@@ -60,6 +71,12 @@ The suite follows a single workspace version: every crate is released together.
   for every node parameter come from `vn-audio`; the page no longer owns a second copy of the
   waveform list, filter types or numeric bounds. The gain is shown in dB, pan keeps its centre
   tick and L/R value, and the filter cutoff uses the kit's logarithmic slider.
+- **The Audio page's immediate controls use the target rail.** Each control writes a
+  `ParameterTarget` through `OutputHandle::set_parameter` instead of constructing a frame-zero
+  event. Queue pressure can no longer lose the final control value.
+- **Audio reset is documented as DSP-only.** `Engine::reset` clears node DSP history and the
+  frame count but keeps parameter targets; a caller restores settings through the target rail.
+  The reference processors already behaved this way; the contract and tests now say so.
 
 ## 0.4.6 — capabilities as modules and the audio foundation (2026-12-14)
 

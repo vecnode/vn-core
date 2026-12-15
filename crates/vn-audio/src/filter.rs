@@ -234,6 +234,16 @@ impl Processor for Filter {
         PARAMETERS
     }
 
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        match parameter {
+            FILTER_TYPE => Some(self.type_target as f64),
+            FILTER_FORM => Some(self.form_parameter),
+            CUTOFF => Some(self.cutoff_target),
+            Q => Some(self.q_target),
+            _ => None,
+        }
+    }
+
     fn prepare(&mut self, context: &PrepareContext) {
         self.coefficient = smooth::coefficient(self.smoothing_seconds, context.sample_rate);
         self.maximum_cutoff = if context.sample_rate.is_finite() && context.sample_rate > 0.0 {

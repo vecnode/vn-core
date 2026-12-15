@@ -32,8 +32,8 @@ It is two things:
 | **`vn-media`** | The media reader: an HTML player scan that says why a page names nothing, HLS master and media playlists, safe naming and caps, the downloader that writes through a part file, and a bounded `Range` probe with an ISO-BMFF box walk. The socket is a `Fetch` seam the caller implements. | `url` |
 | **`vn-docker`** | Docker as data: validated container and image identifiers, one argv per allowed operation (`ps`, `inspect`, `logs`, `stats`, `start`, `stop`, `restart`, `rm`, `rmi`), and total parsers for the CLI's JSON. No `run`, `exec`, `prune` or shell. | `serde_json` |
 | **`vn-graph`** | The headless dataflow model and its engine: nodes, typed pins, links, kinds, values, parameters, a deterministic plan, a bounded evaluation and a report — plus a versioned document (`GraphFile`, schema 1) behind an optional `file` feature. One wire per input, fan-out from an output, cycles refused with their path, every budget and id exhaustion a typed error. No UI, no I/O, no clock. | `vn-core`, `serde` (optional) |
-| **`vn-audio`** | The pure real-time audio engine: planar blocks, the `Processor` contract, an insertion-ordered compiled graph, sample-offset parameter events, engine-owned parameter descriptors, and a reference chain of `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` nodes (`Signal` covers sine, triangle, square, sawtooth, three noise colors and DC/impulse/sweep calibration). `Engine::process` allocates nothing, and the `assert_no_alloc` tests guard both single nodes and the full chain. No I/O, clock, file, socket or `unsafe`. **MIT.** | none |
-| **`vn-audio-io`** | The device layer: cpal output streams, output-device listing, sample-format conversion, a lock-free event queue, and live left/right peak, clip, error and overflow counters. It never allocates or locks inside the callback. **MIT.** | `vn-audio`, `cpal`, `rtrb` |
+| **`vn-audio`** | The pure real-time audio engine: planar blocks, the `Processor` contract, an insertion-ordered compiled graph, sample-offset parameter events, a lossless parameter-target path and target readback, engine-owned parameter descriptors, and a reference chain of `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` nodes (`Signal` covers sine, triangle, square, sawtooth, three noise colors and DC/impulse/sweep calibration). `Engine::process` allocates nothing, and the `assert_no_alloc` tests guard single nodes, the full chain and the target path. No I/O, clock, file, socket or `unsafe`. **MIT.** | none |
+| **`vn-audio-io`** | The device layer: cpal output streams, output-device listing, sample-format conversion, a lock-free event queue, the per-parameter target table whose latest value survives event-queue pressure, and live left/right peak, clip, error and overflow counters. It never allocates or locks inside the callback. **MIT.** | `vn-audio`, `cpal`, `rtrb` |
 | **`vn-pdf`** | A bounded PDF **text** reader: the object graph, object streams and xref streams, the page tree, bounded FlateDecode, `/ToUnicode` and the WinAnsi/MacRoman/Standard encodings with `/Differences`, positioned runs and rows. No renderer. One dependency (`miniz_oxide`), no I/O, no `unsafe`. | `miniz_oxide` |
 | **`vn-signature`** | Body signatures as data: the hex vocabulary under a `Limits`, a match under a `Budget`, and `.ndb` lines that report their bad lines instead of disabling the library. No I/O, no `unsafe`. | `vn-core` |
 | **`vn-binary`** | The shape of an executable from its header: format, sections, writable-and-executable count, imports, entropy and appended bytes, with an import hash for a family. | `object` |
@@ -130,8 +130,9 @@ than tens of minutes.
   audit over all sources. The audio device layer's FFI lives inside `cpal`, behind its safe
   API; that is what makes sound possible without the workspace writing `unsafe`.
 - **A render path with no allocator.** `vn-audio` compiles the graph and every scratch
-  buffer before the stream starts; `Engine::process` allocates nothing and a test asserts it
-  with `assert_no_alloc`. The device callback's conversion path adds no allocation either.
+  buffer before the stream starts; `Engine::process` and its target path allocate nothing and
+  tests assert it with `assert_no_alloc`. The callback's target and conversion work is under
+  the same guard.
 - **An audio stream that opens silent, and a two-voice signal chain.** The Audio page opens the
   device with two voice gates closed; `Tocar sinal` opens both and `Parar sinal` closes them
   without closing the stream. Each voice has a source, an ADSR envelope, gain and pan; a mixer,
@@ -142,10 +143,11 @@ than tens of minutes.
   side.
 - **The engine describes its own parameters.** Each reference node declares names, units,
   ranges, defaults and choice labels in `vn-audio`, and the Audio page builds its editors from
-  those descriptors rather than duplicating them. The same metadata is what a future automation
-  lane or plugin adapter will read. The audio tests measure the engine, not just its types:
+  those descriptors rather than duplicating them. The compiled parameter map also drives target
+  readback and the control adapter's lossless target slots; an immediate control write no longer
+  competes with the timed-event queue. The audio tests measure the engine, not just its types:
   harmonic and alias power, noise slopes, filter cutoff/stopband responses at 44.1–96 kHz, pan
-  and mixer laws, ADSR timing, and an allocation-free full chain.
+  and mixer laws, ADSR timing, target semantics and an allocation-free full chain.
 - **No telemetry, no network by default.** `vn-core`, `vn-platform`, `vn-ui`, `vn-ui-test`,
   `vn-audio`, `vn-audio-io` and `vn-shell` contain no socket. `vn-net` is the only crate that
   opens one, and the audit proves the reference application's dependency graph does not

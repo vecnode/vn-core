@@ -8,9 +8,9 @@
 use std::time::Instant;
 
 use vn_audio::{
-    ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope, Event,
-    FILTER_FORM, FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, MASTER_GAIN_DB, Mixer, NodeId, PAN,
-    ParameterDescriptor, ParameterId, Q, RELEASE, SUSTAIN, Signal, Source, WAVEFORM, Waveform,
+    ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope, FILTER_FORM,
+    FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, MASTER_GAIN_DB, Mixer, NodeId, PAN, ParameterDescriptor,
+    ParameterId, Q, RELEASE, SUSTAIN, Signal, Source, WAVEFORM, Waveform,
 };
 use vn_audio_io::{OutputDevice, OutputHandle};
 
@@ -353,10 +353,10 @@ impl AudioUi {
         self.send_parameter(ENVELOPE_B_NODE, GATE, gate);
     }
 
-    /// Send one parameter value at the next block boundary, if a stream is open.
+    /// Publish one parameter target for the next block, if a stream is open.
     pub fn send_parameter(&self, node: NodeId, parameter: ParameterId, value: f64) {
         if let Some(handle) = &self.handle {
-            let _ = handle.send_event(Event::parameter(node, parameter, 0, value));
+            let _ = handle.set_parameter(node, parameter, value);
         }
     }
 
@@ -389,7 +389,7 @@ impl AudioUi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vn_audio::{InputBlock, OutputBlock};
+    use vn_audio::{Event, InputBlock, OutputBlock};
 
     #[test]
     fn the_opened_stream_starts_silent() {

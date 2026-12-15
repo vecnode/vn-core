@@ -105,6 +105,10 @@ impl Processor for DcBlocker {
         PARAMETERS
     }
 
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        (parameter == ENABLED).then_some(if self.enabled_target { 1.0 } else { 0.0 })
+    }
+
     fn prepare(&mut self, context: &PrepareContext) {
         self.coefficient = smooth::coefficient(self.smoothing_seconds, context.sample_rate);
         self.pole = if context.sample_rate.is_finite() && context.sample_rate > 0.0 {

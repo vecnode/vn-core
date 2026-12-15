@@ -128,6 +128,48 @@ impl Event {
     }
 }
 
+/// An immediate desired value for one parameter, from a control surface.
+///
+/// A target has no frame. The engine applies accepted targets at the start of the next block,
+/// before a scheduled event at that block's first frame. It is the lossless control rail that
+/// stands beside the scheduled-event queue; it is not a block-local [`Event`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ParameterTarget {
+    node: NodeId,
+    parameter: ParameterId,
+    value: f64,
+}
+
+impl ParameterTarget {
+    /// A target value for one node parameter.
+    #[must_use]
+    pub const fn new(node: NodeId, parameter: ParameterId, value: f64) -> Self {
+        Self {
+            node,
+            parameter,
+            value,
+        }
+    }
+
+    /// The node this target addresses.
+    #[must_use]
+    pub const fn node(self) -> NodeId {
+        self.node
+    }
+
+    /// The parameter this target addresses.
+    #[must_use]
+    pub const fn parameter(self) -> ParameterId {
+        self.parameter
+    }
+
+    /// The desired value, in the parameter's own units.
+    #[must_use]
+    pub const fn value(self) -> f64 {
+        self.value
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

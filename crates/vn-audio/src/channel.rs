@@ -124,6 +124,14 @@ impl Processor for ChannelStrip {
         PARAMETERS
     }
 
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        match parameter {
+            GAIN_DB => Some(self.target_gain_db),
+            PAN => Some(self.target_pan * 100.0),
+            _ => None,
+        }
+    }
+
     fn prepare(&mut self, context: &PrepareContext) {
         self.coefficient = smooth::coefficient(self.smoothing_seconds, context.sample_rate);
         self.target_gain = smooth::decibels_to_linear(self.target_gain_db);

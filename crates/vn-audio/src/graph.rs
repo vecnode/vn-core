@@ -7,13 +7,16 @@
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::error::{GraphError, RenderError};
-use crate::event::{Event, NodeId};
+use crate::event::{Event, NodeId, ParameterId, ParameterTarget};
+use crate::parameter::ParameterInfo;
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 
-/// How many parameter events one node can receive in one block.
+/// The base number of caller parameter events one node can receive in one block.
 ///
-/// The vector is preallocated in [`EngineBuilder::build`]. An overflow is dropped and counted
-/// in [`Engine::dropped_events`], never waited on or allocated for on the audio thread.
+/// Each node additionally reserves one slot per declared parameter for immediate targets, so
+/// target delivery cannot be displaced by caller events. The vector is preallocated in
+/// [`EngineBuilder::build`]. An overflow is dropped and counted in
+/// [`Engine::dropped_events`], never waited on or allocated for on the audio thread.
 const NODE_EVENT_CAPACITY: usize = 256;
 
 /// Where one input reads from.
@@ -226,6 +229,7 @@ impl EngineBuilder {
             max_block_frames,
         };
         let mut nodes = Vec::with_capacity(builders.len());
+        let mut parameters = Vec::new();
         for (index, builder) in builders.into_iter().enumerate() {
             let id = NodeId::new(index);
             let mut sources = Vec::with_capacity(builder.inputs);
@@ -243,6 +247,17 @@ impl EngineBuilder {
                 .checked_mul(max_block_frames)
                 .ok_or(GraphError::NodeChannelsOverflow { node: id })?;
             let mut processor = builder.processor;
+            let parameter_count = {
+                let descriptors = processor.parameters();
+                for descriptor in descriptors {
+                    parameters.push(ParameterInfo {
+                        node: id,
+                        descriptor: *descriptor,
+                    });
+                }
+                descriptors.len()
+            };
+            let event_capacity = NODE_EVENT_CAPACITY.saturating_add(parameter_count);
             processor.prepare(&prepare);
             nodes.push(Node {
                 id,
@@ -251,9 +266,11 @@ impl EngineBuilder {
                 outputs: builder.outputs,
                 sources,
                 io: vec![0.0; length],
-                events: Vec::with_capacity(NODE_EVENT_CAPACITY),
+                events: Vec::with_capacity(event_capacity),
+                event_capacity,
             });
         }
+        parameters.sort_by_key(|info| (info.node, info.descriptor.id));
 
         Ok(Engine {
             sample_rate,
@@ -262,8 +279,10 @@ impl EngineBuilder {
             output_channels,
             nodes,
             outputs,
+            parameters,
             frame_position: 0,
             dropped_events: 0,
+            dropped_targets: 0,
         })
     }
 }
@@ -276,6 +295,7 @@ struct Node {
     sources: Vec<Source>,
     io: Vec<f64>,
     events: Vec<Event>,
+    event_capacity: usize,
 }
 
 impl Node {
@@ -304,8 +324,10 @@ pub struct Engine {
     output_channels: usize,
     nodes: Vec<Node>,
     outputs: Vec<Source>,
+    parameters: Vec<ParameterInfo>,
     frame_position: u64,
     dropped_events: u64,
+    dropped_targets: u64,
 }
 
 impl core::fmt::Debug for Engine {
@@ -317,8 +339,10 @@ impl core::fmt::Debug for Engine {
             .field("input_channels", &self.input_channels)
             .field("output_channels", &self.output_channels)
             .field("nodes", &self.nodes.len())
+            .field("parameters", &self.parameters.len())
             .field("frame_position", &self.frame_position)
             .field("dropped_events", &self.dropped_events)
+            .field("dropped_targets", &self.dropped_targets)
             .finish()
     }
 }
@@ -360,23 +384,49 @@ impl Engine {
         self.nodes.len()
     }
 
+    /// The parameter addresses and descriptors the built graph declares, sorted by node and
+    /// then by parameter id.
+    #[must_use]
+    pub fn parameters(&self) -> &[ParameterInfo] {
+        &self.parameters
+    }
+
+    /// The target value of one node parameter, or `None` when the node or value is unknown.
+    ///
+    /// The value is the node's target, not the smoother's instantaneous state. This is an
+    /// off-audio readback; it takes no lock and allocates nothing.
+    #[must_use]
+    pub fn parameter_value(&self, node: NodeId, parameter: ParameterId) -> Option<f64> {
+        self.nodes.get(node.get())?.processor.parameter_value(parameter)
+    }
+
     /// Parameter events dropped because a node's per-block event buffer was full.
     #[must_use]
     pub fn dropped_events(&self) -> u64 {
         self.dropped_events
     }
 
+    /// Parameter targets rejected because their address or value was invalid, or because a
+    /// target could not be reserved in a node's event buffer.
+    #[must_use]
+    pub fn dropped_targets(&self) -> u64 {
+        self.dropped_targets
+    }
+
     /// Reset every node and the engine's frame counter. This is off the audio thread and
-    /// frees nothing; it is how a render is restarted deterministically.
+    /// frees nothing. It clears DSP history, not parameter targets: the values set by events
+    /// and parameter targets stay in place. Use the target rail, or a fresh engine, to change
+    /// them.
     pub fn reset(&mut self) {
         for node in &mut self.nodes {
             node.processor.reset();
         }
         self.frame_position = 0;
         self.dropped_events = 0;
+        self.dropped_targets = 0;
     }
 
-    /// Render one block.
+    /// Render one block with no immediate parameter targets.
     ///
     /// `inputs` and `outputs` must have the channel counts the builder declared, the same
     /// frame count, and fit their backing data. Events are filtered to each node; an event
@@ -390,8 +440,34 @@ impl Engine {
     pub fn process(
         &mut self,
         inputs: InputBlock<'_>,
+        outputs: OutputBlock<'_>,
+        events: &[Event],
+    ) -> Result<(), RenderError> {
+        self.process_with_targets(inputs, outputs, events, &[])
+    }
+
+    /// Render one block with target changes followed by block events.
+    ///
+    /// Accepted targets become parameter events at the first frame of the block, before the
+    /// caller's events at that frame. A finite value outside the descriptor's range is
+    /// delivered; the processor applies its own safety clamp. A target for an unknown node or
+    /// parameter, or with a non-finite value, is rejected and counted in
+    /// [`dropped_targets`](Self::dropped_targets).
+    ///
+    /// Every node reserves capacity for all of its parameter targets before any caller event
+    /// is admitted, so a caller event overflow cannot displace a target. A zero-frame block
+    /// applies neither targets nor events.
+    ///
+    /// # Errors
+    ///
+    /// The block is refused before any node runs when its shape is wrong. A successful call
+    /// advances [`frame_position`](Self::frame_position) by the frame count.
+    pub fn process_with_targets(
+        &mut self,
+        inputs: InputBlock<'_>,
         mut outputs: OutputBlock<'_>,
         events: &[Event],
+        targets: &[ParameterTarget],
     ) -> Result<(), RenderError> {
         let frames = inputs.frames();
         if outputs.frames() != frames {
@@ -428,6 +504,15 @@ impl Engine {
             return Ok(());
         }
 
+        let mut dropped_targets = 0_u64;
+        for target in targets {
+            if !target.value().is_finite()
+                || !has_parameter(&self.parameters, target.node(), target.parameter())
+            {
+                dropped_targets = dropped_targets.saturating_add(1);
+            }
+        }
+
         let stride = self.max_block_frames;
         let sample_rate = self.sample_rate;
         let frame_position = self.frame_position;
@@ -436,80 +521,108 @@ impl Engine {
             frame: frame_position,
             block_frames: frames,
         };
-        let mut dropped = 0_u64;
+        let mut dropped_events = 0_u64;
 
-        for index in 0..self.nodes.len() {
-            let (earlier, later) = self.nodes.split_at_mut(index);
-            let Some(node) = later.first_mut() else {
-                return Err(RenderError::InvalidGraph);
-            };
-            let earlier: &[Node] = earlier;
+        {
+            let nodes = &mut self.nodes;
+            let parameters = &self.parameters;
+            for index in 0..nodes.len() {
+                let (earlier, later) = nodes.split_at_mut(index);
+                let Some(node) = later.first_mut() else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                let earlier: &[Node] = earlier;
 
-            for port in 0..node.inputs {
-                let Some(source) = node.sources.get(port).copied() else {
-                    return Err(RenderError::InvalidGraph);
-                };
-                let Some(start) = port.checked_mul(stride) else {
-                    return Err(RenderError::InvalidGraph);
-                };
-                let Some(end) = start.checked_add(frames) else {
-                    return Err(RenderError::InvalidGraph);
-                };
-                let Some(destination) = node.io.get_mut(start..end) else {
-                    return Err(RenderError::InvalidGraph);
-                };
-                match source {
-                    Source::Input { channel } => {
-                        let Some(sample) = inputs.channel(channel) else {
-                            return Err(RenderError::InvalidGraph);
-                        };
-                        if sample.len() != frames {
-                            return Err(RenderError::InvalidGraph);
+                for port in 0..node.inputs {
+                    let Some(source) = node.sources.get(port).copied() else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    let Some(start) = port.checked_mul(stride) else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    let Some(end) = start.checked_add(frames) else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    let Some(destination) = node.io.get_mut(start..end) else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    match source {
+                        Source::Input { channel } => {
+                            let Some(sample) = inputs.channel(channel) else {
+                                return Err(RenderError::InvalidGraph);
+                            };
+                            if sample.len() != frames {
+                                return Err(RenderError::InvalidGraph);
+                            }
+                            destination.copy_from_slice(sample);
                         }
-                        destination.copy_from_slice(sample);
+                        Source::Node {
+                            node: source_node,
+                            channel,
+                        } => {
+                            let Some(source_node) = earlier.get(source_node.get()) else {
+                                return Err(RenderError::InvalidGraph);
+                            };
+                            let Some(sample) = source_node.output_slice(channel, stride, frames) else {
+                                return Err(RenderError::InvalidGraph);
+                            };
+                            destination.copy_from_slice(sample);
+                        }
                     }
-                    Source::Node {
-                        node: source_node,
-                        channel,
-                    } => {
-                        let Some(source_node) = earlier.get(source_node.get()) else {
-                            return Err(RenderError::InvalidGraph);
-                        };
-                        let Some(sample) = source_node.output_slice(channel, stride, frames) else {
-                            return Err(RenderError::InvalidGraph);
-                        };
-                        destination.copy_from_slice(sample);
+                }
+
+                node.events.clear();
+                for target in targets {
+                    if target.node() != node.id {
+                        continue;
+                    }
+                    if !target.value().is_finite()
+                        || !has_parameter(parameters, target.node(), target.parameter())
+                    {
+                        continue;
+                    }
+                    let event = Event::parameter(node.id, target.parameter(), 0, target.value());
+                    let existing = node.events.iter_mut().find(|candidate| {
+                        matches!(
+                            candidate,
+                            Event::Parameter { parameter, .. } if *parameter == target.parameter()
+                        )
+                    });
+                    if let Some(slot) = existing {
+                        *slot = event;
+                    } else if node.events.len() < node.event_capacity {
+                        node.events.push(event);
+                    } else {
+                        dropped_targets = dropped_targets.saturating_add(1);
                     }
                 }
-            }
-
-            node.events.clear();
-            for event in events {
-                if event.node() != node.id || event.frame() as usize >= frames {
-                    continue;
+                for event in events {
+                    if event.node() != node.id || event.frame() as usize >= frames {
+                        continue;
+                    }
+                    if node.events.len() < node.event_capacity {
+                        node.events.push(*event);
+                    } else {
+                        dropped_events = dropped_events.saturating_add(1);
+                    }
                 }
-                if node.events.len() < NODE_EVENT_CAPACITY {
-                    node.events.push(*event);
-                } else {
-                    dropped = dropped.saturating_add(1);
-                }
-            }
 
-            let Some(input_length) = node.inputs.checked_mul(stride) else {
-                return Err(RenderError::InvalidGraph);
-            };
-            let (input_region, output_region) = node.io.split_at_mut(input_length);
-            let Some(output_length) = node.outputs.checked_mul(stride) else {
-                return Err(RenderError::InvalidGraph);
-            };
-            let Some(output_region) = output_region.get_mut(..output_length) else {
-                return Err(RenderError::InvalidGraph);
-            };
-            output_region.fill(0.0);
-            let input_block = InputBlock::new(input_region, node.inputs, stride, frames);
-            let output_block = OutputBlock::new(output_region, node.outputs, stride, frames);
-            node.processor
-                .process(&context, input_block, output_block, &node.events);
+                let Some(input_length) = node.inputs.checked_mul(stride) else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                let (input_region, output_region) = node.io.split_at_mut(input_length);
+                let Some(output_length) = node.outputs.checked_mul(stride) else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                let Some(output_region) = output_region.get_mut(..output_length) else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                output_region.fill(0.0);
+                let input_block = InputBlock::new(input_region, node.inputs, stride, frames);
+                let output_block = OutputBlock::new(output_region, node.outputs, stride, frames);
+                node.processor
+                    .process(&context, input_block, output_block, &node.events);
+            }
         }
 
         for channel in 0..self.output_channels {
@@ -545,9 +658,17 @@ impl Engine {
         }
 
         self.frame_position = self.frame_position.saturating_add(frames as u64);
-        self.dropped_events = self.dropped_events.saturating_add(dropped);
+        self.dropped_events = self.dropped_events.saturating_add(dropped_events);
+        self.dropped_targets = self.dropped_targets.saturating_add(dropped_targets);
         Ok(())
     }
+}
+
+/// Whether the built graph declares `node` and `parameter`.
+fn has_parameter(parameters: &[ParameterInfo], node: NodeId, parameter: ParameterId) -> bool {
+    parameters
+        .binary_search_by_key(&(node, parameter), |info| (info.node, info.descriptor.id))
+        .is_ok()
 }
 
 #[cfg(test)]
@@ -710,7 +831,12 @@ mod tests {
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
-        let events: Vec<Event> = (0..(NODE_EVENT_CAPACITY + 3))
+        let gain_parameters = engine
+            .parameters()
+            .iter()
+            .filter(|info| info.node == gain)
+            .count();
+        let events: Vec<Event> = (0..(NODE_EVENT_CAPACITY + gain_parameters + 3))
             .map(|_| Event::parameter(gain, GAIN, 0, 0.25))
             .collect();
         let _ = process(&mut engine, 8, &events);

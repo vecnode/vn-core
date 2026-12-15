@@ -224,6 +224,17 @@ impl Processor for Envelope {
         PARAMETERS
     }
 
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        match parameter {
+            GATE => Some(if self.gate { 1.0 } else { 0.0 }),
+            ATTACK => Some(self.attack_ms),
+            DECAY => Some(self.decay_ms),
+            SUSTAIN => Some(self.sustain_percent),
+            RELEASE => Some(self.release_ms),
+            _ => None,
+        }
+    }
+
     fn prepare(&mut self, context: &PrepareContext) {
         self.sample_rate = if context.sample_rate.is_finite() && context.sample_rate > 0.0 {
             context.sample_rate

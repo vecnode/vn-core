@@ -79,6 +79,10 @@ impl Processor for Gain {
         PARAMETERS
     }
 
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        (parameter == GAIN).then_some(self.target)
+    }
+
     fn prepare(&mut self, context: &PrepareContext) {
         self.coefficient = if self.smoothing_seconds <= 0.0 {
             1.0

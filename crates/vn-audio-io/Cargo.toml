@@ -28,3 +28,8 @@ cpal = { version = "0.18.2", default-features = false, features = ["realtime"] }
 # The one queue the callback reads. Its producer stays on the control side; the audio callback
 # never takes the mutex that wraps it.
 rtrb = "0.4.1"
+
+[dev-dependencies]
+# A test-only allocator guard for the callback's target path. It is not linked into a playing
+# build.
+assert_no_alloc = "1.1.2"

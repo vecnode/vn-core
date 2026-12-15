@@ -1,13 +1,14 @@
 # Audio conformance and measurement
 
-**Status (2026-12-14).** A0 record. This page defines the terms the audio tests use, maps the
-contract in [`AUDIO.md`](AUDIO.md) to checks that exist, and records the first measurement
-baseline. A missing check is named with the phase that owns it; it is not quietly treated as
-covered.
+**Status (2026-12-15).** A0 record, updated with A1 slice 1. This page defines the terms the
+audio tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks that exist, and records
+the first measurement baseline. A missing check is named with the phase that owns it; it is not
+quietly treated as covered.
 
-The engine itself is unchanged by A0. The additions are a test-side conformance driver, a
-dependency-free benchmark, and this record. The device side has its own
-[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+A0 added a test-side conformance driver, a dependency-free benchmark, and this record. A1
+slice 1 adds the target rail, compiled parameter map, readback, the DSP-only reset rule and
+their tests; the table's own tests live in [`crates/vn-audio-io/src/targets.rs`](../crates/vn-audio-io/src/targets.rs).
+The device side has its own [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
 ## 1. Terms
 
@@ -19,12 +20,12 @@ dependency-free benchmark, and this record. The device side has its own
 | **Prepared graph** | An `Engine` built for a sample rate and maximum block, with every processor prepared and its scratch buffers allocated. |
 | **Global frame** | A frame position counted from the start of a test render. The test schedule uses global frames; the harness rebases each event to the block that receives it. |
 | **Test-side driver** | The helper that renders a prepared graph in a chosen partition and rebases the schedule. It calls `Engine::process` directly. It is not a public offline API yet. |
-| **Final target** | The parameter value a caller intends the engine to hold after all queued changes. The contract is that queue pressure and block boundaries must not silently lose it. It is not guaranteed today. |
+| **Final target** | The parameter value a caller intends the engine to hold after all queued changes. A1 slice 1 gives it a lossless rail in the control adapter; the scheduled-event path is still best effort. The engine's absolute schedule is not yet in place. |
 | **Latency** | The delay, in frames, between an input or event and its effect at the output. It is not represented on a node or compiled into a path today. |
 | **Tail** | The frames a processor needs after its input becomes silent before its own output becomes silent. It is not represented on a node today. |
 | **Drop** | A sample or event not delivered or not rendered. Some event drops are counted; queue-full rejection and a silent output substitution are not all represented as one observation. |
 | **Observation window** | The interval a diagnostic describes. The present peak is for the last callback; the clip count is cumulative; the UI samples the peak asynchronously. A value is only meaningful with its window stated. |
-| **Reset** | `Engine::reset` rewinds the frame counter and calls `Processor::reset` on every node. It does not currently restore parameter targets changed by events; see §4. |
+| **Reset** | `Engine::reset` rewinds the frame counter and calls `Processor::reset` on every node. A1 settles that it does not restore parameter targets; parameters are settings, not DSP history. |
 
 ## 2. The conformance harness
 
@@ -46,8 +47,9 @@ through the prepared graph and compares every output sample bit for bit:
   sides of block boundaries (63, 64, 65 and 127, 128, 129) and the last frame of the render.
 
 The comparisons use two fresh preparations rather than resetting one engine after events,
-because reset currently keeps the parameter targets written by those events. That is a real
-finding of the harness, not a workaround in the test.
+because reset is now deliberately DSP-only: it keeps the parameter targets written by those
+events. A1 settled that rule, and [`tests/control.rs`](../crates/vn-audio/tests/control.rs)
+codifies it.
 
 These are correctness checks. No wall-clock threshold runs in the CI gate. The measurement
 harness is separate and its numbers are below.
@@ -68,11 +70,11 @@ be an existing unit test, an integration test, an audit, or the record in this p
 | --- | --- | --- |
 | Signal and blocks | `block.rs` unit tests; `graph.rs` shape and external-input tests; conformance at three rates. | Channel layouts remain an adapter decision, as stated in the contract. A zero-frame block is not a conformance case. |
 | Graph | `graph.rs` tests for refusals, external input, event overflow and no-event reset; conformance and allocation tests use the full chain. | Topology beyond insertion-order construction; a graph compiler is not the engine's job. |
-| Time | `conformance.rs` proves partition and preparation-size invariance of the reference chain. `frame_position` is exercised by the graph tests. | A public absolute sample schedule, future events, event ordering across callbacks and a final-target guarantee. **A1.** |
-| Control | `parameters.rs` checks ids, ranges, defaults and page labels; `processing.rs` measures smoothing; `no_alloc.rs` exercises events on the full chain. | A single rule for ordering, duplicate, invalid and out-of-range events; final state under queue pressure; general parameter read/restore. **A1.** |
+| Time | `conformance.rs` proves partition and preparation-size invariance of the reference chain. `frame_position` is exercised by the graph tests. | A public absolute sample schedule, future events and event ordering across callbacks. **A1 slice 2.** |
+| Control | `parameters.rs` checks metadata; `control.rs` checks the sorted map, target ordering, target rejection, reserved capacity, readback and reset; `no_alloc.rs` covers targets; the target table and callback render path have their own tests; the target rail is separate from the event queue. | A single rule for ordering, duplicate and invalid *block* events; the absolute schedule; a public snapshot format is not promised. **A1 slice 2.** |
 | Graph lifecycle | No check. | Runtime replacement, stable identity and state transfer. **A2.** |
 | Latency | No check. | Node latency and tails, graph path latency, compensation and the adapter value. **A2.** |
-| Render path | `no_alloc.rs` covers selected built-in chains with the full fixture. `xtask audit` covers our source boundary. | The device callback and conversion path, queue saturation, a long run and the trusted third-party boundary. **A3** (the callback guard is implemented then; the trust issue is a permanent boundary). |
+| Render path | `no_alloc.rs` covers selected built-in chains and targets with the full fixture; the `vn-audio-io` guard covers the callback render function, target path and conversion. `xtask audit` covers our source boundary. | The cpal driver callback, queue saturation at the callback level, a long run and the trusted third-party boundary. **A3** (the cpal driver guard is added then; the trust issue is a permanent boundary). |
 | Device | `vn-audio-io` unit tests check shape refusal before a device opens; the protocol is recorded. | Capture, recovery, timestamps, stable identity, measured latency and a real hardware row. **A3.** |
 | Rate conversion | No check. | The explicit adapter, its quality and its latency. **A4.** |
 | Diagnostics | `status.rs` unit test covers finite peaks, clip, frame and error counters. | A named observation window for each value, peak accumulation where a peak hold is claimed, and observation under real devices. **A1/A3.** |
@@ -86,16 +88,15 @@ be an existing unit test, an integration test, an audit, or the record in this p
    44.1, 48 and 96 kHz with the full stateful chain and a schedule that crosses block boundaries.
    This is strong evidence for the current built-in processors; it is not a theorem about a
    future processor.
-2. **Reset is not a full parameter reset.** `Engine::reset` clears DSP state and the frame
-   counter, but `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter` and `Gain`
-   keep target values changed by events. A caller that renders, changes parameters and resets
-   does not get the prepared parameter values back. A1 must define whether reset restores the
-   prepared parameters or only DSP state, and make the documentation match. The test harness
-   currently builds fresh graphs for comparisons.
+2. **Reset is a DSP reset, not a parameter reset.** A0 observed that `Engine::reset` clears DSP
+   state and the frame counter while keeping target values changed by events. A1 settles that as
+   the rule: `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter` and `Gain`
+   keep their targets, and the target rail restores settings explicitly. The conformance
+   harness still builds fresh graphs for its default-state comparisons.
 3. **The public event is still block-relative.** The test driver rebases global frames to the
    current block. That is a test convenience, not the public API: a caller cannot yet enqueue a
    future event, and an event for a later callback is dropped by the device drain. This is the
-   first A1 change.
+   next A1 change, after the target rail delivered here.
 4. **The diagnostics have no portable observation windows.** A peak is the last callback's peak;
    the clip count is cumulative; the page samples the peak asynchronously. That is acceptable for
    a meter and insufficient for a measurement claim. A1/A3 must name the window and provide a
@@ -152,12 +153,12 @@ threshold belongs in a separate measurement policy once more builds are recorded
 The items the plan already assigns, kept in one place so the check map is not read as more than
 it is:
 
-- A1: absolute sample schedule, event ordering and invalid-value rules, final-target guarantee,
-  parameter state, a public offline render driver, and the reset question in §4. The contract
-  for this phase is [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md).
+- A1 slice 2: absolute sample schedule, event ordering and invalid-value rules, and the public
+  offline render driver. The target rail, readback and DSP-only reset are delivered. The
+  contract for this phase is [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md).
 - A2: runtime graph replacement, stable identity, node latency and tails, compensation.
 - A3: capture/full duplex, callback timestamps, device recovery, stable identity, measured
-  latency, callback allocation guard, hardware rows, a soak.
+  latency, the cpal driver callback guard, hardware rows, a soak.
 - A4: bounded file decode/encode and explicit sample-rate conversion.
 - A5: MIDI, transport/tempo, automation and the CLAP-first host adapter; VST3 after a licence
   decision.

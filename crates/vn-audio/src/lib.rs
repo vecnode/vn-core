@@ -9,20 +9,25 @@
 //! - [`Engine`] compiles processors and their connections into an immutable processing order
 //!   and owns every scratch buffer it needs;
 //! - [`Event`] carries a parameter change at a frame offset within the block;
+//! - [`ParameterTarget`] is the immediate control rail: accepted targets apply at the start of
+//!   the next block and do not travel through the timed-event queue;
 //! - [`Processor::parameters`] hands out the engine-owned [`ParameterDescriptor`]s that name
 //!   a node's controls, with their units, ranges, defaults and choice labels;
+//! - [`Engine::parameters`], [`Processor::parameter_value`] and [`Engine::parameter_value`]
+//!   expose the compiled parameter map and read back current targets;
 //! - [`Gain`], [`Sine`], [`Signal`], [`Envelope`], [`ChannelStrip`], [`Mixer`], [`DcBlocker`] and
 //!   [`Filter`] are the reference processors; `Signal` covers sine, triangle, square, sawtooth,
 //!   three deterministic noise colors, DC, impulse and a logarithmic sweep.
 //!
 //! # The real-time contract
 //!
-//! [`Engine::process`] accepts pre-built blocks and a slice of events. It performs no heap
-//! allocation, takes no lock, opens no file, reads no clock and logs nothing. The graph is
-//! built and `Processor::prepare` is called off the audio thread; after that the engine is
-//! moved to the audio callback and owns itself. A processor implementor has the same duty:
-//! [prepare](Processor::prepare) may allocate, [process](Processor::process) must not, must not
-//! panic, and must finish in bounded time for the frames it was given.
+//! [`Engine::process_with_targets`] accepts pre-built blocks, a slice of events and the
+//! targets for the next block; [`Engine::process`] is the same call with no targets. It
+//! performs no heap allocation, takes no lock, opens no file, reads no clock and logs nothing.
+//! The graph is built and `Processor::prepare` is called off the audio thread; after that the
+//! engine is moved to the audio callback and owns itself. A processor implementor has the same
+//! duty: [prepare](Processor::prepare) may allocate, [process](Processor::process) must not, must
+//! not panic, and must finish in bounded time for the frames it was given.
 //!
 //! # What this crate does not do
 //!
@@ -60,12 +65,14 @@ pub use channel::{ChannelStrip, GAIN_DB, PAN};
 pub use dc::{DcBlocker, ENABLED};
 pub use envelope::{ATTACK, DECAY, Envelope, GATE, RELEASE, SUSTAIN};
 pub use error::{GraphError, RenderError};
-pub use event::{Event, NodeId, ParameterId};
+pub use event::{Event, NodeId, ParameterId, ParameterTarget};
 pub use filter::{CUTOFF, FILTER_FORM, FILTER_TYPE, Filter, Q};
 pub use gain::{GAIN, Gain};
 pub use graph::{Engine, EngineBuilder, Source};
 pub use mixer::{MASTER_GAIN_DB, Mixer};
-pub use parameter::{ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale};
+pub use parameter::{
+    ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterInfo, ParameterKind, ParameterScale,
+};
 pub use processor::{PrepareContext, ProcessContext, Processor};
 pub use signal::{SWEEP_END_HZ, SWEEP_SECONDS, SWEEP_START_HZ, Signal, WAVEFORM, Waveform};
 pub use sine::{FREQUENCY, Sine};

@@ -4693,6 +4693,7 @@ dependencies = [
 name = "vn-audio-io"
 version = "0.4.6"
 dependencies = [
+ "assert_no_alloc",
  "cpal",
  "rtrb",
  "vn-audio",

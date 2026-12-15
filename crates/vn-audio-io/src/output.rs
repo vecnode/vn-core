@@ -13,6 +13,7 @@ use vn_audio::{Engine, Event, InputBlock, NodeId, OutputBlock, ParameterId};
 
 use crate::error::Error;
 use crate::status::OutputStatus;
+use crate::targets::{ParameterHandle, TargetReader};
 
 /// How many parameter events may wait for the callback.
 const QUEUE_CAPACITY: usize = 256;
@@ -54,13 +55,14 @@ pub struct OutputInfo {
 
 /// A control-side handle to a running stream.
 ///
-/// Cloning is cheap. [`send_event`](Self::send_event) is safe to call from the UI thread: it
-/// takes a short control-side lock around the lock-free producer, never a lock the audio
-/// callback uses. The audio callback only reads its own consumer and the atomics in
-/// [`status`](Self::status).
+/// Cloning is cheap. [`set_parameter`](Self::set_parameter) writes the lossless target table;
+/// [`send_event`](Self::send_event) queues one block-local event. Both are safe to call from
+/// the UI thread and use control-side locks only. The callback reads its consumer, the shared
+/// target slots and the atomics in [`status`](Self::status), and never takes a lock.
 #[derive(Clone)]
 pub struct OutputHandle {
     events: Arc<Mutex<Producer<Event>>>,
+    parameters: ParameterHandle,
     status: Arc<OutputStatus>,
     info: OutputInfo,
 }
@@ -76,16 +78,28 @@ impl fmt::Debug for OutputHandle {
 }
 
 impl OutputHandle {
-    /// Queue one parameter event for the audio callback.
+    /// Queue one block-local parameter event for the audio callback.
     ///
     /// Returns `false` when the bounded queue is full or its lock is poisoned. A full queue
-    /// drops the newest control change instead of blocking the UI or the device thread.
+    /// drops the newest event instead of blocking the UI or the device thread. This is the
+    /// best-effort event path; use [`set_parameter`](Self::set_parameter) for a final target.
     #[must_use]
     pub fn send_event(&self, event: Event) -> bool {
         let Ok(mut queue) = self.events.lock() else {
             return false;
         };
         queue.push(event).is_ok()
+    }
+
+    /// Publish a parameter target for the next block.
+    ///
+    /// Returns `false` for an unknown node or parameter, or for a non-finite value. An accepted
+    /// target is kept in the lossless target rail and is independent of the event queue. A
+    /// finite value outside the descriptor's editor range is accepted; the processor applies
+    /// its own safety clamp.
+    #[must_use]
+    pub fn set_parameter(&self, node: NodeId, parameter: ParameterId, value: f64) -> bool {
+        self.parameters.set(node, parameter, value)
     }
 
     /// The live counters. A snapshot may straddle a callback's updates.
@@ -167,24 +181,106 @@ impl Output {
         };
 
         let (producer, consumer) = RingBuffer::<Event>::new(QUEUE_CAPACITY);
+        let parameters = ParameterHandle::from_engine(&engine);
+        let target_reader = parameters.reader();
         let status = Arc::new(OutputStatus::default());
         let stream = match format {
-            cpal::SampleFormat::F32 => build::<f32>(&device, config, engine, consumer, Arc::clone(&status))?,
-            cpal::SampleFormat::F64 => build::<f64>(&device, config, engine, consumer, Arc::clone(&status))?,
-            cpal::SampleFormat::I8 => build::<i8>(&device, config, engine, consumer, Arc::clone(&status))?,
-            cpal::SampleFormat::I16 => build::<i16>(&device, config, engine, consumer, Arc::clone(&status))?,
-            cpal::SampleFormat::I32 => build::<i32>(&device, config, engine, consumer, Arc::clone(&status))?,
-            cpal::SampleFormat::I64 => build::<i64>(&device, config, engine, consumer, Arc::clone(&status))?,
-            cpal::SampleFormat::U8 => build::<u8>(&device, config, engine, consumer, Arc::clone(&status))?,
-            cpal::SampleFormat::U16 => build::<u16>(&device, config, engine, consumer, Arc::clone(&status))?,
-            cpal::SampleFormat::U32 => build::<u32>(&device, config, engine, consumer, Arc::clone(&status))?,
-            cpal::SampleFormat::U64 => build::<u64>(&device, config, engine, consumer, Arc::clone(&status))?,
-            cpal::SampleFormat::I24 => {
-                build::<cpal::I24>(&device, config, engine, consumer, Arc::clone(&status))?
-            }
-            cpal::SampleFormat::U24 => {
-                build::<cpal::U24>(&device, config, engine, consumer, Arc::clone(&status))?
-            }
+            cpal::SampleFormat::F32 => build::<f32>(
+                &device,
+                config,
+                engine,
+                consumer,
+                target_reader,
+                Arc::clone(&status),
+            )?,
+            cpal::SampleFormat::F64 => build::<f64>(
+                &device,
+                config,
+                engine,
+                consumer,
+                target_reader,
+                Arc::clone(&status),
+            )?,
+            cpal::SampleFormat::I8 => build::<i8>(
+                &device,
+                config,
+                engine,
+                consumer,
+                target_reader,
+                Arc::clone(&status),
+            )?,
+            cpal::SampleFormat::I16 => build::<i16>(
+                &device,
+                config,
+                engine,
+                consumer,
+                target_reader,
+                Arc::clone(&status),
+            )?,
+            cpal::SampleFormat::I32 => build::<i32>(
+                &device,
+                config,
+                engine,
+                consumer,
+                target_reader,
+                Arc::clone(&status),
+            )?,
+            cpal::SampleFormat::I64 => build::<i64>(
+                &device,
+                config,
+                engine,
+                consumer,
+                target_reader,
+                Arc::clone(&status),
+            )?,
+            cpal::SampleFormat::U8 => build::<u8>(
+                &device,
+                config,
+                engine,
+                consumer,
+                target_reader,
+                Arc::clone(&status),
+            )?,
+            cpal::SampleFormat::U16 => build::<u16>(
+                &device,
+                config,
+                engine,
+                consumer,
+                target_reader,
+                Arc::clone(&status),
+            )?,
+            cpal::SampleFormat::U32 => build::<u32>(
+                &device,
+                config,
+                engine,
+                consumer,
+                target_reader,
+                Arc::clone(&status),
+            )?,
+            cpal::SampleFormat::U64 => build::<u64>(
+                &device,
+                config,
+                engine,
+                consumer,
+                target_reader,
+                Arc::clone(&status),
+            )?,
+            cpal::SampleFormat::I24 => build::<cpal::I24>(
+                &device,
+                config,
+                engine,
+                consumer,
+                target_reader,
+                Arc::clone(&status),
+            )?,
+            cpal::SampleFormat::U24 => build::<cpal::U24>(
+                &device,
+                config,
+                engine,
+                consumer,
+                target_reader,
+                Arc::clone(&status),
+            )?,
             other => return Err(Error::UnsupportedSampleFormat(format!("{other}"))),
         };
 
@@ -202,6 +298,7 @@ impl Output {
             _stream: stream,
             handle: OutputHandle {
                 events: Arc::new(Mutex::new(producer)),
+                parameters,
                 status,
                 info,
             },
@@ -272,6 +369,7 @@ fn build<T>(
     config: StreamConfig,
     mut engine: Engine,
     mut queue: Consumer<Event>,
+    mut targets: TargetReader,
     status: Arc<OutputStatus>,
 ) -> Result<Stream, Error>
 where
@@ -288,7 +386,7 @@ where
         .build_output_stream::<T, _, _>(
             config,
             move |data, _info| {
-                render(&mut engine, &mut queue, &mut scratch, &status, data);
+                render(&mut engine, &mut queue, &mut targets, &mut scratch, &status, data);
             },
             move |_error| errors.record_error(),
             None,
@@ -299,6 +397,7 @@ where
 fn render<T>(
     engine: &mut Engine,
     queue: &mut Consumer<Event>,
+    targets: &mut TargetReader,
     scratch: &mut [f64],
     status: &OutputStatus,
     data: &mut [T],
@@ -354,10 +453,11 @@ fn render<T>(
             }
         }
 
-        let result = engine.process(
+        let result = engine.process_with_targets(
             InputBlock::empty(chunk_frames),
             OutputBlock::new(&mut scratch[..], channels, max_block, chunk_frames),
             &chunk_events[..chunk_event_count],
+            targets.prepare(),
         );
         if result.is_err() {
             status.record_error();
@@ -400,7 +500,76 @@ fn render<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vn_audio::{EngineBuilder, Gain, Source};
+    use crate::targets::ParameterHandle;
+    use assert_no_alloc::assert_no_alloc;
+    use vn_audio::{EngineBuilder, GAIN, Gain, Sine, Source};
+
+    #[test]
+    fn a_target_reaches_the_engine_through_the_callback() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+
+        let handle = ParameterHandle::from_engine(&engine);
+        let mut targets = handle.reader();
+        assert!(handle.set(gain, GAIN, 0.25));
+
+        let (_producer, mut queue) = RingBuffer::<Event>::new(4);
+        let mut scratch = [0.0_f64; 8];
+        let status = OutputStatus::default();
+        let mut data = [0.0_f32; 1024];
+
+        render(
+            &mut engine,
+            &mut queue,
+            &mut targets,
+            &mut scratch,
+            &status,
+            &mut data,
+        );
+
+        assert_eq!(status.frames(), 1024);
+        assert_eq!(status.errors(), 0);
+        assert!(
+            (status.peak() - 0.25).abs() < 0.01,
+            "the target did not reach the callback's engine: peak {}",
+            status.peak()
+        );
+    }
+
+    #[test]
+    fn the_callback_target_path_allocates_nothing() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+
+        let handle = ParameterHandle::from_engine(&engine);
+        let mut targets = handle.reader();
+        assert!(handle.set(gain, GAIN, 0.25));
+
+        let (_producer, mut queue) = RingBuffer::<Event>::new(4);
+        let mut scratch = [0.0_f64; 8];
+        let status = OutputStatus::default();
+        let mut data = [0.0_f32; 1024];
+
+        assert_no_alloc(|| {
+            render(
+                &mut engine,
+                &mut queue,
+                &mut targets,
+                &mut scratch,
+                &status,
+                &mut data,
+            );
+        });
+        assert_eq!(status.errors(), 0);
+    }
 
     #[test]
     fn engine_shape_is_checked_before_a_device_is_opened() {

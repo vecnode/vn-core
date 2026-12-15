@@ -1,8 +1,9 @@
 # Audio timing and control
 
-**Status (2026-12-14).** A1 design. This page records the contract the A1 implementation
-must satisfy; no code changes are made by the page itself. The public type and method names
-below are provisional until the implementation lands. The behaviour is the commitment.
+**Status (2026-12-15).** A1 design. Slice 1 — the target rail and parameter readback — is
+implemented. The public type and method names below were provisional during design; the names
+now in the tree are recorded in §13. The absolute schedule, event-ordering rules and public
+offline driver remain.
 
 A0 found that a public event is a frame offset inside one block, that the device queue can
 reject the newest update, that no parameter state can be read back, and that reset does not
@@ -147,7 +148,9 @@ and makes no blocking call.
 
 The exact Rust shape can be one `BlockControl` value or two slices; that is an implementation
 choice. The order and priority are not: targets, then scheduled events, with the frame and
-arrival-sequence rules above.
+arrival-sequence rules above. Slice 1 implements the target half as
+`Engine::process_with_targets`; the existing `Engine::process` is that call with no targets
+until slice 2 replaces its event input.
 
 ## 7. Offline rendering
 
@@ -260,15 +263,17 @@ kinds.
 
 The tree must stay green after each slice:
 
-1. **Target rail and readback.** Add parameter addresses and descriptors to the built graph,
-   the processor target readback, target commands at a block start, reset documentation and
-   the control-side target table. The block-event path can remain unchanged in this slice.
+1. **Target rail and readback — delivered 2026-12-15.** `ParameterTarget`, `ParameterInfo`,
+   `Engine::parameters`, `Engine::process_with_targets`, `Processor::parameter_value`,
+   `Engine::parameter_value`, `Engine::dropped_targets`, the `vn-audio-io` target table,
+   `OutputHandle::set_parameter` and the reference screen's target writes. Tests cover target
+   order, rejection, reserved capacity, readback, burst coalescing, the DSP-only reset and the
+   no-allocation target path. The block-event path remains unchanged for this slice.
 2. **Absolute schedule.** Replace the public block-local event input with scheduled events,
    add the pending schedule and arrival ordering, count late/overflow/unknown events, and
    update the device callback to pass future events instead of discarding them.
-3. **Offline driver and cutover.** Add the public offline driver, switch the reference screen
-   from per-control events to target writes, and add the conformance tests and rules from this
-   page.
+3. **Offline driver and cutover.** Add the public offline driver and the conformance tests and
+   rules from this page.
 
 Each slice updates [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) with the check that now
 exists, and each retains the A0 evidence that block partition and preparation size do not

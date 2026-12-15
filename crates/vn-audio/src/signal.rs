@@ -376,6 +376,14 @@ impl Processor for Signal {
         PARAMETERS
     }
 
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        match parameter {
+            FREQUENCY => Some(self.target),
+            WAVEFORM => Some(self.waveform.code()),
+            _ => None,
+        }
+    }
+
     fn prepare(&mut self, context: &PrepareContext) {
         self.coefficient = smooth::coefficient(self.smoothing_seconds, context.sample_rate);
         self.waveform_coefficient = smooth::coefficient(self.waveform_fade_seconds, context.sample_rate);

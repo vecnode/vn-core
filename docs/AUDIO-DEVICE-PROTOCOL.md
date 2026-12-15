@@ -93,8 +93,8 @@ scheduled time within the declared resolution, no clip or error counter moved un
 the captured output contains no unexplained discontinuity. A subjective "sounds clean" is a
 note; it is not the pass criterion.
 
-The sample-accurate schedule and the final-state guarantee are A1 work. Until then this stage
-records the current next-callback behaviour explicitly.
+The sample-accurate schedule is still A1 work; the lossless target rail is delivered. Until the
+schedule lands this stage records the current next-callback event behaviour explicitly.
 
 ### 3.4 Lifecycle
 
