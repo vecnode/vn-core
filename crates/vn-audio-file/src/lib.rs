@@ -3,9 +3,9 @@
 //! The codec core works on byte slices and caller-owned planar blocks; the `file` feature adds
 //! explicit file readers and writers. Codecs and files never enter the pure engine crate.
 //!
-//! The first codec slice supports WAV PCM 8/16/24/32-bit and IEEE 32-bit float through `hound`.
-//! A 64-bit float WAV is refused until a codec that supports it is selected; no hidden fallback
-//! path guesses at the format.
+//! The codec supports WAV PCM 8/16/24/32-bit and IEEE float 32/64-bit through an in-crate
+//! bounded RIFF/WAVE implementation, including WAVE_FORMAT_EXTENSIBLE headers. No external WAV
+//! codec dependency is used, and no hidden fallback path guesses at the format.
 //!
 //! ```no_run
 //! use std::io::Cursor;

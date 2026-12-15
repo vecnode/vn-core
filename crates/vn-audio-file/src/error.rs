@@ -7,9 +7,9 @@ use std::io;
 pub enum Error {
     /// A file or reader failed.
     Io(io::Error),
-    /// The WAV container was malformed; the message names what hound rejected.
+    /// The WAV container was malformed; the message names what the codec rejected.
     Format(String),
-    /// The sample encoding is not one the first codec slice supports.
+    /// The sample encoding or container layout is not one the codec supports.
     UnsupportedFormat,
     /// A spec field is zero or outside the supported range.
     InvalidSpec {
