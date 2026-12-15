@@ -311,6 +311,7 @@ impl Duplex {
             retired: retired_producer,
             status: Arc::clone(&status),
             input: Some(InputFeed::new(input_consumer, input_channels, max_block)),
+            tap: None,
         };
         let output_stream = open_output_stream(output_format, &device, output_config, parts)?;
 

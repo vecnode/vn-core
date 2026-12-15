@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1269 tests" src="https://img.shields.io/badge/tests-1269-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1283 tests" src="https://img.shields.io/badge/tests-1283-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -14,7 +14,7 @@ OSS cross-platform pure Rust application template.
 
 It is two things:
 
-1. **nineteen crates** — the foundation an application in the suite builds on;
+1. **twenty crates** — the foundation an application in the suite builds on;
 2. **one reference application** — `vn-core-demo`, a complete desktop app that exercises
    every shared capability and is the template a new `vn-*` application starts from. It is
    also the product the ported pages run in: sixteen screens over the same chrome, the
@@ -101,23 +101,24 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,269 tests** — 1,170 unit, 93 integration and 6
-doctests. The default workspace run is 1,265; the feature-gated tests account for the
+The all-features workspace suite is **1,283 tests** — 1,184 unit, 93 integration and 6
+doctests. The default workspace run is 1,279; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
 | Audio engine | 107 |
-| Audio device | 42 |
+| Audio device | 47 |
 | Audio file, rate and session | 34 |
+| Audio analysis | 6 |
 | Core primitives | 252 |
 | Documents and parsers | 200 |
 | Graph | 77 |
 | Network and media | 125 |
 | Platform and system | 110 |
-| Shell and reference app | 157 |
-| UI kit and headless | 165 |
-| **Total** | **1,269** |
+| Shell and reference app | 158 |
+| UI kit and headless | 167 |
+| **Total** | **1,283** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
@@ -198,7 +199,7 @@ cargo. There is no installer and no signing.
 | [`docs/AUDIO-PLATFORM.md`](docs/AUDIO-PLATFORM.md) | the Windows/macOS/Linux backend order, cpal audit and work after A2 |
 | [`docs/AUDIO-CONFORMANCE.md`](docs/AUDIO-CONFORMANCE.md) | the audio conformance harness, contract check map and current measurement baseline |
 | [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
-| [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the proposed tabbed Audio page and the library surfaces it exposes |
+| [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the two-tab Audio page, the spectrum implementation and its limits |
 | [`docs/TESTS.md`](docs/TESTS.md) | the categorized test inventory, counts and improvement targets |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |
@@ -223,10 +224,10 @@ with the "or later" application stated in the notice). Copyright (C) 2026 vecnod
   distribute, or offer to others over a network, must carry its source under the same
   licence. The four applications built on it are under the same licence for the same
   reason: the suite is not to become a closed product on somebody else's bench.
-- **The audio crates are MIT.** `vn-audio`, `vn-audio-file`, `vn-audio-io`, `vn-audio-rate`
-  and `vn-audio-session` carry their own MIT licence in their crate folders so they can be
-  reused without the AGPL; the reference application and the rest of the foundation remain
-  AGPL. See [`docs/AUDIO.md`](docs/AUDIO.md).
+- **The audio crates are MIT.** `vn-audio`, `vn-audio-analysis`, `vn-audio-file`,
+  `vn-audio-io`, `vn-audio-rate` and `vn-audio-session` carry their own MIT licence in their
+  crate folders so they can be reused without the AGPL; the reference application and the rest
+  of the foundation remain AGPL. See [`docs/AUDIO.md`](docs/AUDIO.md).
 - **No `unsafe`** in anything this repository writes: `unsafe_code = "forbid"` is in the
   workspace lint table and `cargo xtask audit` checks the sources. Operating-system access
   goes through safe crates; the audio layer's FFI is inside `cpal`.

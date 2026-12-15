@@ -209,12 +209,14 @@ gate rather than reaching a screen-reader user.
 
 ## The Audio page proposal
 
-The reference application's Audio page has a tabbed proposal in
-[`AUDIO-UI.md`](AUDIO-UI.md): **Sinal**, **Dispositivo**, **Grafo**, **Arquivos** and
-**Medição**. The mockup is [`mockups/audio-studio.html`](mockups/audio-studio.html). It is a
-design proposal, not an implemented page; the current Audio page is the A2 layout. The
-proposal follows the same palette, type and table rules as the rest of the kit, and it makes
-the distinction between declared, measured and absent values part of the information design.
+The reference application's Audio page has two tabs on the development line after 0.4.9:
+**Sinal & mixer** (the existing page) and **Análise** (spectrum, device, latency and
+diagnostics). [`AUDIO-UI.md`](AUDIO-UI.md) records the implementation and the mockup is
+[`mockups/audio-studio.html`](mockups/audio-studio.html). The spectrum is drawn by the new
+`vn_ui::chart::SpectrumChart` widget from `vn-audio-analysis` bins, fed by a bounded
+`vn-audio-io` output tap; `vn-audio` still has no FFT API. The page follows the same palette,
+type and table rules as the rest of the kit, and it keeps declared, measured and absent values
+separate.
 
 ## Rules of thumb
 

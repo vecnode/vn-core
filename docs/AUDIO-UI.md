@@ -1,120 +1,80 @@
-# Audio page — tabbed studio proposal
+# Audio page — two-tab design and implemented analysis
 
-This is a design proposal for the reference application's Audio page, not an implementation.
-The A2 page is one scroll; this proposal gives the same engine, device and adapter facts an
-information architecture that separates creation, engineering, graph state, content and
-evidence. The mockup is in
-[`mockups/audio-studio.html`](mockups/audio-studio.html) (interactive tabs; no network
-requests) with dark/light renders below. Every number in the mockup is illustrative; no
-hardware row is claimed.
+The Audio page now has two tabs on the development line after 0.4.9: the existing
+**Sinal & mixer** page and a compact **Análise** page with a live spectrum. The mockup remains
+the design reference; this note records what is actually implemented and what is still open.
 
-![Audio page with tabs, dark](mockups/audio-studio.png)
+The mockup is [`mockups/audio-studio.html`](mockups/audio-studio.html) (interactive tabs, no
+network requests). Values in the sheet are illustrative; no hardware row is claimed.
 
-![Audio page with tabs, light](mockups/audio-studio-light.png)
+![Audio page, Sinal tab, dark](mockups/audio-studio.png)
 
-The other tabs are shown by the same HTML. Static renders:
+![Audio page, Análise tab](mockups/audio-studio-analysis.png)
 
-| Tab | Render |
-| --- | --- |
-| Dispositivo | [`mockups/audio-studio-device.png`](mockups/audio-studio-device.png) |
-| Arquivos | [`mockups/audio-studio-files.png`](mockups/audio-studio-files.png) |
+Light render: [`mockups/audio-studio-light.png`](mockups/audio-studio-light.png).
 
-## Why tabs
+## What is implemented
 
-The Audio page now carries three different jobs:
+| Piece | Implementation | Status |
+| --- | --- | --- |
+| Two-tab Audio page | `apps/vn-core-demo`: `AudioTab`, two `Role::Tab` buttons, the existing signal page as the first tab and the analysis view as the second | Implemented |
+| Bounded output tap | `vn-audio-io`: `Output::start_with_tap`, `Output::start` remains the no-tap form, `OutputTapHandle` drains planar frames; the callback copies sanitized engine output into an SPSC ring and never runs an FFT | Implemented |
+| Spectrum calculation | `vn-audio-analysis`: `SpectrumAnalyzer`, fixed power-of-two window, periodic Hann window, preallocated `rustfft` plan and scratch, dBFS bins, peak, no allocation in `push` | Implemented |
+| Spectrum graphic | `vn-ui::chart::SpectrumChart` (and the `spectrum` helper): log-frequency axis, dBFS grid, bucket-maximum sampling, optional peak marker, bounded points and a no-data state | Implemented |
+| Live UI path | The worker opens the output with the tap; `AudioUi` drains at most `SPECTRUM_DRAIN_FRAMES` per UI frame, feeds the analyzer and exposes `spectrum_bins`, `spectrum_bin_hz`, `spectrum_peak`, `spectrum_windows` and `spectrum_dropped_frames` | Implemented |
+| Spectrum in the second tab | The analysis tab draws the chart, the peak line and the dropped-frame count, then the existing device/rate/latency/graph strip and diagnostics | Implemented |
 
-- a **sound designer** choosing a source, envelope, filter, gain and pan, and reading analysis;
-- a **sound engineer** checking the device, callback, clocks, latency and recovery;
-- a **library user** seeing what the engine, file, rate and session layers actually delivered.
+The renderer is deliberately outside the engine: `vn-audio` still has no FFT, no analysis
+scratch and no tap logic. The device callback's extra work is a bounded copy into the ring;
+the analysis adapter is on the control side.
 
-One scroll makes all three compete for the first screen. The tabs keep the creation controls
-where they are and make the engineering and evidence facts deliberate. They also give the
-library surfaces a place to become visible without turning the page into a diagnostic dump.
+## Limits and honest statements
 
-## Tab map
+- The displayed spectrum is **channel L** of the engine output, after the graph and before
+  device sample conversion. Stereo selection is not implemented.
+- The default analysis window is **1024 frames** with a periodic Hann window. At 48 kHz that
+  is 46.9 Hz per bin. A different window is an API choice, not yet an Audio-page control.
+- The chart's frequency axis defaults to **20 Hz–20 kHz** and dB range to **-120..0 dBFS**.
+  It displays one completed window; it is not a calibrated laboratory measurement and makes no
+  hardware claim.
+- The tap ring is bounded and a full ring drops frames. The UI shows the dropped count; it
+  does not hide a gap.
+- The second tab shows the existing device strip and diagnostics, not the mockup's idealized
+  session chain. The reference application has no file/rate/session playback surface yet, so
+  no fabricated session is drawn. The session/rate/file adapters remain library and test
+  surfaces.
+- The spectrum is computed from the output tap, not from an offline copy of the source
+  settings. It reflects what the running engine actually produced.
 
-| Tab | For | Content in the mockup | Library surface |
-| --- | --- | --- | --- |
-| **Sinal & análise** | Sound design | Two voices, ADSR, source, gain, pan, filter, DC blocker, stereo meter, spectrum, parameter/readback chips | `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter`, parameter metadata, `Engine` and target readback |
-| **Dispositivo** | Sound engineering | Stream state, rate/format/buffer, callback counters, underruns/overruns, declared vs measured latency, clock relation, session chain, rings, device identity and recovery | `Output`, `OutputStatus`, `InputTiming`, `OutputTiming`, `ClockRelation`, `LatencyReport`, `PlaybackSession`, `SessionLatency` |
-| **Grafo** | Engine inspection | Current/prepared plans, node keys with latency/tail, event queue, retired plans, allocation guard | `GraphPlan`, `NodeKey`, plan latency/tail, scheduled-event capacity, engine/fade state |
-| **Arquivos** | Content | WAV/FLAC matrix, rate profiles, 1:1 bypass, limits, feature flags, ring behaviour | `WavDecoder`, `WavEncoder`, `FlacDecoder`, `FlacEncoder`, `Limits`, `RateProfile`, `RateReport`, `FileSource`, `RateAdapter` |
-| **Medição** | Evidence | Loopback report, external path, spread, captures, device path, soak/evidence counters, what may be claimed | `measure_round_trip`, `LatencyReport`, `ClockRelation`, A3 device protocol |
+## Tests
 
-## Widgets worth keeping
+- `vn-audio-analysis`: bin-centred sine frequency/amplitude, silence floor, streamed window
+  parity, no-allocation `push`, malformed configurations and non-finite input.
+- `vn-audio-io`: tap ring whole-frame drops, sanitization, bad shapes, zero-frame refusal and
+  a callback test that taps the rendered output under the allocation guard.
+- `vn-ui`: spectrum chart axes/bins, peak marker, empty/malformed no-data state.
+- `vn-core-demo`: both tabs draw without a device, and the analysis tab does not duplicate the
+  signal controls.
 
-- **A status pill with a verb, not a colour alone.** `aberto`, `limpo`, `não medido` and
-  `feature flac` say what the state means; the tone is secondary.
-- **The latency ladder.** Declared engine latency, declared adapter latency, declared total and
-  measured device path are separate rows. A measured value is never folded into a declared one.
-- **A bounded table.** Node keys, event queues and codec matrices are tables with a fixed row
-  budget; they do not grow with the session.
-- **A ring occupancy bar.** One bar per producer/consumer ring, with the bound named. It makes
-  the control-side/audio-side split concrete.
-- **A session chain.** File → rate → engine → device is drawn as four stages with the
-  selected rate profile and declared latency; the audio callback is visibly not a codec or
-  resampling site.
-- **A spectrum and envelope panel.** Useful for sound design, but the spectrum needs an
-  analysis source that does not exist in `vn-audio` today. See the next section.
+## Still open
 
-## What is implemented and what is only proposed
-
-| Piece | Status |
-| --- | --- |
-| Two-voice signal chain, ADSR, filter, mixer, meter and graph cards | **Implemented** in the A2 Audio page |
-| Device selection, stream status, timing and counters | **Implemented** in the device layer; the A2 page exposes part of it |
-| File WAV, optional FLAC, live rings, rate adapter and session composition | **Implemented** as libraries; not surfaced in the Audio page |
-| Loopback measurement and latency report | **Library core implemented**; no Audio-page surface yet |
-| Tabbed page and tab-strip state | **Proposed only** |
-| Spectrum/analysis plot | **Proposed only**; no FFT/spectrum API is in the engine today |
-| Rate/codec cards | **Proposed only**; data already exists in descriptors/reports |
-| Soak counters and hardware evidence | **Not a UI feature by itself**; they come from recorded runs with a named machine, backend, device and duration |
-
-The proposed spectrum is deliberately marked as a design element, not a promise that the
-engine exposes an FFT. If a spectrum is built, it should be an off-callback analysis adapter with
-bounded work and an explicit window/overlap contract; it should not put FFT scratch into
-`Engine::process`.
-
-## What the mockup deliberately does not claim
-
-- No measured device latency, bit-perfect path or clock relation. Those rows show `—` or
-  `Unmeasured` until a real loopback row exists.
-- No other compressed codec. MP3/AAC/Ogg are labelled `futuro`.
-- No hardware soak. The soak card is an evidence slot with zero rows.
-- No implementation of tabs. The current page is still the A2 layout.
-
-## Implementation slices
-
-1. **Extract a real tab strip.** The Ollama dock already has a `Role::Tab` button pattern;
-   promote the reusable part to the UI kit if a second page needs it. The Audio page owns only
-   the selected tab.
-2. **Move status, not the controls, into tabs.** Keep the signal chain in `Sinal`; move the
-   stream/device facts to `Dispositivo`; keep the graph card in `Grafo`.
-3. **Add the adapter tabs from existing metadata.** `Arquivos` needs no device: it reads
-   codec support, limits, rate profiles and feature availability. `Medição` shows a report only
-   when one exists.
-4. **Surface session state honestly.** Show the file → rate → engine → device chain only when a
-   `PlaybackSession` is active; otherwise show the empty state rather than fake stages.
-5. **Headless tests for every tab.** Assert that every tab draws with no device, that `Role::Tab`
-   and the selected state are in the accessibility tree, that an absent measurement is not
-   rendered as zero, and that a narrow window still reaches every tab.
-
-## Open questions
-
-- Five tabs may be one too many. `Dispositivo` and `Medição` could merge for a first version if
-  the session and hardware evidence live in the same place.
-- Should the Audio page remember the last selected tab per profile, or always open `Sinal`?
-- Should the spectrum ship as an analysis adapter, or stay out of the Audio page until a real
-  second consumer needs it?
-- The tab labels are Portuguese in the mockup to match the current screen; the final labels
-  follow the application's copy decision.
-- The mockup is a design sheet, not a pixel contract. The first implementation should be judged
-  by the headless behavior tests and a review of the real window, not by matching this image.
+1. **A3 hardware evidence:** real device rows, the real input callback guard and the 24-hour
+   soak are still the honest gaps; this UI is not a hardware test.
+2. **Stereo spectrum:** a channel selector or two spectrum series would be useful; the first
+   implementation is channel L only.
+3. **Window and resolution controls:** the 1024-frame Hann default is fixed; a user-selectable
+   window or smoothing policy needs its own contract and tests.
+4. **Session/codec surface:** the mockup's file → rate → engine → device chain and codec
+   matrix are not in the page because the demo does not yet play files through a session.
+5. **Real-window review:** the headless tests prove text and draw paths, not the final visual
+   spacing on every platform.
+6. **Sample corpus and more codecs:** still deferred; they are content work, not spectrum
+   work.
 
 ## Related
 
 - [`AUDIO.md`](AUDIO.md) — the engine contract and the existing A2 Audio page.
-- [`AUDIO-A3.md`](AUDIO-A3.md) — the device runbook and the open hardware rows.
+- [`AUDIO-A3.md`](AUDIO-A3.md) — the device runbook and open hardware rows.
 - [`AUDIO-A4.md`](AUDIO-A4.md) — file, rate and session adapters.
 - [`UI.md`](UI.md) — the palette, type, widgets and accessibility rules.
 - [`TESTS.md`](TESTS.md) — the categorized test inventory and improvement targets.

@@ -19,7 +19,8 @@ vn-audio  (blocks → a prepared render plan; no dependency, no I/O)
 vn-audio-file  (a bounded WAV/FLAC stream/an engine → blocks and rings; vn-audio, rtrb, optional flac-codec)
 vn-audio-rate  (blocks at one rate → blocks at another; rubato)
 vn-audio-session  (file + rate + engine + device composition; the three audio adapters)
-vn-audio-io  (a prepared engine → a cpal stream; vn-audio, cpal, rtrb)
+vn-audio-analysis  (dBFS bins → a bounded spectrum; rustfft, no I/O, no engine dependency)
+vn-audio-io  (a prepared engine → a cpal stream; vn-audio, cpal, rtrb, optional output tap)
 ```
 
 | Rule | Why it exists | How it is enforced |
@@ -358,8 +359,12 @@ caller-owned blocks, a 1:1 bypass and a `RateReport` for latency, tail and flush
 8/16/24/32, sharing the `AudioDecoder`/`AudioEncoder` traits. `vn-audio-session` composes a
 bounded decoder → optional rate adapter → `FileSource`/engine → device output, pumps
 control-side work, and keeps `SessionLatency`'s declared engine/adapter values separate from a
-measured `LatencyReport`. All four are MIT adapters; only `vn-audio-io` opens a device, and no
-codec, file or resampler dependency enters `vn-audio` or `vn-audio-io`.
+measured `LatencyReport`. `vn-audio-analysis` is the control-side spectrum adapter: a fixed
+Hann window, preallocated FFT plan/scratch and dBFS bins, driven by samples from
+`vn-audio-io`'s bounded output tap; it has no I/O and no engine dependency. The UI draws those
+bins with `vn-ui::chart::SpectrumChart`. All of these are MIT adapters; only `vn-audio-io` opens
+a device, and no codec, file, resampler or FFT dependency enters `vn-audio`. The output tap
+adds a bounded callback copy, not an FFT, to the device layer.
 
 The current audio section describes A1, the delivered A2, the in-progress A3 and the delivered
 A4 adapters. The A2 split —
@@ -379,9 +384,9 @@ formats, a sample corpus and a device-level file+rate+device session remain defe
 
 The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in
 [`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio`, `vn-audio-file`, `vn-audio-io`,
-`vn-audio-rate` and `vn-audio-session` are admitted as a deliberate platform exception to the
-two-consumer rule: the reference application is the first consumer, the shape is generic, and
-the first real audio application is the API review.
+`vn-audio-rate`, `vn-audio-session` and `vn-audio-analysis` are admitted as a deliberate
+platform exception to the two-consumer rule: the reference application is the first consumer,
+the shape is generic, and the first real audio application is the API review.
 
 ### 2.4 `vn-ui` — the kit
 

@@ -16,13 +16,18 @@ The suite follows a single workspace version: every crate is released together.
   latency separate from a measured device report. Offline tests cover direct and
   44.1→48 kHz feeding; no automation opens a real device.
 - **Test inventory and gate coverage** — [`docs/TESTS.md`](docs/TESTS.md) adds a categorized
-  view of the 1,269-test all-features suite and the improvement targets. The gate's
+  view of the 1,283-test all-features suite and the improvement targets. The gate's
   all-features run now includes `vn-audio-file` and `vn-audio-session`, so the optional FLAC
   tests run in CI.
-- **Tabbed Audio page proposal** — [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) and
-  [`docs/mockups/audio-studio.html`](docs/mockups/audio-studio.html) add a Sinal / Dispositivo
-  / Grafo / Arquivos / Medição design proposal with dark, light, device and codec renders.
-  It is a mockup, not an implemented page; its values are illustrative.
+- **Two-tab Audio page and live spectrum** — the Audio page now has the existing
+  **Sinal & mixer** tab and a compact **Análise** tab. `vn-audio-analysis` (MIT) computes a
+  fixed-window Hann spectrum over `rustfft` with preallocated scratch and no allocation in
+  `push`; `vn-audio-io` adds the bounded `Output::start_with_tap` / `OutputTapHandle` SPSC tap
+  whose callback only copies engine output; `vn-ui` adds `chart::SpectrumChart`; and the demo
+  drains the tap on the control side and displays channel L. [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md)
+  and [`docs/mockups/audio-studio.html`](docs/mockups/audio-studio.html) are updated with the
+  implementation status and renders. No hardware measurement is claimed, and the spectrum
+  still does not enter `Engine::process`.
 
 ## 0.4.9 — audio A4 file and rate adapters (2026-12-15)
 

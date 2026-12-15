@@ -9,7 +9,9 @@ core, the callback guard/stress close, the capture recording surface and the loo
 harness. **The recorded A3 hardware rows, the real input-callback guard and the 24-hour soak
 remain open; A5 musical time and host adapters are next.** On the development line after
 0.4.9, A4.5 adds optional lossless FLAC and A4.6 adds `vn-audio-session` for file+rate+device
-playback and separate declared/measured latency.
+playback and separate declared/measured latency. The development line also adds the two-tab
+Audio page and the bounded control-side spectrum path (`vn-audio-analysis`, the device output
+tap and `vn-ui::chart::SpectrumChart`).
 The release keeps the capability work of this line: Processar previews the file it is
 converting and reads as four steps, the assistant owns the page while its Ollama panel docks
 beside it, keeps its conversations in `data/sessions`, trims the prompt to the model's window

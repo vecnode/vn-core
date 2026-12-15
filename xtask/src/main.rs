@@ -26,7 +26,7 @@ use std::time::Instant;
 /// the application. `vn-audio` takes a prepared graph and blocks and returns samples;
 /// `vn-audio-rate` converts caller-owned blocks with no I/O; their device and file layers are
 /// the separate `vn-audio-io` and `vn-audio-file` crates.
-const PURE_CRATES: [&str; 10] = [
+const PURE_CRATES: [&str; 11] = [
     "vn-core",
     "vn-doc",
     "vn-ui",
@@ -37,6 +37,7 @@ const PURE_CRATES: [&str; 10] = [
     "vn-binary",
     "vn-audio",
     "vn-audio-rate",
+    "vn-audio-analysis",
 ];
 
 /// Crates that may not touch the filesystem, a process or a socket, but may own threads.
@@ -358,8 +359,8 @@ fn notices_page() -> String {
     page.push_str("# Third-party notices\n\n");
     page.push_str(
         "The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE) — except the\n\
-         audio crates `vn-audio`, `vn-audio-file`, `vn-audio-io`, `vn-audio-rate` and\n\
-         `vn-audio-session`, which\n\
+         audio crates `vn-audio`, `vn-audio-analysis`, `vn-audio-file`, `vn-audio-io`,\n\
+         `vn-audio-rate` and `vn-audio-session`, which\n\
          are MIT. This page lists the\n\
          third-party crates the lockfile resolves, with the licence each one declares. The\n\
          four applications inherit this lockfile, so a dependency added here appears in their\n\

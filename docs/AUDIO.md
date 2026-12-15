@@ -23,7 +23,9 @@ callback run, and deliver the A3.5 capture-only recording surface (`Capture`, `i
 the loopback example, the optional `alloc-guard` feature and the `soak` harness). A 3-second
 guarded real output smoke passed with 302 callbacks and no allocation abort. **The recorded
 hardware rows and the 24-hour soak remain. A4 file and rate adapters are delivered in 0.4.9;
-A5 musical time and host adapters are next.** This page is the contract for
+A5 musical time and host adapters are next. On the development line after 0.4.9, optional
+FLAC, `vn-audio-session`, the two-tab Audio page and a bounded control-side spectrum adapter
+(`vn-audio-analysis`) are added.** This page is the contract for
 the audio crates, the record of what has been measured, and the plan for what comes next. The
 reference application's Audio screen is a consumer and a test of the engine, not the engine's
 design target.
@@ -74,10 +76,14 @@ written to:
 | Crate | Licence | What it owns |
 | --- | --- | --- |
 | [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, absolute scheduled parameter events with a retained timeline, block-local processor events, a deterministic public offline driver, a lossless parameter-target command path, compiled parameter metadata and readback, and the reference nodes `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter` and the smaller `Gain` and `Sine`. No I/O, threads, clocks, files, sockets or `unsafe`. |
-| [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output, full-duplex and capture-only streams, typed device selection with stable identity and structured metadata, input/output device listing, classified stream errors and control-side restart, sample-format conversion, a lock-free queue of scheduled events with a control-side producer mutex, the per-parameter target table that keeps the final control value out of that queue, left/right global peaks, clip, error, input overrun/underrun and dropped-event counters, the capture recording ring, and the `Output`/`Duplex`/`Capture` and handle splits. |
+| [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output, full-duplex and capture-only streams, typed device selection with stable identity and structured metadata, input/output device listing, classified stream errors and control-side restart, sample-format conversion, a lock-free queue of scheduled events with a control-side producer mutex, the per-parameter target table that keeps the final control value out of that queue, left/right global peaks, clip, error, input overrun/underrun and dropped-event counters, the capture recording ring, a bounded engine-output tap (`Output::start_with_tap` / `OutputTapHandle`) for control-side analysis, and the `Output`/`Duplex`/`Capture` and handle splits. |
+| [`vn-audio-file`](../crates/vn-audio-file/src/lib.rs) | **MIT** | Bounded in-crate RIFF/WAVE PCM 8/16/24/32 and IEEE float 32/64, optional FLAC integer-PCM behind `flac-codec`, file and live SPSC adapters, the shared decoder/encoder traits, and the offline playback/recording engine sessions. |
+| [`vn-audio-rate`](../crates/vn-audio-rate/src/lib.rs) | **MIT** | Explicit `rubato` streaming resampling with named `Fast`/`Balanced`/`High` profiles, a 1:1 bit-exact bypass, bounded caller-owned blocks and a `RateReport` for latency, tail and flush. |
+| [`vn-audio-session`](../crates/vn-audio-session/src/lib.rs) | **MIT** | Control-side file → optional rate adapter → engine → device composition and `SessionLatency`; no file, codec or FFT work in the device callback. |
+| [`vn-audio-analysis`](../crates/vn-audio-analysis/src/lib.rs) | **MIT** | Fixed-window control-side spectrum analysis over `rustfft`: periodic Hann window, preallocated plan/scratch, dBFS bins, no allocation in `push`, no I/O and no engine dependency. |
 | [`apps/vn-core-demo`](../apps/vn-core-demo) | AGPL-3.0-only | The Audio screen and its worker: two `Signal → Envelope → ChannelStrip` voices into a `Mixer`, `DcBlocker` and `Filter`, an engine strip with latency/tail/graph state, a signal-flow lane, ADSR curves, a prepared-graph card with cut/fade transitions, device and source controls, and the live meter. |
 
-The two audio crates are the recorded licence exception to the workspace's AGPL-3.0-only rule:
+The audio crates are the recorded licence exception to the workspace's AGPL-3.0-only rule:
 they carry no application policy and are meant to be reused in other audio software. The
 reference application and the rest of the foundation remain AGPL-3.0-only, so a standalone
 binary that links the reference application is still AGPL as a whole. Future audio crates are
@@ -219,10 +225,13 @@ control side. The accepted [`mockups/audio-mixer.html`](mockups/audio-mixer.html
 design reference for the mixer page. The A2 page proposal is
 [`mockups/audio-a2.html`](mockups/audio-a2.html); it keeps that composition and adds the
 engine strip, per-node stable keys with latency and tail, the ADSR curve and the
-prepared-graph transition. The page is implemented since 0.4.8 for A2. A tabbed studio proposal
-— Sinal, Dispositivo, Grafo, Arquivos and Medição — is in
-[`AUDIO-UI.md`](AUDIO-UI.md) with [`mockups/audio-studio.html`](mockups/audio-studio.html);
-it is a design proposal, not an implemented page.
+prepared-graph transition. The page is implemented since 0.4.8 for A2. On the development line
+after 0.4.9 it has two tabs: the existing **Sinal & mixer** page and a compact **Análise** page
+with a live spectrum. The design record is [`AUDIO-UI.md`](AUDIO-UI.md) with
+[`mockups/audio-studio.html`](mockups/audio-studio.html). The spectrum is computed by the
+separate [`vn-audio-analysis`](../crates/vn-audio-analysis) crate from a bounded
+`vn-audio-io` output tap; `vn-audio` itself still has no FFT API or analysis scratch, and the
+device callback only copies frames into an SPSC ring.
 
 This is still a fixed two-voice shape. The page can prepare a filter-node replacement and
 install it at a cut or fade, but it does not author an arbitrary graph: changing the two-voice
@@ -597,6 +606,7 @@ stable-key addressing) are delivered.
 | `rtrb` 0.4 | MIT OR Apache-2.0 | The wait-free SPSC queue between the control side and the callback; the live file source/sink uses the same ring. Not invented here. |
 | `rubato` 5.1 | MIT OR Apache-2.0 | Explicit streaming sample-rate conversion in `vn-audio-rate`; the adapter adds named profiles, a 1:1 bypass and a latency/tail report. |
 | `flac-codec` 1.3 (optional `flac` feature) | MIT/Apache-2.0 | Lossless FLAC integer-PCM encode/decode in `vn-audio-file`. The crate forbids unsafe; no FLAC dependency enters the engine, device or rate crates. |
+| `rustfft` 6.4 (control-side analysis only) | MIT OR Apache-2.0 | Fixed-window FFT for `vn-audio-analysis`; it is not linked into `vn-audio`, `vn-audio-io` or `vn-audio-file`. The analyzer preallocates its plan and scratch and its `push` path is allocation-guarded. |
 | `assert_no_alloc` 1.1 (tests only) | BSD-1-Clause | Fails a test if the render path calls the allocator. It is not linked into a playing build. |
 
 The current DSP is deliberately small: one signal generator, one ADSR, one stereo channel

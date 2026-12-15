@@ -6,23 +6,23 @@ of code.
 
 ## Measurement
 
-Measured on 2026-12-15 with the workspace at `0.4.9` plus the development-line FLAC/session
-work:
+Measured on 2026-12-15 with the workspace at `0.4.9` plus the development-line FLAC, session,
+two-tab Audio and spectrum work:
 
 ```text
 cargo test --workspace --all-features -- --list
 ```
 
-The all-features workspace is **1,269 tests**:
+The all-features workspace is **1,283 tests**:
 
 | Type | Count |
 | --- | --- |
-| Unit tests (`#[test]` in libraries and the reference application) | 1,170 |
+| Unit tests (`#[test]` in libraries and the reference application) | 1,184 |
 | Integration tests (`crates/*/tests/*.rs`) | 93 |
 | Doctests | 6 |
-| **Total** | **1,269** |
+| **Total** | **1,283** |
 
-The default workspace run is 1,265 tests; the feature-gated tests account for the difference.
+The default workspace run is 1,279 tests; the feature-gated tests account for the difference.
 The gate runs the default workspace suite and the all-features suites for `vn-ui`,
 `vn-core-demo`, `vn-audio-file` and `vn-audio-session`.
 
@@ -33,26 +33,28 @@ The categories are assigned by test binary so a test is counted once.
 | Category | Tests | What it protects |
 | --- | ---: | --- |
 | Audio engine | 107 | Planning, graph install/fade, events, targets, parameter metadata, offline rendering, DSP quality and allocation-free render paths. |
-| Audio device | 42 | Device/format selection, cpal callback paths, bounded input/output rings, overload counters, capture, classification and recovery advice. |
+| Audio device | 47 | Device/format selection, cpal callback paths, bounded input/output rings, the output tap, overload counters, capture, classification and recovery advice. |
 | Audio file, rate and session | 34 | WAV RIFF/codec tests, FLAC feature tests, file/live rings, rate profiles, adaptive feeding and latency aggregation. |
+| Audio analysis | 6 | Fixed-window spectrum calculation: bin/amplitude, silence floor, streaming parity, no-allocation push, configuration and non-finite input. |
 | Core primitives | 252 | Pure values, parsing, formatting, notices, jobs, targets, hashing and the small binary/signature parsers. |
 | Documents and parsers | 200 | Markdown/PDF/document encoding and parsing, Docker argv/JSON, fuzz tests and the bounded PDF text reader. |
 | Graph | 77 | Value graph compilation, cycles, budgets, evaluation, memoization and the versioned graph document. |
 | Network and media | 125 | Bounded HTTP, downloads, cache, Ollama data, HTML/HLS/media parsing and network failure paths. |
 | Platform and system | 110 | Files, locks, processes, paths, jobs, hashing, autostart, watches, git, machine inventory. |
-| Shell and reference app | 157 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/transition tests. |
-| UI kit and headless | 165 | Palette/contrast, widgets, charts, document painting, node canvas and the headless egui harness. |
-| **Total** | **1,269** | |
+| Shell and reference app | 158 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/transition tests. |
+| UI kit and headless | 167 | Palette/contrast, widgets, charts (including the spectrum chart), document painting, node canvas and the headless egui harness. |
+| **Total** | **1,283** | |
 
 Audio subcategory detail:
 
 | Subcategory | Tests | Where |
 | --- | ---: | --- |
 | Engine unit and integration | 107 | `vn-audio` |
-| Device layer | 42 | `vn-audio-io` |
+| Device layer | 47 | `vn-audio-io` (including the output tap) |
 | File codec and live rings | 25 | `vn-audio-file` (including the `no_alloc_live` integration and doctest) |
 | Rate adapter | 5 | `vn-audio-rate` |
 | Session composition | 4 | `vn-audio-session` |
+| Spectrum analysis | 6 | `vn-audio-analysis` |
 
 ## What is already strong
 
@@ -60,8 +62,11 @@ Audio subcategory detail:
   offline equivalence, event ordering, target semantics, tail/latency compensation, DSP
   quality measurements and `assert_no_alloc` guards all exist.
 - **The audio device layer tests its callback boundaries without pretending they are hardware.**
-  Overloads, formats, rings, classification and recovery advice are covered; the missing part
-  is recorded hardware evidence, not a unit test.
+  Overloads, formats, rings, the output tap, classification and recovery advice are covered;
+  the missing part is recorded hardware evidence, not a unit test.
+- **The spectrum path has its own tests at both edges.** The analyzer's bin/amplitude,
+  streaming parity, silence and no-allocation push are tested; the tap's whole-frame drops and
+  the callback copy are tested under the allocation guard; the chart has headless draw tests.
 - **Core primitives and document/parsers carry the largest test counts.** The foundation and
   the parsers are well protected by unit tests.
 - **UI is tested headlessly.** The suite asserts what the egui kit draws and the Audio page's
@@ -82,13 +87,16 @@ Audio subcategory detail:
    codec needs its own licence/streaming review and tests.
 5. **The sample corpus is not committed.** Fixtures are synthetic; a small CC0/public-domain
    corpus with provenance would strengthen content tests.
-6. **The UI test suite is headless and behavioral, not visual.** The new tabbed Audio mockup
-   is a design proposal; no pixel/visual-regression or accessibility review of the proposed
-   tabs exists yet.
-7. **Property tests are light outside audio.** The graph, parsers and codecs would benefit
+6. **The spectrum is channel L with a fixed window.** The bounded output tap, analyzer and
+   chart exist, but stereo selection, a caller-chosen window/smoothing policy and a calibrated
+   measurement claim do not. Those are extension work, not hidden behavior.
+7. **The UI test suite is headless and behavioral, not visual.** The two-tab Audio page is
+   implemented; no pixel/visual-regression review of the published screenshots or a complete
+   accessibility review of the tab strip exists yet.
+8. **Property tests are light outside audio.** The graph, parsers and codecs would benefit
    from small randomized/property suites; the existing fuzz tests are concentrated in the PDF
    reader.
-8. **Hardware, network and timing tests have environment limits.** They must remain explicit
+9. **Hardware, network and timing tests have environment limits.** They must remain explicit
    about what was not run; a green suite is not a hardware row.
 
 ## How to keep the counts current

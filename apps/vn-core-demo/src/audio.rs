@@ -13,7 +13,8 @@ use vn_audio::{
     NodeKey, PAN, ParameterDescriptor, ParameterId, Q, RELEASE, SUSTAIN, Signal, Source, Tail, WAVEFORM,
     Waveform,
 };
-use vn_audio_io::{OutputDevice, OutputHandle};
+use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
+use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
 
 /// How fast the meter's peak-hold mark falls, in dB per second.
 const HOLD_DECAY_DB_PER_SECOND: f64 = 20.0;
@@ -48,6 +49,23 @@ pub const BUFFER_FRAMES: [Option<u32>; 5] = [None, Some(64), Some(128), Some(256
 
 /// The reference fade length for a prepared graph, in milliseconds.
 pub const FADE_MS: f64 = 20.0;
+
+/// Frames per channel held by the device output tap.
+pub const SPECTRUM_TAP_FRAMES: usize = 8_192;
+
+/// Frames the UI drains from the tap in one frame. This keeps analysis bounded while still
+/// covering the worst supported rate at a normal repaint cadence.
+pub const SPECTRUM_DRAIN_FRAMES: usize = 4_096;
+
+/// Which view of the Audio page is showing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AudioTab {
+    /// The existing signal, mixer, filter and meter page.
+    #[default]
+    Signal,
+    /// The compact spectrum and essential engineering view.
+    Analysis,
+}
 
 /// One node's compiled timing, copied from the engine for the signal-flow lane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,13 +203,15 @@ impl GraphTransition {
     }
 }
 
-/// The graph summary and handle a worker sends when a stream opens.
-#[derive(Debug, Clone)]
+/// The graph summary and handles a worker sends when a stream opens.
+#[derive(Debug)]
 pub struct AudioReady {
     /// The live stream handle.
     pub handle: OutputHandle,
     /// The prepared graph's timing metadata.
     pub graph: GraphSummary,
+    /// The bounded engine-output tap, when the stream was opened with one.
+    pub tap: Option<OutputTapHandle>,
 }
 
 fn default_of(parameters: &'static [ParameterDescriptor], id: ParameterId) -> f64 {
@@ -391,6 +411,11 @@ pub struct AudioUi {
     pub signal_on: bool,
     /// The live stream handle; `None` while stopped.
     pub handle: Option<OutputHandle>,
+    /// The selected Audio-page tab.
+    pub tab: AudioTab,
+    tap: Option<OutputTapHandle>,
+    analyzer: Option<SpectrumAnalyzer>,
+    tap_buffers: Vec<Vec<f64>>,
     hold_left: f64,
     hold_right: f64,
     clip_mark: u64,
@@ -427,6 +452,10 @@ impl Default for AudioUi {
             filter_q: default_of(Filter::PARAMETERS, Q),
             signal_on: false,
             handle: None,
+            tab: AudioTab::Signal,
+            tap: None,
+            analyzer: None,
+            tap_buffers: Vec::new(),
             hold_left: 0.0,
             hold_right: 0.0,
             clip_mark: 0,
@@ -466,12 +495,15 @@ impl AudioUi {
     /// opens silent and waits for the page's signal control.
     pub fn set_handle(&mut self, ready: Option<AudioReady>) {
         self.starting = false;
-        let handle = ready.as_ref().map(|ready| ready.handle.clone());
+        let (handle, graph, tap) = match ready {
+            Some(ready) => (Some(ready.handle), Some(ready.graph), ready.tap),
+            None => (None, None, None),
+        };
         if handle.is_none() {
             self.signal_on = false;
         }
-        if let Some(ready) = &ready {
-            self.graph = ready.graph.clone();
+        if let Some(graph) = graph {
+            self.graph = graph;
         }
         self.hold_left = 0.0;
         self.hold_right = 0.0;
@@ -479,7 +511,97 @@ impl AudioUi {
         self.clip_latched = false;
         self.meter_updated = None;
         self.handle = handle;
+        self.tap = tap;
+        self.reset_spectrum();
         self.push_parameters();
+    }
+
+    /// The latest spectrum bins, once the tap and analyzer are configured.
+    #[must_use]
+    pub fn spectrum_bins(&self) -> Option<&[f64]> {
+        self.analyzer.as_ref().map(SpectrumAnalyzer::magnitudes_db)
+    }
+
+    /// The spectrum's bin width, in hertz.
+    #[must_use]
+    pub fn spectrum_bin_hz(&self) -> Option<f64> {
+        self.analyzer.as_ref().map(SpectrumAnalyzer::bin_hz)
+    }
+
+    /// The strongest bin of the latest completed analysis window.
+    #[must_use]
+    pub fn spectrum_peak(&self) -> Option<SpectrumPeak> {
+        self.analyzer.as_ref().and_then(SpectrumAnalyzer::peak)
+    }
+
+    /// How many complete analysis windows have been computed.
+    #[must_use]
+    pub fn spectrum_windows(&self) -> u64 {
+        self.analyzer.as_ref().map_or(0, SpectrumAnalyzer::windows)
+    }
+
+    /// Frames the callback could not enqueue because the analysis tap was full.
+    #[must_use]
+    pub fn spectrum_dropped_frames(&self) -> u64 {
+        self.tap.as_ref().map_or(0, OutputTapHandle::dropped_frames)
+    }
+
+    /// Drain the bounded output tap and feed the control-side analyzer.
+    ///
+    /// This is called on the UI thread. It never runs in the audio callback; each call is
+    /// bounded by [`SPECTRUM_DRAIN_FRAMES`]. Only the first (left) channel feeds the display.
+    pub fn pump_spectrum(&mut self) {
+        let Some(tap) = self.tap.as_mut() else {
+            return;
+        };
+        let Some(analyzer) = self.analyzer.as_mut() else {
+            return;
+        };
+        let channels = tap.channels();
+        if channels == 0
+            || self.tap_buffers.len() != channels
+            || self
+                .tap_buffers
+                .iter()
+                .any(|buffer| buffer.len() < SPECTRUM_DRAIN_FRAMES)
+        {
+            return;
+        }
+        let ready = tap.ready_frames();
+        if ready == 0 {
+            return;
+        }
+        let frames = ready.min(SPECTRUM_DRAIN_FRAMES);
+        let mut slices: Vec<&mut [f64]> = self
+            .tap_buffers
+            .iter_mut()
+            .map(|buffer| &mut buffer[..frames])
+            .collect();
+        if let Ok(read) = tap.read_planar(&mut slices, frames)
+            && read > 0
+        {
+            let _ = analyzer.push(&self.tap_buffers[0][..read]);
+        }
+    }
+
+    fn reset_spectrum(&mut self) {
+        self.tap_buffers = Vec::new();
+        self.analyzer = None;
+        let Some(handle) = &self.handle else {
+            return;
+        };
+        let Some(tap) = &self.tap else {
+            return;
+        };
+        let channels = tap.channels();
+        if channels == 0 {
+            return;
+        }
+        let Ok(analyzer) = SpectrumAnalyzer::new(handle.info().sample_rate, DEFAULT_WINDOW_FRAMES) else {
+            return;
+        };
+        self.tap_buffers = (0..channels).map(|_| vec![0.0; SPECTRUM_DRAIN_FRAMES]).collect();
+        self.analyzer = Some(analyzer);
     }
 
     /// Read the meter's current peaks, held peaks and clip latch.

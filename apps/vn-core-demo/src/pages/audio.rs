@@ -10,13 +10,15 @@ use vn_audio::{
 
 use crate::action::{Action, Screen};
 use crate::audio::{
-    AudioUi, BUFFER_FRAMES, ChannelUi, FADE_MS, GraphTransition, MAX_BLOCK_FRAMES, MeterReading, SAMPLE_RATES,
+    AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, FADE_MS, GraphTransition, MAX_BLOCK_FRAMES, MeterReading,
+    SAMPLE_RATES,
 };
 use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, ButtonKind, Tone};
 use crate::window::Window;
 use crate::world::World;
+use vn_ui::chart::SpectrumChart;
 
 /// The bottom of the meter's scale; anything quieter reads as silence.
 const METER_FLOOR_DB: f64 = -60.0;
@@ -24,15 +26,78 @@ const METER_FLOOR_DB: f64 = -60.0;
 /// Draw the Audio page and return the control changes the shell must carry out.
 pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
-    let audio = &mut window.audio;
-    audio.reclaim_retired();
-
-    if !audio.devices_requested {
-        audio.devices_requested = true;
-        audio.refreshing = true;
-        actions.push(Action::AudioRefreshDevices);
+    {
+        let audio = &mut window.audio;
+        audio.reclaim_retired();
+        audio.pump_spectrum();
+        if !audio.devices_requested {
+            audio.devices_requested = true;
+            audio.refreshing = true;
+            actions.push(Action::AudioRefreshDevices);
+        }
     }
 
+    audio_tabs(ui, &mut window.audio);
+    match window.audio.tab {
+        AudioTab::Signal => signal_tab(ui, &mut window.audio, &mut actions),
+        AudioTab::Analysis => analysis_tab(ui, &mut window.audio, &mut actions),
+    }
+    actions
+}
+
+/// The two views of the Audio page. The tab semantics are exposed to accessibility exactly like
+/// the existing Ollama dock's tabs.
+fn audio_tabs(ui: &mut Ui, audio: &mut AudioUi) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if audio_tab_button(ui, audio.tab == AudioTab::Signal, "Sinal & mixer").clicked() {
+            audio.tab = AudioTab::Signal;
+        }
+        if audio_tab_button(ui, audio.tab == AudioTab::Analysis, "Análise").clicked() {
+            audio.tab = AudioTab::Analysis;
+        }
+    });
+    ui.add_space(2.0);
+}
+
+fn audio_tab_button(ui: &mut Ui, selected: bool, label: &str) -> egui::Response {
+    let palette = theme::palette(ui.ctx());
+    let colour = if selected { palette.text } else { palette.text_3 };
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        egui::FontId::proportional(theme::BODY_SMALL),
+        colour,
+    );
+    let width = galley.size().x + 38.0;
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::new(width, 38.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, label));
+    if ui.is_rect_visible(rect) {
+        if selected {
+            ui.painter()
+                .rect_filled(rect, egui::CornerRadius::same(4), palette.surface);
+        } else if response.hovered() {
+            ui.painter()
+                .rect_filled(rect, egui::CornerRadius::same(4), palette.surface_2);
+        }
+        ui.painter().galley(
+            egui::pos2(rect.left() + 19.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            colour,
+        );
+        if selected {
+            let underline = egui::Rect::from_min_max(
+                egui::pos2(rect.left() + 12.0, rect.bottom() - 2.0),
+                egui::pos2(rect.right() - 12.0, rect.bottom()),
+            );
+            ui.painter()
+                .rect_filled(underline, egui::CornerRadius::same(1), palette.accent);
+        }
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The existing Audio page: signal chain, mixer, filter, graph and meter.
+fn signal_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     let sample_rate = audio
         .handle
         .as_ref()
@@ -49,13 +114,13 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
         ),
     );
 
-    engine_strip(ui, audio, &mut actions);
+    engine_strip(ui, audio, actions);
     ui.add_space(10.0);
     signal_flow(ui, audio);
     ui.add_space(10.0);
 
     let mut changed = false;
-    lower_columns(ui, audio, &mut changed, &mut actions);
+    lower_columns(ui, audio, &mut changed, actions);
     if changed {
         audio.push_parameters();
     }
@@ -66,8 +131,104 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
          PCM inteiro. A latência e a cauda mostradas são as que o grafo declara; a latência \
          medida do dispositivo pertence à fase seguinte.",
     );
+}
 
-    actions
+/// The compact analysis view: the live spectrum plus the device, timing and diagnostic facts
+/// that matter while tuning. It is deliberately not a second console.
+fn analysis_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
+    let sample_rate = audio
+        .handle
+        .as_ref()
+        .map_or(audio.sample_rate, |handle| handle.info().sample_rate);
+    let hint = format!("{sample_rate} Hz · espectro · dispositivo");
+    widgets::section(
+        ui,
+        "Análise",
+        Some(&hint),
+        Some(
+            "O espectro é calculado no controle a partir de um tap limitado da saída do motor. \
+             O callback só copia frames; nenhum FFT, plano ou scratch de análise entra no motor. \
+             A aba também mostra o dispositivo, o bloco, a latência declarada e o diagnóstico.",
+        ),
+    );
+
+    widgets::card(ui, |ui| {
+        let palette = theme::palette(ui.ctx());
+        ui.horizontal(|ui| {
+            widgets::micro_label(ui, "espectro · canal L", palette.text_4);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (label, tone) = if audio.spectrum_windows() > 0 {
+                    ("janela atual", Tone::Ok)
+                } else if audio.is_running() {
+                    ("à espera", Tone::Slate)
+                } else {
+                    ("sem saída", Tone::Slate)
+                };
+                state_pill(ui, label, tone);
+            });
+        });
+        ui.add_space(6.0);
+        let windows = audio.spectrum_windows();
+        let bins = audio.spectrum_bins();
+        let bin_hz = audio.spectrum_bin_hz();
+        let peak = audio.spectrum_peak();
+        if windows > 0
+            && let (Some(bins), Some(bin_hz)) = (bins, bin_hz)
+        {
+            let mut chart = SpectrumChart::new(bins, bin_hz)
+                .height(230.0)
+                .frequency_range(20.0, 20_000.0)
+                .db_range(-120.0, 0.0);
+            if let Some(peak) = peak {
+                chart = chart.marker(peak.frequency_hz, peak.db);
+            }
+            let response = chart.show(ui);
+            if let Some(peak) = peak {
+                widgets::caption(
+                    ui,
+                    &format!(
+                        "pico {:.1} Hz · {:.1} dBFS · {:.1} Hz/bin · {} bins · {} janelas",
+                        peak.frequency_hz, peak.db, bin_hz, response.points, windows
+                    ),
+                );
+            } else {
+                widgets::caption(
+                    ui,
+                    &format!("silêncio abaixo de -160 dBFS · {bin_hz:.1} Hz/bin · {windows} janelas"),
+                );
+            }
+        } else {
+            let _ = SpectrumChart::new(&[], 0.0).height(230.0).show(ui);
+            widgets::caption(
+                ui,
+                if audio.is_running() {
+                    "A aguardar a primeira janela de 1024 frames."
+                } else {
+                    "Abre a saída e toca sinal para ver o espectro."
+                },
+            );
+        }
+        if audio.spectrum_dropped_frames() > 0 {
+            widgets::caption(
+                ui,
+                &format!(
+                    "{} frames ficaram fora do tap porque o anel estava cheio.",
+                    audio.spectrum_dropped_frames()
+                ),
+            );
+        }
+    });
+    ui.add_space(10.0);
+    engine_strip(ui, audio, actions);
+    ui.add_space(10.0);
+    diagnostic_card(ui, audio, actions);
+    ui.add_space(12.0);
+    widgets::footnote(
+        ui,
+        "Espectro da saída do motor: a janela é Hann, o FFT acontece fora do callback e o tap é \
+         limitado. A latência e a cauda continuam sendo as declaradas pelo grafo; a latência \
+         medida do dispositivo pertence à fase de hardware.",
+    );
 }
 
 /// The lower half: the mixer and filter on the left, the prepared graph and status on the
@@ -1547,6 +1708,33 @@ mod tests {
                 drawn.transcript()
             );
         }
+    }
+
+    #[test]
+    fn the_audio_page_has_two_tabs_and_an_analysis_view() {
+        let drawn = vn_ui_test::draw(1400.0, 1800.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.tab = AudioTab::Analysis;
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in [
+            "Sinal & mixer",
+            "Análise",
+            "ESPECTRO · CANAL L",
+            "sem saída",
+            "Abre a saída e toca sinal para ver o espectro.",
+        ] {
+            assert!(
+                drawn.contains(expected),
+                "missing {expected:?}: {}",
+                drawn.transcript()
+            );
+        }
+        assert!(
+            !drawn.contains("Tocar sinal"),
+            "the analysis tab must not duplicate the signal controls"
+        );
     }
 
     #[test]

@@ -487,18 +487,24 @@ impl State {
             buffer_frames,
         };
         let graph = crate::audio::GraphSummary::of_engine(&engine);
-        match Output::start(request, engine) {
-            Ok(output) => {
+        match Output::start_with_tap(request, engine, Some(crate::audio::SPECTRUM_TAP_FRAMES)) {
+            Ok((output, tap)) => {
                 let handle = output.handle();
                 let info = handle.info().clone();
+                let tap_attached = tap.is_some();
                 self.audio = Some(output);
                 let _ = self.events.send(Event::AudioReady(Some(crate::audio::AudioReady {
                     handle,
                     graph,
+                    tap,
                 })));
                 self.line(LogEntry::Info(format!(
-                    "[AUDIO] {} · {} Hz · {} canal(is) · {}",
-                    info.device, info.sample_rate, info.channels, info.sample_format
+                    "[AUDIO] {} · {} Hz · {} canal(is) · {} · análise {}",
+                    info.device,
+                    info.sample_rate,
+                    info.channels,
+                    info.sample_format,
+                    if tap_attached { "ligada" } else { "sem tap" }
                 )));
             }
             Err(error) => {

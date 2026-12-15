@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<title>Página Áudio — proposta com abas</title>
+<title>Página Áudio — proposta de duas abas</title>
 <style>
   @font-face {
     font-family: "Inter";
@@ -331,6 +331,9 @@
   .spectrum .line { fill: none; stroke: var(--accent); stroke-width: 2; }
   .spectrum .axis { stroke: var(--border-2); stroke-width: 1; }
   .spectrum .label { fill: var(--text-4); font-size: 8px; font-family: "JetBrains Mono", ui-monospace, monospace; }
+  .spectrum .marker { stroke: var(--warn); stroke-width: 1; stroke-dasharray: 3 3; opacity: .75; }
+  .spectrum .marker-label { fill: var(--warn); font-size: 9px; font-family: "JetBrains Mono", ui-monospace, monospace; }
+  .spectrum-large { height: 230px; }
 
   .controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
   .control-group { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
@@ -446,12 +449,12 @@
 <body>
 <div class="sheet">
   <div class="sheet-head">
-    <h1>Página Áudio — proposta com abas</h1>
+    <h1>Página Áudio — proposta de duas abas</h1>
     <p class="lead">
-      Proposta de UX para a página Áudio do aplicativo de referência. As abas separam o
-      trabalho de criação (Sinal), a engenharia do dispositivo, o grafo preparado, os
-      formatos do arquivo e a medição. A página mostra o que a biblioteca declara — e o que
-      ela não pode prometer. Valores ilustrativos; nenhuma linha de hardware foi medida.
+      Proposta de UX com duas abas: Sinal &amp; mixer, que é a página que já existe, e
+      Análise, que reúne o essencial. O espectro é o centro da segunda aba e é calculado por
+      um adaptador de análise separado (vn-audio-analysis), fora do callback; o motor continua
+      sem FFT. Valores ilustrativos; nenhuma linha de hardware foi medida.
     </p>
   </div>
 
@@ -471,19 +474,10 @@
 
     <div class="tabs" role="tablist" aria-label="Seções da página Áudio">
       <button class="tab active" data-tab="signal" role="tab">
-        <span class="tab-kicker">01 · som</span>Sinal &amp; análise
+        <span class="tab-kicker">01 · o que temos</span>Sinal &amp; mixer
       </button>
-      <button class="tab" data-tab="device" role="tab">
-        <span class="tab-kicker">02 · engenharia</span>Dispositivo
-      </button>
-      <button class="tab" data-tab="graph" role="tab">
-        <span class="tab-kicker">03 · motor</span>Grafo
-      </button>
-      <button class="tab" data-tab="files" role="tab">
-        <span class="tab-kicker">04 · conteúdo</span>Arquivos
-      </button>
-      <button class="tab" data-tab="measure" role="tab">
-        <span class="tab-kicker">05 · verdade</span>Medição
+      <button class="tab" data-tab="analysis" role="tab">
+        <span class="tab-kicker">02 · essencial</span>Análise
       </button>
     </div>
 
@@ -494,10 +488,9 @@
         <span class="section-meta">vn-audio · vn-audio-io · vn-audio-session</span>
       </div>
       <p class="section-desc">
-        O caminho de sinal continua sendo o mesmo: duas vozes, envelope ADSR, canal, mixer,
-        DC blocker e filtro. A diferença é que a página agora expõe o que o motor sabe:
-        formato do dispositivo, latência declarada, cauda, estado do grafo e o que está
-        sendo medido.
+        A primeira aba é a página que já temos: duas vozes, envelope ADSR, canal, mixer,
+        DC blocker e filtro. O topo mostra o dispositivo, a taxa, o bloco e o estado do
+        grafo; a saída fica no cartão de nível.
       </p>
 
       <div class="grid-4">
@@ -514,7 +507,7 @@
         <div class="card">
           <div class="card-head"><span class="card-title">Latência declarada</span><span class="card-meta">não medida</span></div>
           <p class="kpi small">32 f · 0,7 ms</p>
-          <p class="kpi-sub">latência do grafo; a medida do dispositivo fica em Medição</p>
+          <p class="kpi-sub">latência do grafo; a medida do dispositivo fica em Análise</p>
         </div>
         <div class="card">
           <div class="card-head"><span class="card-title">Grafo</span><span class="chip ok"><span class="dot"></span>estável</span></div>
@@ -595,276 +588,112 @@
         </div>
 
         <div class="card">
-          <div class="card-head"><span class="card-title">Saída &amp; análise</span><span class="chip ok"><span class="dot"></span>a soar</span></div>
-          <svg class="spectrum" viewBox="0 0 420 118" role="img" aria-label="Espectro ilustrativo">
-            <path class="area" d="M8 96 L28 90 L48 94 L68 80 L88 82 L108 60 L128 67 L148 43 L168 62 L188 70 L208 51 L228 73 L248 80 L268 64 L288 84 L308 90 L328 86 L348 94 L368 91 L388 97 L412 98 L412 108 L8 108 Z"/>
-            <path class="line" d="M8 96 L28 90 L48 94 L68 80 L88 82 L108 60 L128 67 L148 43 L168 62 L188 70 L208 51 L228 73 L248 80 L268 64 L288 84 L308 90 L328 86 L348 94 L368 91 L388 97 L412 98"/>
-            <line class="axis" x1="8" y1="105" x2="412" y2="105"/>
-            <text class="label" x="8" y="116">20 Hz</text>
-            <text class="label" x="188" y="116">1 kHz</text>
-            <text class="label" x="370" y="116">20 kHz</text>
-          </svg>
+          <div class="card-head"><span class="card-title">Nível de saída</span><span class="chip ok"><span class="dot"></span>a soar</span></div>
           <div class="meter-list">
             <div class="meter-row"><span class="meter-label">L</span><div class="meter-track"><div class="meter-fill" style="width: 63%"></div></div><span class="meter-value">-15,2 dBFS</span></div>
             <div class="meter-row"><span class="meter-label">R</span><div class="meter-track"><div class="meter-fill" style="width: 57%"></div></div><span class="meter-value">-17,8 dBFS</span></div>
             <div class="meter-scale"><span>-60</span><span>-48</span><span>-36</span><span>-24</span><span>-12</span><span>0</span></div>
           </div>
           <div class="note">Pico retido -12,8 dBFS · 0 amostras acima de 0 dBFS · o latch é da UI.</div>
-        </div>
-      </div>
-
-      <div class="card" style="margin-top: 14px;">
-        <div class="card-head"><span class="card-title">Biblioteca exposta nesta aba</span><span class="card-meta">o que o sound designer pode inspecionar</span></div>
-        <div class="chips">
-          <span class="mini-chip accent">vn_audio::Signal · 10 formas</span>
-          <span class="mini-chip">Envelope · ADSR</span>
-          <span class="mini-chip">ChannelStrip · ganho/pan</span>
-          <span class="mini-chip">Mixer · master</span>
-          <span class="mini-chip">DcBlocker</span>
-          <span class="mini-chip">Filter · passa-baixa / biquad</span>
-          <span class="mini-chip ok">assert_no_alloc</span>
-          <span class="mini-chip ok">latência e cauda declaradas</span>
-          <span class="mini-chip">target rail · readback</span>
+          <div class="chips">
+            <span class="mini-chip">9 nós</span>
+            <span class="mini-chip ok">0 retirados</span>
+            <span class="mini-chip">plano atual estável</span>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- DEVICE -->
-    <section class="panel" id="device" role="tabpanel">
+    <!-- ANALYSIS -->
+    <section class="panel" id="analysis" role="tabpanel">
       <div class="section-head">
-        <h3>Dispositivo e sessão</h3>
-        <span class="section-meta">vn-audio-io · vn-audio-session</span>
+        <h3>Análise</h3>
+        <span class="section-meta">espectro · dispositivo · latência</span>
       </div>
       <p class="section-desc">
-        A aba de engenharia mostra o caminho real: o dispositivo escolhido, o formato
-        negociado, os contadores do callback, o anel de entrada e o caminho arquivo → taxa →
-        motor → dispositivo. Latência declarada e medida ficam lado a lado, nunca somadas.
+        A segunda aba é curta de propósito. Ela reúne o que um sound designer ou um sound
+        engineer precisa ver enquanto ajusta: o espectro do sinal e as condições em que ele
+        está sendo tocado. O espectro é calculado no controle por um adaptador separado
+        (vn-audio-analysis), a partir de um tap limitado da saída do motor; o motor não recebe
+        FFT.
       </p>
 
-      <div class="grid-4">
-        <div class="card"><div class="card-head"><span class="card-title">Stream</span><span class="chip ok">aberto</span></div><p class="kpi small">WASAPI shared</p><p class="kpi-sub">48000 Hz · f32 · 480 frames</p></div>
-        <div class="card"><div class="card-head"><span class="card-title">Callbacks</span><span class="card-meta">desde abrir</span></div><p class="kpi small">302</p><p class="kpi-sub">145 536 frames · 0 erros</p></div>
-        <div class="card"><div class="card-head"><span class="card-title">Quedas</span><span class="chip ok">limpo</span></div><p class="kpi small">0 underruns</p><p class="kpi-sub">0 overruns · 0 frames descartados</p></div>
-        <div class="card"><div class="card-head"><span class="card-title">Relógio</span><span class="chip warn">não medido</span></div><p class="kpi small">Unmeasured</p><p class="kpi-sub">sem origem compartilhada verificada</p></div>
+      <div class="card" style="margin-top: 14px;">
+        <div class="card-head"><span class="card-title">Espectro</span><span class="card-meta">SpectrumAnalyzer · vn-audio-analysis</span></div>
+        <svg class="spectrum spectrum-large" viewBox="0 0 760 230" role="img" aria-label="Espectro ilustrativo">
+          <path class="area" d="M20 190 L50 185 L80 188 L110 170 L140 176 L170 140 L200 150 L230 95 L260 130 L290 145 L320 100 L350 155 L380 168 L410 130 L440 175 L470 186 L500 165 L530 196 L560 188 L590 180 L620 200 L650 195 L680 205 L710 198 L740 210 L740 215 L20 215 Z"/>
+          <path class="line" d="M20 190 L50 185 L80 188 L110 170 L140 176 L170 140 L200 150 L230 95 L260 130 L290 145 L320 100 L350 155 L380 168 L410 130 L440 175 L470 186 L500 165 L530 196 L560 188 L590 180 L620 200 L650 195 L680 205 L710 198 L740 210"/>
+          <line class="axis" x1="20" y1="215" x2="740" y2="215"/>
+          <line class="marker" x1="230" y1="55" x2="230" y2="215"/>
+          <text class="marker-label" x="238" y="62">pico -12,8 dBFS</text>
+          <text class="label" x="20" y="228">20 Hz</text>
+          <text class="label" x="350" y="228">1 kHz</text>
+          <text class="label" x="690" y="228">20 kHz</text>
+        </svg>
+        <div class="chips">
+          <span class="mini-chip ok">FFT no controle, fora do callback</span>
+          <span class="mini-chip">janela Hann</span>
+          <span class="mini-chip">1024 f · 46,9 Hz/bin @ 48 kHz</span>
+          <span class="mini-chip">bins em dB</span>
+          <span class="mini-chip ok">sem alocação no callback</span>
+        </div>
       </div>
 
-      <div class="section-head"><h3>Sessão</h3><span class="section-meta">arquivo → taxa → motor → dispositivo</span></div>
-      <div class="chain">
-        <div class="stage"><div class="stage-kicker">01 · arquivo</div><div class="stage-name">WAV PCM 24</div><div class="stage-detail">44 100 Hz · estéreo<br>file → bounded blocks</div></div>
-        <div class="stage active"><div class="stage-kicker">02 · taxa</div><div class="stage-name">RateAdapter</div><div class="stage-detail">44,1 → 48 kHz · High<br>latência declarada 128 f</div></div>
-        <div class="stage"><div class="stage-kicker">03 · motor</div><div class="stage-name">FileSource</div><div class="stage-detail">ring 4096 f<br>callback sem alocação</div></div>
-        <div class="stage"><div class="stage-kicker">04 · dispositivo</div><div class="stage-name">Saída</div><div class="stage-detail">WASAPI shared<br>estéreo f32</div></div>
+      <div class="grid-4">
+        <div class="card"><div class="card-head"><span class="card-title">Dispositivo</span><span class="chip ok">aberto</span></div><p class="kpi small">WASAPI shared</p><p class="kpi-sub">48000 Hz · f32 · 480 frames de saída</p></div>
+        <div class="card"><div class="card-head"><span class="card-title">Taxa e bloco</span><span class="card-meta">motor</span></div><p class="kpi small">48000 Hz · 64 f</p><p class="kpi-sub">sem reamostragem implícita no callback</p></div>
+        <div class="card"><div class="card-head"><span class="card-title">Latência declarada</span><span class="card-meta">engine + rate</span></div><p class="kpi small">160 f · 3,4 ms</p><p class="kpi-sub">32 f do grafo + 128 f do adaptador</p></div>
+        <div class="card"><div class="card-head"><span class="card-title">Quedas</span><span class="chip ok">limpo</span></div><p class="kpi small">0 underruns</p><p class="kpi-sub">0 overruns · 0 frames descartados</p></div>
+      </div>
+
+      <div class="card" style="margin-top: 14px;">
+        <div class="card-head"><span class="card-title">Sessão em uma linha</span><span class="card-meta">arquivo → taxa → motor → dispositivo</span></div>
+        <div class="chain">
+          <div class="stage"><div class="stage-kicker">01 · arquivo</div><div class="stage-name">WAV PCM 24</div><div class="stage-detail">44 100 Hz · estéreo<br>file → bounded blocks</div></div>
+          <div class="stage active"><div class="stage-kicker">02 · taxa</div><div class="stage-name">RateAdapter</div><div class="stage-detail">44,1 → 48 kHz · High<br>latência declarada 128 f</div></div>
+          <div class="stage"><div class="stage-kicker">03 · motor</div><div class="stage-name">FileSource</div><div class="stage-detail">ring 4096 f<br>callback sem alocação</div></div>
+          <div class="stage"><div class="stage-kicker">04 · dispositivo</div><div class="stage-name">Saída</div><div class="stage-detail">WASAPI shared<br>estéreo f32</div></div>
+        </div>
       </div>
 
       <div class="grid-2">
         <div class="card">
-          <div class="card-head"><span class="card-title">Ocupação dos anéis</span><span class="card-meta">bounded, control-side</span></div>
-          <div class="ring">
-            <div class="ring-head"><span>FileSource · 300 de 4096 frames</span><span>7%</span></div>
-            <div class="ring-track"><div class="ring-fill" style="--fill: 7%"></div></div>
-          </div>
-          <div class="ring">
-            <div class="ring-head"><span>Captura · 0 de 48000 frames</span><span>0%</span></div>
-            <div class="ring-track"><div class="ring-fill ok" style="--fill: 0%"></div></div>
-          </div>
-          <div class="note">O callback não abre arquivo, não roda codec e não reamostra. O anel é o contrato entre controle e áudio.</div>
-        </div>
-        <div class="card">
-          <div class="card-head"><span class="card-title">Latência</span><span class="card-meta">declarada vs medida</span></div>
+          <div class="card-head"><span class="card-title">Latência &amp; relógio</span><span class="card-meta">declarado vs medido</span></div>
           <div class="value-line"><span class="k">Grafo · declarado</span><span class="v">32 f · 0,7 ms</span></div>
           <div class="value-line"><span class="k">RateAdapter · declarado</span><span class="v">128 f · 2,7 ms</span></div>
-          <div class="value-line"><span class="k">Somatório declarado</span><span class="v">160 f · 3,4 ms</span></div>
           <div class="value-line"><span class="k">Dispositivo · medido</span><span class="v">—</span></div>
+          <div class="value-line"><span class="k">ClockRelation</span><span class="v">Unmeasured</span></div>
           <div class="chips"><span class="mini-chip warn">medido só com loopback</span><span class="mini-chip">externo registrado</span><span class="mini-chip">spread separado</span></div>
         </div>
-      </div>
-
-      <div class="grid-2 wide-left" style="margin-top: 14px;">
         <div class="card">
-          <div class="card-head"><span class="card-title">Identidade e recuperação</span><span class="card-meta">segmentação por identidade</span></div>
-          <div class="value-line"><span class="k">Seleção</span><span class="v">DeviceSelection::Id</span></div>
-          <div class="value-line"><span class="k">Backend</span><span class="v">WASAPI · shared</span></div>
-          <div class="value-line"><span class="k">Erro classificado</span><span class="v">nenhum</span></div>
-          <div class="value-line"><span class="k">Recuperação</span><span class="v">controle reinicia</span></div>
-          <div class="chips"><span class="mini-chip ok">restart fora do callback</span><span class="mini-chip">StreamError categorizado</span></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><span class="card-title">Diagnóstico</span><span class="card-meta">contadores atômicos</span></div>
-          <div class="value-line"><span class="k">Picos L / R</span><span class="v">-15,2 / -17,8 dBFS</span></div>
-          <div class="value-line"><span class="k">Amostras acima de 0 dBFS</span><span class="v">0</span></div>
-          <div class="value-line"><span class="k">Frames de entrada</span><span class="v">0</span></div>
-          <div class="value-line"><span class="k">Frames descartados</span><span class="v">0</span></div>
-          <div class="chips"><span class="mini-chip ok">sem alocação no callback</span><span class="mini-chip">sem lock</span></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- GRAPH -->
-    <section class="panel" id="graph" role="tabpanel">
-      <div class="section-head">
-        <h3>Grafo preparado</h3>
-        <span class="section-meta">GraphPlan · NodeKey · troca por bloco</span>
-      </div>
-      <p class="section-desc">
-        O grafo é compilado fora do callback e instalado no limite de um bloco. Retenção de
-        estado, fusão de transição e devolução do plano antigo ficam visíveis em vez de
-        escondidas no diagnóstico.
-      </p>
-
-      <div class="grid-4">
-        <div class="card"><div class="card-head"><span class="card-title">Plano atual</span><span class="chip ok">9 nós</span></div><p class="kpi small">estável</p><p class="kpi-sub">nenhuma troca pendente</p></div>
-        <div class="card"><div class="card-head"><span class="card-title">Preparado</span><span class="card-meta">fila de troca</span></div><p class="kpi small">1 alteração</p><p class="kpi-sub">fade de 20 ms · filtro alterado</p></div>
-        <div class="card"><div class="card-head"><span class="card-title">Retirados</span><span class="card-meta">devolvidos</span></div><p class="kpi small">0 planos</p><p class="kpi-sub">o plano antigo volta ao controle</p></div>
-        <div class="card"><div class="card-head"><span class="card-title">Guarda</span><span class="chip ok">alloc-guard</span></div><p class="kpi small">0 alocações</p><p class="kpi-sub">callback e fila saturada</p></div>
-      </div>
-
-      <div class="grid-2 wide-left">
-        <div class="card">
-          <div class="card-head"><span class="card-title">Nós do plano</span><span class="card-meta">latência e cauda por nó</span></div>
-          <table class="data">
-            <thead><tr><th>NodeKey</th><th>Nó</th><th class="num">Latência</th><th class="num">Cauda</th><th>Estado</th></tr></thead>
-            <tbody>
-              <tr><td class="mono">1</td><td>Sinal A</td><td class="num">0 f</td><td class="num">0 f</td><td class="ok">estável</td></tr>
-              <tr><td class="mono">2</td><td>Envelope A</td><td class="num">0 f</td><td class="num">100 ms</td><td class="ok">estável</td></tr>
-              <tr><td class="mono">3</td><td>Canal A</td><td class="num">0 f</td><td class="num">0 f</td><td class="ok">estável</td></tr>
-              <tr><td class="mono">4</td><td>Sinal B</td><td class="num">0 f</td><td class="num">0 f</td><td class="ok">estável</td></tr>
-              <tr><td class="mono">5</td><td>Envelope B</td><td class="num">0 f</td><td class="num">100 ms</td><td class="ok">estável</td></tr>
-              <tr><td class="mono">6</td><td>Canal B</td><td class="num">0 f</td><td class="num">0 f</td><td class="ok">estável</td></tr>
-              <tr><td class="mono">7</td><td>Mixer</td><td class="num">0 f</td><td class="num">0 f</td><td class="ok">estável</td></tr>
-              <tr><td class="mono">8</td><td>DC blocker</td><td class="num">0 f</td><td class="num">0 f</td><td class="ok">estável</td></tr>
-              <tr><td class="mono">9</td><td>Filtro</td><td class="num">32 f</td><td class="num">0 f</td><td class="ok">estável</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="card">
-          <div class="card-head"><span class="card-title">Fila de eventos</span><span class="card-meta">frame absoluto</span></div>
-          <div class="value-line"><span class="k">Capacidade</span><span class="v">256 eventos</span></div>
-          <div class="value-line"><span class="k">Pendentes</span><span class="v">0</span></div>
-          <div class="value-line"><span class="k">Descartados</span><span class="v">0</span></div>
-          <div class="value-line"><span class="k">Próximo frame</span><span class="v">145 536</span></div>
-          <div class="note">Eventos vencem no bloco e são retidos se o bloco for dividido; o alvo imediato vence o evento no mesmo frame.</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- FILES -->
-    <section class="panel" id="files" role="tabpanel">
-      <div class="section-head">
-        <h3>Arquivos e formatos</h3>
-        <span class="section-meta">vn-audio-file · vn-audio-rate</span>
-      </div>
-      <p class="section-desc">
-        O que o adaptador de conteúdo entrega hoje, sem fingir um formato que o codec não
-        suporta. FLAC é opcional por feature; WAV PCM e float são o núcleo em Rust seguro; a
-        taxa é um adaptador explícito com relatório.
-      </p>
-
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head"><span class="card-title">Matriz de codecs</span><span class="card-meta">decode / encode</span></div>
-          <table class="data">
-            <thead><tr><th>Formato</th><th>Profundidade</th><th>Status</th></tr></thead>
-            <tbody>
-              <tr><td>WAV PCM</td><td>8 · 16 · 24 · 32</td><td class="ok">núcleo</td></tr>
-              <tr><td>WAV IEEE float</td><td>32 · 64</td><td class="ok">núcleo</td></tr>
-              <tr><td>WAV extensible</td><td>canais / 24+</td><td class="ok">núcleo</td></tr>
-              <tr><td>FLAC</td><td>8 · 16 · 24 · 32</td><td class="warn">feature flac</td></tr>
-              <tr><td>MP3 / AAC / Ogg</td><td>—</td><td>futuro</td></tr>
-            </tbody>
-          </table>
-          <div class="chips"><span class="mini-chip ok">codec em Rust seguro</span><span class="mini-chip">limites por chamada</span><span class="mini-chip">não-finito recusado</span></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><span class="card-title">Adaptador de taxa</span><span class="card-meta">RateReport</span></div>
-          <table class="data">
-            <thead><tr><th>Perfil</th><th class="num">Qualidade*</th><th class="num">Latência</th><th class="num">Cauda</th></tr></thead>
-            <tbody>
-              <tr><td>Fast</td><td class="num">−25 dB</td><td class="num">declarada</td><td class="num">declarada</td></tr>
-              <tr><td>Balanced</td><td class="num">−80 dB</td><td class="num">declarada</td><td class="num">declarada</td></tr>
-              <tr><td>High</td><td class="num">−90 dB</td><td class="num">declarada</td><td class="num">declarada</td></tr>
-              <tr><td>1:1 bypass</td><td class="num">bit-exact</td><td class="num">0</td><td class="num">0</td></tr>
-            </tbody>
-          </table>
-          <div class="note">* limites mínimos dos testes de qualidade; não é uma promessa para qualquer conteúdo.</div>
+          <div class="card-head"><span class="card-title">Como o espectro entra</span><span class="card-meta">implementado</span></div>
+          <div class="value-line"><span class="k">Tap</span><span class="v">anel SPSC de frames</span></div>
+          <div class="value-line"><span class="k">FFT + janela</span><span class="v">no controle, fora do callback</span></div>
+          <div class="value-line"><span class="k">Buffers</span><span class="v">pré-alocados</span></div>
+          <div class="value-line"><span class="k">Saída</span><span class="v">magnitude em dB por bin</span></div>
+          <div class="chips"><span class="mini-chip ok">implementado</span><span class="mini-chip ok">sem FFT em Engine::process</span><span class="mini-chip">trabalho limitado</span></div>
         </div>
       </div>
 
       <div class="card" style="margin-top: 14px;">
-        <div class="card-head"><span class="card-title">Limites e garantias do adaptador</span><span class="card-meta">vn-audio-file::Limits</span></div>
+        <div class="card-head"><span class="card-title">O que esta aba pode afirmar</span><span class="card-meta">regra de honestidade</span></div>
         <div class="chips">
-          <span class="mini-chip">64 canais padrão</span>
-          <span class="mini-chip">65 536 frames/chamada</span>
-          <span class="mini-chip">4 GiB por arquivo</span>
-          <span class="mini-chip ok">sem alocação no callback</span>
-          <span class="mini-chip">erro tipado com offset/campo</span>
-          <span class="mini-chip">RIFF WAVE e FLAC</span>
-          <span class="mini-chip warn">RF64 / WAVE64 / 24-in-32 fora</span>
-        </div>
-      </div>
-    </section>
-
-    <!-- MEASURE -->
-    <section class="panel" id="measure" role="tabpanel">
-      <div class="section-head">
-        <h3>Medição e evidência</h3>
-        <span class="section-meta">latência declarada · medida · sobra de dispositivo</span>
-      </div>
-      <p class="section-desc">
-        A página não transforma tamanho de buffer em latência medida. O que foi medido com
-        loopback aparece com caminho externo, spread e relação de relógio; o que foi apenas
-        declarado fica na coluna declarada. O que ainda não tem linha de hardware é dito.
-      </p>
-
-      <div class="grid-3">
-        <div class="card"><div class="card-head"><span class="card-title">Latência declarada</span><span class="card-meta">engine + rate</span></div><p class="kpi">160 f</p><p class="kpi-sub">32 f do grafo + 128 f do adaptador<br>3,4 ms @ 48 kHz</p></div>
-        <div class="card"><div class="card-head"><span class="card-title">Latência medida</span><span class="chip warn"><span class="dot"></span>sem linha</span></div><p class="kpi">—</p><p class="kpi-sub">requer loopback físico + caminho externo registrado</p></div>
-        <div class="card"><div class="card-head"><span class="card-title">Relação de relógio</span><span class="card-meta">ClockRelation</span></div><p class="kpi small">Unmeasured</p><p class="kpi-sub">não inferida de dois instantes de streams diferentes</p></div>
-      </div>
-
-      <div class="grid-2 wide-left" style="margin-top: 14px;">
-        <div class="card">
-          <div class="card-head"><span class="card-title">Relatório de loopback</span><span class="card-meta">measure_round_trip</span></div>
-          <table class="data">
-            <thead><tr><th>Campo</th><th>Valor</th><th>Leitura</th></tr></thead>
-            <tbody>
-              <tr><td>Round trip</td><td class="mono">—</td><td class="warn">não medido</td></tr>
-              <tr><td>Caminho externo</td><td class="mono">—</td><td>registrar com instrumento</td></tr>
-              <tr><td>Caminho do dispositivo</td><td class="mono">—</td><td>round trip − externo</td></tr>
-              <tr><td>Spread</td><td class="mono">—</td><td>mediana superior</td></tr>
-              <tr><td>Capturas</td><td class="mono">0</td><td>não apresentar como zero</td></tr>
-            </tbody>
-          </table>
-          <div class="note">Um retorno `None` significa correlação inválida ou recusa — não latência zero.</div>
-        </div>
-        <div class="card">
-          <div class="card-head"><span class="card-title">Soak / evidência de dispositivo</span><span class="card-meta">A2/A3 · separado do mockup</span></div>
-          <div class="value-line"><span class="k">Duração</span><span class="v">0 s · sem linha</span></div>
-          <div class="value-line"><span class="k">Callbacks</span><span class="v">—</span></div>
-          <div class="value-line"><span class="k">Frames</span><span class="v">—</span></div>
-          <div class="value-line"><span class="k">Underruns / overruns</span><span class="v">—</span></div>
-          <div class="value-line"><span class="k">Erros / restarts</span><span class="v">—</span></div>
-          <div class="chips"><span class="mini-chip warn">sem linha de hardware</span><span class="mini-chip">24 h ainda aberto</span></div>
-        </div>
-      </div>
-
-      <div class="card" style="margin-top: 14px;">
-        <div class="card-head"><span class="card-title">O que a página pode afirmar</span><span class="card-meta">regra de honestidade</span></div>
-        <div class="chips">
-          <span class="mini-chip ok">o formato negociado</span>
-          <span class="mini-chip ok">o plano declarado</span>
-          <span class="mini-chip ok">os contadores do callback</span>
-          <span class="mini-chip ok">a linha de hardware quando existir</span>
+          <span class="mini-chip ok">formato negociado</span>
+          <span class="mini-chip ok">contadores do callback</span>
+          <span class="mini-chip ok">latência declarada</span>
+          <span class="mini-chip ok">espectro calculado no controle</span>
           <span class="mini-chip warn">latência medida só com loopback</span>
-          <span class="mini-chip warn">bit-perfect só com teste</span>
+          <span class="mini-chip warn">“—” quando não há medição</span>
         </div>
       </div>
     </section>
 
     <div class="footnote">
-      Mockup de proposta, não implementado. Valores de latência, ocupação, picos, taxa e
-      qualidade são ilustrativos. A UI de hoje é a página A2; este desenho separa o que é
-      criação sonora, engenharia de dispositivo, grafo, arquivos e evidência. As APIs citadas
-      existem no workspace de desenvolvimento; FLAC depende da feature opcional.
+      Mockup da proposta. A página de duas abas e o adaptador de análise estão implementados
+      no workspace de desenvolvimento; valores de latência, ocupação, picos, taxa e qualidade
+      são ilustrativos. O espectro usa um adaptador separado; FFT e scratch não entram em
+      Engine::process. As APIs citadas existem no workspace de desenvolvimento; FLAC depende
+      da feature opcional.
     </div>
   </div>
 
@@ -872,20 +701,19 @@
     <div>
       <h2>O que muda na informação</h2>
       <ul>
-        <li>O topo deixa de ser uma faixa única: algumas informações são de criação, outras de engenharia e outras de evidência.</li>
-        <li>As abas mostram o mesmo motor por ângulos diferentes sem empilhar tudo na primeira dobra.</li>
-        <li>Latência declarada, latência medida e spread nunca são somados; a UI nomeia a origem de cada número.</li>
-        <li>O que não foi medido aparece como “—”, não como zero.</li>
+        <li>A página atual vira a primeira aba, sem ser transformada em um painel de diagnóstico.</li>
+        <li>A segunda aba é curta: espectro, dispositivo, latência e sessão. Sem tabelas de grafo, codecs ou soak.</li>
+        <li>O espectro ganha um lugar e uma arquitetura declarada: tap em anel, FFT no controle e buffers pré-alocados.</li>
+        <li>Latência declarada, medida e spread continuam separados; o que não foi medido aparece como “—”.</li>
       </ul>
     </div>
     <div>
-      <h2>Por que essas abas</h2>
+      <h2>Por que duas abas</h2>
       <ul>
-        <li><strong>Sinal</strong> para sound design: fontes, ADSR, filtro, envelope, alvo e análise.</li>
-        <li><strong>Dispositivo</strong> para sound engineering: backend, formato, buffer, callback, anéis e recovery.</li>
-        <li><strong>Grafo</strong> para o motor: plano, troca, cauda, eventos e guarda de alocação.</li>
-        <li><strong>Arquivos</strong> para conteúdo: codecs, taxas, perfis, limites e feature FLAC.</li>
-        <li><strong>Medição</strong> para a verdade: loopback, relógio, spread, soak e o que ainda não foi medido.</li>
+        <li><strong>Sinal &amp; mixer</strong> para o sound design e para o trabalho que já existe.</li>
+        <li><strong>Análise</strong> para o essencial de quem precisa confiar no som sem sair da página.</li>
+        <li>Duas abas cabem no desenvolvimento atual; Grafo, Arquivos e Medição não viram produto agora.</li>
+        <li>O espectro é importante e agora tem um adaptador separado; o motor continua sem FFT.</li>
       </ul>
     </div>
   </div>
