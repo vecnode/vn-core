@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased
+## 0.4.7 — audio A1, the Audio screen and the evidence baseline (2026-12-15)
 
 ### Added
 

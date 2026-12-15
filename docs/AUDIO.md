@@ -1,11 +1,11 @@
 # Audio
 
-**Status (2026-12-15).** The audio foundation is in 0.4.6. The current tree extends it with ADSR
-voices, a mixer, a DC blocker, a filter, more signal sources and parameter descriptors, and
-delivers A1: the lossless target rail, readback, the absolute scheduled-event timeline and the
-public offline render driver. This page is the contract for the audio crates, the record of what
-has been measured, and the plan for what comes next. The reference application's Audio screen is
-a consumer and a test of the engine, not the engine's design target.
+**Status (2026-12-15).** The audio foundation is in 0.4.6; 0.4.7 delivers A1 on top of it. The
+0.4.7 tree has ADSR voices, a mixer, a DC blocker, a filter, more signal sources and parameter
+descriptors, and the lossless target rail, readback, the absolute scheduled-event timeline and
+the public offline render driver. This page is the contract for the audio crates, the record of
+what has been measured, and the plan for what comes next. The reference application's Audio
+screen is a consumer and a test of the engine, not the engine's design target.
 
 **Revision (2026-12-14).** The earlier gap list and "Next" paragraph are replaced by a contract,
 an assessment, evidence gates and an ordered plan. A0 then added the conformance harness, the
