@@ -15,6 +15,10 @@ use vn_audio_io::{
     Capture, CaptureRequest, ClockRelation, DeviceSelection, Output, Request, measure_round_trip,
 };
 
+#[cfg(feature = "alloc-guard")]
+#[global_allocator]
+static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
+
 const SAMPLE_RATE: u32 = 48_000;
 const BUFFER_FRAMES: u32 = 256;
 const STIMULUS_FRAMES: usize = 4_096;
@@ -90,6 +94,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ring_frames: Some(SAMPLE_RATE.saturating_mul(2)),
     })?;
     let capture_handle = capture.handle();
+    #[cfg(feature = "alloc-guard")]
+    println!("allocator guard: on");
+    #[cfg(not(feature = "alloc-guard"))]
+    println!("allocator guard: off (use --features alloc-guard for the instrumented build)");
     std::thread::sleep(Duration::from_millis(100));
 
     let output = Output::start(

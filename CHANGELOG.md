@@ -86,11 +86,13 @@ The suite follows a single workspace version: every crate is released together.
   stimulus through `Output`, records through `Capture` and feeds the pair to
   `measure_round_trip`. The recorded hardware rows and 24-hour soak remain.
 - **A3.5 callback guard and soak harness** — the optional `alloc-guard` feature wraps the cpal
-  data and error callbacks in `assert_no_alloc`; the instrumented binary must install
-  `assert_no_alloc::AllocDisabler` as its global allocator. `examples/soak.rs` runs a scheduled
-  gain pattern, reports counters at intervals and uses `Output::restart` on a recoverable
-  stream error. A 3-second guarded real output smoke on Windows WASAPI shared passed with 302
-  callbacks and no allocation abort; the recorded rows and 24-hour soak remain.
+  data and error callbacks in `assert_no_alloc`; the instrumented binaries (the `soak` and
+  `loopback` examples) install `assert_no_alloc::AllocDisabler` as their global allocator.
+  `examples/soak.rs` runs a scheduled gain pattern, reports counters at intervals, reports
+  classified stream errors and uses `Output::restart` on a recoverable error. A 3-second
+  guarded real output smoke on Windows WASAPI shared passed with 302 callbacks and no
+  allocation abort. `docs/AUDIO-A3.md` §10 is the device runbook; the recorded rows and
+  24-hour soak remain.
 
 ### Changed
 

@@ -9,7 +9,8 @@ hardware rows and the 24-hour soak remain**. The cpal capability audit is record
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8. This page is the contract for that phase and the
 order in which it is earned. The platform order is in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure and evidence rules are in
-[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). Section 10 is the solution summary and
+the device runbook.
 
 A0–A2 delivered a pure engine with a sample clock, a lossless target rail, a retained schedule,
 stable node identity, a replaceable graph plan and compiled latency and tails. A3 is the first
@@ -345,3 +346,81 @@ allocation guard with saturation and a long run; the clock rule is implemented a
 the first hardware rows per platform pass the protocol and include a 24-hour soak; a rate
 mismatch is a named adapter decision rather than an implicit error; and no bit-perfect,
 exclusive-mode or measured-latency claim exceeds what the rows show.
+
+## 10. A3 solutions and device runbook
+
+### Solution summary
+
+| Slice | Solution in the tree | Evidence | Remaining |
+| --- | --- | --- | --- |
+| A3.1 capture and clock | `Duplex`, typed `DuplexRequest`, `ClockRelation::Unmeasured`, bounded SPSC input ring (default four prepared blocks), per-stream `InputTiming`/`OutputTiming`, input overrun/underrun counters | Ring/overrun/underrun/all-format tests, full-duplex render and partition invariance at 44.1/48/96 kHz under the guard | Input callback on a real device (A3.5) |
+| A3.2 identity and recovery | `DeviceSelection::{Default, Name, Id}`, `DeviceInfo` identity/metadata, `input_devices`, identity-first default match with visible name fallback, `StreamError` classification, `OutputStatus::last_error`/`recovery_needed`, control-side `Output::restart`/`Duplex::restart`/`Capture::restart` | Identity/metadata/classification/recovery-advice tests; real device list probe | Real unplug/replug/default-change rows and stream-release check |
+| A3.3 measured latency | `measure_round_trip`, `LatencyReport` with upper-median round trip, recorded external path, device path, spread, capture count and supplied clock relation | Known delays at 44.1/48/96 kHz, multi-capture median/spread, every refusal | Hardware loopback row with a named instrument and external path |
+| A3.4 guard and stress | Callback render body, saturated event queue, saturated input ring, 2,000-callback output and full-duplex runs, every handled input/output format, optional cpal callback wrapper under `alloc-guard` | Allocation-guard tests; 3-second guarded real output smoke: 302 callbacks, zero errors/drops, no allocation abort | Real input callback and long device run |
+| A3.5 capture and soak harness | `Capture` with bounded interleaved recording ring and control-side `read`/`pending`, `input_devices`, `examples/loopback.rs`, `examples/soak.rs`, `alloc-guard` feature | Capture drain/refusal tests; both examples compile; output smoke recorded | Recorded platform rows and 24-hour soak |
+
+### Device runbook
+
+1. **Check the tree and endpoints.**
+
+   ```text
+   cargo xtask ci
+   cargo run -p vn-audio-io --example devices
+   ```
+
+   Record the output and input endpoints, their identities and drivers. A host with no input
+   endpoint cannot run a loopback or capture row; that is **not run**, not a pass.
+
+2. **Build the instrumented guard and run a short output smoke.**
+
+   ```text
+   VN_AUDIO_OUTPUT="<output display name>" \
+   VN_AUDIO_SOAK_SECONDS=10 VN_AUDIO_SOAK_INTERVAL=1 \
+   cargo run -p vn-audio-io --example soak --features alloc-guard
+   ```
+
+   The example installs `assert_no_alloc::AllocDisabler`; an allocation on the cpal callback
+   thread aborts the process. It reports callbacks, frames, peak, errors, dropped events and
+   clipped samples. It also prints a changing `stream error` and calls `Output::restart` on a
+   recoverable error, which is the lifecycle observation path.
+
+3. **Route a loopback and measure the round trip.**
+
+   Connect the output to an input (cable or interface loopback), set the input/output names and
+   the external path length recorded with the instrument, then run:
+
+   ```text
+   VN_AUDIO_OUTPUT="<output display name>" \
+   VN_AUDIO_INPUT="<input display name>" \
+   VN_AUDIO_EXTERNAL_PATH=<external frames> \
+   cargo run -p vn-audio-io --example loopback --features alloc-guard
+   ```
+
+   The example plays a deterministic noise burst through `Output`, records through `Capture`,
+   and feeds the pair to `measure_round_trip`. It prints the capture/output formats, capture
+   overrun/underrun counters and the round-trip/external/device/spread report. A `None` report
+   means the capture did not correlate; treat it as inconclusive, not zero latency.
+
+4. **Run the long soak.**
+
+   ```text
+   VN_AUDIO_OUTPUT="<output display name>" \
+   VN_AUDIO_SOAK_SECONDS=86400 VN_AUDIO_SOAK_INTERVAL=60 \
+   cargo run -p vn-audio-io --example soak --release --features alloc-guard
+   ```
+
+   Keep the graph and scheduled pattern running for 24 hours; record counters at intervals and
+   process memory or an equivalent stable measure. A shorter run is inconclusive, not a short
+   soak pass.
+
+5. **Record the row.** Fill every field in
+   [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md) §2: build, host, backend, endpoint
+   identity, requested/negotiated format and buffer, graph, test stage, load, duration,
+   counters, capture/loopback record, priority, result and notes. Do not mark a row pass from a
+   build, an application meter or a buffer size alone.
+
+### Current gaps
+
+The development host listed two output endpoints and no input endpoint. The guarded output
+smoke passed, but no input/loopback row, real-device lifecycle row, measured-latency row or
+24-hour soak exists yet. No hardware row is claimed.

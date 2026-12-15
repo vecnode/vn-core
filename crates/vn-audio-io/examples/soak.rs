@@ -56,17 +56,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut next_event_frame = u64::from(SAMPLE_RATE);
     let mut toggle = false;
     let mut restarts = 0_u64;
+    let mut last_error = handle.last_error();
 
     while Instant::now() < end {
         if Instant::now() >= next_report {
             report(&handle, start.elapsed());
             next_report += Duration::from_secs(interval);
         }
+        let error = handle.last_error();
+        if error != last_error {
+            if let Some(failure) = error {
+                println!("stream error: {failure:?}");
+            }
+            last_error = error;
+        }
         if let Some(failure) = handle.recovery_needed() {
             println!("recovery: {failure:?}");
             output = output.restart(engine()?)?;
             handle = output.handle();
             restarts += 1;
+            last_error = handle.last_error();
             next_event_frame = handle.status().frames() + u64::from(SAMPLE_RATE);
             continue;
         }
