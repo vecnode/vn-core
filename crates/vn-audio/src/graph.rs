@@ -823,6 +823,7 @@ pub struct Engine {
     frame_position: u64,
     dropped_events: u64,
     dropped_targets: u64,
+    plan_generation: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -846,6 +847,7 @@ impl core::fmt::Debug for Engine {
             .field("frame_position", &self.frame_position)
             .field("dropped_events", &self.dropped_events)
             .field("dropped_targets", &self.dropped_targets)
+            .field("plan_generation", &self.plan_generation)
             .field("fading", &self.fade.is_some())
             .field("retired_pending", &self.retired.is_some())
             .finish()
@@ -868,6 +870,7 @@ impl Engine {
             frame_position: 0,
             dropped_events: 0,
             dropped_targets: 0,
+            plan_generation: 0,
         }
     }
 
@@ -899,6 +902,14 @@ impl Engine {
     #[must_use]
     pub fn frame_position(&self) -> u64 {
         self.frame_position
+    }
+
+    /// How many graph plans this engine has installed. It changes at every successful install
+    /// and gives a control-side target table a cheap way to know that surviving targets must be
+    /// sent again for the new plan.
+    #[must_use]
+    pub fn plan_generation(&self) -> u64 {
+        self.plan_generation
     }
 
     /// How many nodes the active plan owns.
@@ -1034,6 +1045,7 @@ impl Engine {
             }
         }
         self.filter_timeline_for_active_plan();
+        self.plan_generation = self.plan_generation.saturating_add(1);
         Ok(())
     }
 

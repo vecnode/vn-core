@@ -19,7 +19,14 @@ The suite follows a single workspace version: every crate is released together.
   window with an equal-gain linear mix and starts fresh processors, and the old plan is handed
   back by `Engine::take_retired_plan`. The engine refuses an install while a fade or an
   unreturned old plan is outstanding, and rejects pending events for addresses the new plan no
-  longer declares. The adapter-owned replacement/return queues are still to come.
+  longer declares.
+- **Adapter plan handoff and stable target table** — `OutputHandle::install_plan` publishes a
+  prepared plan through a bounded replacement queue and the callback installs at most one at a
+  block boundary. A bounded return queue carries retired plans back to
+  `OutputHandle::reclaim_retired`. The target table is fixed-capacity, keyed by stable
+  `NodeKey`; a prepared plan registers new parameters off-thread, surviving targets are sent
+  again for the new plan's first block, and values for keys outside the current plan are kept
+  but skipped. `OutputStatus` adds `installed_plans` and `rejected_plans`.
 
 ### Changed
 

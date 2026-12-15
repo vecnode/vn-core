@@ -23,6 +23,7 @@ const METER_FLOOR_DB: f64 = -60.0;
 pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
     let audio = &mut window.audio;
+    audio.reclaim_retired();
 
     if !audio.devices_requested {
         audio.devices_requested = true;

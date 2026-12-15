@@ -2,10 +2,10 @@
 
 **Status (2026-12-15).** In progress. The A2.0 decisions are recorded in section 13. Stable
 `NodeKey` identity, the `GraphPlan`/`Engine` split, block-boundary install, the cut/fade
-transition and cut-time processor retention are in the tree. The adapter-owned handoff, the
-stable-key target carry, the click test and the latency/tail reports remain. Type and method
-names below are provisional, while the behaviour and the test obligations are the commitment.
-This page is the plan, not a second contract.
+transition, cut-time processor retention, the adapter-owned replacement/return queues and the
+stable-key target carry are in the tree. The click test and the latency/tail reports remain, as
+does the Audio page rebuild. Type and method names below are provisional, while the behaviour
+and the test obligations are the commitment. This page is the plan, not a second contract.
 
 **Progress.** Stable identity is delivered; `EngineBuilder::add` takes a `NodeKey`, duplicate
 keys return `GraphError::DuplicateNodeKey`, `ParameterInfo`, `Engine::parameter_value`,
@@ -13,8 +13,11 @@ keys return `GraphError::DuplicateNodeKey`, `ParameterInfo`, `Engine::parameter_
 compiled `NodeId` remains the wiring and processor-facing address. `GraphPlan` now owns the
 nodes, scratch, key map, parameter map and output buffer; `Engine` owns the timeline and can
 install a prepared plan at a block boundary, with an optional equal-gain linear fade. A cut
-can retain unchanged processors; a fade starts fresh state. The next slices are the adapter
-queues, target carry, click test, latency/tails and the Audio page.
+can retain unchanged processors; a fade starts fresh state. The output adapter has bounded
+replacement and return queues, installs at the callback boundary, drains retired plans via
+`OutputHandle::reclaim_retired`, and keeps a fixed target table keyed by stable `NodeKey`; a
+plan registers its new parameters off-thread and surviving targets are sent again at the new
+plan's first block. The next slices are the click test, latency/tails and the Audio page.
 
 A1 gave the engine one clock, a durable target rail and an absolute event schedule. A2 gives a
 graph a life beyond one build: identity and state survive an edit, a prepared replacement is
@@ -114,6 +117,13 @@ from a plan are an API decision for the first slice.
 
 ## 5. The handoff and the block-boundary install
 
+**Delivered 2026-12-15.** `OutputHandle::install_plan` registers the plan's parameters in the
+fixed target table and publishes it through a bounded `rtrb` queue. The callback installs at
+most one plan at the start of a callback, returns retired plans through a second bounded queue,
+and the control side frees them with `OutputHandle::reclaim_retired`. A full replacement queue
+returns the plan to the publisher; a full return queue makes the callback keep the retired plan
+and refuse further installs.
+
 The transport stays at the adapter boundary, matching A1's target table. `vn-audio` exposes the
 audio-thread operation and the ownership transfer; `vn-audio-io` (or a future host adapter)
 owns the queues that carry bytes between threads.
@@ -148,7 +158,9 @@ in that guard; none may allocate, lock, block or drop on the audio thread.
 ## 6. Transitions and the click test
 
 A graph install can change the signal discontinuously even when every block boundary is
-correct. Two transitions are proposed:
+correct. **Delivered 2026-12-15:** the cut and the equal-gain linear fade are in the engine, the
+fade spans blocks by elapsed frames, and the old plan is returned after the window. The click
+test itself is still to be added. Two transitions were proposed:
 
 - **Cut.** Install at the block boundary. The caller is responsible for arranging continuity
   (for example a muted graph or matching steady signal); a cut makes no click-free claim.
@@ -173,7 +185,10 @@ continuity and a crossfade needs a later explicit state-copy hook, which A2 does
 
 ## 7. State across a replacement
 
-Parameter state and node DSP state are different promises.
+Parameter state and node DSP state are different promises. **Delivered 2026-12-15:** the target
+table is fixed-capacity and keyed by stable `NodeKey`, a prepared plan registers its new keys
+off-thread, and the reader resends surviving targets at the new plan's first block. A cut may
+retain unchanged processors; a fade starts fresh.
 
 - **Parameter state.** The owner's desired values live in the adapter's stable-key target
   table and in caller-owned target snapshots. They are not discarded by a plan install.
@@ -290,13 +305,13 @@ and the changelog where the contract changes.
 1. **Identity — delivered 2026-12-15.** Stable `NodeKey`, unique-key validation, the
    key-addressed parameter map and control path are in the tree, with the duplicate-key and
    moved-slot tests. The `Engine`/`GraphPlan` split and the install are in the tree too.
-2. **Plan build and cut install — engine install delivered 2026-12-15.** `GraphPlan` is built
-   off-thread and installed at a block boundary; the old plan is returned by
-   `Engine::take_retired_plan`. The cut/fade rules are in the engine. The adapter's bounded
-   replacement/return queues and their saturation cases remain.
-3. **State and transition — engine state and fade delivered.** Retained-node transfer on a cut,
-   the equal-gain fade and the fresh-state fade are in the tree. Stable-key target carry
-   through the adapter, the click test and the adapter queues remain.
+2. **Plan build and cut install — delivered 2026-12-15.** `GraphPlan` is built off-thread and
+   installed at a block boundary; the old plan is returned by `Engine::take_retired_plan` and
+   the adapter's bounded replacement/return queues drive the callback. Queue saturation, a
+   shape-mismatched publish and a control-side reclaim are covered.
+3. **State and transition — engine and adapter state delivered.** Retained-node transfer on a
+   cut, the equal-gain fade, fresh-state fade and stable-key target carry through the fixed
+   adapter table are in the tree. The click test remains.
 4. **Latency and tails.** Processor declarations, path compile, compensation, the latency
    report and the tail report. Add known-delay and tail test processors.
 5. **A2 conformance and measurement.** The full test matrix, the callback path under the guard,

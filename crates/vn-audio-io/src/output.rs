@@ -8,10 +8,12 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
     BufferSize, Device, FromSample, Stream, StreamConfig, SupportedStreamConfig, SupportedStreamConfigRange,
 };
-use rtrb::{Consumer, Producer, RingBuffer};
-use vn_audio::{Engine, InputBlock, NodeKey, OutputBlock, ParameterId, ScheduledEvent};
+use rtrb::{Consumer, Producer, PushError, RingBuffer};
+use vn_audio::{
+    Engine, GraphPlan, InputBlock, InstallOptions, NodeKey, OutputBlock, ParameterId, ScheduledEvent,
+};
 
-use crate::error::Error;
+use crate::error::{Error, PublishError};
 use crate::status::OutputStatus;
 use crate::targets::{ParameterHandle, TargetReader};
 
@@ -21,6 +23,18 @@ const QUEUE_CAPACITY: usize = 256;
 /// How many queued events one callback drains at most. The rest wait for the next callback;
 /// the callback never spins or grows a buffer to catch up.
 const MAX_CALLBACK_EVENTS: usize = 128;
+
+/// How many prepared plans may wait for the callback.
+const REPLACEMENT_CAPACITY: usize = 4;
+
+/// How many retired plans may wait for the control side.
+const RETIRED_CAPACITY: usize = 4;
+
+/// One prepared graph waiting for the audio callback.
+struct Replacement {
+    plan: GraphPlan,
+    options: InstallOptions,
+}
 
 /// The array initialiser for an event slot that is overwritten before it is read.
 const SILENT_EVENT: ScheduledEvent =
@@ -62,6 +76,8 @@ pub struct OutputInfo {
 #[derive(Clone)]
 pub struct OutputHandle {
     events: Arc<Mutex<Producer<ScheduledEvent>>>,
+    replacements: Arc<Mutex<Producer<Replacement>>>,
+    retired: Arc<Mutex<Consumer<GraphPlan>>>,
     parameters: ParameterHandle,
     status: Arc<OutputStatus>,
     info: OutputInfo,
@@ -101,13 +117,67 @@ impl OutputHandle {
 
     /// Publish a parameter target for the next block.
     ///
-    /// Returns `false` for an unknown stable key or parameter, or for a non-finite value. An accepted
-    /// target is kept in the lossless target rail and is independent of the event queue. A
-    /// finite value outside the descriptor's editor range is accepted; the processor applies
-    /// its own safety clamp.
+    /// Returns `false` for an unknown stable key or parameter, or for a non-finite value. A key
+    /// registered for a prepared plan is accepted before that plan is installed; the callback
+    /// skips it until the plan containing it is active. An accepted target is kept in the
+    /// lossless target rail and is independent of the event queue. A finite value outside the
+    /// descriptor's editor range is accepted; the processor applies its own safety clamp.
     #[must_use]
     pub fn set_parameter(&self, node: NodeKey, parameter: ParameterId, value: f64) -> bool {
         self.parameters.set(node, parameter, value)
+    }
+
+    /// Publish a prepared graph for the audio callback to install at a block boundary.
+    ///
+    /// The plan's parameter addresses are registered in the target table before it is queued,
+    /// so surviving targets are sent again for the new plan and keys that are new to the table
+    /// can be written even while the plan waits. The publish is control-side and never blocks
+    /// the audio callback. `false` is not returned; a refused publish returns the plan and the
+    /// typed reason. The callback installs at most one plan per callback and will not install
+    /// while a fade or an unreturned old plan is outstanding.
+    ///
+    /// # Errors
+    ///
+    /// The plan is returned with [`PublishError`] when the target table has no room for its new
+    /// parameters, the replacement queue is full, or a control-side lock was poisoned.
+    // The error carries the rejected plan back to its owner instead of dropping it; boxing it
+    // would allocate on the publish path. The large error stays for that ownership reason.
+    #[allow(clippy::result_large_err)]
+    pub fn install_plan(
+        &self,
+        plan: GraphPlan,
+        options: InstallOptions,
+    ) -> Result<(), (GraphPlan, PublishError)> {
+        if !self.parameters.register_plan(&plan) {
+            return Err((plan, PublishError::TargetTableFull));
+        }
+        let Ok(mut queue) = self.replacements.lock() else {
+            return Err((plan, PublishError::LockPoisoned));
+        };
+        if queue.is_full() {
+            return Err((plan, PublishError::ReplacementQueueFull));
+        }
+        match queue.push(Replacement { plan, options }) {
+            Ok(()) => Ok(()),
+            Err(PushError::Full(replacement)) => Err((replacement.plan, PublishError::ReplacementQueueFull)),
+        }
+    }
+
+    /// Drain the retired plans the callback has returned, freeing them on this thread.
+    ///
+    /// Call this from a control thread. The callback keeps a retired plan in the engine when
+    /// the return queue is full and refuses further installs until control drains it. The
+    /// returned count lets a caller report how many old graphs were released.
+    #[must_use]
+    pub fn reclaim_retired(&self) -> usize {
+        let Ok(mut queue) = self.retired.lock() else {
+            return 0;
+        };
+        let mut count = 0_usize;
+        while queue.pop().is_ok() {
+            count += 1;
+        }
+        count
     }
 
     /// The live counters. A snapshot may straddle a callback's updates.
@@ -189,6 +259,9 @@ impl Output {
         };
 
         let (producer, consumer) = RingBuffer::<ScheduledEvent>::new(QUEUE_CAPACITY);
+        let (replacement_producer, replacement_consumer) =
+            RingBuffer::<Replacement>::new(REPLACEMENT_CAPACITY);
+        let (retired_producer, retired_consumer) = RingBuffer::<GraphPlan>::new(RETIRED_CAPACITY);
         let parameters = ParameterHandle::from_engine(&engine);
         let target_reader = parameters.reader();
         let status = Arc::new(OutputStatus::default());
@@ -199,6 +272,8 @@ impl Output {
                 engine,
                 consumer,
                 target_reader,
+                replacement_consumer,
+                retired_producer,
                 Arc::clone(&status),
             )?,
             cpal::SampleFormat::F64 => build::<f64>(
@@ -207,6 +282,8 @@ impl Output {
                 engine,
                 consumer,
                 target_reader,
+                replacement_consumer,
+                retired_producer,
                 Arc::clone(&status),
             )?,
             cpal::SampleFormat::I8 => build::<i8>(
@@ -215,6 +292,8 @@ impl Output {
                 engine,
                 consumer,
                 target_reader,
+                replacement_consumer,
+                retired_producer,
                 Arc::clone(&status),
             )?,
             cpal::SampleFormat::I16 => build::<i16>(
@@ -223,6 +302,8 @@ impl Output {
                 engine,
                 consumer,
                 target_reader,
+                replacement_consumer,
+                retired_producer,
                 Arc::clone(&status),
             )?,
             cpal::SampleFormat::I32 => build::<i32>(
@@ -231,6 +312,8 @@ impl Output {
                 engine,
                 consumer,
                 target_reader,
+                replacement_consumer,
+                retired_producer,
                 Arc::clone(&status),
             )?,
             cpal::SampleFormat::I64 => build::<i64>(
@@ -239,6 +322,8 @@ impl Output {
                 engine,
                 consumer,
                 target_reader,
+                replacement_consumer,
+                retired_producer,
                 Arc::clone(&status),
             )?,
             cpal::SampleFormat::U8 => build::<u8>(
@@ -247,6 +332,8 @@ impl Output {
                 engine,
                 consumer,
                 target_reader,
+                replacement_consumer,
+                retired_producer,
                 Arc::clone(&status),
             )?,
             cpal::SampleFormat::U16 => build::<u16>(
@@ -255,6 +342,8 @@ impl Output {
                 engine,
                 consumer,
                 target_reader,
+                replacement_consumer,
+                retired_producer,
                 Arc::clone(&status),
             )?,
             cpal::SampleFormat::U32 => build::<u32>(
@@ -263,6 +352,8 @@ impl Output {
                 engine,
                 consumer,
                 target_reader,
+                replacement_consumer,
+                retired_producer,
                 Arc::clone(&status),
             )?,
             cpal::SampleFormat::U64 => build::<u64>(
@@ -271,6 +362,8 @@ impl Output {
                 engine,
                 consumer,
                 target_reader,
+                replacement_consumer,
+                retired_producer,
                 Arc::clone(&status),
             )?,
             cpal::SampleFormat::I24 => build::<cpal::I24>(
@@ -279,6 +372,8 @@ impl Output {
                 engine,
                 consumer,
                 target_reader,
+                replacement_consumer,
+                retired_producer,
                 Arc::clone(&status),
             )?,
             cpal::SampleFormat::U24 => build::<cpal::U24>(
@@ -287,6 +382,8 @@ impl Output {
                 engine,
                 consumer,
                 target_reader,
+                replacement_consumer,
+                retired_producer,
                 Arc::clone(&status),
             )?,
             other => return Err(Error::UnsupportedSampleFormat(format!("{other}"))),
@@ -306,6 +403,8 @@ impl Output {
             _stream: stream,
             handle: OutputHandle {
                 events: Arc::new(Mutex::new(producer)),
+                replacements: Arc::new(Mutex::new(replacement_producer)),
+                retired: Arc::new(Mutex::new(retired_consumer)),
                 parameters,
                 status,
                 info,
@@ -378,6 +477,8 @@ fn build<T>(
     mut engine: Engine,
     mut queue: Consumer<ScheduledEvent>,
     mut targets: TargetReader,
+    replacements: Consumer<Replacement>,
+    retired: Producer<GraphPlan>,
     status: Arc<OutputStatus>,
 ) -> Result<Stream, Error>
 where
@@ -390,11 +491,22 @@ where
         .ok_or_else(|| Error::BuildStream("the engine's output buffer size overflows".to_owned()))?;
     let mut scratch = vec![0.0_f64; length];
     let errors = Arc::clone(&status);
+    let mut replacements = Some(replacements);
+    let mut retired = Some(retired);
     device
         .build_output_stream::<T, _, _>(
             config,
             move |data, _info| {
-                render(&mut engine, &mut queue, &mut targets, &mut scratch, &status, data);
+                render_with_plans(
+                    &mut engine,
+                    &mut queue,
+                    &mut targets,
+                    &mut replacements,
+                    &mut retired,
+                    &mut scratch,
+                    &status,
+                    data,
+                );
             },
             move |_error| errors.record_error(),
             None,
@@ -402,10 +514,38 @@ where
         .map_err(|error| Error::BuildStream(error.to_string()))
 }
 
+#[cfg(test)]
 fn render<T>(
     engine: &mut Engine,
     queue: &mut Consumer<ScheduledEvent>,
     targets: &mut TargetReader,
+    scratch: &mut [f64],
+    status: &OutputStatus,
+    data: &mut [T],
+) where
+    T: FromSample<f64>,
+{
+    let mut replacements = None;
+    let mut retired = None;
+    render_with_plans(
+        engine,
+        queue,
+        targets,
+        &mut replacements,
+        &mut retired,
+        scratch,
+        status,
+        data,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_with_plans<T>(
+    engine: &mut Engine,
+    queue: &mut Consumer<ScheduledEvent>,
+    targets: &mut TargetReader,
+    replacements: &mut Option<Consumer<Replacement>>,
+    retired: &mut Option<Producer<GraphPlan>>,
     scratch: &mut [f64],
     status: &OutputStatus,
     data: &mut [T],
@@ -427,6 +567,11 @@ fn render<T>(
         return;
     }
 
+    let dropped_before = engine.dropped_events();
+    if replacements.is_some() || retired.is_some() {
+        install_pending(engine, replacements, retired, status);
+    }
+
     let mut drained = [SILENT_EVENT; MAX_CALLBACK_EVENTS];
     let mut drained_count = 0_usize;
     while drained_count < MAX_CALLBACK_EVENTS {
@@ -437,7 +582,6 @@ fn render<T>(
         drained_count += 1;
     }
 
-    let dropped_before = engine.dropped_events();
     let mut peak = 0.0_f64;
     let mut left_peak = 0.0_f64;
     let mut right_peak = 0.0_f64;
@@ -458,7 +602,7 @@ fn render<T>(
             InputBlock::empty(chunk_frames),
             OutputBlock::new(&mut scratch[..], channels, max_block, chunk_frames),
             block_events,
-            targets.prepare(),
+            targets.prepare(engine),
         );
         if result.is_err() {
             status.record_error();
@@ -499,12 +643,50 @@ fn render<T>(
     status.record_callback(frames as u64);
 }
 
+fn install_pending(
+    engine: &mut Engine,
+    replacements: &mut Option<Consumer<Replacement>>,
+    retired: &mut Option<Producer<GraphPlan>>,
+    status: &OutputStatus,
+) {
+    if let Some(retired) = retired.as_mut()
+        && !retired.is_full()
+        && let Some(plan) = engine.take_retired_plan()
+    {
+        let _ = retired.push(plan);
+    }
+    if !engine.can_install() {
+        return;
+    }
+    let Some(retired) = retired.as_mut() else {
+        return;
+    };
+    if retired.is_full() {
+        return;
+    }
+    let Some(replacements) = replacements.as_mut() else {
+        return;
+    };
+    let Ok(replacement) = replacements.pop() else {
+        return;
+    };
+    match engine.install_plan(replacement.plan, replacement.options) {
+        Ok(()) => status.record_installed_plan(),
+        Err((plan, _error)) => {
+            status.record_rejected_plan();
+            // The return slot was checked above and this thread is its only producer, so the
+            // rejected plan cannot be dropped on the callback.
+            let _ = retired.push(plan);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::targets::ParameterHandle;
     use assert_no_alloc::assert_no_alloc;
-    use vn_audio::{EngineBuilder, FREQUENCY, GAIN, Gain, NodeKey, Sine, Source};
+    use vn_audio::{EngineBuilder, FREQUENCY, GAIN, Gain, InstallOptions, NodeKey, Sine, Source};
 
     #[test]
     fn a_target_reaches_the_engine_through_the_callback() {
@@ -560,9 +742,13 @@ mod tests {
         let parameters = ParameterHandle::from_engine(&engine);
         let mut targets = parameters.reader();
         let (producer, mut queue) = RingBuffer::<ScheduledEvent>::new(1);
+        let (replacement_producer, _replacement_consumer) = RingBuffer::<Replacement>::new(1);
+        let (_retired_producer, retired_consumer) = RingBuffer::<GraphPlan>::new(1);
         let status = Arc::new(OutputStatus::default());
         let handle = OutputHandle {
             events: Arc::new(Mutex::new(producer)),
+            replacements: Arc::new(Mutex::new(replacement_producer)),
+            retired: Arc::new(Mutex::new(retired_consumer)),
             parameters: parameters.clone(),
             status: Arc::clone(&status),
             info: OutputInfo {
@@ -828,9 +1014,13 @@ mod tests {
 
         let parameters = ParameterHandle::from_engine(&engine);
         let (producer, _consumer) = RingBuffer::<ScheduledEvent>::new(1);
+        let (replacement_producer, _replacement_consumer) = RingBuffer::<Replacement>::new(1);
+        let (_retired_producer, retired_consumer) = RingBuffer::<GraphPlan>::new(1);
         let status = Arc::new(OutputStatus::default());
         let handle = OutputHandle {
             events: Arc::new(Mutex::new(producer)),
+            replacements: Arc::new(Mutex::new(replacement_producer)),
+            retired: Arc::new(Mutex::new(retired_consumer)),
             parameters,
             status: Arc::clone(&status),
             info: OutputInfo {
@@ -846,6 +1036,195 @@ mod tests {
         assert!(handle.send_event(event));
         assert!(!handle.send_event(event));
         assert_eq!(status.dropped_events(), 1);
+    }
+
+    fn callback_plan(gain_value: f64, max_block: usize) -> GraphPlan {
+        let mut builder = EngineBuilder::new(48_000.0, max_block, 0, 1).unwrap();
+        let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, gain_value).with_smoothing_seconds(0.0)),
+        );
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        builder.build_plan().unwrap()
+    }
+
+    fn callback_engine() -> Engine {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)),
+        );
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        builder.build().unwrap()
+    }
+
+    #[test]
+    fn the_callback_installs_a_plan_and_returns_the_old_one_on_the_next_callback() {
+        let mut engine = callback_engine();
+        let parameters = ParameterHandle::from_engine(&engine);
+        let mut targets = parameters.reader();
+        let (_event_producer, mut event_queue) = RingBuffer::<ScheduledEvent>::new(4);
+        let (mut replacement_producer, replacement_consumer) = RingBuffer::<Replacement>::new(1);
+        let (retired_producer, mut retired_consumer) = RingBuffer::<GraphPlan>::new(1);
+        let status = OutputStatus::default();
+        let plan = callback_plan(0.0, 8);
+        assert!(parameters.register_plan(&plan));
+        assert!(parameters.set(NodeKey::new(2), GAIN, 0.25));
+        replacement_producer
+            .push(Replacement {
+                plan,
+                options: InstallOptions::cut_fresh(),
+            })
+            .unwrap();
+        let mut replacements = Some(replacement_consumer);
+        let mut retired = Some(retired_producer);
+        let mut scratch = [0.0_f64; 8];
+        let mut data = [0.0_f32; 1024];
+
+        render_with_plans(
+            &mut engine,
+            &mut event_queue,
+            &mut targets,
+            &mut replacements,
+            &mut retired,
+            &mut scratch,
+            &status,
+            &mut data,
+        );
+        assert_eq!(status.installed_plans(), 1);
+        assert_eq!(status.rejected_plans(), 0);
+        assert_eq!(engine.parameter_value(NodeKey::new(2), GAIN), Some(0.25));
+        assert!(retired_consumer.is_empty());
+
+        render_with_plans(
+            &mut engine,
+            &mut event_queue,
+            &mut targets,
+            &mut replacements,
+            &mut retired,
+            &mut scratch,
+            &status,
+            &mut data,
+        );
+        assert_eq!(status.installed_plans(), 1);
+        assert!(retired_consumer.pop().is_ok());
+    }
+
+    #[test]
+    fn a_shape_mismatched_replacement_is_reported_and_returned() {
+        let mut engine = callback_engine();
+        let parameters = ParameterHandle::from_engine(&engine);
+        let mut targets = parameters.reader();
+        let (_event_producer, mut event_queue) = RingBuffer::<ScheduledEvent>::new(4);
+        let (mut replacement_producer, replacement_consumer) = RingBuffer::<Replacement>::new(1);
+        let (retired_producer, mut retired_consumer) = RingBuffer::<GraphPlan>::new(1);
+        let status = OutputStatus::default();
+        let plan = callback_plan(0.0, 4);
+        replacement_producer
+            .push(Replacement {
+                plan,
+                options: InstallOptions::cut_fresh(),
+            })
+            .unwrap();
+        let mut replacements = Some(replacement_consumer);
+        let mut retired = Some(retired_producer);
+        let mut scratch = [0.0_f64; 8];
+        let mut data = [0.0_f32; 1024];
+        render_with_plans(
+            &mut engine,
+            &mut event_queue,
+            &mut targets,
+            &mut replacements,
+            &mut retired,
+            &mut scratch,
+            &status,
+            &mut data,
+        );
+        assert_eq!(status.installed_plans(), 0);
+        assert_eq!(status.rejected_plans(), 1);
+        assert!(retired_consumer.pop().is_ok());
+        assert_eq!(engine.node_count(), 2);
+    }
+
+    #[test]
+    fn the_control_install_publishes_and_returns_a_plan_when_the_queue_is_full() {
+        let engine = callback_engine();
+        let parameters = ParameterHandle::from_engine(&engine);
+        let (event_producer, _event_consumer) = RingBuffer::<ScheduledEvent>::new(1);
+        let (replacement_producer, _replacement_consumer) = RingBuffer::<Replacement>::new(1);
+        let (mut retired_producer, retired_consumer) = RingBuffer::<GraphPlan>::new(1);
+        let status = Arc::new(OutputStatus::default());
+        let handle = OutputHandle {
+            events: Arc::new(Mutex::new(event_producer)),
+            replacements: Arc::new(Mutex::new(replacement_producer)),
+            retired: Arc::new(Mutex::new(retired_consumer)),
+            parameters,
+            status: Arc::clone(&status),
+            info: OutputInfo {
+                device: String::new(),
+                sample_rate: 48_000,
+                channels: 1,
+                sample_format: String::new(),
+                buffer_frames: None,
+            },
+        };
+        assert!(
+            handle
+                .install_plan(callback_plan(0.0, 8), InstallOptions::cut_fresh())
+                .is_ok()
+        );
+        let (returned, error) = handle
+            .install_plan(callback_plan(0.1, 8), InstallOptions::cut_fresh())
+            .unwrap_err();
+        assert_eq!(error, PublishError::ReplacementQueueFull);
+        assert_eq!(returned.node_count(), 2);
+        assert_eq!(handle.reclaim_retired(), 0);
+
+        retired_producer.push(callback_plan(0.2, 8)).unwrap();
+        assert_eq!(handle.reclaim_retired(), 1);
+    }
+
+    #[test]
+    fn the_callback_install_and_return_path_allocates_nothing() {
+        let mut engine = callback_engine();
+        let parameters = ParameterHandle::from_engine(&engine);
+        let mut targets = parameters.reader();
+        let (_event_producer, mut event_queue) = RingBuffer::<ScheduledEvent>::new(4);
+        let (mut replacement_producer, replacement_consumer) = RingBuffer::<Replacement>::new(1);
+        let (retired_producer, _retired_consumer) = RingBuffer::<GraphPlan>::new(1);
+        let status = OutputStatus::default();
+        let plan = callback_plan(0.0, 8);
+        assert!(parameters.register_plan(&plan));
+        replacement_producer
+            .push(Replacement {
+                plan,
+                options: InstallOptions::cut_fresh(),
+            })
+            .unwrap();
+        let mut replacements = Some(replacement_consumer);
+        let mut retired = Some(retired_producer);
+        let mut scratch = [0.0_f64; 8];
+        let mut data = [0.0_f32; 1024];
+
+        assert_no_alloc(|| {
+            for _ in 0..2 {
+                render_with_plans(
+                    &mut engine,
+                    &mut event_queue,
+                    &mut targets,
+                    &mut replacements,
+                    &mut retired,
+                    &mut scratch,
+                    &status,
+                    &mut data,
+                );
+            }
+        });
+        assert_eq!(status.installed_plans(), 1);
     }
 
     #[test]

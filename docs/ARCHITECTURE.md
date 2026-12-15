@@ -327,9 +327,10 @@ The current audio section describes A1 and the first A2 slice. The A2 split — 
 prepared off-thread, installed at a block boundary by the engine, with the retiring plan
 returned to the control side, plus node latency, tails and compensation — is defined in
 [`AUDIO-A2.md`](AUDIO-A2.md). Stable `NodeKey` identity, the `GraphPlan`/`Engine` split,
-block-boundary install, cut/fade and cut-time processor retention are implemented; the adapter
-handoff, click test and latency/tails remain. The planned Windows/macOS/Linux order is in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) and is not implemented yet.
+block-boundary install, cut/fade, cut-time processor retention, the adapter replacement/return
+queues and stable-key target carry are implemented; the click test and latency/tails remain.
+The planned Windows/macOS/Linux order is in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) and is not
+implemented yet.
 
 The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in
 [`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio` and `vn-audio-io` are admitted as a

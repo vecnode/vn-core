@@ -27,8 +27,11 @@ install with a cut or an equal-gain fade. `graph.rs` covers timeline survival an
 old plan on a cut, removal of a pending event for a key the new plan does not declare, the
 equal-gain fade and the retired plan, cut-time processor retention versus a fresh cut, and the
 refusal of a changed retained-node contract. `no_alloc.rs` puts the install and the fade under
-the allocator guard. The adapter-owned replacement and return queues, the click test and the
-latency/tail reports are still open.
+the allocator guard. The adapter tests cover the fixed stable-key target table, target resend
+after a plan install, a callback-installed plan and return of the old plan on the next callback,
+a full replacement queue, a shape-mismatched plan returned to control, and the allocation guard
+around the callback install/return path. The click test and the latency/tail reports are still
+open.
 
 ## 1. Terms
 
@@ -110,7 +113,7 @@ be an existing unit test, an integration test, an audit, or the record in this p
 | Graph | `graph.rs` tests for refusals, external input, schedule overflow and reset; conformance and allocation tests use the full chain. | Topology beyond insertion-order construction; a graph compiler is not the engine's job. |
 | Time | `conformance.rs` proves partition and preparation-size invariance and compares direct, split and offline renders with the same targets and schedule. `schedule.rs` proves future retention, absolute-frame ordering and same-frame arrival order; the callback tests cover retention across sub-blocks and callbacks; `offline.rs` covers the public driver. | Transport, tempo and automation are **A5**. |
 | Control | `parameters.rs` checks metadata; `control.rs` checks the sorted map, target ordering, target rejection, duplicate-target resolution, readback, snapshot restore and reset for every reference target; `schedule.rs` checks late, invalid, duplicate and over-capacity rules and target priority under a full schedule; `offline.rs` checks the driver's first-target and buffer rules; `no_alloc.rs` covers targets and scheduled events; the target table has a concurrent-writer test and the callback render path has its own tests. | No serialized snapshot format is promised; automation/transport are **A5**. |
-| Graph lifecycle | `graph.rs` checks unique `NodeKey` refusal and key lookup after a compiled slot moves; `control.rs` checks the key-sorted map; `graph.rs` also covers `GraphPlan` install, timeline survival, pending-key rejection, the equal-gain fade, retired-plan return, cut-time processor retention and a contract refusal. `no_alloc.rs` guards install and fade. | The adapter-owned replacement/return queues and their saturation cases, stable-key target carry and the click test. **A2**; contract in [`AUDIO-A2.md`](AUDIO-A2.md). |
+| Graph lifecycle | `graph.rs` checks unique `NodeKey` refusal and key lookup after a compiled slot moves; `control.rs` checks the key-sorted map; `graph.rs` also covers `GraphPlan` install, timeline survival, pending-key rejection, the equal-gain fade, retired-plan return, cut-time processor retention and a contract refusal. `no_alloc.rs` guards install and fade. `output.rs` and `targets.rs` cover the adapter replacement/return queues, target resend after install and the fixed target table. | The click test. **A2**; contract in [`AUDIO-A2.md`](AUDIO-A2.md). |
 | Latency | No check. | Node latency and tails, graph path latency, compensation and the adapter value. **A2**; proposed contract in [`AUDIO-A2.md`](AUDIO-A2.md). |
 | Render path | `no_alloc.rs` covers selected built-in chains, targets and scheduled events with the full fixture; the `vn-audio-io` guard covers the callback render function, queue drain, target path, schedule and conversion. `xtask audit` covers our source boundary. | The cpal driver callback, queue saturation at the callback level, a long run and the trusted third-party boundary. **A3** (the cpal driver guard is added then; the trust issue is a permanent boundary). |
 | Device | `vn-audio-io` unit tests check shape refusal before a device opens; the protocol is recorded. | Capture, recovery, timestamps, stable identity, measured latency and a real hardware row. **A3**; platform order in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). |

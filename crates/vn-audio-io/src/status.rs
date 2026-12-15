@@ -19,6 +19,8 @@ pub struct OutputStatus {
     callbacks: AtomicU64,
     errors: AtomicU64,
     dropped_events: AtomicU64,
+    installed_plans: AtomicU64,
+    rejected_plans: AtomicU64,
 }
 
 impl OutputStatus {
@@ -77,6 +79,18 @@ impl OutputStatus {
         self.dropped_events.load(Ordering::Relaxed)
     }
 
+    /// Replacement plans the callback installed.
+    #[must_use]
+    pub fn installed_plans(&self) -> u64 {
+        self.installed_plans.load(Ordering::Relaxed)
+    }
+
+    /// Replacement plans the callback refused because the engine could not install them.
+    #[must_use]
+    pub fn rejected_plans(&self) -> u64 {
+        self.rejected_plans.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn store_peaks(&self, peak: f64, left: f64, right: f64, clipped: u64) {
         let finite = |value: f64| {
             if value.is_finite() { value.abs() } else { 0.0 }
@@ -103,6 +117,14 @@ impl OutputStatus {
             self.dropped_events.fetch_add(events, Ordering::Relaxed);
         }
     }
+
+    pub(crate) fn record_installed_plan(&self) {
+        self.installed_plans.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn record_rejected_plan(&self) {
+        self.rejected_plans.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 #[cfg(test)]
@@ -117,6 +139,10 @@ mod tests {
         status.record_callback(64);
         status.record_error();
         status.record_dropped_events(3);
+        status.record_installed_plan();
+        status.record_rejected_plan();
+        assert_eq!(status.installed_plans(), 1);
+        assert_eq!(status.rejected_plans(), 1);
         assert_eq!(status.peak(), 0.25);
         assert_eq!(status.peak_left(), 0.25);
         assert_eq!(status.peak_right(), 0.125);

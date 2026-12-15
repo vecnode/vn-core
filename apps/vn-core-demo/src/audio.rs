@@ -356,6 +356,11 @@ impl AudioUi {
         self.send_parameter(ENVELOPE_B_KEY, GATE, gate);
     }
 
+    /// Release any retired graph plans the callback has returned to the control side.
+    pub fn reclaim_retired(&mut self) -> usize {
+        self.handle.as_ref().map_or(0, OutputHandle::reclaim_retired)
+    }
+
     /// Publish one parameter target for the next block, if a stream is open.
     pub fn send_parameter(&self, node: NodeKey, parameter: ParameterId, value: f64) {
         if let Some(handle) = &self.handle {

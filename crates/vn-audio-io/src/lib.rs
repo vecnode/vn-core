@@ -28,6 +28,12 @@
 //! thread for the same reason. The handle it returns is cheap to clone. It can publish
 //! parameter target values through a lossless per-parameter table, and scheduled events
 //! through the bounded queue; event-queue pressure cannot remove a target.
+//!
+//! The handle can also publish a prepared [`vn_audio::GraphPlan`]. The callback installs at most
+//! one replacement at a block boundary and returns the retired plan through a bounded queue;
+//! the control side calls [`OutputHandle::reclaim_retired`] to free it. The target table is
+//! fixed-capacity and keyed by stable `NodeKey`, so a plan can register new parameters and
+//! surviving targets are sent again for the new plan's first block.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![allow(unreachable_pub)]
@@ -44,6 +50,6 @@ mod status;
 mod targets;
 
 pub use device::{OutputDevice, output_devices};
-pub use error::Error;
+pub use error::{Error, PublishError};
 pub use output::{Output, OutputHandle, OutputInfo, Request};
 pub use status::OutputStatus;

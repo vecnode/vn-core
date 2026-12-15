@@ -87,3 +87,33 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// Why a control-side plan publication was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PublishError {
+    /// The bounded replacement queue has no room for another plan.
+    ReplacementQueueFull,
+    /// The fixed target table has no room for a parameter the plan declares.
+    TargetTableFull,
+    /// A control-side queue lock was poisoned.
+    LockPoisoned,
+}
+
+impl fmt::Display for PublishError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ReplacementQueueFull => {
+                write!(formatter, "the audio replacement queue is full")
+            }
+            Self::TargetTableFull => {
+                write!(
+                    formatter,
+                    "the target table has no room for the plan's parameters"
+                )
+            }
+            Self::LockPoisoned => write!(formatter, "a control-side audio queue lock was poisoned"),
+        }
+    }
+}
+
+impl std::error::Error for PublishError {}

@@ -13,7 +13,8 @@ reference-product work is recorded in [`PLAN-NODES.md`](PLAN-NODES.md), and the 
 risks and non-goals are in [`AUDIO.md`](AUDIO.md), with the next audio phase in
 [`AUDIO-A2.md`](AUDIO-A2.md). A2 is in progress: its A2.0 decisions are recorded, stable
 `NodeKey` addressing is in the tree, and a prepared `GraphPlan` can be installed at a block
-boundary with a cut or fade.
+boundary with a cut or fade through the adapter's bounded queues and a fixed stable-key target
+table.
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,
