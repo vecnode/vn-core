@@ -194,6 +194,26 @@ mod tests {
     }
 
     #[test]
+    fn a_tap_preserves_stereo_frame_order() {
+        let (mut feed, mut handle) = new(2, 4).unwrap();
+        let scratch = [0.1, 0.2, 1.1, 1.2];
+        feed.push_block(&scratch, 2, 2, 2);
+        assert_eq!(handle.channels(), 2);
+        assert_eq!(handle.ready_frames(), 2);
+
+        let mut left = [0.0; 2];
+        let mut right = [0.0; 2];
+        assert_eq!(
+            handle
+                .read_planar(&mut [&mut left[..], &mut right[..]], 2)
+                .unwrap(),
+            2
+        );
+        assert_eq!(left, [0.1, 0.2]);
+        assert_eq!(right, [1.1, 1.2]);
+    }
+
+    #[test]
     fn a_tap_with_zero_frames_is_refused() {
         assert!(matches!(new(1, 0), Err(Error::InvalidTapFrames(0))));
     }

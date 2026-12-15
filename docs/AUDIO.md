@@ -227,7 +227,8 @@ design reference for the mixer page. The A2 page proposal is
 engine strip, per-node stable keys with latency and tail, the ADSR curve and the
 prepared-graph transition. The page is implemented since 0.4.8 for A2. On the development line
 after 0.4.9 it has two tabs: the existing **Sinal & mixer** page and a compact **Análise** page
-with a live spectrum. The design record is [`AUDIO-UI.md`](AUDIO-UI.md) with
+with a live L/R spectrum, selectable 512–4096-frame Hann windows and 0/50/75/90% power
+smoothing. The design record is [`AUDIO-UI.md`](AUDIO-UI.md) with
 [`mockups/audio-studio.html`](mockups/audio-studio.html). The spectrum is computed by the
 separate [`vn-audio-analysis`](../crates/vn-audio-analysis) crate from a bounded
 `vn-audio-io` output tap; `vn-audio` itself still has no FFT API or analysis scratch, and the

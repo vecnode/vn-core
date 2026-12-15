@@ -19,10 +19,10 @@ Light render: [`mockups/audio-studio-light.png`](mockups/audio-studio-light.png)
 | --- | --- | --- |
 | Two-tab Audio page | `apps/vn-core-demo`: `AudioTab`, two `Role::Tab` buttons, the existing signal page as the first tab and the analysis view as the second | Implemented |
 | Bounded output tap | `vn-audio-io`: `Output::start_with_tap`, `Output::start` remains the no-tap form, `OutputTapHandle` drains planar frames; the callback copies sanitized engine output into an SPSC ring and never runs an FFT | Implemented |
-| Spectrum calculation | `vn-audio-analysis`: `SpectrumAnalyzer`, fixed power-of-two window, periodic Hann window, preallocated `rustfft` plan and scratch, dBFS bins, peak, no allocation in `push` | Implemented |
+| Spectrum calculation | `vn-audio-analysis`: `SpectrumAnalyzer`, selectable 512/1024/2048/4096-frame power-of-two window, periodic Hann window, 0/50/75/90% per-window power smoothing, preallocated `rustfft` plan and scratch, dBFS bins, peak, no allocation in `push` | Implemented |
 | Spectrum graphic | `vn-ui::chart::SpectrumChart` (and the `spectrum` helper): log-frequency axis, dBFS grid, bucket-maximum sampling, optional peak marker, bounded points and a no-data state | Implemented |
-| Live UI path | The worker opens the output with the tap; `AudioUi` drains at most `SPECTRUM_DRAIN_FRAMES` per UI frame, feeds the analyzer and exposes `spectrum_bins`, `spectrum_bin_hz`, `spectrum_peak`, `spectrum_windows` and `spectrum_dropped_frames` | Implemented |
-| Spectrum in the second tab | The analysis tab draws the chart, the peak line and the dropped-frame count, then the existing device/rate/latency/graph strip and diagnostics | Implemented |
+| Live UI path | The worker opens the output with the tap; `AudioUi` drains at most `SPECTRUM_DRAIN_FRAMES` per UI frame and feeds one analyzer per engine channel. The analysis tab selects L/R, the window and the smoothing; switching channels reuses the already-analyzed data. It exposes `spectrum_bins`, `spectrum_bin_hz`, `spectrum_peak`, `spectrum_windows` and `spectrum_dropped_frames` | Implemented |
+| Spectrum in the second tab | The analysis tab draws the channel/window/smoothing controls, the chart, the peak line and the dropped-frame count, then the existing device/rate/latency/graph strip and diagnostics | Implemented |
 
 The renderer is deliberately outside the engine: `vn-audio` still has no FFT, no analysis
 scratch and no tap logic. The device callback's extra work is a bounded copy into the ring;
@@ -30,10 +30,13 @@ the analysis adapter is on the control side.
 
 ## Limits and honest statements
 
-- The displayed spectrum is **channel L** of the engine output, after the graph and before
-  device sample conversion. Stereo selection is not implemented.
-- The default analysis window is **1024 frames** with a periodic Hann window. At 48 kHz that
-  is 46.9 Hz per bin. A different window is an API choice, not yet an Audio-page control.
+- Both engine output channels are analyzed; the selector shows **L or R**. There is no Mid/Side
+  or dual-trace view. The tap is after the graph and before device sample conversion.
+- The analysis window is selectable among **512, 1024, 2048 and 4096 frames**, always with a
+  periodic Hann window. At 48 kHz the default 1024-frame window is 46.9 Hz per bin.
+- Smoothing is a deterministic per-window power average: **off, 50%, 75% or 90%**. The first
+  window after changing the factor is unsmoothed; the factor is not a visual decay tied to the
+  UI frame rate.
 - The chart's frequency axis defaults to **20 Hz–20 kHz** and dB range to **-120..0 dBFS**.
   It displays one completed window; it is not a calibrated laboratory measurement and makes no
   hardware claim.
@@ -48,22 +51,28 @@ the analysis adapter is on the control side.
 
 ## Tests
 
-- `vn-audio-analysis`: bin-centred sine frequency/amplitude, silence floor, streamed window
-  parity, no-allocation `push`, malformed configurations and non-finite input.
-- `vn-audio-io`: tap ring whole-frame drops, sanitization, bad shapes, zero-frame refusal and
-  a callback test that taps the rendered output under the allocation guard.
-- `vn-ui`: spectrum chart axes/bins, peak marker, empty/malformed no-data state.
-- `vn-core-demo`: both tabs draw without a device, and the analysis tab does not duplicate the
-  signal controls.
+- `vn-audio-analysis`: bin-centred sine frequency/amplitude, two-tone and DC calibration,
+  silence floor, streamed-window parity, multiple windows, window sizes, power smoothing,
+  reset, no-allocation `push` (including the smoothed path), malformed configurations and
+  non-finite input.
+- `vn-audio-io`: tap ring whole-frame drops, stereo frame order, sanitization, bad shapes,
+  zero-frame refusal and a callback test that taps the rendered output under the allocation
+  guard.
+- `vn-ui`: spectrum chart axes/bins, peak marker, long-series cap, non-finite bins,
+  empty/malformed no-data state.
+- `vn-core-demo`: both tabs draw without a device, the analysis tab does not duplicate the
+  signal controls, the L/R selector switches analyzers and the selected window/smoothing are
+  shown.
 
 ## Still open
 
 1. **A3 hardware evidence:** real device rows, the real input callback guard and the 24-hour
    soak are still the honest gaps; this UI is not a hardware test.
-2. **Stereo spectrum:** a channel selector or two spectrum series would be useful; the first
-   implementation is channel L only.
-3. **Window and resolution controls:** the 1024-frame Hann default is fixed; a user-selectable
-   window or smoothing policy needs its own contract and tests.
+2. **Mid/Side or dual-trace:** the page now selects L or R, but a Mid/Side mode or two
+   simultaneous traces is not implemented.
+3. **Window and smoothing depth:** the controls exist, but zero-padding, overlapping analysis
+   windows, a different window shape and a calibrated measurement recipe are not implemented.
+   The selected settings are per current session, not persisted.
 4. **Session/codec surface:** the mockup's file → rate → engine → device chain and codec
    matrix are not in the page because the demo does not yet play files through a session.
 5. **Real-window review:** the headless tests prove text and draw paths, not the final visual

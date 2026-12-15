@@ -11,7 +11,7 @@ use vn_audio::{
 use crate::action::{Action, Screen};
 use crate::audio::{
     AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, FADE_MS, GraphTransition, MAX_BLOCK_FRAMES, MeterReading,
-    SAMPLE_RATES,
+    SAMPLE_RATES, SPECTRUM_SMOOTHING, SPECTRUM_WINDOWS, SpectrumChannel,
 };
 use crate::icons::Icon;
 use crate::theme;
@@ -154,8 +154,17 @@ fn analysis_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
 
     widgets::card(ui, |ui| {
         let palette = theme::palette(ui.ctx());
+        let previous_window = audio.spectrum_window_frames;
+        let previous_smoothing = audio.spectrum_smoothing_percent;
+        if audio.spectrum_channels() < 2 {
+            audio.spectrum_channel = SpectrumChannel::Left;
+        }
+        let channel_label = match audio.spectrum_channel {
+            SpectrumChannel::Left => "L",
+            SpectrumChannel::Right => "R",
+        };
         ui.horizontal(|ui| {
-            widgets::micro_label(ui, "espectro · canal L", palette.text_4);
+            widgets::micro_label(ui, &format!("espectro · canal {channel_label}"), palette.text_4);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let (label, tone) = if audio.spectrum_windows() > 0 {
                     ("janela atual", Tone::Ok)
@@ -167,6 +176,55 @@ fn analysis_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
                 state_pill(ui, label, tone);
             });
         });
+        let channel_options = [
+            (SpectrumChannel::Left, "L".to_owned()),
+            (SpectrumChannel::Right, "R".to_owned()),
+        ];
+        let window_options: Vec<(usize, String)> = SPECTRUM_WINDOWS
+            .iter()
+            .map(|frames| (*frames, format!("{frames} f")))
+            .collect();
+        let smoothing_options: Vec<(usize, String)> = SPECTRUM_SMOOTHING
+            .iter()
+            .map(|percent| {
+                (
+                    *percent,
+                    if *percent == 0 {
+                        "desligada".to_owned()
+                    } else {
+                        format!("{percent}%")
+                    },
+                )
+            })
+            .collect();
+        ui.horizontal_wrapped(|ui| {
+            widgets::caption(ui, "canal");
+            widgets::dropdown(
+                ui,
+                "analysis-channel",
+                &mut audio.spectrum_channel,
+                &channel_options,
+            );
+            widgets::caption(ui, "janela");
+            widgets::dropdown(
+                ui,
+                "analysis-window",
+                &mut audio.spectrum_window_frames,
+                &window_options,
+            );
+            widgets::caption(ui, "suavização");
+            widgets::dropdown(
+                ui,
+                "analysis-smoothing",
+                &mut audio.spectrum_smoothing_percent,
+                &smoothing_options,
+            );
+        });
+        if previous_window != audio.spectrum_window_frames
+            || previous_smoothing != audio.spectrum_smoothing_percent
+        {
+            audio.rebuild_spectrum();
+        }
         ui.add_space(6.0);
         let windows = audio.spectrum_windows();
         let bins = audio.spectrum_bins();
@@ -199,14 +257,15 @@ fn analysis_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
             }
         } else {
             let _ = SpectrumChart::new(&[], 0.0).height(230.0).show(ui);
-            widgets::caption(
-                ui,
-                if audio.is_running() {
-                    "A aguardar a primeira janela de 1024 frames."
-                } else {
-                    "Abre a saída e toca sinal para ver o espectro."
-                },
-            );
+            let message = if audio.is_running() {
+                format!(
+                    "A aguardar a primeira janela de {} frames.",
+                    audio.spectrum_window_frames
+                )
+            } else {
+                "Abre a saída e toca sinal para ver o espectro.".to_owned()
+            };
+            widgets::caption(ui, &message);
         }
         if audio.spectrum_dropped_frames() > 0 {
             widgets::caption(
@@ -1722,6 +1781,11 @@ mod tests {
             "Sinal & mixer",
             "Análise",
             "ESPECTRO · CANAL L",
+            "canal",
+            "janela",
+            "suavização",
+            "1024 f",
+            "desligada",
             "sem saída",
             "Abre a saída e toca sinal para ver o espectro.",
         ] {
@@ -1735,6 +1799,20 @@ mod tests {
             !drawn.contains("Tocar sinal"),
             "the analysis tab must not duplicate the signal controls"
         );
+    }
+
+    #[test]
+    fn the_analysis_controls_show_the_selected_window_and_smoothing() {
+        let drawn = vn_ui_test::draw(1400.0, 1800.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.tab = AudioTab::Analysis;
+            window.audio.spectrum_window_frames = 2_048;
+            window.audio.spectrum_smoothing_percent = 75;
+            let _ = show(&mut window, ui, &world);
+        });
+        assert!(drawn.contains("2048 f"), "{}", drawn.transcript());
+        assert!(drawn.contains("75%"), "{}", drawn.transcript());
     }
 
     #[test]

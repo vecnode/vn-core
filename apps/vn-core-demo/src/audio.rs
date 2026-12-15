@@ -67,6 +67,21 @@ pub enum AudioTab {
     Analysis,
 }
 
+/// Which analyzed channel the second tab displays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SpectrumChannel {
+    /// The left engine output channel.
+    #[default]
+    Left,
+    /// The right engine output channel.
+    Right,
+}
+
+/// The selectable analysis window lengths, in frames.
+pub const SPECTRUM_WINDOWS: [usize; 4] = [512, 1_024, 2_048, 4_096];
+/// The selectable smoothing percentages; zero is no smoothing.
+pub const SPECTRUM_SMOOTHING: [usize; 4] = [0, 50, 75, 90];
+
 /// One node's compiled timing, copied from the engine for the signal-flow lane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NodeTiming {
@@ -413,8 +428,14 @@ pub struct AudioUi {
     pub handle: Option<OutputHandle>,
     /// The selected Audio-page tab.
     pub tab: AudioTab,
+    /// The displayed analysis channel.
+    pub spectrum_channel: SpectrumChannel,
+    /// The analysis window length, in frames.
+    pub spectrum_window_frames: usize,
+    /// The per-window smoothing percentage; zero is no smoothing.
+    pub spectrum_smoothing_percent: usize,
     tap: Option<OutputTapHandle>,
-    analyzer: Option<SpectrumAnalyzer>,
+    analyzers: Vec<SpectrumAnalyzer>,
     tap_buffers: Vec<Vec<f64>>,
     hold_left: f64,
     hold_right: f64,
@@ -453,8 +474,11 @@ impl Default for AudioUi {
             signal_on: false,
             handle: None,
             tab: AudioTab::Signal,
+            spectrum_channel: SpectrumChannel::Left,
+            spectrum_window_frames: DEFAULT_WINDOW_FRAMES,
+            spectrum_smoothing_percent: 0,
             tap: None,
-            analyzer: None,
+            analyzers: Vec::new(),
             tap_buffers: Vec::new(),
             hold_left: 0.0,
             hold_right: 0.0,
@@ -516,28 +540,41 @@ impl AudioUi {
         self.push_parameters();
     }
 
-    /// The latest spectrum bins, once the tap and analyzer are configured.
+    fn selected_analyzer(&self) -> Option<&SpectrumAnalyzer> {
+        match self.spectrum_channel {
+            SpectrumChannel::Left => self.analyzers.first(),
+            SpectrumChannel::Right => self.analyzers.get(1).or_else(|| self.analyzers.first()),
+        }
+    }
+
+    /// How many channels the configured analysis has.
+    #[must_use]
+    pub fn spectrum_channels(&self) -> usize {
+        self.analyzers.len()
+    }
+
+    /// The latest spectrum bins for the selected channel.
     #[must_use]
     pub fn spectrum_bins(&self) -> Option<&[f64]> {
-        self.analyzer.as_ref().map(SpectrumAnalyzer::magnitudes_db)
+        self.selected_analyzer().map(SpectrumAnalyzer::magnitudes_db)
     }
 
-    /// The spectrum's bin width, in hertz.
+    /// The selected channel's spectrum bin width, in hertz.
     #[must_use]
     pub fn spectrum_bin_hz(&self) -> Option<f64> {
-        self.analyzer.as_ref().map(SpectrumAnalyzer::bin_hz)
+        self.selected_analyzer().map(SpectrumAnalyzer::bin_hz)
     }
 
-    /// The strongest bin of the latest completed analysis window.
+    /// The strongest bin of the selected channel's latest completed window.
     #[must_use]
     pub fn spectrum_peak(&self) -> Option<SpectrumPeak> {
-        self.analyzer.as_ref().and_then(SpectrumAnalyzer::peak)
+        self.selected_analyzer().and_then(SpectrumAnalyzer::peak)
     }
 
-    /// How many complete analysis windows have been computed.
+    /// How many complete analysis windows the selected channel has computed.
     #[must_use]
     pub fn spectrum_windows(&self) -> u64 {
-        self.analyzer.as_ref().map_or(0, SpectrumAnalyzer::windows)
+        self.selected_analyzer().map_or(0, SpectrumAnalyzer::windows)
     }
 
     /// Frames the callback could not enqueue because the analysis tap was full.
@@ -546,19 +583,27 @@ impl AudioUi {
         self.tap.as_ref().map_or(0, OutputTapHandle::dropped_frames)
     }
 
-    /// Drain the bounded output tap and feed the control-side analyzer.
+    /// Reconfigure the analysis window and smoothing from the current controls.
+    ///
+    /// This is a control-side reset: both channel analyzers are rebuilt and their partial
+    /// windows are dropped. The window and smoothing values are owned by the page and usually
+    /// changed through the dropdowns on the analysis tab.
+    pub fn rebuild_spectrum(&mut self) {
+        self.reset_spectrum();
+    }
+
+    /// Drain the bounded output tap and feed every channel's control-side analyzer.
     ///
     /// This is called on the UI thread. It never runs in the audio callback; each call is
-    /// bounded by [`SPECTRUM_DRAIN_FRAMES`]. Only the first (left) channel feeds the display.
+    /// bounded by [`SPECTRUM_DRAIN_FRAMES`]. Both engine output channels are analyzed, and the
+    /// selector decides which one the chart shows without re-reading history.
     pub fn pump_spectrum(&mut self) {
         let Some(tap) = self.tap.as_mut() else {
             return;
         };
-        let Some(analyzer) = self.analyzer.as_mut() else {
-            return;
-        };
         let channels = tap.channels();
         if channels == 0
+            || self.analyzers.len() != channels
             || self.tap_buffers.len() != channels
             || self
                 .tap_buffers
@@ -580,13 +625,15 @@ impl AudioUi {
         if let Ok(read) = tap.read_planar(&mut slices, frames)
             && read > 0
         {
-            let _ = analyzer.push(&self.tap_buffers[0][..read]);
+            for (analyzer, buffer) in self.analyzers.iter_mut().zip(&self.tap_buffers) {
+                let _ = analyzer.push(&buffer[..read]);
+            }
         }
     }
 
     fn reset_spectrum(&mut self) {
         self.tap_buffers = Vec::new();
-        self.analyzer = None;
+        self.analyzers = Vec::new();
         let Some(handle) = &self.handle else {
             return;
         };
@@ -597,11 +644,21 @@ impl AudioUi {
         if channels == 0 {
             return;
         }
-        let Ok(analyzer) = SpectrumAnalyzer::new(handle.info().sample_rate, DEFAULT_WINDOW_FRAMES) else {
-            return;
-        };
+        let smoothing = self.spectrum_smoothing_percent as f64 / 100.0;
+        let mut analyzers = Vec::with_capacity(channels);
+        for _ in 0..channels {
+            let Ok(mut analyzer) =
+                SpectrumAnalyzer::new(handle.info().sample_rate, self.spectrum_window_frames)
+            else {
+                return;
+            };
+            if analyzer.set_smoothing(smoothing).is_err() {
+                return;
+            }
+            analyzers.push(analyzer);
+        }
         self.tap_buffers = (0..channels).map(|_| vec![0.0; SPECTRUM_DRAIN_FRAMES]).collect();
-        self.analyzer = Some(analyzer);
+        self.analyzers = analyzers;
     }
 
     /// Read the meter's current peaks, held peaks and clip latch.
@@ -890,6 +947,41 @@ mod tests {
         let summary = GraphSummary::of_plan(&replacement);
         assert_eq!(summary.nodes.len(), 9);
         assert!(summary.node(NodeKey::new(10)).is_some());
+    }
+
+    fn sine(rate: u32, window: usize, bin: usize, amplitude: f64) -> Vec<f64> {
+        let frequency = bin as f64 * f64::from(rate) / window as f64;
+        (0..window)
+            .map(|index| {
+                amplitude * (std::f64::consts::TAU * frequency * index as f64 / f64::from(rate)).sin()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_spectrum_channel_selector_switches_between_left_and_right() {
+        let mut audio = AudioUi::default();
+        let mut left = SpectrumAnalyzer::new(48_000, 1_024).unwrap();
+        let mut right = SpectrumAnalyzer::new(48_000, 1_024).unwrap();
+        left.push(&sine(48_000, 1_024, 20, 0.5));
+        right.push(&sine(48_000, 1_024, 40, 0.5));
+        audio.analyzers = vec![left, right];
+        assert_eq!(audio.spectrum_channels(), 2);
+
+        audio.spectrum_channel = SpectrumChannel::Left;
+        assert_eq!(audio.spectrum_peak().unwrap().bin, 20);
+        audio.spectrum_channel = SpectrumChannel::Right;
+        assert_eq!(audio.spectrum_peak().unwrap().bin, 40);
+    }
+
+    #[test]
+    fn the_analysis_controls_start_at_a_known_window_and_no_smoothing() {
+        let audio = AudioUi::default();
+        assert_eq!(audio.spectrum_channel, SpectrumChannel::Left);
+        assert_eq!(audio.spectrum_window_frames, DEFAULT_WINDOW_FRAMES);
+        assert_eq!(audio.spectrum_smoothing_percent, 0);
+        assert!(SPECTRUM_WINDOWS.contains(&audio.spectrum_window_frames));
+        assert!(SPECTRUM_SMOOTHING.contains(&audio.spectrum_smoothing_percent));
     }
 
     #[test]

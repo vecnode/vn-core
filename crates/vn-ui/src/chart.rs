@@ -1288,6 +1288,28 @@ mod tests {
     }
 
     #[test]
+    fn a_long_spectrum_is_sampled_to_the_cap() {
+        let values = vec![-120.0; 10_000];
+        let output = run(700.0, 360.0, |ui| {
+            let response = SpectrumChart::new(&values, 1.0).show(ui);
+            assert!(response.points > 0);
+            assert!(response.points <= MAX_POINTS);
+        });
+        assert!(!output.shapes.is_empty());
+    }
+
+    #[test]
+    fn a_non_finite_spectrum_bin_is_skipped() {
+        let mut values = vec![-120.0; 100];
+        values[50] = f64::NAN;
+        run(700.0, 360.0, |ui| {
+            let response = SpectrumChart::new(&values, 100.0).show(ui);
+            assert!(response.points > 0);
+            assert!(response.points < values.len());
+        });
+    }
+
+    #[test]
     fn a_sparkline_paints_in_its_own_height() {
         let values = [1.0, 4.0, 2.0, 8.0, 5.0];
         let mut height = 0.0;

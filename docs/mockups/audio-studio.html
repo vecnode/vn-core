@@ -620,6 +620,11 @@
 
       <div class="card" style="margin-top: 14px;">
         <div class="card-head"><span class="card-title">Espectro</span><span class="card-meta">SpectrumAnalyzer · vn-audio-analysis</span></div>
+        <div class="chips">
+          <span class="mini-chip accent">canal L ▾</span>
+          <span class="mini-chip">janela 1024 f ▾</span>
+          <span class="mini-chip">suavização desligada ▾</span>
+        </div>
         <svg class="spectrum spectrum-large" viewBox="0 0 760 230" role="img" aria-label="Espectro ilustrativo">
           <path class="area" d="M20 190 L50 185 L80 188 L110 170 L140 176 L170 140 L200 150 L230 95 L260 130 L290 145 L320 100 L350 155 L380 168 L410 130 L440 175 L470 186 L500 165 L530 196 L560 188 L590 180 L620 200 L650 195 L680 205 L710 198 L740 210 L740 215 L20 215 Z"/>
           <path class="line" d="M20 190 L50 185 L80 188 L110 170 L140 176 L170 140 L200 150 L230 95 L260 130 L290 145 L320 100 L350 155 L380 168 L410 130 L440 175 L470 186 L500 165 L530 196 L560 188 L590 180 L620 200 L650 195 L680 205 L710 198 L740 210"/>
@@ -632,8 +637,8 @@
         </svg>
         <div class="chips">
           <span class="mini-chip ok">FFT no controle, fora do callback</span>
-          <span class="mini-chip">janela Hann</span>
-          <span class="mini-chip">1024 f · 46,9 Hz/bin @ 48 kHz</span>
+          <span class="mini-chip">janela 512–4096 f · Hann</span>
+          <span class="mini-chip">L/R · suavização 0–90%</span>
           <span class="mini-chip">bins em dB</span>
           <span class="mini-chip ok">sem alocação no callback</span>
         </div>
