@@ -260,10 +260,10 @@ it is:
   recorded hardware rows and 24-hour soak remain. The contract, decisions and slice plan are in
   [`AUDIO-A3.md`](AUDIO-A3.md).
 - A4: bounded file decode/encode and explicit sample-rate conversion. A4.1–A4.4 are delivered
-  on the development line in `vn-audio-file` and `vn-audio-rate`; the delivered slices,
-  evidence, limits and remaining composition work are in [`AUDIO-A4.md`](AUDIO-A4.md).
-  64-bit float WAV is refused because `hound` does not expose it; compressed codecs, a sample
-  corpus and a device-level file+rate+device session remain later work.
+  on the development line in `vn-audio-file` and `vn-audio-rate`; the in-crate safe-Rust WAV
+  codec covers PCM 8/16/24/32 and IEEE float 32/64, and the delivered slices, evidence, limits
+  and remaining composition work are in [`AUDIO-A4.md`](AUDIO-A4.md). Compressed codecs, a
+  sample corpus and a device-level file+rate+device session remain later work.
 - A5: MIDI, transport/tempo, automation and the CLAP-first host adapter; VST3 after a licence
   decision.
 - A6: exclusive backends, dither, verified priority and jitter.

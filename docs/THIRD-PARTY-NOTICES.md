@@ -11,7 +11,7 @@ two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font Lic
 
 ## Totals
 
-573 third-party crates are resolved by `Cargo.lock`, for every platform the suite
+572 third-party crates are resolved by `Cargo.lock`, for every platform the suite
 builds for. This page is generated: `cargo xtask notices` rewrites it and
 `cargo xtask notices-check` fails the gate when it is stale.
 
@@ -22,8 +22,8 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `Apache-2.0 OR MIT` | 91 |
 | `MIT/Apache-2.0` | 22 |
 | `Unicode-3.0` | 18 |
-| `Apache-2.0` | 15 |
 | `Zlib OR Apache-2.0 OR MIT` | 15 |
+| `Apache-2.0` | 14 |
 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | 7 |
 | `BSD-3-Clause` | 6 |
 | `MIT OR Apache-2.0 OR Zlib` | 6 |
@@ -262,7 +262,6 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `hex` | 0.4.3 | MIT OR Apache-2.0 |
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 |
 | `hmac` | 0.13.0 | MIT OR Apache-2.0 |
-| `hound` | 3.5.1 | Apache-2.0 |
 | `http` | 1.5.0 | MIT OR Apache-2.0 |
 | `httparse` | 1.10.1 | MIT OR Apache-2.0 |
 | `hybrid-array` | 0.4.15 | MIT OR Apache-2.0 |

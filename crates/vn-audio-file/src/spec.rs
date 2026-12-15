@@ -28,11 +28,7 @@ impl Default for Limits {
     }
 }
 
-/// The sample encodings the first WAV slice supports.
-///
-/// `hound` supports integer PCM through 32 bits and 32-bit IEEE float. A 64-bit float WAV is
-/// refused rather than decoded through a second codec path; extending that is future work when
-/// a real use needs it.
+/// The sample encodings the WAV slice supports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SampleFormat {
     /// Unsigned 8-bit PCM, presented as signed samples by the codec.
@@ -45,6 +41,8 @@ pub enum SampleFormat {
     Pcm32,
     /// IEEE 32-bit float.
     Float32,
+    /// IEEE 64-bit float.
+    Float64,
 }
 
 impl SampleFormat {
@@ -57,13 +55,20 @@ impl SampleFormat {
             Self::Pcm24 => 24,
             Self::Pcm32 => 32,
             Self::Float32 => 32,
+            Self::Float64 => 64,
         }
+    }
+
+    /// Bytes per stored sample.
+    #[must_use]
+    pub fn bytes(self) -> usize {
+        usize::from(self.bits().div_ceil(8))
     }
 
     /// Whether the encoding stores floating-point samples.
     #[must_use]
     pub fn is_float(self) -> bool {
-        matches!(self, Self::Float32)
+        matches!(self, Self::Float32 | Self::Float64)
     }
 
     /// The integer full-scale divisor for a PCM format; `None` for float.
@@ -74,28 +79,7 @@ impl SampleFormat {
             Self::Pcm16 => Some(32_768.0),
             Self::Pcm24 => Some(8_388_608.0),
             Self::Pcm32 => Some(2_147_483_648.0),
-            Self::Float32 => None,
-        }
-    }
-
-    fn from_hound(format: hound::SampleFormat, bits: u16) -> Option<Self> {
-        match (format, bits) {
-            (hound::SampleFormat::Int, 8) => Some(Self::Pcm8),
-            (hound::SampleFormat::Int, 16) => Some(Self::Pcm16),
-            (hound::SampleFormat::Int, 24) => Some(Self::Pcm24),
-            (hound::SampleFormat::Int, 32) => Some(Self::Pcm32),
-            (hound::SampleFormat::Float, 32) => Some(Self::Float32),
-            _ => None,
-        }
-    }
-
-    fn to_hound(self) -> (hound::SampleFormat, u16) {
-        match self {
-            Self::Pcm8 => (hound::SampleFormat::Int, 8),
-            Self::Pcm16 => (hound::SampleFormat::Int, 16),
-            Self::Pcm24 => (hound::SampleFormat::Int, 24),
-            Self::Pcm32 => (hound::SampleFormat::Int, 32),
-            Self::Float32 => (hound::SampleFormat::Float, 32),
+            Self::Float32 | Self::Float64 => None,
         }
     }
 }
@@ -146,19 +130,27 @@ impl AudioSpec {
         Ok(())
     }
 
-    pub(crate) fn hound_spec(self) -> hound::WavSpec {
-        let (sample_format, bits_per_sample) = self.format.to_hound();
-        hound::WavSpec {
-            channels: self.channels as u16,
-            sample_rate: self.sample_rate,
-            bits_per_sample,
-            sample_format,
-        }
+    pub(crate) fn block_align(self) -> Result<u16, Error> {
+        let bytes = self
+            .channels
+            .checked_mul(self.format.bytes())
+            .ok_or(Error::InvalidSpec {
+                reason: "channel count times bytes per sample overflows",
+            })?;
+        u16::try_from(bytes).map_err(|_| Error::InvalidSpec {
+            reason: "block alignment does not fit in the WAV header's 16-bit field",
+        })
     }
 
-    pub(crate) fn from_hound(spec: hound::WavSpec) -> Result<Self, Error> {
-        let format = SampleFormat::from_hound(spec.sample_format, spec.bits_per_sample)
-            .ok_or(Error::UnsupportedFormat)?;
-        Self::new(spec.sample_rate, usize::from(spec.channels), format)
+    pub(crate) fn byte_rate(self) -> Result<u32, Error> {
+        let align = u64::from(self.block_align()?);
+        let rate = u64::from(self.sample_rate)
+            .checked_mul(align)
+            .ok_or(Error::InvalidSpec {
+                reason: "byte rate overflows",
+            })?;
+        u32::try_from(rate).map_err(|_| Error::InvalidSpec {
+            reason: "byte rate does not fit in the WAV header's 32-bit field",
+        })
     }
 }

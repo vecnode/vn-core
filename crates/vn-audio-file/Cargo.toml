@@ -25,7 +25,6 @@ live = ["dep:rtrb"]
 
 [dependencies]
 vn-audio = { workspace = true }
-hound = { workspace = true }
 rtrb = { version = "0.4.1", optional = true }
 
 [dev-dependencies]

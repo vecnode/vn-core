@@ -16,7 +16,7 @@ vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* c
 vn-graph  (a graph → values; vn-core is its only dependency — no egui)
 vn-ui::nodes  (the canvas; vn-graph and egui, and nothing else)
 vn-audio  (blocks → a prepared render plan; no dependency, no I/O)
-vn-audio-file  (a bounded WAV stream/an engine → blocks and rings; vn-audio, hound, rtrb)
+vn-audio-file  (a bounded WAV stream/an engine → blocks and rings; vn-audio, rtrb)
 vn-audio-rate  (blocks at one rate → blocks at another; rubato)
 vn-audio-io  (a prepared engine → a cpal stream; vn-audio, cpal, rtrb)
 ```
@@ -346,12 +346,12 @@ no dither, no clock calibration, no hardware loopback row and no completed hardw
 row; the full risk and non-goal list is in [`AUDIO.md`](AUDIO.md).
 
 `vn-audio-file` is the bounded content adapter. `WavDecoder`/`WavEncoder` stream caller-owned
-planar blocks through `hound` PCM 8/16/24/32 and float 32; `FileDecoder`/`FileEncoder` are the
-explicit `file` feature, and `render_wav_through_engine`/`record_engine` use the engine's
-offline path. The default `live` feature adds `FileSource`/`FileSink` processors over SPSC
-rings: the control side pushes/drains whole frames with file I/O off the callback, while the
-callback counts underruns or dropped frames. 64-bit float WAV is refused because `hound` does
-not expose it. `vn-audio-rate` wraps `rubato` with named `Fast`/`Balanced`/`High` profiles,
+planar blocks through an in-crate safe-Rust RIFF/WAVE codec for PCM 8/16/24/32 and IEEE float
+32/64, including WAVE_FORMAT_EXTENSIBLE; `FileDecoder`/`FileEncoder` are the explicit `file`
+feature, and `render_wav_through_engine`/`record_engine` use the engine's offline path. The
+default `live` feature adds `FileSource`/`FileSink` processors over SPSC rings: the control
+side pushes/drains whole frames with file I/O off the callback, while the callback counts
+underruns or dropped frames. `vn-audio-rate` wraps `rubato` with named `Fast`/`Balanced`/`High` profiles,
 caller-owned blocks, a 1:1 bypass and a `RateReport` for latency, tail and flush. Both crates
 are MIT adapters; neither is a device crate, and neither dependency enters `vn-audio` or
 `vn-audio-io`.
@@ -368,9 +368,9 @@ delivered. A3 device truth is in progress in [`AUDIO-A3.md`](AUDIO-A3.md) with A
 clock, A3.2 identity and recovery, the A3.3 measurement core, the A3.4 guard/stress close and
 the A3.5 capture recording surface delivered; **the recorded hardware rows and soak are next**.
 The platform order and cpal audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); no device
-row is claimed yet. A4's bounded WAV codec, file/live playback/recording adapters and explicit
-resampler are delivered in [`AUDIO-A4.md`](AUDIO-A4.md); float-64 WAV, compressed formats, a
-sample corpus and a device-level file+rate+device session remain deferred.
+row is claimed yet. A4's bounded WAV codec (PCM and float 32/64), file/live playback/recording
+adapters and explicit resampler are delivered in [`AUDIO-A4.md`](AUDIO-A4.md); compressed
+formats, a sample corpus and a device-level file+rate+device session remain deferred.
 
 The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in
 [`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio`, `vn-audio-file`, `vn-audio-io` and

@@ -5,11 +5,12 @@ development line after the 0.4.8 release. `vn-audio-file` carries the bounded WA
 the playback/recording adapters; `vn-audio-rate` carries the explicit `rubato` sample-rate
 adapter. The pure engine and device crates gain no codec, file or resampler dependency.
 
-The first codec scope is deliberately limited to what the selected `hound` codec exposes: WAV
-PCM 8/16/24/32-bit and IEEE 32-bit float. A 64-bit float WAV is refused with a typed error
-rather than decoded through a second codec path. Compressed formats, a sample corpus and a
-device-level file+rate+device session remain later work; no hardware, bit-perfect or
-measured-latency claim is made here.
+The first codec set is WAV PCM 8/16/24/32-bit and IEEE float 32/64-bit. The container and the
+sample conversion are implemented in-crate in safe Rust; `hound` was evaluated for the initial
+PCM/float-32 path, but it does not expose 64-bit float, so the codec was replaced with our own
+bounded RIFF/WAVE implementation rather than leaving a format hole. Compressed formats, a
+sample corpus and a device-level file+rate+device session remain later work; no hardware,
+bit-perfect or measured-latency claim is made here.
 
 The engine contract is in [`AUDIO.md`](AUDIO.md); the device layer and open hardware evidence
 are in [`AUDIO-A3.md`](AUDIO-A3.md); the platform order is in
@@ -20,19 +21,18 @@ are in [`AUDIO-A3.md`](AUDIO-A3.md); the platform order is in
 | Decision | Result |
 | --- | --- |
 | Crate layout | Two new MIT crates: `vn-audio-file` for bounded codecs and playback/recording adapters, `vn-audio-rate` for the explicit resampler. `vn-audio` is unchanged and `vn-audio-io` stays the device crate. |
-| First codec scope | WAV PCM 8/16/24/32-bit and float 32, mono/multi-channel, including the WAVE_FORMAT_EXTENSIBLE headers `hound` writes for wider layouts. Unsupported and compressed tags are refused. |
+| First codec scope | WAV PCM 8/16/24/32-bit and IEEE float 32/64-bit, mono/multi-channel, standard and WAVE_FORMAT_EXTENSIBLE headers. Unsupported and compressed tags are refused. |
 | File-I/O boundary | The byte-slice codec core is always present. Filesystem access is an explicit `file` feature default; `--no-default-features` is the pure codec build. Live ring adapters are the `live` feature, also default. |
-| WAV implementation | `hound` 3.5.1 (Apache-2.0), wrapped by our limits, streaming blocks, typed errors and clamp/non-finite rules. `hound` does not expose float 64, so that format is refused. A future codec extension replaces the wrapper, not the engine. |
+| WAV implementation | An in-crate safe-Rust RIFF/WAVE codec, with a bounded header scan, streaming blocks, typed errors, limits and clamp/non-finite rules. No external WAV codec dependency remains. The engine stays codec-free. |
 | Resampler candidate | `rubato` 5.1.1 (MIT OR Apache-2.0) with `default-features = false`: the async sinc/poly profiles are used; the FFT feature is not pulled in. A future extension can replace the adapter behind the same report. |
 | Adapter-latency contract | A separate typed [`RateReport`](../crates/vn-audio-rate/src/lib.rs) carries latency at the output rate, tail input frames, flush chunks, flush output max and quality profile. It is not engine node latency and not a device measurement. |
 | Composition boundary | The application or session owner composes file → engine → rate adapter → device. The file and rate crates do not depend on cpal; the device crate does not pull in codecs, files or a resampler. |
 | Fixtures and corpus | Deterministic synthetic PCM fixtures in tests. No sample corpus is committed in this slice. |
 | Safety policy | Caller-overridable `Limits`; checked arithmetic; typed errors with offsets/fields; no allocation from untrusted header sizes; non-finite samples refused; integer encoding clamps to full scale. |
-| Licence decision | New audio crates are MIT; `hound` is Apache-2.0 and `rubato` is MIT OR Apache-2.0. `symphonia` (MPL-2.0) stays deferred and is not a dependency. |
+| Licence decision | New audio crates are MIT; `rubato` is MIT OR Apache-2.0. `symphonia` (MPL-2.0) stays deferred and is not a dependency. The WAV codec adds no third-party licence. |
 
-The licence facts were reviewed against the crates: `rubato` is MIT OR Apache-2.0, `hound` is
-Apache-2.0 and `symphonia` is MPL-2.0. `symphonia` was not adopted for the first lossless WAV
-slice.
+The licence facts were reviewed against the crates: `rubato` is MIT OR Apache-2.0 and
+`symphonia` is MPL-2.0. `symphonia` was not adopted for the lossless WAV slice.
 
 ## 2. Delivered slices
 
@@ -42,7 +42,7 @@ slice.
 along with:
 
 - `AudioSpec { sample_rate, channels, format }` and `SampleFormat::{Pcm8, Pcm16, Pcm24,
-  Pcm32, Float32}`;
+  Pcm32, Float32, Float64}`;
 - `Limits` with conservative defaults: 64 channels, 65,536 frames per call, 1,000,000,000
   declared total frames and a 4 GiB file byte limit; every field is caller-overridable;
 - `Error` variants for I/O, malformed WAV, unsupported format, invalid spec, channel/frame/
@@ -54,14 +54,24 @@ along with:
 - `FileDecoder`/`FileEncoder` behind the `file` feature. `FileDecoder::open` checks the file's
   byte length before decode.
 
+The container implementation scans RIFF chunks with a fixed-size skip buffer, validates the
+`fmt ` payload (including the WAVE_FORMAT_EXTENSIBLE subformat GUID), checks block alignment
+and the data chunk's frame arithmetic, and reads or writes one interleaved frame at a time
+through a preallocated frame buffer. The encoder writes standard PCM/IEEE-float headers for
+the small layouts and WAVE_FORMAT_EXTENSIBLE for wider layouts, pads an odd data chunk on
+finalize and updates both RIFF and data sizes. All arithmetic is checked and malformed input
+becomes a typed error.
+
 Tests in `crates/vn-audio-file/src/wav.rs` cover:
 
-- encode → decode bit-exact at the same rate for all five supported formats and channel
-  counts 1, 2 and 3 (with integer fixtures taken from their exact normalized values);
+- encode → decode bit-exact at the same rate for all six supported formats and channel
+  counts 1, 2 and 3 (integer fixtures use their exact normalized values);
+- float bit preservation for negative zero and subnormals in both float widths;
+- standard and WAVE_FORMAT_EXTENSIBLE header layout for PCM and float-64;
 - decode partition invariance with block sizes 1, 2, 5, 16, the whole file and one past the
   end;
 - malformed header, truncated data and an error on a partial frame;
-- per-call, channel and buffer limits;
+- unsupported format tags, per-call, channel and buffer limits;
 - non-finite samples refused on encode and integer clamping at full scale.
 
 ### A4.2 — playback and recording through the engine
@@ -120,8 +130,8 @@ measurement; no measured hardware latency is claimed.
 
 ### A4.4 — integration and evidence
 
-- `Cargo.lock` records `hound`, `rubato` and their resolved dependencies; the new crates are
-  workspace members and MIT.
+- `Cargo.lock` records `rubato` and its resolved dependencies; the new crates are workspace
+  members and MIT.
 - `NOTICE`, `docs/THIRD-PARTY-NOTICES.md`, `README.md`, `AGENTS.md`, `docs/AUDIO.md`,
   `docs/AUDIO-CONFORMANCE.md`, `docs/AUDIO-PLATFORM.md`, `docs/PLAN.md` and the changelog
   record the new crates, dependencies and adapter contract.
@@ -134,9 +144,12 @@ measurement; no measured hardware latency is claimed.
 
 | Check | Where | Result |
 | --- | --- | --- |
-| Same-rate lossless round trip, all supported formats/channels | `vn-audio-file` unit tests | Pass |
+| Same-rate lossless round trip, all supported formats/channels | `vn-audio-file` unit tests | Pass, including float 64 |
+| Float bit preservation, negative zero and subnormals | `vn-audio-file` unit tests | Pass |
+| Standard and WAVE_FORMAT_EXTENSIBLE header layout | `vn-audio-file` unit tests | Pass |
+| External container read of float-64 output | `cargo run -p vn-audio-file --example roundtrip -- target/float64.wav`, then `ffprobe` | `pcm_f64le`, 48 kHz, 1 ch, 3.1 Mb/s; exact in-adapter readback |
 | Partition-invariant streaming decode | `vn-audio-file` unit tests | Pass |
-| Malformed/truncated/oversized/unsupported refusals | `vn-audio-file` unit tests | Pass (first format set; float 64 refused as unsupported) |
+| Malformed/truncated/oversized/unsupported refusals | `vn-audio-file` unit tests | Pass |
 | Playback through the engine, recording through the engine | `vn-audio-file` unit tests | Pass |
 | Live source/sink over SPSC rings, underrun/drop counters | `vn-audio-file` unit tests | Pass |
 | Live source/sink allocation guard | `crates/vn-audio-file/tests/no_alloc_live.rs` | Pass |
@@ -147,8 +160,6 @@ measurement; no measured hardware latency is claimed.
 
 ## 4. Limits and deferred work
 
-- **64-bit float WAV:** refused because `hound` 3.5.1 does not expose a float-64 path. A future
-  codec adapter can add it behind the same `WavDecoder`/`WavEncoder` contract when needed.
 - **Compressed codecs:** not in A4. `symphonia` remains the candidate, with its MPL-2.0 licence
   needing a deliberate decision; it is not a dependency now.
 - **Sample corpus:** not committed. Tests use deterministic synthetic fixtures. A CC0/
@@ -161,6 +172,9 @@ measurement; no measured hardware latency is claimed.
   hardware evidence remains tracked in [`AUDIO-A3.md`](AUDIO-A3.md).
 - **Floats:** non-finite samples are refused at decode/encode; integer inputs outside the
   format range clamp to full scale rather than wrapping.
+- **WAV container coverage:** RIFF WAVE only; RF64, WAVE64, 24-in-32 containers, compressed
+  chunks and non-PCM/non-float tags are refused as unsupported. The bounded header scan
+  supports arbitrary pre-data chunks within the byte limit.
 
 ## 5. Next steps
 
@@ -168,20 +182,20 @@ measurement; no measured hardware latency is claimed.
    adapter → device, with explicit rate selection and separate declared-latency aggregation.
 2. Add a device-level live session test (with no hardware claim) that exercises the file
    source/sink rings alongside `vn-audio-io`'s output/duplex path.
-3. Add float-64 or compressed codec support only when a real content need appears, behind the
-   existing bounded wrapper and after the licence review.
+3. Add compressed codec support only when a real content need appears, behind the existing
+   bounded wrapper and after the licence review.
 4. Add a provenance-checked CC0 corpus if content fixtures need real recordings.
 5. Keep A3's hardware rows and 24-hour soak as the separate device-truth evidence; do not
    treat the A4 fixtures as a substitute.
 
 ## 6. Exit conditions
 
-The A4 exit in [`AUDIO.md`](AUDIO.md) is met for the approved first codec set: a same-rate
-lossless fixture round trip is bit-exact; streamed decode and encode are bounded and
-partition-invariant; malformed/oversized input has typed refusals; file playback and recording
-use the same engine render path; the resampler has quality and latency reports with declared
-tail/flush behaviour; the adapter reports its latency separately; and the engine crates have no
-codec, file or resampler dependency.
+The A4 exit in [`AUDIO.md`](AUDIO.md) is met for the supported codec set: a same-rate lossless
+fixture round trip is bit-exact; streamed decode and encode are bounded and partition-
+invariant; malformed/oversized input has typed refusals; file playback and recording use the
+same engine render path; the resampler has quality and latency reports with declared tail/flush
+behaviour; the adapter reports its latency separately; and the engine crates have no codec,
+file or resampler dependency.
 
-The deliberately deferred items in section 4 are extensions, not hidden holes in the first
-slice. A3's hardware rows and soak remain open and are not solved by A4.
+The deliberately deferred items in section 4 are extensions, not hidden holes in the codec.
+A3's hardware rows and soak remain open and are not solved by A4.

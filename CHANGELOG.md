@@ -8,21 +8,22 @@ The suite follows a single workspace version: every crate is released together.
 
 - **`vn-audio-file`** — a new MIT adapter crate for bounded WAV playback/recording. The
   streaming codec core (`WavDecoder`, `WavEncoder`, `AudioSpec`, `Limits`, `SampleFormat`)
-  supports PCM 8/16/24/32-bit and IEEE float 32 through `hound` (Apache-2.0), with typed
-  errors, non-finite refusal, integer full-scale clamping and partition-invariant blocks.
-  `FileDecoder`/`FileEncoder` are the explicit `file` feature. `render_wav_through_engine` and
-  `record_engine` use `Engine::render_offline`; the `live` feature adds the bounded
-  `FileSource`/`FileSink` processors over SPSC rings, with underrun/drop counters and an
-  allocation-guard test for their render path. 64-bit float WAV is refused because `hound`
-  does not expose it.
+  is an in-crate safe-Rust RIFF/WAVE implementation supporting PCM 8/16/24/32-bit and IEEE
+  float 32/64-bit, standard and WAVE_FORMAT_EXTENSIBLE headers, with typed errors, non-finite
+  refusal, integer full-scale clamping and partition-invariant blocks. The codec replaced the
+  initial `hound` wrapper because `hound` does not expose 64-bit float; no external WAV codec
+  dependency remains. `FileDecoder`/`FileEncoder` are the explicit `file` feature.
+  `render_wav_through_engine` and `record_engine` use `Engine::render_offline`; the `live`
+  feature adds the bounded `FileSource`/`FileSink` processors over SPSC rings, with
+  underrun/drop counters and an allocation-guard test for their render path.
 - **`vn-audio-rate`** — a new MIT explicit sample-rate adapter crate. `RateAdapter` wraps
   `rubato` (MIT OR Apache-2.0) with named `Fast`/`Balanced`/`High` profiles, fixed input
   blocks and caller-owned output blocks, a bit-exact 1:1 `bypass`, declared latency/tail/flush
   frames in `RateReport`, typed errors and quality tests. The crate is pure; no resampler
   enters `vn-audio` or `vn-audio-io`.
 - **A4 delivery record** — `docs/AUDIO-A4.md` records the confirmed A4.0 decisions, the
-  delivered slices, the test evidence, the limits (float 64, compressed formats, sample
-  corpus, device-level composition) and the exit status. A3's hardware rows and soak remain
+  delivered slices, the test evidence, the limits (compressed formats, sample corpus,
+  device-level composition) and the exit status. A3's hardware rows and soak remain
   separately open.
 
 ## 0.4.8 — audio A2, A3 device-truth slices and the Audio screen (2026-12-15)

@@ -515,15 +515,15 @@ this phase adds content and conversion, not a second renderer. Keep codecs, file
 resampler dependencies out of `vn-audio`. The A4.0 decisions, delivered slices, test matrix and
 remaining work are in [`AUDIO-A4.md`](AUDIO-A4.md).
 
-**Progress (2026-12-15).** A4.1's WAV PCM 8/16/24/32 and float-32 codec core is delivered in
-`vn-audio-file`, with streaming decode/encode, limits, typed errors, lossless round-trip and
-partition-invariance tests. A4.2's offline playback/recording session over
-`Engine::render_offline` and its bounded live file-source/sink ring processors are delivered;
-the live processors' render path is under the allocation guard. A4.3's explicit
-`vn-audio-rate` adapter is delivered with `Fast`/`Balanced`/`High` profiles, a 1:1 bypass,
-quality measurements and a latency/tail/flush report. **Remaining:** 64-bit float WAV is
-refused because `hound` does not expose it; compressed formats, a sampler corpus and a
-device-level live session composition remain future work. No new hardware claim is made.
+**Progress (2026-12-15).** A4.1's in-crate bounded RIFF/WAVE codec is delivered in
+`vn-audio-file`: PCM 8/16/24/32 and IEEE float 32/64, including WAVE_FORMAT_EXTENSIBLE, with
+streaming decode/encode, limits, typed errors, lossless round-trip and partition-invariance
+tests. A4.2's offline playback/recording session over `Engine::render_offline` and its bounded
+live file-source/sink ring processors are delivered; the live processors' render path is under
+the allocation guard. A4.3's explicit `vn-audio-rate` adapter is delivered with
+`Fast`/`Balanced`/`High` profiles, a 1:1 bypass, quality measurements and a latency/tail/flush
+report. **Remaining:** compressed formats, a sample corpus and a device-level live session
+composition remain future work. No new hardware claim is made.
 
 **Exit.** A same-rate lossless fixture round-trip is bit-exact; streamed decode and encode are
 bounded in memory; resampling has an independent quality and latency report; an adapter reports
@@ -589,7 +589,6 @@ stable-key addressing) are delivered.
 | --- | --- | --- |
 | `cpal` 0.18 | Apache-2.0 | The cross-platform baseline device layer: WASAPI/CoreAudio/ALSA, event callbacks and timestamps, thread-priority request. It carries the FFI behind a safe API. |
 | `rtrb` 0.4 | MIT OR Apache-2.0 | The wait-free SPSC queue between the control side and the callback; the live file source/sink uses the same ring. Not invented here. |
-| `hound` 3.5 | Apache-2.0 | WAV PCM 8/16/24/32 and float 32 decode/encode in `vn-audio-file`; the adapter wraps it with limits, streaming blocks and typed errors. |
 | `rubato` 5.1 | MIT OR Apache-2.0 | Explicit streaming sample-rate conversion in `vn-audio-rate`; the adapter adds named profiles, a 1:1 bypass and a latency/tail report. |
 | `assert_no_alloc` 1.1 (tests only) | BSD-1-Clause | Fails a test if the render path calls the allocator. It is not linked into a playing build. |
 
@@ -600,11 +599,13 @@ modulation matrix, resampler or plugin host behind them. The resampler lives in
 `vn-audio-file`.
 
 `fundsp`, `symphonia`, `midir`, a compressed-codec adapter and the plugin adapters are
-**candidate** dependencies of later phases, not commitments. The 0.4.8-era A4 work committed
-`hound` and `rubato` after the licence and streaming review; `symphonia` remains deferred.
-Every new dependency must pass the licence policy, be optional for the consumer that does not
-need it, and be reviewed for real-time safety when it is near the render path. No codec,
-network stack or plugin SDK enters `vn-audio`; the engine remains without I/O.
+**candidate** dependencies of later phases, not commitments. The A4 WAV container and sample
+codec is implemented in-crate in safe Rust rather than delegated to a WAV dependency, so PCM
+8/16/24/32 and IEEE float 32/64 share one bounded streaming path; `rubato` was selected for
+explicit resampling. `symphonia` remains deferred. Every new dependency must pass the licence
+policy, be optional for the consumer that does not need it, and be reviewed for real-time
+safety when it is near the render path. No codec, network stack or plugin SDK enters
+`vn-audio`; the engine remains without I/O.
 
 The VST3 SDK is not offered under the permissive terms of these crates. A VST3 adapter needs a
 recorded licence decision before it is scheduled. CLAP is the first host adapter to target.
@@ -645,5 +646,6 @@ contract, decisions and slice plan are in
 delivered on the development line:** the bounded WAV codec core and file/live adapters in
 `vn-audio-file`, the offline and live playback/recording sessions through the same engine, the
 explicit `rubato` rate adapter in `vn-audio-rate` with named profiles and a latency/tail
-report, and the A4 licence/notice record. 64-bit float WAV, compressed codecs and a sampler
-corpus remain deferred; MIDI and plugin hosts still wait for A5.
+report, and the A4 licence/notice record. The WAV codec supports PCM 8/16/24/32 and IEEE
+float 32/64; compressed codecs and a sampler corpus remain deferred, and MIDI and plugin hosts
+still wait for A5.

@@ -116,12 +116,10 @@ impl fmt::Display for Error {
         match self {
             Self::Io(error) => write!(f, "audio file I/O: {error}"),
             Self::Format(message) => write!(f, "malformed WAV: {message}"),
-            Self::UnsupportedFormat => {
-                write!(
-                    f,
-                    "unsupported WAV sample format (first slice supports PCM 8/16/24/32 and float 32)"
-                )
-            }
+            Self::UnsupportedFormat => write!(
+                f,
+                "unsupported WAV sample format (supported: PCM 8/16/24/32 and IEEE float 32/64)"
+            ),
             Self::InvalidSpec { reason } => write!(f, "invalid audio spec: {reason}"),
             Self::ChannelCount { expected, got } => {
                 write!(f, "channel count mismatch: expected {expected}, got {got}")
@@ -190,19 +188,6 @@ impl StdError for Error {
 impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
-    }
-}
-
-impl From<hound::Error> for Error {
-    fn from(error: hound::Error) -> Self {
-        match error {
-            hound::Error::IoError(error) => Self::Io(error),
-            hound::Error::FormatError(message) => Self::Format(message.to_owned()),
-            hound::Error::UnfinishedSample => Self::UnfinishedFrame,
-            hound::Error::TooWide | hound::Error::InvalidSampleFormat | hound::Error::Unsupported => {
-                Self::UnsupportedFormat
-            }
-        }
     }
 }
 
