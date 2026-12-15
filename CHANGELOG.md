@@ -113,6 +113,13 @@ The suite follows a single workspace version: every crate is released together.
   `dropped_targets`; the callback's status accounting derives drops from those cumulative
   counters. They are now lifetime diagnostics and are not cleared by a reset.
 
+### Security
+
+- **`ecdsa` is updated to 0.17.1.** The 0.17.0 release is subject to
+  [RUSTSEC-2026-0675](https://rustsec.org/advisories/RUSTSEC-2026-0675) for P-521 prehash signing.
+  The fixed release removes the affected version from the lock; this workspace does not include
+  the P-521 curve, so the vulnerable path was not reachable.
+
 ### Upgrading
 
 - An application that called `Engine::process` or `OutputHandle::send_event` with a block-local

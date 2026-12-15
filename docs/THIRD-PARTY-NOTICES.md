@@ -171,7 +171,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `document-features` | 0.2.12 | MIT OR Apache-2.0 |
 | `downcast-rs` | 1.2.1 | MIT/Apache-2.0 |
 | `dpi` | 0.1.2 | Apache-2.0 AND MIT |
-| `ecdsa` | 0.17.0 | Apache-2.0 OR MIT |
+| `ecdsa` | 0.17.1 | Apache-2.0 OR MIT |
 | `ecolor` | 0.37.0 | MIT OR Apache-2.0 |
 | `ed25519` | 3.0.0 | Apache-2.0 OR MIT |
 | `ed25519-dalek` | 3.0.0 | BSD-3-Clause |
