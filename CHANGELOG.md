@@ -15,6 +15,14 @@ The suite follows a single workspace version: every crate is released together.
   opens the `vn-audio-io` output path, and `SessionLatency` keeps declared engine/adapter
   latency separate from a measured device report. Offline tests cover direct and
   44.1→48 kHz feeding; no automation opens a real device.
+- **Test inventory and gate coverage** — [`docs/TESTS.md`](docs/TESTS.md) adds a categorized
+  view of the 1,269-test all-features suite and the improvement targets. The gate's
+  all-features run now includes `vn-audio-file` and `vn-audio-session`, so the optional FLAC
+  tests run in CI.
+- **Tabbed Audio page proposal** — [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) and
+  [`docs/mockups/audio-studio.html`](docs/mockups/audio-studio.html) add a Sinal / Dispositivo
+  / Grafo / Arquivos / Medição design proposal with dark, light, device and codec renders.
+  It is a mockup, not an implemented page; its values are illustrative.
 
 ## 0.4.9 — audio A4 file and rate adapters (2026-12-15)
 

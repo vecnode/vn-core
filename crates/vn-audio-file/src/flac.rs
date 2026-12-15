@@ -492,11 +492,19 @@ mod tests {
         let (spec, source) = fixture(SampleFormat::Pcm16, 2);
         let mut bytes = encode(spec, &source);
         bytes.truncate(bytes.len() / 2);
-        let mut decoder = FlacDecoder::new(Cursor::new(bytes), limits()).unwrap();
-        let frames = usize::try_from(decoder.frames().unwrap_or(0)).unwrap();
-        let mut output = vec![vec![0.0; frames]; spec.channels];
-        let mut slices: Vec<&mut [f64]> = output.iter_mut().map(Vec::as_mut_slice).collect();
-        assert!(decoder.read_into(&mut slices, frames).is_err());
+        let error = match FlacDecoder::new(Cursor::new(bytes), limits()) {
+            Err(error) => error,
+            Ok(mut decoder) => {
+                let frames = usize::try_from(decoder.frames().unwrap_or(300)).unwrap();
+                let mut output = vec![vec![0.0; frames]; spec.channels];
+                let mut slices: Vec<&mut [f64]> = output.iter_mut().map(Vec::as_mut_slice).collect();
+                match decoder.read_into(&mut slices, frames) {
+                    Err(error) => error,
+                    Ok(decoded) => panic!("truncated stream decoded {decoded} frames"),
+                }
+            }
+        };
+        assert!(matches!(error, Error::Codec(_) | Error::Format(_) | Error::Io(_)));
     }
 
     #[test]

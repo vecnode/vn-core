@@ -219,7 +219,10 @@ control side. The accepted [`mockups/audio-mixer.html`](mockups/audio-mixer.html
 design reference for the mixer page. The A2 page proposal is
 [`mockups/audio-a2.html`](mockups/audio-a2.html); it keeps that composition and adds the
 engine strip, per-node stable keys with latency and tail, the ADSR curve and the
-prepared-graph transition. The page is implemented since 0.4.8 for A2.
+prepared-graph transition. The page is implemented since 0.4.8 for A2. A tabbed studio proposal
+— Sinal, Dispositivo, Grafo, Arquivos and Medição — is in
+[`AUDIO-UI.md`](AUDIO-UI.md) with [`mockups/audio-studio.html`](mockups/audio-studio.html);
+it is a design proposal, not an implemented page.
 
 This is still a fixed two-voice shape. The page can prepare a filter-node replacement and
 install it at a cut or fade, but it does not author an arbitrary graph: changing the two-voice

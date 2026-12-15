@@ -207,6 +207,15 @@ in the accessibility tree, focusable with `Tab`, activated by `Enter` or `Space`
 focus ring. A test reads the tree and asserts the labels, so a regression there fails the
 gate rather than reaching a screen-reader user.
 
+## The Audio page proposal
+
+The reference application's Audio page has a tabbed proposal in
+[`AUDIO-UI.md`](AUDIO-UI.md): **Sinal**, **Dispositivo**, **Grafo**, **Arquivos** and
+**Medição**. The mockup is [`mockups/audio-studio.html`](mockups/audio-studio.html). It is a
+design proposal, not an implemented page; the current Audio page is the A2 layout. The
+proposal follows the same palette, type and table rules as the rest of the kit, and it makes
+the distinction between declared, measured and absent values part of the information design.
+
 ## Rules of thumb
 
 - A page is a heading, a subtitle and content. It does not draw its own title or divider.
