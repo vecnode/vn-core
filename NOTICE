@@ -15,8 +15,9 @@ The full text of the licence is in LICENSE beside this file, and at
 The copyright notice above applies to the whole of this repository, including the crates,
 the reference application and the assets, except where a file says otherwise:
 
-- the audio crates `crates/vn-audio`, `crates/vn-audio-file`, `crates/vn-audio-io` and
-  `crates/vn-audio-rate` are under the MIT licence, whose text sits beside each crate;
+- the audio crates `crates/vn-audio`, `crates/vn-audio-file`, `crates/vn-audio-io`,
+  `crates/vn-audio-rate` and `crates/vn-audio-session` are under the MIT licence, whose text
+  sits beside each crate;
 - the typefaces in assets/fonts are under the SIL Open Font License 1.1, and their licence
   texts sit beside them;
 - the third-party crates in Cargo.lock keep their own licences, listed in

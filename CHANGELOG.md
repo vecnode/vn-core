@@ -2,6 +2,20 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased
+
+### Added
+
+- **Optional lossless FLAC** — the new `flac` feature on `vn-audio-file` adds
+  `FlacDecoder` / `FlacEncoder` for integer PCM 8/16/24/32-bit through `flac-codec`
+  (MIT/Apache-2.0, `#![forbid(unsafe_code)]`), with streaming decode/encode, typed errors,
+  file adapters, WAV/FLAC player-contract parity and an external `ffprobe`-checked example.
+- **`vn-audio-session`** — a new MIT composition crate for file → optional rate adapter →
+  engine → device playback. `FileFeeder` pumps bounded control-side work, `PlaybackSession`
+  opens the `vn-audio-io` output path, and `SessionLatency` keeps declared engine/adapter
+  latency separate from a measured device report. Offline tests cover direct and
+  44.1→48 kHz feeding; no automation opens a real device.
+
 ## 0.4.9 — audio A4 file and rate adapters (2026-12-15)
 
 ### Added

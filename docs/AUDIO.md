@@ -523,8 +523,10 @@ tests. A4.2's offline playback/recording session over `Engine::render_offline` a
 live file-source/sink ring processors are delivered; the live processors' render path is under
 the allocation guard. A4.3's explicit `vn-audio-rate` adapter is delivered with
 `Fast`/`Balanced`/`High` profiles, a 1:1 bypass, quality measurements and a latency/tail/flush
-report. **Remaining:** compressed formats, a sample corpus and a device-level live session
-composition remain future work. No new hardware claim is made.
+report. On the development line after 0.4.9, A4.5 adds optional FLAC and A4.6 adds
+`vn-audio-session`, the file+rate+device composition with separate declared/measured latency.
+**Remaining:** other compressed formats and a sample corpus; the device session has no
+automated hardware test. No new hardware claim is made.
 
 **Exit.** A same-rate lossless fixture round-trip is bit-exact; streamed decode and encode are
 bounded in memory; resampling has an independent quality and latency report; an adapter reports
@@ -591,6 +593,7 @@ stable-key addressing) are delivered.
 | `cpal` 0.18 | Apache-2.0 | The cross-platform baseline device layer: WASAPI/CoreAudio/ALSA, event callbacks and timestamps, thread-priority request. It carries the FFI behind a safe API. |
 | `rtrb` 0.4 | MIT OR Apache-2.0 | The wait-free SPSC queue between the control side and the callback; the live file source/sink uses the same ring. Not invented here. |
 | `rubato` 5.1 | MIT OR Apache-2.0 | Explicit streaming sample-rate conversion in `vn-audio-rate`; the adapter adds named profiles, a 1:1 bypass and a latency/tail report. |
+| `flac-codec` 1.3 (optional `flac` feature) | MIT/Apache-2.0 | Lossless FLAC integer-PCM encode/decode in `vn-audio-file`. The crate forbids unsafe; no FLAC dependency enters the engine, device or rate crates. |
 | `assert_no_alloc` 1.1 (tests only) | BSD-1-Clause | Fails a test if the render path calls the allocator. It is not linked into a playing build. |
 
 The current DSP is deliberately small: one signal generator, one ADSR, one stereo channel
@@ -599,14 +602,14 @@ modulation matrix, resampler or plugin host behind them. The resampler lives in
 `vn-audio-rate` and is used only at an explicit adapter edge; codecs and file I/O live in
 `vn-audio-file`.
 
-`fundsp`, `symphonia`, `midir`, a compressed-codec adapter and the plugin adapters are
+`fundsp`, `symphonia`, `midir`, other compressed-codec adapters and the plugin adapters are
 **candidate** dependencies of later phases, not commitments. The A4 WAV container and sample
 codec is implemented in-crate in safe Rust rather than delegated to a WAV dependency, so PCM
-8/16/24/32 and IEEE float 32/64 share one bounded streaming path; `rubato` was selected for
-explicit resampling. `symphonia` remains deferred. Every new dependency must pass the licence
-policy, be optional for the consumer that does not need it, and be reviewed for real-time
-safety when it is near the render path. No codec, network stack or plugin SDK enters
-`vn-audio`; the engine remains without I/O.
+8/16/24/32 and IEEE float 32/64 share one bounded streaming path. FLAC uses the optional
+`flac-codec` adapter; `rubato` was selected for explicit resampling. `symphonia` remains
+deferred. Every new dependency must pass the licence policy, be optional for the consumer
+that does not need it, and be reviewed for real-time safety when it is near the render path.
+No codec, network stack or plugin SDK enters `vn-audio`; the engine remains without I/O.
 
 The VST3 SDK is not offered under the permissive terms of these crates. A VST3 adapter needs a
 recorded licence decision before it is scheduled. CLAP is the first host adapter to target.
@@ -648,5 +651,6 @@ delivered in 0.4.9:** the bounded WAV codec core and file/live adapters in
 `vn-audio-file`, the offline and live playback/recording sessions through the same engine, the
 explicit `rubato` rate adapter in `vn-audio-rate` with named profiles and a latency/tail
 report, and the A4 licence/notice record. The WAV codec supports PCM 8/16/24/32 and IEEE
-float 32/64; compressed codecs and a sampler corpus remain deferred, and MIDI and plugin hosts
-still wait for A5.
+float 32/64; on the development line after 0.4.9, optional FLAC and the
+`vn-audio-session` composition are added. Other compressed codecs and a sample corpus remain
+deferred, and MIDI and plugin hosts still wait for A5.

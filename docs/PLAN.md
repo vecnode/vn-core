@@ -7,7 +7,9 @@ report — while keeping the 0.4.8 A2 graph lifecycle and platform-neutral A3 de
 slices: capture/full-duplex, typed device identity and recovery, the loopback measurement
 core, the callback guard/stress close, the capture recording surface and the loopback/soak
 harness. **The recorded A3 hardware rows, the real input-callback guard and the 24-hour soak
-remain open; A5 musical time and host adapters are next.**
+remain open; A5 musical time and host adapters are next.** On the development line after
+0.4.9, A4.5 adds optional lossless FLAC and A4.6 adds `vn-audio-session` for file+rate+device
+playback and separate declared/measured latency.
 The release keeps the capability work of this line: Processar previews the file it is
 converting and reads as four steps, the assistant owns the page while its Ollama panel docks
 beside it, keeps its conversations in `data/sessions`, trims the prompt to the model's window

@@ -11,6 +11,8 @@ pub enum Error {
     Format(String),
     /// The sample encoding or container layout is not one the codec supports.
     UnsupportedFormat,
+    /// A compressed codec refused the stream; the message carries its own diagnosis.
+    Codec(String),
     /// A spec field is zero or outside the supported range.
     InvalidSpec {
         /// What is invalid.
@@ -118,8 +120,9 @@ impl fmt::Display for Error {
             Self::Format(message) => write!(f, "malformed WAV: {message}"),
             Self::UnsupportedFormat => write!(
                 f,
-                "unsupported WAV sample format (supported: PCM 8/16/24/32 and IEEE float 32/64)"
+                "unsupported sample format (supported: PCM 8/16/24/32 and IEEE float 32/64)"
             ),
+            Self::Codec(message) => write!(f, "compressed codec: {message}"),
             Self::InvalidSpec { reason } => write!(f, "invalid audio spec: {reason}"),
             Self::ChannelCount { expected, got } => {
                 write!(f, "channel count mismatch: expected {expected}, got {got}")

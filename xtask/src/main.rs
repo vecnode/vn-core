@@ -358,7 +358,8 @@ fn notices_page() -> String {
     page.push_str("# Third-party notices\n\n");
     page.push_str(
         "The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE) — except the\n\
-         audio crates `vn-audio`, `vn-audio-file`, `vn-audio-io` and `vn-audio-rate`, which\n\
+         audio crates `vn-audio`, `vn-audio-file`, `vn-audio-io`, `vn-audio-rate` and\n\
+         `vn-audio-session`, which\n\
          are MIT. This page lists the\n\
          third-party crates the lockfile resolves, with the licence each one declares. The\n\
          four applications inherit this lockfile, so a dependency added here appears in their\n\
