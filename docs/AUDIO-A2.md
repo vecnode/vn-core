@@ -9,6 +9,7 @@ in: direct/split/offline install equality at three rates, the compensated-parall
 row and the 256-install allocation-guarded soak. The contract, decisions and test obligations
 below are the commitment; the evidence is recorded in
 [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). This page is the plan, not a second contract.
+The next phase, A3 device truth, is in [`AUDIO-A3.md`](AUDIO-A3.md).
 
 **Progress.** Stable identity is delivered; `EngineBuilder::add` takes a `NodeKey`, duplicate
 keys return `GraphError::DuplicateNodeKey`, `ParameterInfo`, `Engine::parameter_value`,

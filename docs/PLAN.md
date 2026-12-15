@@ -12,12 +12,12 @@ delivered N1–N5 in 0.3.3–0.3.6, and the port (M12) is delivered in 0.4.4. N6
 reference-product work is recorded in [`PLAN-NODES.md`](PLAN-NODES.md), and the audio contract,
 risks and non-goals are in [`AUDIO.md`](AUDIO.md), with the A2 record in
 [`AUDIO-A2.md`](AUDIO-A2.md) and the A3 contract in [`AUDIO-A3.md`](AUDIO-A3.md). The platform
-order is in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). A2 is delivered: its A2.0 decisions are recorded,
-stable `NodeKey` addressing is in the tree, a prepared `GraphPlan` can be installed at a block
-boundary with a cut or fade through the adapter's bounded queues and a fixed stable-key target
-table, node latency/tail metadata is compiled and reported, and the Audio page is rebuilt with
-the engine strip, signal flow and prepared graph. The A2 conformance and measurement are
-recorded in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
+order and cpal audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). A2 is delivered: stable
+`NodeKey` addressing, the prepared `GraphPlan` install with cut or fade through the adapter's
+bounded queues and fixed stable-key target table, node latency/tail metadata and the rebuilt
+Audio page are in the tree, with the A2 conformance and measurement in
+[`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). A3 is in progress: its first callback-guard
+slice is delivered and A3.1 capture and clock is the next slice.
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,

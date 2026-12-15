@@ -1,13 +1,13 @@
 # Audio A3 — device truth
 
-**Status (2026-12-15).** Planned, with the platform-neutral A3.4 allocation-guard slice
-delivered and the cpal capability audit recorded in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8. A3.1 capture and clock, A3.2 identity, default
-change and recovery, A3.3 measured latency and A3.5 hardware rows and soak remain. This page is
-the contract for that phase, the decisions that must be recorded before its public types
-change, and the order in which it is earned. The platform order is in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure and evidence rules are in
-[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+**Status (2026-12-15).** In progress. The platform-neutral A3.4 allocation-guard slice is
+delivered and the cpal capability audit is recorded in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) §8. **A3.1 capture and clock is the next slice**;
+A3.2 identity, default change and recovery, A3.3 measured latency and A3.5 hardware rows and
+soak follow. Section 3 lists the A3.0 decisions to confirm before the public adapter types
+change. This page is the contract for that phase and the order in which it is earned. The
+platform order is in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure and evidence
+rules are in [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
 A0–A2 delivered a pure engine with a sample clock, a lossless target rail, a retained schedule,
 stable node identity, a replaceable graph plan and compiled latency and tails. A3 is the first
@@ -59,6 +59,30 @@ across streams. That finding shapes the decisions in section 3.
 These are the decisions the cpal audit leaves open. The directions below are the proposed
 baseline, not yet a delivered contract; record the chosen direction before A3.1 changes an
 adapter API.
+
+### A3.1 questions to confirm
+
+1. **Topology:** do we use two cpal streams on the selected device, with the input callback
+   pushing into a fixed-capacity SPSC sample ring and the output callback owning the engine?
+   Recommended: yes.
+2. **Clock:** is the output callback's frame clock the engine timeline, with input and output
+   timestamps recorded separately and no cross-stream subtraction unless a backend-specific
+   shared origin is verified? Recommended: yes.
+3. **Overload:** does an input overrun drop the newest frame and count it, and does an output
+   underrun zero-fill the missing block and count it? Recommended: yes.
+4. **Ring capacity:** is capacity chosen by the caller at start, with a default of four prepared
+   blocks (at least one block), rather than a fixed global constant? Recommended: yes.
+5. **Public surface:** do we add a dedicated full-duplex entry point for an engine with input
+   and output channels, keep `Output` output-only, and defer a capture-only public type until a
+   consumer needs it? Recommended: yes.
+6. **Input/rate shape:** must input channels match the engine's input channels and the input
+   and output configs match the engine sample rate before any device opens? Recommended: yes.
+7. **Timestamps now, latency claim later:** do we expose per-stream timestamp observations and
+   overload counters in A3.1, while withholding a measured-latency claim until A3.3? Recommended:
+   yes.
+
+The table below keeps the recommended direction and the reason each decision is needed; A3.2
+and A3.3 repeat this question pass for identity/recovery and measured latency.
 
 | Decision | Proposed direction | Why it cannot be assumed |
 | --- | --- | --- |

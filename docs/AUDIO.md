@@ -1,30 +1,29 @@
 # Audio
 
-**Status (2026-12-15).** The audio foundation is in 0.4.6; 0.4.7 delivers A1 on top of it. The
-0.4.7 tree has ADSR voices, a mixer, a DC blocker, a filter, more signal sources and parameter
-descriptors, and the lossless target rail, readback, the absolute scheduled-event timeline and
-the public offline render driver. The development line now also delivers A2: stable `NodeKey`
-identity, the prepared `GraphPlan`/`Engine` split, a block-boundary install with cut or
-equal-gain fade, cut-time processor retention, adapter-owned replacement/return queues,
-stable-key target carry, node latency and tail metadata, compiled path alignment and
-compensation, and the rebuilt Audio page. Its conformance and measurement are delivered and
-recorded in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
-[`AUDIO-A2.md`](AUDIO-A2.md). This page is the contract for the audio crates, the record of
-what has been measured, and the plan for what comes next. The reference application's Audio
-screen is a consumer and a test of the engine, not the engine's design target.
+**Status (2026-12-15).** A0–A2 are delivered and A3 is in progress. The 0.4.6 release introduced
+the audio foundation, 0.4.7 delivered A1, and the development line carries the delivered A2 and
+the first A3 slice. The tree has ADSR voices, a mixer, a DC blocker, a filter, more signal
+sources and parameter descriptors; the lossless target rail, readback, the absolute
+scheduled-event timeline and the public offline render driver; stable `NodeKey` identity, the
+prepared `GraphPlan`/`Engine` split, block-boundary install with cut or equal-gain fade,
+cut-time processor retention, adapter-owned replacement/return queues, stable-key target carry,
+node latency and tail metadata, compiled path alignment and compensation, and the rebuilt Audio
+page. **Current phase: A3, device truth** — capture and full duplex, callback timestamps, device
+recovery, stable identity, measured latency and the first hardware rows. The delivered A3 slice
+guards the complete callback stress path (a saturated event queue, a 2,000-callback run and
+every handled output format); A3.1 capture and clock is the next slice. This page is the
+contract for the audio crates, the record of what has been measured, and the plan for what comes
+next. The reference application's Audio screen is a consumer and a test of the engine, not the
+engine's design target.
 
-**Revision (2026-12-15).** The earlier gap list and "Next" paragraph are replaced by a contract,
-an assessment, evidence gates and an ordered plan. A0 added the conformance harness, the
-measurement baseline and the device protocol; no public engine API changed in A0. See
-[`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
-[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). The A1 contract is in
-[`AUDIO-CONTROL.md`](AUDIO-CONTROL.md). **A0, A1 and A2 are delivered (2026-12-15). Current
-phase: A3, device truth** — capture and full duplex, callback timestamps, device recovery,
-stable identity, measured latency and the first hardware rows. The first A3 slice guards the
-complete callback stress path (a saturated event queue, a 2,000-callback run and every handled
-output format); capture, identity/recovery, measured latency and hardware rows remain. The
-platform order and capability audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the A3
-contract, decisions and slice plan are in [`AUDIO-A3.md`](AUDIO-A3.md).
+**Contract map.** The standing timing and control contract is in
+[`AUDIO-CONTROL.md`](AUDIO-CONTROL.md); the graph lifecycle and latency contract is in
+[`AUDIO-A2.md`](AUDIO-A2.md); the device-truth contract, decisions and slices are in
+[`AUDIO-A3.md`](AUDIO-A3.md); the platform order and cpal audit are in
+[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure is in
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md); and the checks, gaps and measurement
+baseline are in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). The sections below state the
+standing contract, assessment, evidence gates and ordered phase plan.
 
 The design decision behind everything here:
 
@@ -552,10 +551,10 @@ place, together with the lossless target rail, compiled parameter map, target re
 DSP-only reset, the absolute `ScheduledEvent` timeline, its ordering rules, callback-safe
 retention, the public offline driver, stable `NodeKey` identity, the prepared `GraphPlan`/`Engine`
 split, block-boundary install with cut/fade and retirement, latency/tail metadata and
-compensation, and the A2 conformance and measurement record. The next task is A3: device truth
-— capture and full duplex, callback timestamps, recovery, stable identity, measured latency and
-the first hardware rows. Its contract, decisions and slice plan are in
-[`AUDIO-A3.md`](AUDIO-A3.md); its platform order and backend questions are in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). The A2 contract and evidence are in
-[`AUDIO-A2.md`](AUDIO-A2.md) and [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). File decoding,
-MIDI and plugin hosts still wait for their phases.
+compensation, and the A2 conformance and measurement record. **A3 is in progress:** its first
+callback-guard slice is delivered; the next slice is A3.1 capture and clock, followed by
+identity/recovery, measured latency, the remaining guard work and the hardware rows. Its
+contract, decisions and slice plan are in [`AUDIO-A3.md`](AUDIO-A3.md); its platform order and
+backend questions are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). The A2 contract and evidence
+are in [`AUDIO-A2.md`](AUDIO-A2.md) and [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). File
+decoding, MIDI and plugin hosts still wait for their phases.

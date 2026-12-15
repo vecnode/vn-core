@@ -1,14 +1,15 @@
 # Audio device test protocol
 
-**Status (2026-12-15).** A0 record, updated with A1 and A2 delivery and the first A3 slice. This
-page defines how a device run is made and recorded. It claims no device support by existing: a
-support claim is a set of completed rows. The current tree has no completed row; the one
-earlier hardware observation is recorded at the end and does not satisfy this protocol.
+**Status (2026-12-15).** Current through A2 delivery and the A3.4 callback-guard slice; A3.1
+capture and clock is the next slice. This page defines how a device run is made and recorded.
+It claims no device support by existing: a support claim is a set of completed rows. The
+current tree has no completed row; the one earlier hardware observation is recorded at the end
+and does not satisfy this protocol.
 
-The engine checks live in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). The planned
-Windows/macOS/Linux order and the work after A2 are in
-[`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). This protocol is for the part a test suite cannot
-exercise: a real device, driver, clock and operating system.
+The engine checks live in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). The platform order
+and cpal audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md), and the A3 contract, decisions
+and slices are in [`AUDIO-A3.md`](AUDIO-A3.md). This protocol is for the part a test suite
+cannot exercise: a real device, driver, clock and operating system.
 
 ## 1. What a device record must establish
 
@@ -119,8 +120,9 @@ Run each case and record which one applies:
 
 **Pass.** Stream loss is visible in the counters, the application remains responsive, recovery
 uses the control side rather than the audio callback, and the reopened stream reports its new
-format. At A0 the recovery path is not implemented, so these cases are expected to record a
-known failure or to be marked **not run**; they become pass/fail rows in A3.
+format. A3.2 provides the control-side recovery path; until that slice and its hardware rows,
+these cases are expected to record a known failure or to be marked **not run**, and they become
+pass/fail rows in A3.
 
 ### 3.5 Latency
 

@@ -1,9 +1,10 @@
 # Audio conformance and measurement
 
-**Status (2026-12-15).** A0 record, updated through A1 and the delivered A2. This page defines
-the terms the audio tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks that
-exist, and records the current measurement baseline. A missing check is named with the phase
-that owns it; it is not quietly treated as covered.
+**Status (2026-12-15).** Current through A2 delivery and the A3.4 callback-guard slice; A3.1
+capture and clock is the next slice. This page defines the terms the audio tests use, maps the
+contract in [`AUDIO.md`](AUDIO.md) to checks that exist, and records the current measurement
+baseline. A missing check is named with the phase that owns it; it is not quietly treated as
+covered.
 
 A0 added a test-side conformance driver, a dependency-free benchmark, and this record. A1
 slice 1 adds the target rail, compiled parameter map, readback, the DSP-only reset rule and

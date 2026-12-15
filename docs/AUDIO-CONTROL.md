@@ -1,23 +1,19 @@
 # Audio timing and control
 
-**Status (2026-12-15).** A1 delivered, with A2 stable identity, graph-plan install and its
-conformance/measurement delivered. The target rail and readback, the absolute event schedule
-with the callback cutover, and the public offline render driver are implemented. Control
-addresses a stable `NodeKey`; `NodeId` remains the compiled slot and the processor-facing
-`Event` address. A prepared `GraphPlan` can replace the running graph at a block boundary, the
-adapter owns the bounded replacement/return queues, and the fixed target table resends
-surviving targets for the new plan's first block. Node latency and tail are compiled into the
-plan, reported per node and for the graph, and published on the output status. The Audio page
-is rebuilt with the engine strip, signal-flow lane, ADSR curves and prepared graph; the A2
-conformance and measurement are delivered and recorded in
-[`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). The A1 exit conditions in §10 are covered by
-the tests named in §13 and in that record.
+**Status (2026-12-15).** A1 and A2 are delivered; A3 device work is in progress in
+[`AUDIO-A3.md`](AUDIO-A3.md). This page records the standing timing and control contract that A2
+extends. The target rail and readback, the absolute event schedule with the callback cutover,
+and the public offline render driver are implemented. Control addresses a stable `NodeKey`;
+`NodeId` remains the compiled slot and the processor-facing `Event` address. A prepared
+`GraphPlan` can replace the running graph at a block boundary, the adapter owns the bounded
+replacement/return queues, and the fixed target table resends surviving targets for the new
+plan's first block. Node latency and tail are compiled into the plan, reported per node and for
+the graph, and published on the output status. The Audio page is rebuilt with the engine strip,
+signal-flow lane, ADSR curves and prepared graph. The A1 exit conditions in §10 are covered by
+the tests named in §13 and in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
 
-A0 found that a public event is a frame offset inside one block, that the device queue can
-reject the newest update, that no parameter state can be read back, and that reset does not
-restore parameter targets. A1 turns those into one timing model and one control contract.
-It keeps the engine free of devices, files, clocks, threads and locks; concurrency belongs to
-the adapter that talks to a control surface.
+The model below keeps the engine free of devices, files, clocks, threads and locks;
+concurrency belongs to the adapter that talks to a control surface.
 
 ## 1. Two events and one target
 
