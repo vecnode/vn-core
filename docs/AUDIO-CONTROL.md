@@ -1,9 +1,10 @@
 # Audio timing and control
 
-**Status (2026-12-15).** A1 delivered. The target rail/readback, the absolute event schedule
-with the callback cutover, and the public offline render driver are implemented. The public type
-and method names below were provisional during design; the names now in the tree are recorded in
-§13. The A1 exit conditions in §10 are covered by the tests named in §13 and in
+**Status (2026-12-15).** A1 delivered, with A2 stable identity started. The target rail and
+readback, the absolute event schedule with the callback cutover, and the public offline render
+driver are implemented. Control addresses a stable `NodeKey`; `NodeId` remains the compiled slot
+and the processor-facing `Event` address. The graph-plan install and controls below it are the
+next A2 slice. The A1 exit conditions in §10 are covered by the tests named in §13 and in
 [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
 
 A0 found that a public event is a frame offset inside one block, that the device queue can
@@ -16,9 +17,9 @@ the adapter that talks to a control surface.
 
 | Concept | Who consumes it | Time | What it means |
 | --- | --- | --- | --- |
-| **Block event** (`Event`) | A `Processor` in one `Engine::process` call | Offset inside that block | A change the processor applies while rendering the block. The engine creates it from a scheduled event. |
-| **Scheduled event** (`ScheduledEvent`) | The engine's timeline | Absolute frame | A timed change. The engine retains it until the block that contains its frame. |
-| **Parameter target** (`ParameterTarget`) | The engine, from an adapter | No frame; the next block start | The latest desired value from a control surface. It is not a timed transition. |
+| **Block event** (`Event`) | A `Processor` in one `Engine::process` call | Offset inside that block | A change the processor applies while rendering the block. It names the compiled `NodeId`; the engine creates it from a scheduled event. |
+| **Scheduled event** (`ScheduledEvent`) | The engine's timeline | Absolute frame | A timed change addressed by stable `NodeKey`. The engine retains it until the block that contains its frame. |
+| **Parameter target** (`ParameterTarget`) | The engine, from an adapter | No frame; the next block start | The latest desired value from a control surface, addressed by `(NodeKey, ParameterId)`. It is not a timed transition. |
 
 The engine does not expose a block-relative event as its public timeline API. A caller that
 wants a future change uses a scheduled event. A caller that wants a control change to take

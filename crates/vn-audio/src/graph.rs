@@ -10,7 +10,7 @@ use std::collections::BinaryHeap;
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::error::{GraphError, RenderError};
-use crate::event::{Event, NodeId, ParameterId, ParameterTarget, ScheduledEvent};
+use crate::event::{Event, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledEvent};
 use crate::parameter::ParameterInfo;
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 
@@ -49,6 +49,7 @@ impl Source {
 }
 
 struct BuilderNode {
+    key: NodeKey,
     processor: Box<dyn Processor>,
     inputs: usize,
     outputs: usize,
@@ -112,15 +113,19 @@ impl EngineBuilder {
         self
     }
 
-    /// Add a processor and return the id that addresses it.
+    /// Add a processor under a stable key and return its compiled slot.
     ///
-    /// The id is this node's insertion index. The processor's channel counts are read once,
-    /// here, and are expected not to change.
-    pub fn add(&mut self, processor: Box<dyn Processor>) -> NodeId {
+    /// The key is the node's stable identity across graph builds; it must be unique in one
+    /// builder and is checked when the graph is built. The returned [`NodeId`] is the slot used
+    /// to wire this build and to address the processor-facing [`Event`], not the identity a
+    /// control surface keeps. The processor's channel counts are read once, here, and are
+    /// expected not to change.
+    pub fn add(&mut self, key: NodeKey, processor: Box<dyn Processor>) -> NodeId {
         let inputs = processor.input_channels();
         let outputs = processor.output_channels();
         let id = NodeId::new(self.nodes.len());
         self.nodes.push(BuilderNode {
+            key,
             processor,
             inputs,
             outputs,
@@ -228,6 +233,14 @@ impl EngineBuilder {
             schedule_capacity,
         } = self;
 
+        let mut seen_keys = Vec::with_capacity(builders.len());
+        for builder in &builders {
+            if seen_keys.contains(&builder.key) {
+                return Err(GraphError::DuplicateNodeKey { key: builder.key });
+            }
+            seen_keys.push(builder.key);
+        }
+
         let mut outputs = Vec::with_capacity(output_channels);
         for (channel, slot) in output_slots.into_iter().enumerate() {
             let Some(source) = slot else {
@@ -263,7 +276,7 @@ impl EngineBuilder {
                 let descriptors = processor.parameters();
                 for descriptor in descriptors {
                     parameters.push(ParameterInfo {
-                        node: id,
+                        node: builder.key,
                         descriptor: *descriptor,
                     });
                 }
@@ -273,6 +286,7 @@ impl EngineBuilder {
             processor.prepare(&prepare);
             nodes.push(Node {
                 id,
+                key: builder.key,
                 processor,
                 inputs: builder.inputs,
                 outputs: builder.outputs,
@@ -283,6 +297,8 @@ impl EngineBuilder {
             });
         }
         parameters.sort_by_key(|info| (info.node, info.descriptor.id));
+        let mut key_order: Vec<(NodeKey, NodeId)> = nodes.iter().map(|node| (node.key, node.id)).collect();
+        key_order.sort_by_key(|entry| entry.0);
 
         Ok(Engine {
             sample_rate,
@@ -290,6 +306,7 @@ impl EngineBuilder {
             input_channels,
             output_channels,
             nodes,
+            key_order,
             outputs,
             parameters,
             pending: BinaryHeap::with_capacity(schedule_capacity),
@@ -331,6 +348,7 @@ impl Ord for PendingEvent {
 
 struct Node {
     id: NodeId,
+    key: NodeKey,
     processor: Box<dyn Processor>,
     inputs: usize,
     outputs: usize,
@@ -365,6 +383,7 @@ pub struct Engine {
     input_channels: usize,
     output_channels: usize,
     nodes: Vec<Node>,
+    key_order: Vec<(NodeKey, NodeId)>,
     outputs: Vec<Source>,
     parameters: Vec<ParameterInfo>,
     pending: BinaryHeap<Reverse<PendingEvent>>,
@@ -432,6 +451,22 @@ impl Engine {
         self.nodes.len()
     }
 
+    /// The stable key of a node in the current plan, if the slot exists.
+    #[must_use]
+    pub fn node_key(&self, node: NodeId) -> Option<NodeKey> {
+        self.nodes.get(node.get()).map(|node| node.key)
+    }
+
+    /// The compiled slot of a stable key in the current plan, if the key exists.
+    #[must_use]
+    pub fn node_id(&self, key: NodeKey) -> Option<NodeId> {
+        self.key_order
+            .binary_search_by_key(&key, |entry| entry.0)
+            .ok()
+            .and_then(|index| self.key_order.get(index))
+            .map(|entry| entry.1)
+    }
+
     /// The parameter addresses and descriptors the built graph declares, sorted by node and
     /// then by parameter id.
     #[must_use]
@@ -444,8 +479,12 @@ impl Engine {
     /// The value is the node's target, not the smoother's instantaneous state. This is an
     /// off-audio readback; it takes no lock and allocates nothing.
     #[must_use]
-    pub fn parameter_value(&self, node: NodeId, parameter: ParameterId) -> Option<f64> {
-        self.nodes.get(node.get())?.processor.parameter_value(parameter)
+    pub fn parameter_value(&self, node: NodeKey, parameter: ParameterId) -> Option<f64> {
+        let index = self.key_order.binary_search_by_key(&node, |entry| entry.0).ok()?;
+        self.nodes
+            .get(self.key_order.get(index)?.1.get())?
+            .processor
+            .parameter_value(parameter)
     }
 
     /// Scheduled events rejected since this engine was built because the schedule was full, an
@@ -658,7 +697,7 @@ impl Engine {
 
                 node.events.clear();
                 for target in targets {
-                    if target.node() != node.id {
+                    if target.node() != node.key {
                         continue;
                     }
                     if !target.value().is_finite()
@@ -682,7 +721,7 @@ impl Engine {
                     }
                 }
                 for pending_event in pending {
-                    if pending_event.node() != node.id {
+                    if pending_event.node() != node.key {
                         continue;
                     }
                     let Some(offset) = pending_event.frame().checked_sub(frame_position) else {
@@ -765,7 +804,7 @@ impl Engine {
 }
 
 /// Whether the built graph declares `node` and `parameter`.
-fn has_parameter(parameters: &[ParameterInfo], node: NodeId, parameter: ParameterId) -> bool {
+fn has_parameter(parameters: &[ParameterInfo], node: NodeKey, parameter: ParameterId) -> bool {
     parameters
         .binary_search_by_key(&(node, parameter), |info| (info.node, info.descriptor.id))
         .is_ok()
@@ -779,8 +818,14 @@ mod tests {
 
     fn chain() -> Engine {
         let mut builder = EngineBuilder::new(48_000.0, 64, 0, 1).unwrap();
-        let sine = builder.add(Box::new(Sine::new(1, 1_000.0).with_smoothing_seconds(0.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)));
+        let sine = builder.add(
+            NodeKey::new(1),
+            Box::new(Sine::new(1, 1_000.0).with_smoothing_seconds(0.0)),
+        );
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)),
+        );
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         builder.build().unwrap()
@@ -801,12 +846,18 @@ mod tests {
     #[test]
     fn a_chain_renders_and_an_event_reaches_the_addressed_node() {
         let mut builder = EngineBuilder::new(48_000.0, 64, 0, 1).unwrap();
-        let sine = builder.add(Box::new(Sine::new(1, 1_000.0).with_smoothing_seconds(0.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)));
+        let sine = builder.add(
+            NodeKey::new(1),
+            Box::new(Sine::new(1, 1_000.0).with_smoothing_seconds(0.0)),
+        );
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)),
+        );
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
-        let event = ScheduledEvent::new(gain, GAIN, 2, 0.25);
+        let event = ScheduledEvent::new(NodeKey::new(2), GAIN, 2, 0.25);
         let output = process(&mut engine, 4, &[event]);
         let reference = process(&mut chain(), 4, &[]);
         assert_eq!(&output[0..2], &reference[0..2]);
@@ -818,7 +869,10 @@ mod tests {
     #[test]
     fn an_external_input_can_reach_an_output_through_a_node() {
         let mut builder = EngineBuilder::new(48_000.0, 4, 1, 1).unwrap();
-        let gain = builder.add(Box::new(Gain::new(1, 0.25).with_smoothing_seconds(0.0)));
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 0.25).with_smoothing_seconds(0.0)),
+        );
         builder.connect(gain, 0, Source::input(0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
@@ -837,7 +891,7 @@ mod tests {
     #[test]
     fn building_refuses_open_inputs_outputs_and_later_sources() {
         let mut builder = EngineBuilder::new(48_000.0, 4, 0, 1).unwrap();
-        let gain = builder.add(Box::new(Gain::new(1, 1.0)));
+        let gain = builder.add(NodeKey::new(2), Box::new(Gain::new(1, 1.0)));
         assert_eq!(
             builder.connect(gain, 0, Source::node(gain, 0)),
             Err(GraphError::SourceNotEarlier {
@@ -852,7 +906,7 @@ mod tests {
         );
 
         let mut builder = EngineBuilder::new(48_000.0, 4, 0, 1).unwrap();
-        let _ = builder.add(Box::new(Sine::new(1, 440.0)));
+        let _ = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
         assert_eq!(
             builder.build().unwrap_err(),
             GraphError::UnconnectedOutput { channel: 0 }
@@ -862,8 +916,8 @@ mod tests {
     #[test]
     fn graph_refusals_are_typed() {
         let mut builder = EngineBuilder::new(48_000.0, 4, 0, 1).unwrap();
-        let a = builder.add(Box::new(Sine::new(1, 440.0)));
-        let b = builder.add(Box::new(Gain::new(1, 1.0)));
+        let a = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let b = builder.add(NodeKey::new(2), Box::new(Gain::new(1, 1.0)));
         assert_eq!(
             builder.connect(NodeId::new(99), 0, Source::input(0)),
             Err(GraphError::UnknownNode(NodeId::new(99)))
@@ -928,13 +982,16 @@ mod tests {
         let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1)
             .unwrap()
             .with_scheduled_event_capacity(2);
-        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)));
+        let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)),
+        );
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
         let events: Vec<ScheduledEvent> = (0..3)
-            .map(|frame| ScheduledEvent::new(gain, GAIN, frame, 0.25))
+            .map(|frame| ScheduledEvent::new(NodeKey::new(2), GAIN, frame, 0.25))
             .collect();
         let _ = process(&mut engine, 8, &events);
         assert_eq!(engine.dropped_events(), 1);
@@ -952,16 +1009,67 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_stable_keys_are_refused() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 1, 1).unwrap();
+        let _ = builder.add(NodeKey::new(7), Box::new(Gain::new(1, 1.0)));
+        let gain = builder.add(NodeKey::new(7), Box::new(Gain::new(1, 0.5)));
+        builder.connect(gain, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        assert_eq!(
+            builder.build().unwrap_err(),
+            GraphError::DuplicateNodeKey { key: NodeKey::new(7) }
+        );
+    }
+
+    #[test]
+    fn a_stable_key_finds_the_same_logical_node_after_the_slots_move() {
+        let key_sine = NodeKey::new(1);
+        let key_gain = NodeKey::new(2);
+        let key_extra = NodeKey::new(3);
+
+        let mut first = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = first.add(key_sine, Box::new(Sine::new(1, 440.0)));
+        let gain = first.add(key_gain, Box::new(Gain::new(1, 0.5)));
+        first.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        first.connect_output(0, Source::node(gain, 0)).unwrap();
+        let first = first.build().unwrap();
+
+        let mut second = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = second.add(key_sine, Box::new(Sine::new(1, 440.0)));
+        let extra = second.add(key_extra, Box::new(Gain::new(1, 0.25)));
+        second.connect(extra, 0, Source::node(sine, 0)).unwrap();
+        let gain = second.add(key_gain, Box::new(Gain::new(1, 0.5)));
+        second.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        second.connect_output(0, Source::node(gain, 0)).unwrap();
+        let second = second.build().unwrap();
+
+        assert_eq!(first.node_id(key_sine).map(NodeId::get), Some(0));
+        assert_eq!(first.node_id(key_gain).map(NodeId::get), Some(1));
+        assert_eq!(second.node_id(key_sine).map(NodeId::get), Some(0));
+        assert_eq!(second.node_id(key_gain).map(NodeId::get), Some(2));
+        assert_eq!(first.parameter_value(key_gain, GAIN), Some(0.5));
+        assert_eq!(second.parameter_value(key_gain, GAIN), Some(0.5));
+        assert_eq!(first.node_key(NodeId::new(1)), Some(key_gain));
+        assert_eq!(second.node_key(NodeId::new(2)), Some(key_gain));
+    }
+
+    #[test]
     fn a_generator_event_and_a_gain_event_are_independent() {
         let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
-        let sine = builder.add(Box::new(Sine::new(1, 1_000.0).with_smoothing_seconds(0.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        let sine = builder.add(
+            NodeKey::new(1),
+            Box::new(Sine::new(1, 1_000.0).with_smoothing_seconds(0.0)),
+        );
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)),
+        );
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
         let events = [
-            ScheduledEvent::new(gain, GAIN, 0, 0.5),
-            ScheduledEvent::new(sine, FREQUENCY, 2, 500.0),
+            ScheduledEvent::new(NodeKey::new(2), GAIN, 0, 0.5),
+            ScheduledEvent::new(NodeKey::new(1), FREQUENCY, 2, 500.0),
         ];
         let output = process(&mut engine, 4, &events);
         assert!(output.iter().all(|sample| sample.is_finite()));

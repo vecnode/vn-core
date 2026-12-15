@@ -1,9 +1,17 @@
 # Audio A2 — graph lifecycle, state and latency
 
-**Status (2026-12-15).** Plan; the A2.0 decisions are recorded in section 13. A1 is delivered
-on `dev`; no A2 code is in the tree yet. Type and method names below are provisional, while
-the behaviour and the test obligations are the commitment. This page is the plan, not a second
-contract.
+**Status (2026-12-15).** In progress. The A2.0 decisions are recorded in section 13. The first
+slice is in the tree: stable `NodeKey` addressing, unique-key validation, the key-sorted
+parameter map and key-addressed targets and events. The graph-plan split, block-boundary
+install, transitions, node state and latency/tails remain. Type and method names below are
+provisional, while the behaviour and the test obligations are the commitment. This page is the
+plan, not a second contract.
+
+**Progress.** Stable identity is delivered; `EngineBuilder::add` takes a `NodeKey`,
+duplicate keys return `GraphError::DuplicateNodeKey`, `ParameterInfo`, `Engine::parameter_value`,
+`OutputHandle::set_parameter`, `ScheduledEvent` and `ParameterTarget` use the key, and the
+compiled `NodeId` remains the wiring and processor-facing address. The next slice is the
+`Engine`/`GraphPlan` split and the block-boundary install.
 
 A1 gave the engine one clock, a durable target rail and an absolute event schedule. A2 gives a
 graph a life beyond one build: identity and state survive an edit, a prepared replacement is
@@ -69,7 +77,10 @@ should retain.
   target.
 
 This is a breaking change from A1's `NodeId` addressing. The implementation slice records the
-mapping rule and the upgrading note before the first public type changes.
+mapping rule and the upgrading note before the first public type changes. **Delivered
+2026-12-15:** `NodeKey` is a `u64`; `NodeId` remains the compiled slot; the builder requires
+unique keys; duplicate keys are a `GraphError::DuplicateNodeKey`; the control path uses keys.
+Graph-plan install is still to come.
 
 ## 4. Engine and graph plan
 
@@ -268,9 +279,10 @@ At 44.1, 48 and 96 kHz where the claim depends on the rate:
 The tree stays green after each slice, and each slice updates this page, the conformance record
 and the changelog where the contract changes.
 
-1. **Identity and metadata.** Add stable `NodeKey` and the plan/engine split seams; make the
-   parameter map and control addressing stable-key aware. No live install yet. Add the stable
-   key and snapshot tests.
+1. **Identity — delivered 2026-12-15.** Stable `NodeKey`, unique-key validation, the
+   key-addressed parameter map and control path are in the tree, with the duplicate-key and
+   moved-slot tests. The `Engine`/`GraphPlan` split seams belong to the next slice; no live
+   install exists yet.
 2. **Plan build and cut install.** Build a `GraphPlan` off-thread, publish it through the
    adapter's bounded handoff, install at a block boundary, return the old plan off-thread. Test
    allocation, queue saturation and the timeline survival.

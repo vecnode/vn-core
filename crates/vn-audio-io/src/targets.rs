@@ -7,17 +7,17 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use vn_audio::{Engine, NodeId, ParameterId, ParameterTarget};
+use vn_audio::{Engine, NodeKey, ParameterId, ParameterTarget};
 
 struct TargetSlot {
-    node: NodeId,
+    node: NodeKey,
     parameter: ParameterId,
     value: AtomicU64,
     generation: AtomicU64,
 }
 
 impl TargetSlot {
-    fn new(node: NodeId, parameter: ParameterId) -> Self {
+    fn new(node: NodeKey, parameter: ParameterId) -> Self {
         Self {
             node,
             parameter,
@@ -32,7 +32,7 @@ struct TargetSlots {
 }
 
 impl TargetSlots {
-    fn index(&self, node: NodeId, parameter: ParameterId) -> Option<usize> {
+    fn index(&self, node: NodeKey, parameter: ParameterId) -> Option<usize> {
         self.slots
             .binary_search_by_key(&(node, parameter), |slot| (slot.node, slot.parameter))
             .ok()
@@ -74,7 +74,7 @@ impl ParameterHandle {
     /// Publish a desired value. Returns `false` for an unknown address or a non-finite value.
     ///
     /// The audio callback never calls this method and never takes its lock.
-    pub(crate) fn set(&self, node: NodeId, parameter: ParameterId, value: f64) -> bool {
+    pub(crate) fn set(&self, node: NodeKey, parameter: ParameterId, value: f64) -> bool {
         if !value.is_finite() {
             return false;
         }
@@ -128,18 +128,20 @@ impl TargetReader {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vn_audio::{EngineBuilder, GAIN, Gain, Sine, Source};
+    use vn_audio::{EngineBuilder, GAIN, Gain, NodeKey, Sine, Source};
 
-    fn fixture() -> (ParameterHandle, TargetReader, NodeId, NodeId) {
+    fn fixture() -> (ParameterHandle, TargetReader, NodeKey, NodeKey) {
         let mut builder = EngineBuilder::new(48_000.0, 64, 0, 1).unwrap();
-        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 0.5)));
+        let sine_key = NodeKey::new(1);
+        let gain_key = NodeKey::new(2);
+        let sine = builder.add(sine_key, Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(gain_key, Box::new(Gain::new(1, 0.5)));
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let engine = builder.build().unwrap();
         let handle = ParameterHandle::from_engine(&engine);
         let reader = handle.reader();
-        (handle, reader, sine, gain)
+        (handle, reader, sine_key, gain_key)
     }
 
     #[test]
@@ -174,7 +176,7 @@ mod tests {
     fn unknown_addresses_and_non_finite_values_are_rejected() {
         let (handle, mut reader, sine, gain) = fixture();
 
-        assert!(!handle.set(NodeId::new(99), GAIN, 1.0));
+        assert!(!handle.set(NodeKey::new(99), GAIN, 1.0));
         assert!(!handle.set(sine, ParameterId::new(99), 1.0));
         assert!(!handle.set(gain, GAIN, f64::NAN));
         assert!(!handle.set(gain, GAIN, f64::INFINITY));

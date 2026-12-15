@@ -9,32 +9,32 @@ use std::time::Instant;
 
 use vn_audio::{
     ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope, FILTER_FORM,
-    FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, MASTER_GAIN_DB, Mixer, NodeId, PAN, ParameterDescriptor,
-    ParameterId, Q, RELEASE, SUSTAIN, Signal, Source, WAVEFORM, Waveform,
+    FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, MASTER_GAIN_DB, Mixer, NodeId, NodeKey, PAN,
+    ParameterDescriptor, ParameterId, Q, RELEASE, SUSTAIN, Signal, Source, WAVEFORM, Waveform,
 };
 use vn_audio_io::{OutputDevice, OutputHandle};
 
 /// How fast the meter's peak-hold mark falls, in dB per second.
 const HOLD_DECAY_DB_PER_SECOND: f64 = 20.0;
 
-/// The source A node's id.
-pub const SIGNAL_A_NODE: NodeId = NodeId::new(0);
-/// The source B node's id.
-pub const SIGNAL_B_NODE: NodeId = NodeId::new(1);
-/// The voice A envelope node's id.
-pub const ENVELOPE_A_NODE: NodeId = NodeId::new(2);
-/// The voice B envelope node's id.
-pub const ENVELOPE_B_NODE: NodeId = NodeId::new(3);
-/// The mixer channel A strip's id.
-pub const STRIP_A_NODE: NodeId = NodeId::new(4);
-/// The mixer channel B strip's id.
-pub const STRIP_B_NODE: NodeId = NodeId::new(5);
-/// The mixer sum node's id.
-pub const MIXER_NODE: NodeId = NodeId::new(6);
-/// The DC blocker node's id.
-pub const DC_NODE: NodeId = NodeId::new(7);
-/// The master filter node's id.
-pub const FILTER_NODE: NodeId = NodeId::new(8);
+/// The stable key of source A.
+pub const SIGNAL_A_KEY: NodeKey = NodeKey::new(1);
+/// The stable key of source B.
+pub const SIGNAL_B_KEY: NodeKey = NodeKey::new(2);
+/// The stable key of the voice A envelope.
+pub const ENVELOPE_A_KEY: NodeKey = NodeKey::new(3);
+/// The stable key of the voice B envelope.
+pub const ENVELOPE_B_KEY: NodeKey = NodeKey::new(4);
+/// The stable key of the channel A strip.
+pub const STRIP_A_KEY: NodeKey = NodeKey::new(5);
+/// The stable key of the channel B strip.
+pub const STRIP_B_KEY: NodeKey = NodeKey::new(6);
+/// The stable key of the mixer sum.
+pub const MIXER_KEY: NodeKey = NodeKey::new(7);
+/// The stable key of the DC blocker.
+pub const DC_KEY: NodeKey = NodeKey::new(8);
+/// The stable key of the master filter.
+pub const FILTER_KEY: NodeKey = NodeKey::new(9);
 
 /// The largest block the engine is prepared for. cpal may hand the callback more than this;
 /// the device layer chunks it, so this is not a device-buffer setting.
@@ -78,25 +78,25 @@ pub fn test_signal_engine(sample_rate: u32) -> Result<Engine, String> {
 
     let frequency = default_of(Signal::PARAMETERS, FREQUENCY);
     let waveform = Waveform::from_code(default_of(Signal::PARAMETERS, WAVEFORM)).unwrap_or(Waveform::Sine);
-    let signal_a = builder.add(Box::new(Signal::new(2, frequency, waveform)));
-    let signal_b = builder.add(Box::new(Signal::new(2, frequency, waveform)));
+    let signal_a = builder.add(SIGNAL_A_KEY, Box::new(Signal::new(2, frequency, waveform)));
+    let signal_b = builder.add(SIGNAL_B_KEY, Box::new(Signal::new(2, frequency, waveform)));
 
-    let envelope_a = builder.add(Box::new(Envelope::new(2)));
-    let envelope_b = builder.add(Box::new(Envelope::new(2)));
+    let envelope_a = builder.add(ENVELOPE_A_KEY, Box::new(Envelope::new(2)));
+    let envelope_b = builder.add(ENVELOPE_B_KEY, Box::new(Envelope::new(2)));
     connect_stereo(&mut builder, envelope_a, signal_a)?;
     connect_stereo(&mut builder, envelope_b, signal_b)?;
 
     let gain_db = default_of(ChannelStrip::PARAMETERS, GAIN_DB);
     let pan = default_of(ChannelStrip::PARAMETERS, PAN);
-    let strip_a = builder.add(Box::new(ChannelStrip::new(gain_db, pan)));
-    let strip_b = builder.add(Box::new(ChannelStrip::new(gain_db, pan)));
+    let strip_a = builder.add(STRIP_A_KEY, Box::new(ChannelStrip::new(gain_db, pan)));
+    let strip_b = builder.add(STRIP_B_KEY, Box::new(ChannelStrip::new(gain_db, pan)));
     connect_stereo(&mut builder, strip_a, envelope_a)?;
     connect_stereo(&mut builder, strip_b, envelope_b)?;
 
-    let mixer = builder.add(Box::new(Mixer::new(
-        2,
-        default_of(Mixer::PARAMETERS, MASTER_GAIN_DB),
-    )));
+    let mixer = builder.add(
+        MIXER_KEY,
+        Box::new(Mixer::new(2, default_of(Mixer::PARAMETERS, MASTER_GAIN_DB))),
+    );
     for (input, (node, channel)) in [(strip_a, 0), (strip_a, 1), (strip_b, 0), (strip_b, 1)]
         .into_iter()
         .enumerate()
@@ -106,15 +106,18 @@ pub fn test_signal_engine(sample_rate: u32) -> Result<Engine, String> {
             .map_err(|error| error.to_string())?;
     }
 
-    let dc = builder.add(Box::new(DcBlocker::new(2)));
+    let dc = builder.add(DC_KEY, Box::new(DcBlocker::new(2)));
     connect_stereo(&mut builder, dc, mixer)?;
-    let filter = builder.add(Box::new(
-        Filter::new(2)
-            .with_type(default_of(Filter::PARAMETERS, FILTER_TYPE))
-            .with_form(default_of(Filter::PARAMETERS, FILTER_FORM))
-            .with_cutoff(default_of(Filter::PARAMETERS, CUTOFF))
-            .with_q(default_of(Filter::PARAMETERS, Q)),
-    ));
+    let filter = builder.add(
+        FILTER_KEY,
+        Box::new(
+            Filter::new(2)
+                .with_type(default_of(Filter::PARAMETERS, FILTER_TYPE))
+                .with_form(default_of(Filter::PARAMETERS, FILTER_FORM))
+                .with_cutoff(default_of(Filter::PARAMETERS, CUTOFF))
+                .with_q(default_of(Filter::PARAMETERS, Q)),
+        ),
+    );
     connect_stereo(&mut builder, filter, dc)?;
 
     for channel in 0..2 {
@@ -349,12 +352,12 @@ impl AudioUi {
     pub fn set_signal(&mut self, on: bool) {
         self.signal_on = on && self.handle.is_some();
         let gate = if self.signal_on { 1.0 } else { 0.0 };
-        self.send_parameter(ENVELOPE_A_NODE, GATE, gate);
-        self.send_parameter(ENVELOPE_B_NODE, GATE, gate);
+        self.send_parameter(ENVELOPE_A_KEY, GATE, gate);
+        self.send_parameter(ENVELOPE_B_KEY, GATE, gate);
     }
 
     /// Publish one parameter target for the next block, if a stream is open.
-    pub fn send_parameter(&self, node: NodeId, parameter: ParameterId, value: f64) {
+    pub fn send_parameter(&self, node: NodeKey, parameter: ParameterId, value: f64) {
         if let Some(handle) = &self.handle {
             let _ = handle.set_parameter(node, parameter, value);
         }
@@ -362,17 +365,17 @@ impl AudioUi {
 
     /// Send the current control values if a stream is running.
     pub fn push_parameters(&self) {
-        self.push_channel(SIGNAL_A_NODE, ENVELOPE_A_NODE, STRIP_A_NODE, &self.channel_a);
-        self.push_channel(SIGNAL_B_NODE, ENVELOPE_B_NODE, STRIP_B_NODE, &self.channel_b);
-        self.send_parameter(MIXER_NODE, MASTER_GAIN_DB, self.master_gain_db);
-        self.send_parameter(DC_NODE, ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
-        self.send_parameter(FILTER_NODE, FILTER_TYPE, self.filter_type);
-        self.send_parameter(FILTER_NODE, FILTER_FORM, self.filter_form);
-        self.send_parameter(FILTER_NODE, CUTOFF, self.filter_cutoff_hz);
-        self.send_parameter(FILTER_NODE, Q, self.filter_q);
+        self.push_channel(SIGNAL_A_KEY, ENVELOPE_A_KEY, STRIP_A_KEY, &self.channel_a);
+        self.push_channel(SIGNAL_B_KEY, ENVELOPE_B_KEY, STRIP_B_KEY, &self.channel_b);
+        self.send_parameter(MIXER_KEY, MASTER_GAIN_DB, self.master_gain_db);
+        self.send_parameter(DC_KEY, ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
+        self.send_parameter(FILTER_KEY, FILTER_TYPE, self.filter_type);
+        self.send_parameter(FILTER_KEY, FILTER_FORM, self.filter_form);
+        self.send_parameter(FILTER_KEY, CUTOFF, self.filter_cutoff_hz);
+        self.send_parameter(FILTER_KEY, Q, self.filter_q);
     }
 
-    fn push_channel(&self, signal: NodeId, envelope: NodeId, strip: NodeId, channel: &ChannelUi) {
+    fn push_channel(&self, signal: NodeKey, envelope: NodeKey, strip: NodeKey, channel: &ChannelUi) {
         self.send_parameter(signal, FREQUENCY, channel.frequency);
         self.send_parameter(signal, WAVEFORM, channel.waveform);
         let gate = if self.signal_on { 1.0 } else { 0.0 };
@@ -417,8 +420,8 @@ mod tests {
         let mut engine = test_signal_engine(48_000).expect("the test graph");
         let mut output = [0.0; 2 * 64];
         let events = [
-            ScheduledEvent::new(ENVELOPE_A_NODE, GATE, 0, 1.0),
-            ScheduledEvent::new(ENVELOPE_B_NODE, GATE, 0, 1.0),
+            ScheduledEvent::new(ENVELOPE_A_KEY, GATE, 0, 1.0),
+            ScheduledEvent::new(ENVELOPE_B_KEY, GATE, 0, 1.0),
         ];
         let mut peak = 0.0_f64;
         for block in 0..200 {
@@ -436,13 +439,13 @@ mod tests {
     }
 
     #[test]
-    fn the_graph_has_the_expected_nodes_and_nodes_are_in_insertion_order() {
+    fn the_graph_has_the_expected_nodes_and_stable_keys() {
         let engine = test_signal_engine(48_000).expect("the test graph");
         assert_eq!(engine.node_count(), 9);
-        assert_eq!(SIGNAL_A_NODE.get(), 0);
-        assert_eq!(ENVELOPE_A_NODE.get(), 2);
-        assert_eq!(STRIP_A_NODE.get(), 4);
-        assert_eq!(FILTER_NODE.get(), 8);
+        assert_eq!(engine.node_id(SIGNAL_A_KEY).map(NodeId::get), Some(0));
+        assert_eq!(engine.node_id(ENVELOPE_A_KEY).map(NodeId::get), Some(2));
+        assert_eq!(engine.node_id(STRIP_A_KEY).map(NodeId::get), Some(4));
+        assert_eq!(engine.node_id(FILTER_KEY).map(NodeId::get), Some(8));
     }
 
     #[test]

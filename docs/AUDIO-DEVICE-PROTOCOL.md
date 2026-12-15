@@ -96,8 +96,10 @@ the captured output contains no unexplained discontinuity. A subjective "sounds 
 note; it is not the pass criterion.
 
 The lossless target rail, the absolute scheduled timeline and the public offline driver are
-delivered by A1. The device stage expects a scheduled frame to be honoured within the declared
-resolution, and records the engine and queue dropped-event counters around the run. The callback
+delivered by A1; A2 stable `NodeKey` addressing is in the tree, while the graph-plan install and
+its transition path are still to come. The device stage expects a scheduled frame to be honoured
+within the declared resolution, and records the engine and queue dropped-event counters around
+the run. The callback
 submits each drained event once; an event for a later callback is retained by the engine, not
 dropped at the block boundary.
 

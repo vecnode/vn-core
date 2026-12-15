@@ -74,7 +74,7 @@ pub use channel::{ChannelStrip, GAIN_DB, PAN};
 pub use dc::{DcBlocker, ENABLED};
 pub use envelope::{ATTACK, DECAY, Envelope, GATE, RELEASE, SUSTAIN};
 pub use error::{GraphError, OfflineError, RenderError};
-pub use event::{Event, NodeId, ParameterId, ParameterTarget, ScheduledEvent};
+pub use event::{Event, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledEvent};
 pub use filter::{CUTOFF, FILTER_FORM, FILTER_TYPE, Filter, Q};
 pub use gain::{GAIN, Gain};
 pub use graph::{Engine, EngineBuilder, Source};

@@ -9,7 +9,7 @@ use cpal::{
     BufferSize, Device, FromSample, Stream, StreamConfig, SupportedStreamConfig, SupportedStreamConfigRange,
 };
 use rtrb::{Consumer, Producer, RingBuffer};
-use vn_audio::{Engine, InputBlock, NodeId, OutputBlock, ParameterId, ScheduledEvent};
+use vn_audio::{Engine, InputBlock, NodeKey, OutputBlock, ParameterId, ScheduledEvent};
 
 use crate::error::Error;
 use crate::status::OutputStatus;
@@ -24,7 +24,7 @@ const MAX_CALLBACK_EVENTS: usize = 128;
 
 /// The array initialiser for an event slot that is overwritten before it is read.
 const SILENT_EVENT: ScheduledEvent =
-    ScheduledEvent::new(NodeId::new(usize::MAX), ParameterId::new(u16::MAX), u64::MAX, 0.0);
+    ScheduledEvent::new(NodeKey::new(u64::MAX), ParameterId::new(u16::MAX), u64::MAX, 0.0);
 
 /// The device and format to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,12 +101,12 @@ impl OutputHandle {
 
     /// Publish a parameter target for the next block.
     ///
-    /// Returns `false` for an unknown node or parameter, or for a non-finite value. An accepted
+    /// Returns `false` for an unknown stable key or parameter, or for a non-finite value. An accepted
     /// target is kept in the lossless target rail and is independent of the event queue. A
     /// finite value outside the descriptor's editor range is accepted; the processor applies
     /// its own safety clamp.
     #[must_use]
-    pub fn set_parameter(&self, node: NodeId, parameter: ParameterId, value: f64) -> bool {
+    pub fn set_parameter(&self, node: NodeKey, parameter: ParameterId, value: f64) -> bool {
         self.parameters.set(node, parameter, value)
     }
 
@@ -504,20 +504,23 @@ mod tests {
     use super::*;
     use crate::targets::ParameterHandle;
     use assert_no_alloc::assert_no_alloc;
-    use vn_audio::{EngineBuilder, FREQUENCY, GAIN, Gain, Sine, Source};
+    use vn_audio::{EngineBuilder, FREQUENCY, GAIN, Gain, NodeKey, Sine, Source};
 
     #[test]
     fn a_target_reaches_the_engine_through_the_callback() {
         let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
-        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)),
+        );
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
 
         let handle = ParameterHandle::from_engine(&engine);
         let mut targets = handle.reader();
-        assert!(handle.set(gain, GAIN, 0.25));
+        assert!(handle.set(NodeKey::new(2), GAIN, 0.25));
 
         let (_producer, mut queue) = RingBuffer::<ScheduledEvent>::new(4);
         let mut scratch = [0.0_f64; 8];
@@ -545,8 +548,11 @@ mod tests {
     #[test]
     fn a_target_survives_a_full_event_queue_and_reaches_the_callback() {
         let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
-        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)),
+        );
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
@@ -567,11 +573,11 @@ mod tests {
                 buffer_frames: None,
             },
         };
-        let event = ScheduledEvent::new(sine, FREQUENCY, 100, 660.0);
+        let event = ScheduledEvent::new(NodeKey::new(1), FREQUENCY, 100, 660.0);
 
         assert!(handle.send_event(event));
         assert!(!handle.send_event(event), "the queue must be full");
-        assert!(handle.set_parameter(gain, GAIN, 0.25));
+        assert!(handle.set_parameter(NodeKey::new(2), GAIN, 0.25));
         assert_eq!(status.dropped_events(), 1);
 
         let mut scratch = [0.0_f64; 8];
@@ -587,14 +593,17 @@ mod tests {
 
         assert_eq!(status.errors(), 0);
         assert_eq!(status.dropped_events(), 1);
-        assert_eq!(engine.parameter_value(gain, GAIN), Some(0.25));
+        assert_eq!(engine.parameter_value(NodeKey::new(2), GAIN), Some(0.25));
     }
 
     #[test]
     fn the_callback_drains_one_bounded_event_batch_at_a_time() {
         let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
-        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)),
+        );
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
@@ -602,7 +611,7 @@ mod tests {
         let (mut producer, mut queue) = RingBuffer::<ScheduledEvent>::new(256);
         for index in 0..140_u64 {
             producer
-                .push(ScheduledEvent::new(gain, GAIN, 10_000 + index, 0.25))
+                .push(ScheduledEvent::new(NodeKey::new(2), GAIN, 10_000 + index, 0.25))
                 .unwrap();
         }
         let handle = ParameterHandle::from_engine(&engine);
@@ -638,20 +647,23 @@ mod tests {
     #[test]
     fn the_callback_render_path_allocates_nothing() {
         let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
-        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)),
+        );
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
 
         let handle = ParameterHandle::from_engine(&engine);
         let mut targets = handle.reader();
-        assert!(handle.set(gain, GAIN, 0.25));
+        assert!(handle.set(NodeKey::new(2), GAIN, 0.25));
 
         let (mut producer, mut queue) = RingBuffer::<ScheduledEvent>::new(8);
         for frame in [10, 20, 30] {
             producer
-                .push(ScheduledEvent::new(gain, GAIN, frame, 0.5))
+                .push(ScheduledEvent::new(NodeKey::new(2), GAIN, frame, 0.5))
                 .unwrap();
         }
         let mut scratch = [0.0_f64; 8];
@@ -670,56 +682,24 @@ mod tests {
         });
         assert_eq!(status.errors(), 0);
         assert_eq!(status.dropped_events(), 0);
-        assert_eq!(engine.parameter_value(gain, GAIN), Some(0.5));
+        assert_eq!(engine.parameter_value(NodeKey::new(2), GAIN), Some(0.5));
     }
 
     #[test]
     fn a_scheduled_event_survives_the_callback_partition() {
         let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
-        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
-        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
-        builder.connect_output(0, Source::node(gain, 0)).unwrap();
-        let mut engine = builder.build().unwrap();
-
-        let (mut producer, mut queue) = RingBuffer::<ScheduledEvent>::new(4);
-        producer.push(ScheduledEvent::new(gain, GAIN, 10, 0.25)).unwrap();
-        let handle = ParameterHandle::from_engine(&engine);
-        let mut targets = handle.reader();
-        let mut scratch = [0.0_f64; 8];
-        let status = OutputStatus::default();
-        let mut data = [0.0_f32; 1024];
-
-        render(
-            &mut engine,
-            &mut queue,
-            &mut targets,
-            &mut scratch,
-            &status,
-            &mut data,
+        let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)),
         );
-
-        assert_eq!(status.errors(), 0);
-        assert_eq!(status.dropped_events(), 0);
-        assert_eq!(
-            engine.parameter_value(gain, GAIN),
-            Some(0.25),
-            "the callback must submit the event once and the engine retain it"
-        );
-    }
-
-    #[test]
-    fn a_future_event_survives_a_callback_boundary() {
-        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
-        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
 
         let (mut producer, mut queue) = RingBuffer::<ScheduledEvent>::new(4);
         producer
-            .push(ScheduledEvent::new(gain, GAIN, 1_030, 0.25))
+            .push(ScheduledEvent::new(NodeKey::new(2), GAIN, 10, 0.25))
             .unwrap();
         let handle = ParameterHandle::from_engine(&engine);
         let mut targets = handle.reader();
@@ -735,7 +715,47 @@ mod tests {
             &status,
             &mut data,
         );
-        assert_eq!(engine.parameter_value(gain, GAIN), Some(1.0));
+
+        assert_eq!(status.errors(), 0);
+        assert_eq!(status.dropped_events(), 0);
+        assert_eq!(
+            engine.parameter_value(NodeKey::new(2), GAIN),
+            Some(0.25),
+            "the callback must submit the event once and the engine retain it"
+        );
+    }
+
+    #[test]
+    fn a_future_event_survives_a_callback_boundary() {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)),
+        );
+        builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let mut engine = builder.build().unwrap();
+
+        let (mut producer, mut queue) = RingBuffer::<ScheduledEvent>::new(4);
+        producer
+            .push(ScheduledEvent::new(NodeKey::new(2), GAIN, 1_030, 0.25))
+            .unwrap();
+        let handle = ParameterHandle::from_engine(&engine);
+        let mut targets = handle.reader();
+        let mut scratch = [0.0_f64; 8];
+        let status = OutputStatus::default();
+        let mut data = [0.0_f32; 1024];
+
+        render(
+            &mut engine,
+            &mut queue,
+            &mut targets,
+            &mut scratch,
+            &status,
+            &mut data,
+        );
+        assert_eq!(engine.parameter_value(NodeKey::new(2), GAIN), Some(1.0));
 
         render(
             &mut engine,
@@ -748,7 +768,7 @@ mod tests {
         assert_eq!(status.errors(), 0);
         assert_eq!(status.dropped_events(), 0);
         assert_eq!(
-            engine.parameter_value(gain, GAIN),
+            engine.parameter_value(NodeKey::new(2), GAIN),
             Some(0.25),
             "the event was for the second callback, not the first"
         );
@@ -757,8 +777,11 @@ mod tests {
     #[test]
     fn a_late_event_is_counted_on_the_status() {
         let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
-        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)));
+        let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 1.0).with_smoothing_seconds(0.0)),
+        );
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let mut engine = builder.build().unwrap();
@@ -778,7 +801,9 @@ mod tests {
             &status,
             &mut data,
         );
-        producer.push(ScheduledEvent::new(gain, GAIN, 0, 0.25)).unwrap();
+        producer
+            .push(ScheduledEvent::new(NodeKey::new(2), GAIN, 0, 0.25))
+            .unwrap();
         render(
             &mut engine,
             &mut queue,
@@ -789,14 +814,14 @@ mod tests {
         );
 
         assert_eq!(status.dropped_events(), 1);
-        assert_eq!(engine.parameter_value(gain, GAIN), Some(1.0));
+        assert_eq!(engine.parameter_value(NodeKey::new(2), GAIN), Some(1.0));
     }
 
     #[test]
     fn a_full_event_queue_is_counted_as_dropped() {
         let mut builder = EngineBuilder::new(48_000.0, 64, 0, 1).unwrap();
-        let sine = builder.add(Box::new(Sine::new(1, 440.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 0.25)));
+        let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(1, 440.0)));
+        let gain = builder.add(NodeKey::new(2), Box::new(Gain::new(1, 0.25)));
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let engine = builder.build().unwrap();
@@ -816,7 +841,7 @@ mod tests {
                 buffer_frames: None,
             },
         };
-        let event = ScheduledEvent::new(gain, GAIN, 0, 0.5);
+        let event = ScheduledEvent::new(NodeKey::new(2), GAIN, 0, 0.5);
 
         assert!(handle.send_event(event));
         assert!(!handle.send_event(event));
@@ -826,8 +851,8 @@ mod tests {
     #[test]
     fn engine_shape_is_checked_before_a_device_is_opened() {
         let mut builder = EngineBuilder::new(44_100.0, 64, 0, 1).unwrap();
-        let sine = builder.add(Box::new(vn_audio::Sine::new(1, 440.0)));
-        let gain = builder.add(Box::new(Gain::new(1, 0.25)));
+        let sine = builder.add(NodeKey::new(1), Box::new(vn_audio::Sine::new(1, 440.0)));
+        let gain = builder.add(NodeKey::new(2), Box::new(Gain::new(1, 0.25)));
         builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let engine = builder.build().unwrap();
@@ -851,7 +876,7 @@ mod tests {
     #[test]
     fn an_input_engine_is_refused_before_device_work() {
         let mut builder = EngineBuilder::new(48_000.0, 64, 1, 1).unwrap();
-        let gain = builder.add(Box::new(Gain::new(1, 0.25)));
+        let gain = builder.add(NodeKey::new(2), Box::new(Gain::new(1, 0.25)));
         builder.connect(gain, 0, Source::input(0)).unwrap();
         builder.connect_output(0, Source::node(gain, 0)).unwrap();
         let engine = builder.build().unwrap();

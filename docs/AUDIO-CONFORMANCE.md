@@ -1,9 +1,9 @@
 # Audio conformance and measurement
 
-**Status (2026-12-15).** A0 record, updated through A1. This page defines the terms the audio
-tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks that exist, and records the
-current measurement baseline. A missing check is named with the phase that owns it; it is not
-quietly treated as covered.
+**Status (2026-12-15).** A0 record, updated through A1 and the first A2 slice. This page defines
+the terms the audio tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks that
+exist, and records the current measurement baseline. A missing check is named with the phase
+that owns it; it is not quietly treated as covered.
 
 A0 added a test-side conformance driver, a dependency-free benchmark, and this record. A1
 slice 1 adds the target rail, compiled parameter map, readback, the DSP-only reset rule and
@@ -16,6 +16,11 @@ conformance test now compares direct, split and offline renders with the same ta
 schedule. The callback tests remain in
 [`crates/vn-audio-io/src/output.rs`](../crates/vn-audio-io/src/output.rs). The device side has its
 own [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+
+A2's first slice replaces the control address with a stable `NodeKey`. The builder requires a
+unique key per node, the parameter map is sorted by key, and the compiler refuses a duplicate
+key. The graph tests check a duplicate-key refusal and that the same key finds the same logical
+node after its compiled slot moves; `NodeId` remains the processor-facing `Event` address.
 
 ## 1. Terms
 
@@ -97,7 +102,7 @@ be an existing unit test, an integration test, an audit, or the record in this p
 | Graph | `graph.rs` tests for refusals, external input, schedule overflow and reset; conformance and allocation tests use the full chain. | Topology beyond insertion-order construction; a graph compiler is not the engine's job. |
 | Time | `conformance.rs` proves partition and preparation-size invariance and compares direct, split and offline renders with the same targets and schedule. `schedule.rs` proves future retention, absolute-frame ordering and same-frame arrival order; the callback tests cover retention across sub-blocks and callbacks; `offline.rs` covers the public driver. | Transport, tempo and automation are **A5**. |
 | Control | `parameters.rs` checks metadata; `control.rs` checks the sorted map, target ordering, target rejection, duplicate-target resolution, readback, snapshot restore and reset for every reference target; `schedule.rs` checks late, invalid, duplicate and over-capacity rules and target priority under a full schedule; `offline.rs` checks the driver's first-target and buffer rules; `no_alloc.rs` covers targets and scheduled events; the target table has a concurrent-writer test and the callback render path has its own tests. | No serialized snapshot format is promised; automation/transport are **A5**. |
-| Graph lifecycle | No check. | Runtime replacement, stable identity and state transfer. **A2**; proposed contract in [`AUDIO-A2.md`](AUDIO-A2.md). |
+| Graph lifecycle | `graph.rs` checks unique `NodeKey` refusal and key lookup after a compiled slot moves; `control.rs` checks the key-sorted map. | Block-boundary replacement, transitions, node-state transfer and the engine plan split. **A2**; contract in [`AUDIO-A2.md`](AUDIO-A2.md). |
 | Latency | No check. | Node latency and tails, graph path latency, compensation and the adapter value. **A2**; proposed contract in [`AUDIO-A2.md`](AUDIO-A2.md). |
 | Render path | `no_alloc.rs` covers selected built-in chains, targets and scheduled events with the full fixture; the `vn-audio-io` guard covers the callback render function, queue drain, target path, schedule and conversion. `xtask audit` covers our source boundary. | The cpal driver callback, queue saturation at the callback level, a long run and the trusted third-party boundary. **A3** (the cpal driver guard is added then; the trust issue is a permanent boundary). |
 | Device | `vn-audio-io` unit tests check shape refusal before a device opens; the protocol is recorded. | Capture, recovery, timestamps, stable identity, measured latency and a real hardware row. **A3**; platform order in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). |

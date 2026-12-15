@@ -13,7 +13,8 @@ measurement baseline and the device protocol; no public engine API changed in A0
 [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
 [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). The A1 contract is in
 [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md). **Current phase (2026-12-15):** A0 and A1 delivered;
-A2 (graph lifecycle, state, latency and compensation) is next.
+A2.0's decisions are recorded and stable `NodeKey` addressing is implemented. The graph-plan
+split, block-boundary install, transitions, node state and latency/tails are next.
 
 The design decision behind everything here:
 
@@ -69,12 +70,14 @@ allocating**.
 - `InputBlock` and `OutputBlock` are planar `f64` views over caller-owned buffers. A processor
   declares fixed channel counts, prepares once, resets off the audio thread, renders one block,
   and may expose parameter descriptors.
-- `EngineBuilder` adds processors in order, connects each input to one external channel or one
-  earlier node's output, preallocates node I/O and calls `Processor::prepare`. It also collects
-  every node's descriptors into the engine's sorted parameter map. The graph is a DAG compiled
-  by insertion order: one source per input, fan-out from an output, no hidden reordering.
-  Feedback belongs inside a processor, where its delay is explicit. There is no structural
-  editing after build and no latency compensation.
+- `EngineBuilder` adds each processor under a stable [`NodeKey`](../crates/vn-audio/src/event.rs)
+  and returns the compiled `NodeId` that wires this build. It connects each input to one
+  external channel or one earlier node's output, preallocates node I/O and calls
+  `Processor::prepare`. It also collects every node's descriptors into the engine's sorted
+  `(NodeKey, ParameterId)` map. The graph is a DAG compiled by insertion order: one source per
+  input, fan-out from an output, no hidden reordering. Feedback belongs inside a processor,
+  where its delay is explicit. There is no structural editing after build and no latency
+  compensation yet.
 - `Engine::process` validates block shape before any node runs. It accepts absolute
   `ScheduledEvent`s into a retained schedule ordered by `(frame, arrival sequence)`, converts
   the due events to node-local `Event`s, copies each connection into the target's scratch
@@ -84,20 +87,22 @@ allocating**.
   set at build (`with_scheduled_event_capacity`, default 1024), and every node reserves enough
   event slots for the whole schedule plus one per parameter, so a scheduled event and a target
   cannot displace each other.
-- `ScheduledEvent` names a node, a parameter, an absolute frame and a value. It is the public
-  timeline input. `Event::Parameter` is the block-local form the engine delivers to a
-  processor; its `frame` is a zero-based offset inside the block, and the engine delivers a
-  node's events in non-decreasing frame order. The reference nodes smooth their targets.
-- `ParameterTarget` is the immediate control input. `Engine::process_with_targets` applies
-  accepted targets at the block's first frame, before scheduled events there. Unknown addresses
-  and non-finite values are rejected and counted; a finite value outside an editor range is
-  delivered for the processor's safety clamp. Target slots are reserved, so schedule pressure
-  cannot displace them. The non-target `Engine::process` is the same call with no targets.
+- `ScheduledEvent` names a stable node key, a parameter, an absolute frame and a value. It is
+  the public timeline input. `Event::Parameter` is the block-local form the engine delivers to
+  a processor; its `NodeId` is the compiled slot, its `frame` is a zero-based offset inside the
+  block, and the engine delivers a node's events in non-decreasing frame order. The reference
+  nodes smooth their targets.
+- `ParameterTarget` is the immediate control input, addressed by `(NodeKey, ParameterId)`.
+  `Engine::process_with_targets` applies accepted targets at the block's first frame, before
+  scheduled events there. Unknown addresses and non-finite values are rejected and counted; a
+  finite value outside an editor range is delivered for the processor's safety clamp. Target
+  slots are reserved, so schedule pressure cannot displace them. The non-target
+  `Engine::process` is the same call with no targets.
 - Parameter descriptors carry id, name, unit, range, default, control kind, scale, precision,
-  formatting and choice labels. `Engine::parameters` exposes the sorted descriptor map.
-  `Processor::parameter_value` and `Engine::parameter_value` read the current target, not the
-  smoother's instantaneous state. `Engine::reset` clears DSP history, the pending schedule and
-  the frame count but keeps the target values and cumulative drop counters; reset is not a
+  formatting and choice labels. `Engine::parameters` exposes the sorted stable-key descriptor
+  map. `Processor::parameter_value` and `Engine::parameter_value` read the current target, not
+  the smoother's instantaneous state. `Engine::reset` clears DSP history, the pending schedule
+  and the frame count but keeps the target values and cumulative drop counters; reset is not a
   preset recall.
 - The reference processors are the current coverage, not a statement of completeness. `Signal`
   covers a sine, band-limited triangle, square and sawtooth, deterministic white, pink and
@@ -242,7 +247,7 @@ cannot be mistaken for a delivered guarantee.
 | **Graph.** Build then render; connections validated; scratch buffers and `prepare` off the audio thread; one source per input, fan-out, acyclic. | Delivered; no reordering and no latency compensation. |
 | **Time.** One monotonic sample time for rendering, events and transport; an event names an absolute sample; callback chunking is delivery, not meaning. | Partial: the absolute schedule, retained future events, public offline driver and callback-safe ordering are delivered; transport remains. |
 | **Control.** One rule for ordering, duplicate, invalid and out-of-range events; defined smoothing; a final target that is not lost under queue pressure; parameter state that can be read for save and restore. | Delivered for the A1 contract: target rail, scheduled-event ordering, compiled parameter map, readback, DSP-only reset and snapshot restore through the target rail. No serialized snapshot format is promised. |
-| **Graph lifecycle.** A running graph can be replaced at a block boundary without allocation or a lock on the audio side; node identity and parameter state survive the owner's edit. | Missing: stop, rebuild, start. |
+| **Graph lifecycle.** A running graph can be replaced at a block boundary without allocation or a lock on the audio side; node identity and parameter state survive the owner's edit. | Partial: stable `NodeKey` identity is delivered; the graph-plan split, block-boundary install, transitions and node-state transfer are missing. |
 | **Latency.** Nodes declare latency and tail; the engine reports path latency, compensates parallel paths and exposes the result to adapters. | Missing. |
 | **Render path.** No allocation, lock, log, blocking call, I/O or panic; bounded work; no trust beyond the documented processor contract. | Partial: the engine chains, target path, schedule and callback render function are guarded; the cpal driver callback, queue saturation and a long run are not; a node's contract is trusted. |
 | **Device.** Output and capture, negotiated rates and formats, a device clock, recoverable stream loss, stable device identity and measured latency. | Partial: one output path, exact rate, baseline backend, device errors counted. |
@@ -281,10 +286,10 @@ nodes or adapters does not close the following.
    scheduled events and counts a refusal. The transport, MIDI and automation layers (A5) remain,
    and can now be built on the absolute coordinate. Reset is DSP-only, with parameter targets
    persisting through it.
-2. **A graph has one life.** `NodeId` is an insertion index in one build. Parameter readback and
-   target restoration now exist, but there is no stable identity across a rebuild and no safe
-   swap while audio runs. A plugin host and an editable screen both need those before they can
-   claim a graph is their own.
+2. **A graph now has a stable identity, but not yet a stable life.** `NodeKey` names the same
+   logical node across builds, and control, readback and the target table use it. `NodeId`
+   remains the compiled slot and the processor-facing `Event` address. There is still no
+   block-boundary replacement or node-state transfer; that is the next A2 slice.
 3. **Latency and tails are absent from the model.** A future processor with lookahead or a
    plugin wrapper needs to report its latency; parallel paths need alignment; an offline render
    needs a tail length. This metadata belongs on the node and in the compiled plan, not in an
@@ -373,9 +378,11 @@ returned for destruction off the audio thread, parameters and state handled expl
 node identity a lifetime beyond one build. Second, add node latency and tail metadata, graph
 path latency, compensation for parallel paths and the reported value an adapter needs.
 
-The proposed A2 contract, the decisions due in A2.0 and the implementation order are in
-[`AUDIO-A2.md`](AUDIO-A2.md). The plan keeps the engine pure and the replacement transport at
-the adapter boundary; it does not add platform code.
+The A2 contract, the recorded A2.0 decisions and the implementation order are in
+[`AUDIO-A2.md`](AUDIO-A2.md). **A2 progress (2026-12-15):** stable `NodeKey` addressing is in
+the tree; the graph-plan split, block-boundary install, transitions, node state and
+latency/tails remain. The plan keeps the engine pure and the replacement transport at the
+adapter boundary; it does not add platform code.
 
 **Exit.** A known-delay node is compensated to a null result at the aligned offset and the
 latency report is correct; a swap under load does not allocate on the audio side, clicks in a

@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::event::NodeId;
+use crate::event::{NodeId, NodeKey};
 
 /// Why a graph could not be built.
 #[derive(Debug, Clone, PartialEq)]
@@ -13,6 +13,11 @@ pub enum GraphError {
     InvalidBlockFrames(usize),
     /// A node id does not name a node added to this builder.
     UnknownNode(NodeId),
+    /// Two nodes in the same builder claimed the same stable key.
+    DuplicateNodeKey {
+        /// The key supplied more than once.
+        key: NodeKey,
+    },
     /// A connection named an input the target node does not have.
     UnknownNodeInput {
         /// The target node.
@@ -76,6 +81,9 @@ impl fmt::Display for GraphError {
                 write!(formatter, "a maximum block of {frames} frames cannot carry audio")
             }
             Self::UnknownNode(node) => write!(formatter, "{node} does not exist in this graph"),
+            Self::DuplicateNodeKey { key } => {
+                write!(formatter, "{key} was added to this graph more than once")
+            }
             Self::UnknownNodeInput { node, input } => {
                 write!(formatter, "{node} has no input {input}")
             }

@@ -11,7 +11,8 @@ port. The 0.2 plan and the 0.3.x line are executed, except C3's update spike; th
 delivered N1–N5 in 0.3.3–0.3.6, and the port (M12) is delivered in 0.4.4. N6 stays deferred; the
 reference-product work is recorded in [`PLAN-NODES.md`](PLAN-NODES.md), and the audio contract,
 risks and non-goals are in [`AUDIO.md`](AUDIO.md), with the next audio phase in
-[`AUDIO-A2.md`](AUDIO-A2.md).
+[`AUDIO-A2.md`](AUDIO-A2.md). A2 is in progress: its A2.0 decisions are recorded and stable
+`NodeKey` addressing is in the tree.
 **Audience:** the maintainer and any contributor touching more than one `vn-*` repository.
 
 This document is the contract. It states what `vn-core` is, what it is not,

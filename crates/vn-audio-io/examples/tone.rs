@@ -3,14 +3,14 @@
 
 use std::time::Duration;
 
-use vn_audio::{EngineBuilder, Gain, Sine, Source};
+use vn_audio::{EngineBuilder, Gain, NodeKey, Sine, Source};
 use vn_audio_io::{Output, Request};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sample_rate = 48_000_u32;
     let mut builder = EngineBuilder::new(f64::from(sample_rate), 64, 0, 2)?;
-    let sine = builder.add(Box::new(Sine::new(2, 440.0)));
-    let gain = builder.add(Box::new(Gain::new(2, 0.04)));
+    let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(2, 440.0)));
+    let gain = builder.add(NodeKey::new(2), Box::new(Gain::new(2, 0.04)));
     builder.connect(gain, 0, Source::node(sine, 0))?;
     builder.connect(gain, 1, Source::node(sine, 1))?;
     builder.connect_output(0, Source::node(gain, 0))?;

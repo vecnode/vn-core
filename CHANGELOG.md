@@ -2,6 +2,39 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased
+
+### Added
+
+- **Stable audio node identity** — `NodeKey(u64)` names the same logical node across graph
+  builds. `EngineBuilder::add` takes a key, `Engine::parameters` and the target table use
+  `(NodeKey, ParameterId)`, and duplicate keys fail with
+  `GraphError::DuplicateNodeKey`. `Engine::node_key` and `Engine::node_id` expose the current
+  build's mapping. `NodeId` remains the compiled slot returned by the builder and the address
+  in the processor-facing `Event`.
+
+### Changed
+
+- **Breaking: control addresses use `NodeKey`.** `ScheduledEvent`, `ParameterTarget`,
+  `ParameterInfo`, `Engine::parameter_value` and `OutputHandle::set_parameter` now name a
+  stable key rather than a compiled `NodeId`. The reference application, its target sheet and
+  the tests use the stable keys. An event or target for a key the current plan does not declare
+  is rejected and counted as before.
+- **A2.0's audio decisions are recorded.** A cut can retain unchanged node processors by
+  stable key; a fade starts fresh processors and keeps the old plan alive for the window. The
+  fade is equal-gain linear with a caller-chosen frame length (20 ms reference default). Tail
+  reports sum serial node tails, take the maximum over branches, ignore a source's own
+  generation and propagate `Unbounded`. The adapter owns the bounded replacement and return
+  queues.
+
+### Upgrading
+
+- An application that builds an audio graph must choose one stable `NodeKey` per node and pass
+  it to `EngineBuilder::add(key, processor)`. Use the returned `NodeId` for wiring and for
+  `Event`; use the key for `ScheduledEvent`, `ParameterTarget`, `ParameterInfo`,
+  `Engine::parameter_value` and `OutputHandle::set_parameter`. A duplicate key is a build
+  error, and an event or target for a key the current plan does not declare is refused.
+
 ## 0.4.7 — audio A1, the Audio screen and the evidence baseline (2026-12-15)
 
 ### Added

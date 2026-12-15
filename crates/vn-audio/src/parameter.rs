@@ -6,7 +6,7 @@
 //! automation editor without duplicating each node's numbers. The descriptor is data; the
 //! audio thread never reads it while rendering.
 
-use crate::event::{NodeId, ParameterId};
+use crate::event::{NodeKey, ParameterId};
 
 /// How a numeric control moves through its range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,13 +91,13 @@ impl ParameterDescriptor {
 
 /// One parameter address and its descriptor in a built graph.
 ///
-/// The engine keeps these sorted by node and parameter. A control adapter uses the list to
-/// build its target table; a host uses it to enumerate the parameter surface without depending
-/// on the graph's insertion order.
+/// The engine keeps these sorted by stable node key and parameter. A control adapter uses the
+/// list to build its target table; a host uses it to enumerate the parameter surface without
+/// depending on the graph's insertion order.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ParameterInfo {
-    /// The node that owns the parameter.
-    pub node: NodeId,
+    /// The stable key of the node that owns the parameter.
+    pub node: NodeKey,
     /// The parameter's metadata, including its node-local id.
     pub descriptor: ParameterDescriptor,
 }

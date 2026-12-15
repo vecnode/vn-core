@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use vn_audio::{
     ChannelStrip, DcBlocker, Engine, EngineBuilder, Envelope, FREQUENCY, Filter, GAIN_DB, GATE, Gain,
-    GraphError, InputBlock, MASTER_GAIN_DB, Mixer, NodeId, OutputBlock, ParameterTarget, Q, RenderError,
+    GraphError, InputBlock, MASTER_GAIN_DB, Mixer, NodeKey, OutputBlock, ParameterTarget, Q, RenderError,
     ScheduledEvent, Signal, Sine, Source, Waveform,
 };
 
@@ -25,11 +25,11 @@ const WARMUP_ITERATIONS: u32 = 2_000;
 
 struct FullChain {
     engine: Engine,
-    signal_a: NodeId,
-    envelope_a: NodeId,
-    strip_a: NodeId,
-    mixer: NodeId,
-    filter: NodeId,
+    signal_a: NodeKey,
+    envelope_a: NodeKey,
+    strip_a: NodeKey,
+    mixer: NodeKey,
+    filter: NodeKey,
 }
 
 fn build(name: &str, make: impl FnOnce() -> Result<Engine, GraphError>) -> Engine {
@@ -44,8 +44,8 @@ fn build(name: &str, make: impl FnOnce() -> Result<Engine, GraphError>) -> Engin
 
 fn sine_gain() -> Result<Engine, GraphError> {
     let mut builder = EngineBuilder::new(SAMPLE_RATE, BLOCK_FRAMES, 0, 2)?;
-    let sine = builder.add(Box::new(Sine::new(2, 440.0)));
-    let gain = builder.add(Box::new(Gain::new(2, 0.125)));
+    let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(2, 440.0)));
+    let gain = builder.add(NodeKey::new(2), Box::new(Gain::new(2, 0.125)));
     builder.connect(gain, 0, Source::node(sine, 0))?;
     builder.connect(gain, 1, Source::node(sine, 1))?;
     builder.connect_output(0, Source::node(gain, 0))?;
@@ -55,8 +55,11 @@ fn sine_gain() -> Result<Engine, GraphError> {
 
 fn signal_gain() -> Result<Engine, GraphError> {
     let mut builder = EngineBuilder::new(SAMPLE_RATE, BLOCK_FRAMES, 0, 2)?;
-    let signal = builder.add(Box::new(Signal::new(2, 440.0, Waveform::Sawtooth)));
-    let gain = builder.add(Box::new(Gain::new(2, 0.125)));
+    let signal = builder.add(
+        NodeKey::new(1),
+        Box::new(Signal::new(2, 440.0, Waveform::Sawtooth)),
+    );
+    let gain = builder.add(NodeKey::new(2), Box::new(Gain::new(2, 0.125)));
     builder.connect(gain, 0, Source::node(signal, 0))?;
     builder.connect(gain, 1, Source::node(signal, 1))?;
     builder.connect_output(0, Source::node(gain, 0))?;
@@ -70,39 +73,52 @@ fn full_chain(schedule_capacity: Option<usize>) -> Result<FullChain, GraphError>
         builder = builder.with_scheduled_event_capacity(capacity);
     }
 
-    let signal_a = builder.add(Box::new(Signal::new(2, 440.0, Waveform::Pink)));
-    let envelope_a = builder.add(Box::new(Envelope::new(2)));
+    let signal_a_key = NodeKey::new(1);
+    let envelope_a_key = NodeKey::new(2);
+    let strip_a_key = NodeKey::new(3);
+    let signal_b_key = NodeKey::new(4);
+    let envelope_b_key = NodeKey::new(5);
+    let strip_b_key = NodeKey::new(6);
+    let mixer_key = NodeKey::new(7);
+    let dc_key = NodeKey::new(8);
+    let filter_key = NodeKey::new(9);
+
+    let signal_a = builder.add(signal_a_key, Box::new(Signal::new(2, 440.0, Waveform::Pink)));
+    let envelope_a = builder.add(envelope_a_key, Box::new(Envelope::new(2)));
     builder.connect(envelope_a, 0, Source::node(signal_a, 0))?;
     builder.connect(envelope_a, 1, Source::node(signal_a, 1))?;
-    let strip_a = builder.add(Box::new(ChannelStrip::new(-12.0, -25.0)));
+    let strip_a = builder.add(strip_a_key, Box::new(ChannelStrip::new(-12.0, -25.0)));
     builder.connect(strip_a, 0, Source::node(envelope_a, 0))?;
     builder.connect(strip_a, 1, Source::node(envelope_a, 1))?;
 
-    let signal_b = builder.add(Box::new(Signal::new(2, 880.0, Waveform::Noise)));
-    let envelope_b = builder.add(Box::new(Envelope::new(2)));
+    let signal_b = builder.add(signal_b_key, Box::new(Signal::new(2, 880.0, Waveform::Noise)));
+    let envelope_b = builder.add(envelope_b_key, Box::new(Envelope::new(2)));
     builder.connect(envelope_b, 0, Source::node(signal_b, 0))?;
     builder.connect(envelope_b, 1, Source::node(signal_b, 1))?;
-    let strip_b = builder.add(Box::new(ChannelStrip::new(-18.0, 20.0)));
+    let strip_b = builder.add(strip_b_key, Box::new(ChannelStrip::new(-18.0, 20.0)));
     builder.connect(strip_b, 0, Source::node(envelope_b, 0))?;
     builder.connect(strip_b, 1, Source::node(envelope_b, 1))?;
 
-    let mixer = builder.add(Box::new(Mixer::new(2, -6.0)));
+    let mixer = builder.add(mixer_key, Box::new(Mixer::new(2, -6.0)));
     for (input, (node, channel)) in [(strip_a, 0), (strip_a, 1), (strip_b, 0), (strip_b, 1)]
         .into_iter()
         .enumerate()
     {
         builder.connect(mixer, input, Source::node(node, channel))?;
     }
-    let dc = builder.add(Box::new(DcBlocker::new(2)));
+    let dc = builder.add(dc_key, Box::new(DcBlocker::new(2)));
     builder.connect(dc, 0, Source::node(mixer, 0))?;
     builder.connect(dc, 1, Source::node(mixer, 1))?;
-    let filter = builder.add(Box::new(
-        Filter::new(2)
-            .with_type(1.0)
-            .with_form(1.0)
-            .with_cutoff(800.0)
-            .with_q(0.71),
-    ));
+    let filter = builder.add(
+        filter_key,
+        Box::new(
+            Filter::new(2)
+                .with_type(1.0)
+                .with_form(1.0)
+                .with_cutoff(800.0)
+                .with_q(0.71),
+        ),
+    );
     builder.connect(filter, 0, Source::node(dc, 0))?;
     builder.connect(filter, 1, Source::node(dc, 1))?;
     builder.connect_output(0, Source::node(filter, 0))?;
@@ -110,11 +126,11 @@ fn full_chain(schedule_capacity: Option<usize>) -> Result<FullChain, GraphError>
 
     Ok(FullChain {
         engine: builder.build()?,
-        signal_a,
-        envelope_a,
-        strip_a,
-        mixer,
-        filter,
+        signal_a: signal_a_key,
+        envelope_a: envelope_a_key,
+        strip_a: strip_a_key,
+        mixer: mixer_key,
+        filter: filter_key,
     })
 }
 
