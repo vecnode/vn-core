@@ -1,15 +1,18 @@
-//! The compiled, fixed-order engine.
+//! The compiled graph plan, the timeline and the block-boundary replacement.
 //!
-//! Building is explicit: nodes are added in order, each input is wired to an output of an
-//! earlier node or to an external input, and the output channels are wired the same way. The
-//! finished [`Engine`] owns every block buffer and every node, and [`Engine::process`] needs
-//! no allocator in exchange for the block views and events it is given.
+//! Building is explicit: nodes are added under stable keys in order, each input is wired to an
+//! output of an earlier node or to an external input, and the output channels are wired the
+//! same way. [`GraphPlan`] owns every node, scratch buffer, parameter map and output buffer.
+//! [`Engine`] owns that plan, the clock, the pending schedule, the transition state and the
+//! dropped counters, so a prepared plan can replace the graph without losing the timeline.
+//! [`Engine::process`] still needs no allocator in exchange for the block views and events it
+//! is given.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
 use crate::block::{InputBlock, OutputBlock};
-use crate::error::{GraphError, RenderError};
+use crate::error::{GraphError, InstallError, RenderError};
 use crate::event::{Event, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledEvent};
 use crate::parameter::ParameterInfo;
 use crate::processor::{PrepareContext, ProcessContext, Processor};
@@ -48,6 +51,71 @@ impl Source {
     }
 }
 
+/// How a prepared graph replaces the graph that is running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transition {
+    /// Install at the next block boundary. The caller owns the continuity question.
+    Cut,
+    /// Render both graphs for this many frames and mix them with an equal-gain linear fade.
+    Fade {
+        /// The fade length in frames. Zero is treated as a cut.
+        frames: usize,
+    },
+}
+
+/// What a cut does with the DSP state of an unchanged node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateTransfer {
+    /// Move an unchanged processor into the new plan; a new or replaced node starts fresh.
+    Retain,
+    /// Start every node in the new plan from its prepared construction state.
+    Fresh,
+}
+
+/// The transition and state policy of one graph install.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InstallOptions {
+    /// Cut or fade.
+    pub transition: Transition,
+    /// Whether unchanged node processors retain their history.
+    pub state: StateTransfer,
+}
+
+impl InstallOptions {
+    /// A cut that retains the state of unchanged nodes.
+    #[must_use]
+    pub const fn cut() -> Self {
+        Self {
+            transition: Transition::Cut,
+            state: StateTransfer::Retain,
+        }
+    }
+
+    /// A cut that starts every node from its prepared construction state.
+    #[must_use]
+    pub const fn cut_fresh() -> Self {
+        Self {
+            transition: Transition::Cut,
+            state: StateTransfer::Fresh,
+        }
+    }
+
+    /// A fade that starts the new plan from fresh state. A fade cannot retain node state.
+    #[must_use]
+    pub const fn fade(frames: usize) -> Self {
+        Self {
+            transition: Transition::Fade { frames },
+            state: StateTransfer::Fresh,
+        }
+    }
+}
+
+impl Default for InstallOptions {
+    fn default() -> Self {
+        Self::cut()
+    }
+}
+
 struct BuilderNode {
     key: NodeKey,
     processor: Box<dyn Processor>,
@@ -56,11 +124,11 @@ struct BuilderNode {
     sources: Vec<Option<Source>>,
 }
 
-/// Builds one immutable graph.
+/// Builds one prepared graph.
 ///
 /// A node may only read an earlier node's output, so insertion order is the processing order
-/// and a cycle is refused when the connection is made. The engine does not reorder nodes or
-/// insert latency compensation; those are future engine features, not hidden work.
+/// and a cycle is refused when the connection is made. The builder does not reorder nodes or
+/// insert latency compensation; those are later A2 work, not hidden behaviour.
 pub struct EngineBuilder {
     sample_rate: f64,
     max_block_frames: usize,
@@ -216,13 +284,28 @@ impl EngineBuilder {
     }
 
     /// Validate every connection, preallocate every node, call [`Processor::prepare`], and
-    /// return the immutable-order engine.
+    /// return an immutable-order engine with an empty timeline.
     ///
     /// # Errors
     ///
     /// Returns an unconnected input or output, or a node whose scratch buffer cannot be
     /// sized. Preparation is off the audio thread and may allocate.
     pub fn build(self) -> Result<Engine, GraphError> {
+        let plan = self.build_plan()?;
+        Ok(Engine::new(plan))
+    }
+
+    /// Build a prepared [`GraphPlan`] that can later replace a running graph.
+    ///
+    /// The plan owns its nodes, scratch buffers, parameter map and preallocated output buffer.
+    /// It is built off the audio thread and may allocate. It becomes the initial graph through
+    /// [`EngineBuilder::build`], or a replacement through [`Engine::install_plan`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a duplicate key, an unconnected input or output, or a node whose scratch buffer
+    /// cannot be sized. Preparation is off the audio thread and may allocate.
+    pub fn build_plan(self) -> Result<GraphPlan, GraphError> {
         let Self {
             sample_rate,
             max_block_frames,
@@ -299,23 +382,21 @@ impl EngineBuilder {
         parameters.sort_by_key(|info| (info.node, info.descriptor.id));
         let mut key_order: Vec<(NodeKey, NodeId)> = nodes.iter().map(|node| (node.key, node.id)).collect();
         key_order.sort_by_key(|entry| entry.0);
+        let output_length = output_channels
+            .checked_mul(max_block_frames)
+            .ok_or(GraphError::OutputBufferOverflow)?;
 
-        Ok(Engine {
+        Ok(GraphPlan {
             sample_rate,
             max_block_frames,
             input_channels,
             output_channels,
+            schedule_capacity,
             nodes,
             key_order,
             outputs,
             parameters,
-            pending: BinaryHeap::with_capacity(schedule_capacity),
-            due: Vec::with_capacity(schedule_capacity),
-            schedule_capacity,
-            next_sequence: 0,
-            frame_position: 0,
-            dropped_events: 0,
-            dropped_targets: 0,
+            output_buffer: vec![0.0; output_length],
         })
     }
 }
@@ -372,92 +453,84 @@ impl Node {
     }
 }
 
-/// A built graph with every buffer it needs.
+/// A prepared graph: nodes, connections, scratch, the parameter map and the output buffer.
 ///
-/// The engine is `Send` (every processor is) and is meant to be moved to the audio thread
-/// after [`EngineBuilder::build`] returns. It is not intended to be shared between threads.
-/// One engine processes one block at a time; callers on one audio thread need no lock.
-pub struct Engine {
+/// A plan is built off the audio thread by [`EngineBuilder::build_plan`] and can be installed
+/// into a running [`Engine`] at a block boundary. Installing moves the plan into the engine; a
+/// failed install returns it. The plan holds no timeline: the clock, pending schedule, target
+/// counters and transition belong to the engine.
+pub struct GraphPlan {
     sample_rate: f64,
     max_block_frames: usize,
     input_channels: usize,
     output_channels: usize,
+    schedule_capacity: usize,
     nodes: Vec<Node>,
     key_order: Vec<(NodeKey, NodeId)>,
     outputs: Vec<Source>,
     parameters: Vec<ParameterInfo>,
-    pending: BinaryHeap<Reverse<PendingEvent>>,
-    due: Vec<ScheduledEvent>,
-    schedule_capacity: usize,
-    next_sequence: u64,
-    frame_position: u64,
-    dropped_events: u64,
-    dropped_targets: u64,
+    output_buffer: Vec<f64>,
 }
 
-impl core::fmt::Debug for Engine {
+impl core::fmt::Debug for GraphPlan {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
-            .debug_struct("Engine")
+            .debug_struct("GraphPlan")
             .field("sample_rate", &self.sample_rate)
             .field("max_block_frames", &self.max_block_frames)
             .field("input_channels", &self.input_channels)
             .field("output_channels", &self.output_channels)
+            .field("schedule_capacity", &self.schedule_capacity)
             .field("nodes", &self.nodes.len())
             .field("parameters", &self.parameters.len())
-            .field("scheduled_events", &self.pending.len())
-            .field("schedule_capacity", &self.schedule_capacity)
-            .field("frame_position", &self.frame_position)
-            .field("dropped_events", &self.dropped_events)
-            .field("dropped_targets", &self.dropped_targets)
             .finish()
     }
 }
 
-impl Engine {
-    /// The sample rate the engine was built for.
+impl GraphPlan {
+    /// The sample rate the plan was prepared for.
     #[must_use]
     pub fn sample_rate(&self) -> f64 {
         self.sample_rate
     }
 
-    /// The largest block [`Self::process`] accepts.
+    /// The largest block the plan was prepared for.
     #[must_use]
     pub fn max_block_frames(&self) -> usize {
         self.max_block_frames
     }
 
-    /// The number of external input channels the engine expects.
+    /// The number of external input channels the plan expects.
     #[must_use]
     pub fn input_channels(&self) -> usize {
         self.input_channels
     }
 
-    /// The number of output channels the engine writes.
+    /// The number of output channels the plan writes.
     #[must_use]
     pub fn output_channels(&self) -> usize {
         self.output_channels
     }
 
-    /// The absolute frame at which the next block starts.
+    /// The scheduled-event capacity the plan's per-node event slots are sized for.
     #[must_use]
-    pub fn frame_position(&self) -> u64 {
-        self.frame_position
+    pub fn schedule_capacity(&self) -> usize {
+        self.schedule_capacity
     }
 
-    /// How many nodes the engine owns.
+    /// How many nodes the plan owns.
     #[must_use]
     pub fn node_count(&self) -> usize {
         self.nodes.len()
     }
 
-    /// The stable key of a node in the current plan, if the slot exists.
+    /// The stable key of a node in this plan, if the compiled slot exists.
     #[must_use]
     pub fn node_key(&self, node: NodeId) -> Option<NodeKey> {
         self.nodes.get(node.get()).map(|node| node.key)
     }
 
-    /// The compiled slot of a stable key in the current plan, if the key exists.
+    /// The compiled slot of a stable key in this plan, if the key exists.
     #[must_use]
     pub fn node_id(&self, key: NodeKey) -> Option<NodeId> {
         self.key_order
@@ -467,8 +540,8 @@ impl Engine {
             .map(|entry| entry.1)
     }
 
-    /// The parameter addresses and descriptors the built graph declares, sorted by node and
-    /// then by parameter id.
+    /// The parameter addresses and descriptors this plan declares, sorted by node key and then
+    /// by parameter id.
     #[must_use]
     pub fn parameters(&self) -> &[ParameterInfo] {
         &self.parameters
@@ -487,6 +560,515 @@ impl Engine {
             .parameter_value(parameter)
     }
 
+    fn reset(&mut self) {
+        for node in &mut self.nodes {
+            node.processor.reset();
+        }
+    }
+
+    fn output_slice(&self, channel: usize, frames: usize) -> Option<&[f64]> {
+        let start = channel.checked_mul(self.max_block_frames)?;
+        let end = start.checked_add(frames)?;
+        if end > self.output_buffer.len() {
+            return None;
+        }
+        self.output_buffer.get(start..end)
+    }
+
+    fn key_index(&self, key: NodeKey) -> Option<usize> {
+        self.key_order
+            .binary_search_by_key(&key, |entry| entry.0)
+            .ok()
+            .and_then(|index| self.key_order.get(index))
+            .map(|entry| entry.1.get())
+    }
+
+    /// Render one block into the plan's output buffer.
+    ///
+    /// The engine has already validated the block shape and the top-level target/schedule
+    /// rules. `event_filter` carries the active plan's addresses during a fade, so the retiring
+    /// plan receives only events and targets the installed graph still declares. The returned
+    /// counters cover only this plan's per-node capacity; the engine counts the active plan's.
+    fn render_block(
+        &mut self,
+        inputs: InputBlock<'_>,
+        frame_position: u64,
+        frames: usize,
+        targets: &[ParameterTarget],
+        due: &[ScheduledEvent],
+        event_filter: Option<&[ParameterInfo]>,
+        dropped_targets: &mut u64,
+        dropped_events: &mut u64,
+    ) -> Result<(), RenderError> {
+        let stride = self.max_block_frames;
+        let context = ProcessContext {
+            sample_rate: self.sample_rate,
+            frame: frame_position,
+            block_frames: frames,
+        };
+        let parameters = &self.parameters;
+        let nodes = &mut self.nodes;
+        for index in 0..nodes.len() {
+            let (earlier, later) = nodes.split_at_mut(index);
+            let Some(node) = later.first_mut() else {
+                return Err(RenderError::InvalidGraph);
+            };
+            let earlier: &[Node] = earlier;
+
+            for port in 0..node.inputs {
+                let Some(source) = node.sources.get(port).copied() else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                let Some(start) = port.checked_mul(stride) else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                let Some(end) = start.checked_add(frames) else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                let Some(destination) = node.io.get_mut(start..end) else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                match source {
+                    Source::Input { channel } => {
+                        let Some(sample) = inputs.channel(channel) else {
+                            return Err(RenderError::InvalidGraph);
+                        };
+                        if sample.len() != frames {
+                            return Err(RenderError::InvalidGraph);
+                        }
+                        destination.copy_from_slice(sample);
+                    }
+                    Source::Node {
+                        node: source_node,
+                        channel,
+                    } => {
+                        let Some(source_node) = earlier.get(source_node.get()) else {
+                            return Err(RenderError::InvalidGraph);
+                        };
+                        let Some(sample) = source_node.output_slice(channel, stride, frames) else {
+                            return Err(RenderError::InvalidGraph);
+                        };
+                        destination.copy_from_slice(sample);
+                    }
+                }
+            }
+
+            node.events.clear();
+            for target in targets {
+                if target.node() != node.key {
+                    continue;
+                }
+                if !target.value().is_finite()
+                    || !has_parameter(parameters, target.node(), target.parameter())
+                    || event_filter
+                        .is_some_and(|filter| !has_parameter(filter, target.node(), target.parameter()))
+                {
+                    continue;
+                }
+                let event = Event::parameter(node.id, target.parameter(), 0, target.value());
+                let existing = node.events.iter_mut().find(|candidate| {
+                    matches!(
+                        candidate,
+                        Event::Parameter { parameter, .. } if *parameter == target.parameter()
+                    )
+                });
+                if let Some(slot) = existing {
+                    *slot = event;
+                } else if node.events.len() < node.event_capacity {
+                    node.events.push(event);
+                } else {
+                    *dropped_targets = dropped_targets.saturating_add(1);
+                }
+            }
+            for pending_event in due {
+                if pending_event.node() != node.key {
+                    continue;
+                }
+                if !pending_event.value().is_finite()
+                    || !has_parameter(parameters, pending_event.node(), pending_event.parameter())
+                    || event_filter.is_some_and(|filter| {
+                        !has_parameter(filter, pending_event.node(), pending_event.parameter())
+                    })
+                {
+                    continue;
+                }
+                let Some(offset) = pending_event.frame().checked_sub(frame_position) else {
+                    *dropped_events = dropped_events.saturating_add(1);
+                    continue;
+                };
+                let Ok(local) = u32::try_from(offset) else {
+                    *dropped_events = dropped_events.saturating_add(1);
+                    continue;
+                };
+                if node.events.len() < node.event_capacity {
+                    node.events.push(Event::parameter(
+                        node.id,
+                        pending_event.parameter(),
+                        local,
+                        pending_event.value(),
+                    ));
+                } else {
+                    *dropped_events = dropped_events.saturating_add(1);
+                }
+            }
+
+            let Some(input_length) = node.inputs.checked_mul(stride) else {
+                return Err(RenderError::InvalidGraph);
+            };
+            let (input_region, output_region) = node.io.split_at_mut(input_length);
+            let Some(output_length) = node.outputs.checked_mul(stride) else {
+                return Err(RenderError::InvalidGraph);
+            };
+            let Some(output_region) = output_region.get_mut(..output_length) else {
+                return Err(RenderError::InvalidGraph);
+            };
+            output_region.fill(0.0);
+            let input_block = InputBlock::new(input_region, node.inputs, stride, frames);
+            let output_block = OutputBlock::new(output_region, node.outputs, stride, frames);
+            node.processor
+                .process(&context, input_block, output_block, &node.events);
+        }
+
+        for channel in 0..self.output_channels {
+            let Some(source) = self.outputs.get(channel).copied() else {
+                return Err(RenderError::InvalidGraph);
+            };
+            let Some(start) = channel.checked_mul(self.max_block_frames) else {
+                return Err(RenderError::InvalidGraph);
+            };
+            let Some(end) = start.checked_add(frames) else {
+                return Err(RenderError::InvalidGraph);
+            };
+            let Some(destination) = self.output_buffer.get_mut(start..end) else {
+                return Err(RenderError::InvalidGraph);
+            };
+            match source {
+                Source::Input { channel: external } => {
+                    let Some(sample) = inputs.channel(external) else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    if sample.len() != frames {
+                        return Err(RenderError::InvalidGraph);
+                    }
+                    destination.copy_from_slice(sample);
+                }
+                Source::Node {
+                    node: source_node,
+                    channel: source_channel,
+                } => {
+                    let Some(source_node) = self.nodes.get(source_node.get()) else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    let Some(sample) = source_node.output_slice(source_channel, stride, frames) else {
+                        return Err(RenderError::InvalidGraph);
+                    };
+                    destination.copy_from_slice(sample);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn transfer_processors_from(&mut self, old: &mut GraphPlan) -> Result<(), InstallError> {
+        for node in &self.nodes {
+            let Some(old_index) = old.key_index(node.key) else {
+                continue;
+            };
+            let Some(old_node) = old.nodes.get(old_index) else {
+                return Err(InstallError::InvalidPlan);
+            };
+            if node.inputs != old_node.inputs
+                || node.outputs != old_node.outputs
+                || node.processor.parameters() != old_node.processor.parameters()
+            {
+                return Err(InstallError::NodeContractMismatch { key: node.key });
+            }
+        }
+        for index in 0..self.nodes.len() {
+            let Some(key) = self.nodes.get(index).map(|node| node.key) else {
+                return Err(InstallError::InvalidPlan);
+            };
+            let Some(old_index) = old.key_index(key) else {
+                continue;
+            };
+            let Some(new_node) = self.nodes.get_mut(index) else {
+                return Err(InstallError::InvalidPlan);
+            };
+            let Some(old_node) = old.nodes.get_mut(old_index) else {
+                return Err(InstallError::InvalidPlan);
+            };
+            std::mem::swap(&mut new_node.processor, &mut old_node.processor);
+        }
+        Ok(())
+    }
+}
+
+/// A running engine: the prepared plan, the timeline and the transition state.
+///
+/// The engine is `Send` (every processor is) and is meant to be moved to the audio thread
+/// after [`EngineBuilder::build`] returns. It is not intended to be shared between threads.
+/// One engine processes one block at a time; callers on one audio thread need no lock. A
+/// replacement [`GraphPlan`] is installed at a block boundary with [`Engine::install_plan`];
+/// the timeline, frame count and dropped counters stay in this engine.
+pub struct Engine {
+    plan: GraphPlan,
+    retiring: Option<GraphPlan>,
+    retired: Option<GraphPlan>,
+    fade: Option<FadeState>,
+    pending: BinaryHeap<Reverse<PendingEvent>>,
+    due: Vec<ScheduledEvent>,
+    pending_filter: Vec<PendingEvent>,
+    schedule_capacity: usize,
+    next_sequence: u64,
+    frame_position: u64,
+    dropped_events: u64,
+    dropped_targets: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FadeState {
+    elapsed: usize,
+    total: usize,
+}
+
+impl core::fmt::Debug for Engine {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Engine")
+            .field("sample_rate", &self.plan.sample_rate)
+            .field("max_block_frames", &self.plan.max_block_frames)
+            .field("input_channels", &self.plan.input_channels)
+            .field("output_channels", &self.plan.output_channels)
+            .field("nodes", &self.plan.nodes.len())
+            .field("parameters", &self.plan.parameters.len())
+            .field("scheduled_events", &self.pending.len())
+            .field("schedule_capacity", &self.schedule_capacity)
+            .field("frame_position", &self.frame_position)
+            .field("dropped_events", &self.dropped_events)
+            .field("dropped_targets", &self.dropped_targets)
+            .field("fading", &self.fade.is_some())
+            .field("retired_pending", &self.retired.is_some())
+            .finish()
+    }
+}
+
+impl Engine {
+    fn new(plan: GraphPlan) -> Self {
+        let schedule_capacity = plan.schedule_capacity;
+        Self {
+            plan,
+            retiring: None,
+            retired: None,
+            fade: None,
+            pending: BinaryHeap::with_capacity(schedule_capacity),
+            due: Vec::with_capacity(schedule_capacity),
+            pending_filter: Vec::with_capacity(schedule_capacity),
+            schedule_capacity,
+            next_sequence: 0,
+            frame_position: 0,
+            dropped_events: 0,
+            dropped_targets: 0,
+        }
+    }
+
+    /// The sample rate the engine was built for.
+    #[must_use]
+    pub fn sample_rate(&self) -> f64 {
+        self.plan.sample_rate()
+    }
+
+    /// The largest block [`Self::process`] accepts.
+    #[must_use]
+    pub fn max_block_frames(&self) -> usize {
+        self.plan.max_block_frames()
+    }
+
+    /// The number of external input channels the engine expects.
+    #[must_use]
+    pub fn input_channels(&self) -> usize {
+        self.plan.input_channels()
+    }
+
+    /// The number of output channels the engine writes.
+    #[must_use]
+    pub fn output_channels(&self) -> usize {
+        self.plan.output_channels()
+    }
+
+    /// The absolute frame at which the next block starts.
+    #[must_use]
+    pub fn frame_position(&self) -> u64 {
+        self.frame_position
+    }
+
+    /// How many nodes the active plan owns.
+    #[must_use]
+    pub fn node_count(&self) -> usize {
+        self.plan.node_count()
+    }
+
+    /// The stable key of a node in the active plan, if the slot exists.
+    #[must_use]
+    pub fn node_key(&self, node: NodeId) -> Option<NodeKey> {
+        self.plan.node_key(node)
+    }
+
+    /// The compiled slot of a stable key in the active plan, if the key exists.
+    #[must_use]
+    pub fn node_id(&self, key: NodeKey) -> Option<NodeId> {
+        self.plan.node_id(key)
+    }
+
+    /// The parameter addresses and descriptors the active plan declares, sorted by node key and
+    /// then by parameter id.
+    #[must_use]
+    pub fn parameters(&self) -> &[ParameterInfo] {
+        self.plan.parameters()
+    }
+
+    /// The target value of one node parameter, or `None` when the node or value is unknown.
+    ///
+    /// The value is the node's target, not the smoother's instantaneous state. This is an
+    /// off-audio readback; it takes no lock and allocates nothing.
+    #[must_use]
+    pub fn parameter_value(&self, node: NodeKey, parameter: ParameterId) -> Option<f64> {
+        self.plan.parameter_value(node, parameter)
+    }
+
+    /// Whether a prepared plan can be installed now: no fade is running and the previous graph
+    /// has already been returned to the control side.
+    #[must_use]
+    pub fn can_install(&self) -> bool {
+        self.fade.is_none() && self.retiring.is_none() && self.retired.is_none()
+    }
+
+    /// Install a prepared plan at the next block boundary.
+    ///
+    /// The plan's sample rate, maximum block, external channel counts and scheduled-event
+    /// capacity must match the running engine. A cut can retain unchanged processors by stable
+    /// key; a fade starts the new processors from their prepared state. The old plan is kept
+    /// in the engine until [`take_retired_plan`](Self::take_retired_plan) returns it; while it
+    /// is held, further installs are refused. A failed install returns the plan unchanged.
+    ///
+    /// This is an audio-thread operation: it allocates nothing, takes no lock and drops
+    /// nothing. It does not touch the timeline, frame count or dropped counters; pending
+    /// events for addresses the new plan does not declare are rejected and counted.
+    ///
+    /// # Errors
+    ///
+    /// Returns the plan with the typed reason when the shape differs, a transition is still
+    /// running, a retired plan has not been returned, or a retained node changed its contract.
+    // The error carries the rejected plan so the audio thread drops nothing on a failed
+    // install. Boxing it would allocate exactly on that failure path, so the large error stays.
+    #[allow(clippy::result_large_err)]
+    pub fn install_plan(
+        &mut self,
+        plan: GraphPlan,
+        options: InstallOptions,
+    ) -> Result<(), (GraphPlan, InstallError)> {
+        if (self.plan.sample_rate - plan.sample_rate).abs() > 1e-6 {
+            let error = InstallError::SampleRateMismatch {
+                engine: self.plan.sample_rate,
+                plan: plan.sample_rate,
+            };
+            return Err((plan, error));
+        }
+        if self.plan.max_block_frames != plan.max_block_frames {
+            let error = InstallError::MaxBlockFramesMismatch {
+                engine: self.plan.max_block_frames,
+                plan: plan.max_block_frames,
+            };
+            return Err((plan, error));
+        }
+        if self.plan.input_channels != plan.input_channels {
+            let error = InstallError::InputChannelsMismatch {
+                engine: self.plan.input_channels,
+                plan: plan.input_channels,
+            };
+            return Err((plan, error));
+        }
+        if self.plan.output_channels != plan.output_channels {
+            let error = InstallError::OutputChannelsMismatch {
+                engine: self.plan.output_channels,
+                plan: plan.output_channels,
+            };
+            return Err((plan, error));
+        }
+        if self.schedule_capacity != plan.schedule_capacity {
+            let error = InstallError::ScheduleCapacityMismatch {
+                engine: self.schedule_capacity,
+                plan: plan.schedule_capacity,
+            };
+            return Err((plan, error));
+        }
+        if self.fade.is_some() || self.retiring.is_some() {
+            return Err((plan, InstallError::TransitionInProgress));
+        }
+        if self.retired.is_some() {
+            return Err((plan, InstallError::RetiredPlanPending));
+        }
+        if matches!(options.transition, Transition::Fade { .. }) && options.state == StateTransfer::Retain {
+            return Err((plan, InstallError::FadeCannotRetainState));
+        }
+
+        let mut plan = plan;
+        if options.state == StateTransfer::Retain
+            && let Err(error) = plan.transfer_processors_from(&mut self.plan)
+        {
+            return Err((plan, error));
+        }
+        let old = std::mem::replace(&mut self.plan, plan);
+        match options.transition {
+            Transition::Cut => {
+                self.retired = Some(old);
+            }
+            Transition::Fade { frames: 0 } => {
+                self.retired = Some(old);
+            }
+            Transition::Fade { frames } => {
+                self.retiring = Some(old);
+                self.fade = Some(FadeState {
+                    elapsed: 0,
+                    total: frames,
+                });
+            }
+        }
+        self.filter_timeline_for_active_plan();
+        Ok(())
+    }
+
+    /// Take the retired plan once the audio side has returned it.
+    ///
+    /// The caller must destroy it on the control side, not in the audio callback.
+    #[must_use]
+    pub fn take_retired_plan(&mut self) -> Option<GraphPlan> {
+        self.retired.take()
+    }
+
+    fn filter_timeline_for_active_plan(&mut self) {
+        self.pending_filter.clear();
+        while let Some(Reverse(pending)) = self.pending.pop() {
+            self.pending_filter.push(pending);
+        }
+        for pending in self.pending_filter.drain(..) {
+            if has_parameter(
+                self.plan.parameters(),
+                pending.event.node(),
+                pending.event.parameter(),
+            ) {
+                self.pending.push(Reverse(pending));
+            } else {
+                self.dropped_events = self.dropped_events.saturating_add(1);
+            }
+        }
+        let before = self.due.len();
+        self.due
+            .retain(|event| has_parameter(self.plan.parameters(), event.node(), event.parameter()));
+        self.dropped_events = self
+            .dropped_events
+            .saturating_add((before - self.due.len()) as u64);
+    }
+
     /// Scheduled events rejected since this engine was built because the schedule was full, an
     /// address or value was invalid, or the event frame had already passed. [`reset`](Self::reset)
     /// does not clear this counter.
@@ -503,14 +1085,16 @@ impl Engine {
         self.dropped_targets
     }
 
-    /// Reset every node, the pending scheduled timeline and the engine's frame counter. This is
-    /// off the audio thread and frees nothing. It clears DSP history and scheduled events, not
-    /// parameter targets: the values set by events and parameter targets stay in place. It also
-    /// keeps the cumulative dropped-event and dropped-target counters; build a fresh engine to
-    /// start them at zero. Use the target rail, or a fresh engine, to change parameters.
+    /// Reset the active and retiring plans, the pending scheduled timeline and the engine's
+    /// frame counter. This is off the audio thread and frees nothing. It clears DSP history and
+    /// scheduled events, not parameter targets: the values set by events and parameter targets
+    /// stay in place. It also keeps the cumulative dropped-event and dropped-target counters;
+    /// build a fresh engine to start them at zero. Use the target rail, or a fresh engine, to
+    /// change parameters.
     pub fn reset(&mut self) {
-        for node in &mut self.nodes {
-            node.processor.reset();
+        self.plan.reset();
+        if let Some(retiring) = &mut self.retiring {
+            retiring.reset();
         }
         self.pending.clear();
         self.due.clear();
@@ -574,21 +1158,21 @@ impl Engine {
                 outputs: outputs.frames(),
             });
         }
-        if frames > self.max_block_frames {
+        if frames > self.plan.max_block_frames {
             return Err(RenderError::BlockTooLong {
                 frames,
-                max_frames: self.max_block_frames,
+                max_frames: self.plan.max_block_frames,
             });
         }
-        if inputs.channels() != self.input_channels {
+        if inputs.channels() != self.plan.input_channels {
             return Err(RenderError::InputChannels {
-                expected: self.input_channels,
+                expected: self.plan.input_channels,
                 got: inputs.channels(),
             });
         }
-        if outputs.channels() != self.output_channels {
+        if outputs.channels() != self.plan.output_channels {
             return Err(RenderError::OutputChannels {
-                expected: self.output_channels,
+                expected: self.plan.output_channels,
                 got: outputs.channels(),
             });
         }
@@ -606,14 +1190,14 @@ impl Engine {
         let mut dropped_targets = 0_u64;
         for target in targets {
             if !target.value().is_finite()
-                || !has_parameter(&self.parameters, target.node(), target.parameter())
+                || !has_parameter(self.plan.parameters(), target.node(), target.parameter())
             {
                 dropped_targets = dropped_targets.saturating_add(1);
             }
         }
         for &event in events {
             if !event.value().is_finite()
-                || !has_parameter(&self.parameters, event.node(), event.parameter())
+                || !has_parameter(self.plan.parameters(), event.node(), event.parameter())
                 || event.frame() < self.frame_position
                 || self.pending.len() >= self.schedule_capacity
             {
@@ -637,168 +1221,81 @@ impl Engine {
             self.due.push(pending.event);
         }
 
-        let stride = self.max_block_frames;
-        let sample_rate = self.sample_rate;
         let frame_position = self.frame_position;
-        let context = ProcessContext {
-            sample_rate,
-            frame: frame_position,
-            block_frames: frames,
-        };
-
-        {
-            let nodes = &mut self.nodes;
-            let parameters = &self.parameters;
-            let pending = &self.due;
-            for index in 0..nodes.len() {
-                let (earlier, later) = nodes.split_at_mut(index);
-                let Some(node) = later.first_mut() else {
-                    return Err(RenderError::InvalidGraph);
-                };
-                let earlier: &[Node] = earlier;
-
-                for port in 0..node.inputs {
-                    let Some(source) = node.sources.get(port).copied() else {
-                        return Err(RenderError::InvalidGraph);
-                    };
-                    let Some(start) = port.checked_mul(stride) else {
-                        return Err(RenderError::InvalidGraph);
-                    };
-                    let Some(end) = start.checked_add(frames) else {
-                        return Err(RenderError::InvalidGraph);
-                    };
-                    let Some(destination) = node.io.get_mut(start..end) else {
-                        return Err(RenderError::InvalidGraph);
-                    };
-                    match source {
-                        Source::Input { channel } => {
-                            let Some(sample) = inputs.channel(channel) else {
-                                return Err(RenderError::InvalidGraph);
-                            };
-                            if sample.len() != frames {
-                                return Err(RenderError::InvalidGraph);
-                            }
-                            destination.copy_from_slice(sample);
-                        }
-                        Source::Node {
-                            node: source_node,
-                            channel,
-                        } => {
-                            let Some(source_node) = earlier.get(source_node.get()) else {
-                                return Err(RenderError::InvalidGraph);
-                            };
-                            let Some(sample) = source_node.output_slice(channel, stride, frames) else {
-                                return Err(RenderError::InvalidGraph);
-                            };
-                            destination.copy_from_slice(sample);
-                        }
-                    }
-                }
-
-                node.events.clear();
-                for target in targets {
-                    if target.node() != node.key {
-                        continue;
-                    }
-                    if !target.value().is_finite()
-                        || !has_parameter(parameters, target.node(), target.parameter())
-                    {
-                        continue;
-                    }
-                    let event = Event::parameter(node.id, target.parameter(), 0, target.value());
-                    let existing = node.events.iter_mut().find(|candidate| {
-                        matches!(
-                            candidate,
-                            Event::Parameter { parameter, .. } if *parameter == target.parameter()
-                        )
-                    });
-                    if let Some(slot) = existing {
-                        *slot = event;
-                    } else if node.events.len() < node.event_capacity {
-                        node.events.push(event);
-                    } else {
-                        dropped_targets = dropped_targets.saturating_add(1);
-                    }
-                }
-                for pending_event in pending {
-                    if pending_event.node() != node.key {
-                        continue;
-                    }
-                    let Some(offset) = pending_event.frame().checked_sub(frame_position) else {
-                        dropped_events = dropped_events.saturating_add(1);
-                        continue;
-                    };
-                    let Ok(local) = u32::try_from(offset) else {
-                        dropped_events = dropped_events.saturating_add(1);
-                        continue;
-                    };
-                    if node.events.len() < node.event_capacity {
-                        node.events.push(Event::parameter(
-                            node.id,
-                            pending_event.parameter(),
-                            local,
-                            pending_event.value(),
-                        ));
-                    } else {
-                        dropped_events = dropped_events.saturating_add(1);
-                    }
-                }
-
-                let Some(input_length) = node.inputs.checked_mul(stride) else {
-                    return Err(RenderError::InvalidGraph);
-                };
-                let (input_region, output_region) = node.io.split_at_mut(input_length);
-                let Some(output_length) = node.outputs.checked_mul(stride) else {
-                    return Err(RenderError::InvalidGraph);
-                };
-                let Some(output_region) = output_region.get_mut(..output_length) else {
-                    return Err(RenderError::InvalidGraph);
-                };
-                output_region.fill(0.0);
-                let input_block = InputBlock::new(input_region, node.inputs, stride, frames);
-                let output_block = OutputBlock::new(output_region, node.outputs, stride, frames);
-                node.processor
-                    .process(&context, input_block, output_block, &node.events);
+        let mut plan_dropped_targets = 0_u64;
+        let mut plan_dropped_events = 0_u64;
+        self.plan.render_block(
+            inputs,
+            frame_position,
+            frames,
+            targets,
+            &self.due,
+            None,
+            &mut plan_dropped_targets,
+            &mut plan_dropped_events,
+        )?;
+        if self.fade.is_some() {
+            let active_parameters = self.plan.parameters();
+            if let Some(retiring) = self.retiring.as_mut() {
+                let mut ignored_targets = 0_u64;
+                let mut ignored_events = 0_u64;
+                retiring.render_block(
+                    inputs,
+                    frame_position,
+                    frames,
+                    targets,
+                    &self.due,
+                    Some(active_parameters),
+                    &mut ignored_targets,
+                    &mut ignored_events,
+                )?;
             }
         }
 
         self.due.clear();
 
-        for channel in 0..self.output_channels {
-            let Some(source) = self.outputs.get(channel).copied() else {
+        let fade = self.fade;
+        for channel in 0..self.plan.output_channels {
+            let Some(active) = self.plan.output_slice(channel, frames) else {
                 return Err(RenderError::InvalidGraph);
             };
             let Some(destination) = outputs.channel_mut(channel) else {
                 return Err(RenderError::InvalidOutputBlock);
             };
-            match source {
-                Source::Input { channel } => {
-                    let Some(sample) = inputs.channel(channel) else {
-                        return Err(RenderError::InvalidGraph);
-                    };
-                    if sample.len() != frames {
-                        return Err(RenderError::InvalidGraph);
-                    }
-                    destination.copy_from_slice(sample);
+            if let Some(fade) = fade {
+                let Some(retiring) = self
+                    .retiring
+                    .as_ref()
+                    .and_then(|plan| plan.output_slice(channel, frames))
+                else {
+                    return Err(RenderError::InvalidGraph);
+                };
+                let total = fade.total.max(1) as f64;
+                for (index, sample) in destination.iter_mut().enumerate() {
+                    let mix = ((fade.elapsed + index) as f64 / total).clamp(0.0, 1.0);
+                    *sample = active[index] * mix + retiring[index] * (1.0 - mix);
                 }
-                Source::Node {
-                    node: source_node,
-                    channel,
-                } => {
-                    let Some(source_node) = self.nodes.get(source_node.get()) else {
-                        return Err(RenderError::InvalidGraph);
-                    };
-                    let Some(sample) = source_node.output_slice(channel, stride, frames) else {
-                        return Err(RenderError::InvalidGraph);
-                    };
-                    destination.copy_from_slice(sample);
-                }
+            } else {
+                destination.copy_from_slice(active);
+            }
+        }
+        if let Some(fade) = &mut self.fade {
+            fade.elapsed = fade.elapsed.saturating_add(frames);
+            if fade.elapsed >= fade.total {
+                self.retired = self.retiring.take();
+                self.fade = None;
             }
         }
 
         self.frame_position = self.frame_position.saturating_add(frames as u64);
-        self.dropped_events = self.dropped_events.saturating_add(dropped_events);
-        self.dropped_targets = self.dropped_targets.saturating_add(dropped_targets);
+        self.dropped_events = self
+            .dropped_events
+            .saturating_add(dropped_events)
+            .saturating_add(plan_dropped_events);
+        self.dropped_targets = self
+            .dropped_targets
+            .saturating_add(dropped_targets)
+            .saturating_add(plan_dropped_targets);
         Ok(())
     }
 }
@@ -1051,6 +1548,327 @@ mod tests {
         assert_eq!(second.parameter_value(key_gain, GAIN), Some(0.5));
         assert_eq!(first.node_key(NodeId::new(1)), Some(key_gain));
         assert_eq!(second.node_key(NodeId::new(2)), Some(key_gain));
+    }
+
+    struct Counter {
+        step: f64,
+        value: f64,
+    }
+
+    impl Processor for Counter {
+        fn input_channels(&self) -> usize {
+            0
+        }
+
+        fn output_channels(&self) -> usize {
+            1
+        }
+
+        fn prepare(&mut self, _context: &PrepareContext) {}
+
+        fn process(
+            &mut self,
+            context: &ProcessContext,
+            _inputs: InputBlock<'_>,
+            mut outputs: OutputBlock<'_>,
+            _events: &[Event],
+        ) {
+            for frame in 0..context.block_frames {
+                self.value += self.step;
+                for channel in 0..outputs.channels() {
+                    if let Some(samples) = outputs.channel_mut(channel)
+                        && let Some(slot) = samples.get_mut(frame)
+                    {
+                        *slot = self.value;
+                    }
+                }
+            }
+        }
+    }
+
+    struct PassThrough;
+
+    impl Processor for PassThrough {
+        fn input_channels(&self) -> usize {
+            1
+        }
+
+        fn output_channels(&self) -> usize {
+            1
+        }
+
+        fn prepare(&mut self, _context: &PrepareContext) {}
+
+        fn process(
+            &mut self,
+            _context: &ProcessContext,
+            inputs: InputBlock<'_>,
+            mut outputs: OutputBlock<'_>,
+            _events: &[Event],
+        ) {
+            let Some(input) = inputs.channel(0) else {
+                return;
+            };
+            let Some(output) = outputs.channel_mut(0) else {
+                return;
+            };
+            for (destination, source) in output.iter_mut().zip(input.iter()) {
+                *destination = *source;
+            }
+        }
+    }
+
+    fn counter_plan(step: f64) -> GraphPlan {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let node = builder.add(NodeKey::new(1), Box::new(Counter { step, value: 0.0 }));
+        builder.connect_output(0, Source::node(node, 0)).unwrap();
+        builder.build_plan().unwrap()
+    }
+
+    fn counter_engine(step: f64) -> Engine {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 0, 1).unwrap();
+        let node = builder.add(NodeKey::new(1), Box::new(Counter { step, value: 0.0 }));
+        builder.connect_output(0, Source::node(node, 0)).unwrap();
+        builder.build().unwrap()
+    }
+
+    fn counter_process(engine: &mut Engine, frames: usize) -> Vec<f64> {
+        let mut output = vec![0.0; frames];
+        engine
+            .process(
+                InputBlock::empty(frames),
+                OutputBlock::new(&mut output, 1, frames, frames),
+                &[],
+            )
+            .unwrap();
+        output
+    }
+
+    fn gain_plan(value: f64) -> GraphPlan {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 1, 1).unwrap();
+        let gain = builder.add(
+            NodeKey::new(1),
+            Box::new(Gain::new(1, value).with_smoothing_seconds(0.0)),
+        );
+        builder.connect(gain, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        builder.build_plan().unwrap()
+    }
+
+    fn gain_engine(value: f64) -> Engine {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 1, 1).unwrap();
+        let gain = builder.add(
+            NodeKey::new(1),
+            Box::new(Gain::new(1, value).with_smoothing_seconds(0.0)),
+        );
+        builder.connect(gain, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        builder.build().unwrap()
+    }
+
+    fn gain_process(engine: &mut Engine, frames: usize, value: f64) -> Vec<f64> {
+        let input = vec![value; frames];
+        let mut output = vec![0.0; frames];
+        engine
+            .process(
+                InputBlock::new(&input, 1, frames, frames),
+                OutputBlock::new(&mut output, 1, frames, frames),
+                &[],
+            )
+            .unwrap();
+        output
+    }
+
+    fn gain_engine_with_extra() -> Engine {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 1, 1).unwrap();
+        let gain = builder.add(
+            NodeKey::new(1),
+            Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)),
+        );
+        let extra = builder.add(
+            NodeKey::new(2),
+            Box::new(Gain::new(1, 0.25).with_smoothing_seconds(0.0)),
+        );
+        builder.connect(gain, 0, Source::input(0)).unwrap();
+        builder.connect(extra, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        builder.build().unwrap()
+    }
+
+    fn gain_plan_without_extra() -> GraphPlan {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 1, 1).unwrap();
+        let gain = builder.add(
+            NodeKey::new(1),
+            Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)),
+        );
+        builder.connect(gain, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        builder.build_plan().unwrap()
+    }
+
+    fn pass_plan() -> GraphPlan {
+        let mut builder = EngineBuilder::new(48_000.0, 8, 1, 1).unwrap();
+        let node = builder.add(NodeKey::new(1), Box::new(PassThrough));
+        builder.connect(node, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::node(node, 0)).unwrap();
+        builder.build_plan().unwrap()
+    }
+
+    #[test]
+    fn a_cut_install_keeps_the_timeline_and_retires_the_old_plan() {
+        let mut engine = gain_engine(0.5);
+        let event = ScheduledEvent::new(NodeKey::new(1), GAIN, 10, 0.9);
+        let _ = {
+            let input = vec![1.0; 4];
+            let mut output = vec![0.0; 4];
+            engine
+                .process(
+                    InputBlock::new(&input, 1, 4, 4),
+                    OutputBlock::new(&mut output, 1, 4, 4),
+                    &[event],
+                )
+                .unwrap();
+            output
+        };
+        assert_eq!(engine.frame_position(), 4);
+        engine
+            .install_plan(gain_plan(0.2), InstallOptions::cut_fresh())
+            .unwrap();
+        assert!(!engine.can_install());
+        let retired = engine.take_retired_plan();
+        assert!(retired.is_some());
+        assert!(engine.can_install());
+
+        let _ = gain_process(&mut engine, 8, 1.0);
+        assert_eq!(engine.frame_position(), 12);
+        assert_eq!(engine.parameter_value(NodeKey::new(1), GAIN), Some(0.9));
+        assert_eq!(engine.dropped_events(), 0);
+    }
+
+    #[test]
+    fn a_removed_key_drops_its_pending_events_at_install() {
+        let mut engine = gain_engine_with_extra();
+        let event = ScheduledEvent::new(NodeKey::new(2), GAIN, 100, 0.9);
+        let _ = {
+            let input = vec![1.0; 4];
+            let mut output = vec![0.0; 4];
+            engine
+                .process(
+                    InputBlock::new(&input, 1, 4, 4),
+                    OutputBlock::new(&mut output, 1, 4, 4),
+                    &[event],
+                )
+                .unwrap();
+            output
+        };
+        engine
+            .install_plan(gain_plan_without_extra(), InstallOptions::cut_fresh())
+            .unwrap();
+        assert_eq!(engine.dropped_events(), 1);
+        assert_eq!(engine.node_count(), 1);
+        assert!(engine.take_retired_plan().is_some());
+    }
+
+    #[test]
+    fn a_fade_mixes_the_plans_and_returns_the_old_one_after_the_window() {
+        let mut engine = gain_engine(1.0);
+        let bad = InstallOptions {
+            transition: Transition::Fade { frames: 8 },
+            state: StateTransfer::Retain,
+        };
+        let (returned, error) = engine.install_plan(gain_plan(0.5), bad).unwrap_err();
+        assert_eq!(error, InstallError::FadeCannotRetainState);
+        assert_eq!(returned.node_count(), 1);
+
+        engine
+            .install_plan(gain_plan(0.0), InstallOptions::fade(8))
+            .unwrap();
+        assert!(!engine.can_install());
+        let (returned, error) = engine
+            .install_plan(gain_plan(0.5), InstallOptions::cut())
+            .unwrap_err();
+        assert_eq!(error, InstallError::TransitionInProgress);
+        assert_eq!(returned.node_count(), 1);
+
+        let output = gain_process(&mut engine, 8, 1.0);
+        for (index, sample) in output.iter().enumerate() {
+            let expected = 1.0 - index as f64 / 8.0;
+            assert!(
+                (sample - expected).abs() < 1e-12,
+                "frame {index}: {sample} != {expected}"
+            );
+        }
+        assert!(!engine.can_install(), "the old plan must still be returned");
+        assert!(engine.take_retired_plan().is_some());
+        assert!(engine.can_install());
+        let silent = gain_process(&mut engine, 8, 1.0);
+        assert!(silent.iter().all(|sample| sample.abs() < 1e-12));
+        assert_eq!(engine.frame_position(), 16);
+    }
+
+    #[test]
+    fn a_cut_retains_the_processor_state_and_a_cut_fresh_starts_it_over() {
+        let mut retained = counter_engine(1.0);
+        assert_eq!(counter_process(&mut retained, 4), vec![1.0, 2.0, 3.0, 4.0]);
+        retained
+            .install_plan(counter_plan(10.0), InstallOptions::cut())
+            .unwrap();
+        assert_eq!(counter_process(&mut retained, 4), vec![5.0, 6.0, 7.0, 8.0]);
+
+        let mut fresh = counter_engine(1.0);
+        assert_eq!(counter_process(&mut fresh, 4), vec![1.0, 2.0, 3.0, 4.0]);
+        fresh
+            .install_plan(counter_plan(10.0), InstallOptions::cut_fresh())
+            .unwrap();
+        assert_eq!(counter_process(&mut fresh, 4), vec![10.0, 20.0, 30.0, 40.0]);
+    }
+
+    #[test]
+    fn an_install_refuses_a_plan_with_a_different_shape() {
+        let mut engine = gain_engine(1.0);
+        let mut builder = EngineBuilder::new(48_000.0, 4, 1, 1).unwrap();
+        let gain = builder.add(
+            NodeKey::new(1),
+            Box::new(Gain::new(1, 0.5).with_smoothing_seconds(0.0)),
+        );
+        builder.connect(gain, 0, Source::input(0)).unwrap();
+        builder.connect_output(0, Source::node(gain, 0)).unwrap();
+        let plan = builder.build_plan().unwrap();
+        let (returned, error) = engine.install_plan(plan, InstallOptions::cut()).unwrap_err();
+        assert_eq!(error, InstallError::MaxBlockFramesMismatch { engine: 8, plan: 4 });
+        assert_eq!(returned.max_block_frames(), 4);
+        assert!(engine.can_install());
+    }
+
+    #[test]
+    fn a_fade_spanning_two_blocks_finishes_before_the_old_plan_is_returned() {
+        let mut engine = gain_engine(1.0);
+        engine
+            .install_plan(gain_plan(0.0), InstallOptions::fade(16))
+            .unwrap();
+        let first = gain_process(&mut engine, 8, 1.0);
+        for (index, sample) in first.iter().enumerate() {
+            assert!((sample - (1.0 - index as f64 / 16.0)).abs() < 1e-12);
+        }
+        assert!(!engine.can_install());
+        let second = gain_process(&mut engine, 8, 1.0);
+        for (index, sample) in second.iter().enumerate() {
+            assert!((sample - (1.0 - (8 + index) as f64 / 16.0)).abs() < 1e-12);
+        }
+        assert!(engine.take_retired_plan().is_some());
+        assert!(engine.can_install());
+        let silent = gain_process(&mut engine, 8, 1.0);
+        assert!(silent.iter().all(|sample| sample.abs() < 1e-12));
+    }
+
+    #[test]
+    fn a_retained_node_that_changes_its_parameter_contract_is_refused() {
+        let mut engine = gain_engine(1.0);
+        let plan = pass_plan();
+        let (returned, error) = engine.install_plan(plan, InstallOptions::cut()).unwrap_err();
+        assert_eq!(error, InstallError::NodeContractMismatch { key: NodeKey::new(1) });
+        assert_eq!(returned.node_count(), 1);
+        assert!(engine.can_install());
     }
 
     #[test]

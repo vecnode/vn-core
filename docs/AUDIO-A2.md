@@ -1,17 +1,20 @@
 # Audio A2 — graph lifecycle, state and latency
 
-**Status (2026-12-15).** In progress. The A2.0 decisions are recorded in section 13. The first
-slice is in the tree: stable `NodeKey` addressing, unique-key validation, the key-sorted
-parameter map and key-addressed targets and events. The graph-plan split, block-boundary
-install, transitions, node state and latency/tails remain. Type and method names below are
-provisional, while the behaviour and the test obligations are the commitment. This page is the
-plan, not a second contract.
+**Status (2026-12-15).** In progress. The A2.0 decisions are recorded in section 13. Stable
+`NodeKey` identity, the `GraphPlan`/`Engine` split, block-boundary install, the cut/fade
+transition and cut-time processor retention are in the tree. The adapter-owned handoff, the
+stable-key target carry, the click test and the latency/tail reports remain. Type and method
+names below are provisional, while the behaviour and the test obligations are the commitment.
+This page is the plan, not a second contract.
 
-**Progress.** Stable identity is delivered; `EngineBuilder::add` takes a `NodeKey`,
-duplicate keys return `GraphError::DuplicateNodeKey`, `ParameterInfo`, `Engine::parameter_value`,
+**Progress.** Stable identity is delivered; `EngineBuilder::add` takes a `NodeKey`, duplicate
+keys return `GraphError::DuplicateNodeKey`, `ParameterInfo`, `Engine::parameter_value`,
 `OutputHandle::set_parameter`, `ScheduledEvent` and `ParameterTarget` use the key, and the
-compiled `NodeId` remains the wiring and processor-facing address. The next slice is the
-`Engine`/`GraphPlan` split and the block-boundary install.
+compiled `NodeId` remains the wiring and processor-facing address. `GraphPlan` now owns the
+nodes, scratch, key map, parameter map and output buffer; `Engine` owns the timeline and can
+install a prepared plan at a block boundary, with an optional equal-gain linear fade. A cut
+can retain unchanged processors; a fade starts fresh state. The next slices are the adapter
+queues, target carry, click test, latency/tails and the Audio page.
 
 A1 gave the engine one clock, a durable target rail and an absolute event schedule. A2 gives a
 graph a life beyond one build: identity and state survive an edit, a prepared replacement is
@@ -84,7 +87,12 @@ Graph-plan install is still to come.
 
 ## 4. Engine and graph plan
 
-`Engine` and the graph should become separate ownership units, provisionally:
+**Delivered 2026-12-15.** The split is in the tree. `EngineBuilder::build_plan` returns a
+prepared `GraphPlan`; `EngineBuilder::build` wraps the same plan in an engine. `GraphPlan` owns
+the nodes, scratch, key map, parameter map and preallocated output buffer. `Engine` owns the
+timeline, transition state, current plan and retired handoff. The plan's node event capacity is
+still sized for the schedule capacity plus the node's parameter count. The boundary below was
+the design; the implementation follows it.
 
 - `Engine` owns the timeline, current count, frame position, schedule capacity, replacement
   transition state and the current graph plan.
@@ -281,13 +289,14 @@ and the changelog where the contract changes.
 
 1. **Identity — delivered 2026-12-15.** Stable `NodeKey`, unique-key validation, the
    key-addressed parameter map and control path are in the tree, with the duplicate-key and
-   moved-slot tests. The `Engine`/`GraphPlan` split seams belong to the next slice; no live
-   install exists yet.
-2. **Plan build and cut install.** Build a `GraphPlan` off-thread, publish it through the
-   adapter's bounded handoff, install at a block boundary, return the old plan off-thread. Test
-   allocation, queue saturation and the timeline survival.
-3. **State and transition.** The state-transfer decision, retained-node transfer, stable-key
-   target carry, the cut/fade rules and the click test.
+   moved-slot tests. The `Engine`/`GraphPlan` split and the install are in the tree too.
+2. **Plan build and cut install — engine install delivered 2026-12-15.** `GraphPlan` is built
+   off-thread and installed at a block boundary; the old plan is returned by
+   `Engine::take_retired_plan`. The cut/fade rules are in the engine. The adapter's bounded
+   replacement/return queues and their saturation cases remain.
+3. **State and transition — engine state and fade delivered.** Retained-node transfer on a cut,
+   the equal-gain fade and the fresh-state fade are in the tree. Stable-key target carry
+   through the adapter, the click test and the adapter queues remain.
 4. **Latency and tails.** Processor declarations, path compile, compensation, the latency
    report and the tail report. Add known-delay and tail test processors.
 5. **A2 conformance and measurement.** The full test matrix, the callback path under the guard,

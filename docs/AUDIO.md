@@ -13,8 +13,9 @@ measurement baseline and the device protocol; no public engine API changed in A0
 [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
 [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). The A1 contract is in
 [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md). **Current phase (2026-12-15):** A0 and A1 delivered;
-A2.0's decisions are recorded and stable `NodeKey` addressing is implemented. The graph-plan
-split, block-boundary install, transitions, node state and latency/tails are next.
+A2.0's decisions are recorded, stable `NodeKey` identity is implemented, and a prepared
+`GraphPlan` can be installed at a block boundary with a cut or an equal-gain fade. The
+adapter-owned handoff, target carry, click test, latency/tails and the Audio page are next.
 
 The design decision behind everything here:
 
@@ -76,8 +77,15 @@ allocating**.
   `Processor::prepare`. It also collects every node's descriptors into the engine's sorted
   `(NodeKey, ParameterId)` map. The graph is a DAG compiled by insertion order: one source per
   input, fan-out from an output, no hidden reordering. Feedback belongs inside a processor,
-  where its delay is explicit. There is no structural editing after build and no latency
+  where its delay is explicit. There is no in-place structural editing after build; a prepared
+  replacement `GraphPlan` can instead be installed at a block boundary. There is no latency
   compensation yet.
+- `GraphPlan` owns the compiled nodes, scratch, key map, parameter map and output buffer.
+  `Engine` owns the plan plus the timeline, transition and counters. `Engine::install_plan`
+  transfers a prepared plan at a block boundary: a cut can retain unchanged processors by
+  stable key, a fade renders both plans for a caller-chosen window with an equal-gain linear
+  mix and starts the new processors fresh. The old plan is returned with
+  `Engine::take_retired_plan`; a second install waits for a fade or an unreturned old plan.
 - `Engine::process` validates block shape before any node runs. It accepts absolute
   `ScheduledEvent`s into a retained schedule ordered by `(frame, arrival sequence)`, converts
   the due events to node-local `Event`s, copies each connection into the target's scratch
@@ -160,8 +168,9 @@ design reference for the mixer page. The A2 page proposal is
 engine strip, per-node stable keys with latency and tail, the ADSR curve and the
 prepared-graph transition. It is a design reference for A2, not implemented in 0.4.7.
 
-This is a fixed two-voice demonstration. It is not a general signal-chain editor: adding or
-removing nodes means stop, rebuild and start, and the shape is not authored by the page.
+This is a fixed two-voice demonstration. The engine can install a prepared replacement plan,
+but this page does not author a graph: changing the screen's shape is still a build change, not
+an in-place edit.
 
 ### 2.5 Evidence
 
@@ -247,7 +256,7 @@ cannot be mistaken for a delivered guarantee.
 | **Graph.** Build then render; connections validated; scratch buffers and `prepare` off the audio thread; one source per input, fan-out, acyclic. | Delivered; no reordering and no latency compensation. |
 | **Time.** One monotonic sample time for rendering, events and transport; an event names an absolute sample; callback chunking is delivery, not meaning. | Partial: the absolute schedule, retained future events, public offline driver and callback-safe ordering are delivered; transport remains. |
 | **Control.** One rule for ordering, duplicate, invalid and out-of-range events; defined smoothing; a final target that is not lost under queue pressure; parameter state that can be read for save and restore. | Delivered for the A1 contract: target rail, scheduled-event ordering, compiled parameter map, readback, DSP-only reset and snapshot restore through the target rail. No serialized snapshot format is promised. |
-| **Graph lifecycle.** A running graph can be replaced at a block boundary without allocation or a lock on the audio side; node identity and parameter state survive the owner's edit. | Partial: stable `NodeKey` identity is delivered; the graph-plan split, block-boundary install, transitions and node-state transfer are missing. |
+| **Graph lifecycle.** A running graph can be replaced at a block boundary without allocation or a lock on the audio side; node identity and parameter state survive the owner's edit. | Partial: stable keys, the `GraphPlan`/`Engine` split, block-boundary install, cut/fade and cut-time processor retention are delivered; the adapter handoff, target carry and click test are missing. |
 | **Latency.** Nodes declare latency and tail; the engine reports path latency, compensates parallel paths and exposes the result to adapters. | Missing. |
 | **Render path.** No allocation, lock, log, blocking call, I/O or panic; bounded work; no trust beyond the documented processor contract. | Partial: the engine chains, target path, schedule and callback render function are guarded; the cpal driver callback, queue saturation and a long run are not; a node's contract is trusted. |
 | **Device.** Output and capture, negotiated rates and formats, a device clock, recoverable stream loss, stable device identity and measured latency. | Partial: one output path, exact rate, baseline backend, device errors counted. |
@@ -286,10 +295,11 @@ nodes or adapters does not close the following.
    scheduled events and counts a refusal. The transport, MIDI and automation layers (A5) remain,
    and can now be built on the absolute coordinate. Reset is DSP-only, with parameter targets
    persisting through it.
-2. **A graph now has a stable identity, but not yet a stable life.** `NodeKey` names the same
+2. **A graph has a stable identity and a prepared replacement.** `NodeKey` names the same
    logical node across builds, and control, readback and the target table use it. `NodeId`
-   remains the compiled slot and the processor-facing `Event` address. There is still no
-   block-boundary replacement or node-state transfer; that is the next A2 slice.
+   remains the compiled slot and the processor-facing `Event` address. A `GraphPlan` can replace
+   the running graph at a block boundary, with a cut or an equal-gain fade and optional
+   cut-time processor retention. The adapter's bounded handoff and the click test remain.
 3. **Latency and tails are absent from the model.** A future processor with lookahead or a
    plugin wrapper needs to report its latency; parallel paths need alignment; an offline render
    needs a tail length. This metadata belongs on the node and in the compiled plan, not in an
@@ -379,10 +389,11 @@ node identity a lifetime beyond one build. Second, add node latency and tail met
 path latency, compensation for parallel paths and the reported value an adapter needs.
 
 The A2 contract, the recorded A2.0 decisions and the implementation order are in
-[`AUDIO-A2.md`](AUDIO-A2.md). **A2 progress (2026-12-15):** stable `NodeKey` addressing is in
-the tree; the graph-plan split, block-boundary install, transitions, node state and
-latency/tails remain. The plan keeps the engine pure and the replacement transport at the
-adapter boundary; it does not add platform code.
+[`AUDIO-A2.md`](AUDIO-A2.md). **A2 progress (2026-12-15):** stable `NodeKey` addressing, the
+`GraphPlan`/`Engine` split, block-boundary install, cut/fade and cut-time processor retention
+are in the tree; the adapter handoff, target carry, click test, latency/tails and the Audio
+page remain. The plan keeps the engine pure and the replacement transport at the adapter
+boundary; it does not add platform code.
 
 **Exit.** A known-delay node is compensated to a null result at the aligned offset and the
 latency report is correct; a swap under load does not allocate on the audio side, clicks in a

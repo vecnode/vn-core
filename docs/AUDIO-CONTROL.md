@@ -1,11 +1,12 @@
 # Audio timing and control
 
-**Status (2026-12-15).** A1 delivered, with A2 stable identity started. The target rail and
-readback, the absolute event schedule with the callback cutover, and the public offline render
-driver are implemented. Control addresses a stable `NodeKey`; `NodeId` remains the compiled slot
-and the processor-facing `Event` address. The graph-plan install and controls below it are the
-next A2 slice. The A1 exit conditions in §10 are covered by the tests named in §13 and in
-[`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
+**Status (2026-12-15).** A1 delivered, with A2 stable identity and the graph-plan install
+started. The target rail and readback, the absolute event schedule with the callback cutover,
+and the public offline render driver are implemented. Control addresses a stable `NodeKey`;
+`NodeId` remains the compiled slot and the processor-facing `Event` address. A prepared
+`GraphPlan` can replace the running graph at a block boundary. The adapter-owned handoff and
+the latency/tail reports are the next A2 slices. The A1 exit conditions in §10 are covered by
+the tests named in §13 and in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md).
 
 A0 found that a public event is a frame offset inside one block, that the device queue can
 reject the newest update, that no parameter state can be read back, and that reset does not

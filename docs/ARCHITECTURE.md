@@ -290,7 +290,11 @@ receives. `ParameterTarget` is the immediate control input, addressed by `(NodeK
 ParameterId)`: `Engine::process_with_targets` applies accepted targets at the block's first
 frame, before scheduled events, and reserves event slots so a full schedule or target cannot
 displace the other. `NodeId` is the compiled slot used for wiring and the processor-facing
-`Event`.
+`Event`. `GraphPlan` owns the compiled nodes, scratch, key map, parameter map and output buffer.
+`Engine` owns the plan plus the timeline, transition state and counters; `Engine::install_plan`
+replaces the plan at a block boundary with a cut or an equal-gain fade, and keeps the old plan
+until `take_retired_plan` returns it. A cut can retain unchanged processors; a fade starts fresh
+processors.
 `Engine::render_offline` is the public deterministic planar-buffer driver over the same block
 path; it starts at the current frame, validates the channel shape, allocates its block scratch
 once, submits the first targets and schedule once, and returns `OfflineError` for a bad buffer.
@@ -322,8 +326,9 @@ and non-goal list is in [`AUDIO.md`](AUDIO.md).
 The current audio section describes A1 and the first A2 slice. The A2 split — a `GraphPlan`
 prepared off-thread, installed at a block boundary by the engine, with the retiring plan
 returned to the control side, plus node latency, tails and compensation — is defined in
-[`AUDIO-A2.md`](AUDIO-A2.md). Stable `NodeKey` identity is implemented; the plan/engine split
-and the rest of A2 are in progress. The planned Windows/macOS/Linux order is in
+[`AUDIO-A2.md`](AUDIO-A2.md). Stable `NodeKey` identity, the `GraphPlan`/`Engine` split,
+block-boundary install, cut/fade and cut-time processor retention are implemented; the adapter
+handoff, click test and latency/tails remain. The planned Windows/macOS/Linux order is in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md) and is not implemented yet.
 
 The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in

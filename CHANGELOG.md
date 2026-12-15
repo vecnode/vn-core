@@ -12,6 +12,14 @@ The suite follows a single workspace version: every crate is released together.
   `GraphError::DuplicateNodeKey`. `Engine::node_key` and `Engine::node_id` expose the current
   build's mapping. `NodeId` remains the compiled slot returned by the builder and the address
   in the processor-facing `Event`.
+- **Prepared audio graph plans and block-boundary install** — `EngineBuilder::build_plan`
+  returns a `GraphPlan`; `Engine::install_plan` replaces the running plan at a block boundary
+  without allocating, locking or losing the frame clock, pending schedule or counters. A cut
+  can retain unchanged processors by stable key, a fade renders both plans for a caller-chosen
+  window with an equal-gain linear mix and starts fresh processors, and the old plan is handed
+  back by `Engine::take_retired_plan`. The engine refuses an install while a fade or an
+  unreturned old plan is outstanding, and rejects pending events for addresses the new plan no
+  longer declares. The adapter-owned replacement/return queues are still to come.
 
 ### Changed
 

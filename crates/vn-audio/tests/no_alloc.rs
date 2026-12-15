@@ -10,8 +10,8 @@ mod common;
 use assert_no_alloc::assert_no_alloc;
 use vn_audio::{
     ATTACK, CUTOFF, ENABLED, Engine, EngineBuilder, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN, GAIN_DB, GATE,
-    Gain, InputBlock, MASTER_GAIN_DB, NodeKey, OutputBlock, PAN, ParameterTarget, Q, SUSTAIN, ScheduledEvent,
-    Signal, Sine, Source, WAVEFORM, Waveform,
+    Gain, GraphPlan, InputBlock, InstallOptions, MASTER_GAIN_DB, NodeKey, OutputBlock, PAN, ParameterTarget,
+    Q, SUSTAIN, ScheduledEvent, Signal, Sine, Source, WAVEFORM, Waveform,
 };
 
 #[global_allocator]
@@ -26,6 +26,37 @@ fn engine() -> Engine {
     builder.connect_output(0, Source::node(gain, 0)).unwrap();
     builder.connect_output(1, Source::node(gain, 1)).unwrap();
     builder.build().unwrap()
+}
+
+fn replacement_plan() -> GraphPlan {
+    let mut builder = EngineBuilder::new(48_000.0, 64, 0, 2).unwrap();
+    let sine = builder.add(NodeKey::new(1), Box::new(Sine::new(2, 440.0)));
+    let gain = builder.add(NodeKey::new(2), Box::new(Gain::new(2, 0.125)));
+    builder.connect(gain, 0, Source::node(sine, 0)).unwrap();
+    builder.connect(gain, 1, Source::node(sine, 1)).unwrap();
+    builder.connect_output(0, Source::node(gain, 0)).unwrap();
+    builder.connect_output(1, Source::node(gain, 1)).unwrap();
+    builder.build_plan().unwrap()
+}
+
+#[test]
+fn installing_a_graph_plan_and_fading_allocates_nothing() {
+    let mut engine = engine();
+    let mut replacement = Some(replacement_plan());
+    let mut output = vec![0.0; 2 * 64];
+    assert_no_alloc(|| {
+        engine
+            .install_plan(replacement.take().unwrap(), InstallOptions::fade(8))
+            .unwrap();
+        engine
+            .process(
+                InputBlock::empty(64),
+                OutputBlock::new(&mut output, 2, 64, 64),
+                &[],
+            )
+            .unwrap();
+    });
+    assert!(engine.frame_position() >= 64);
 }
 
 #[test]
