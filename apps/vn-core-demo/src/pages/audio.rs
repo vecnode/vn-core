@@ -4135,6 +4135,16 @@ mod tests {
                 .iter()
                 .any(|(key, label)| key == "poly_lfo_frequency" && label == "Poly LFO rate")
         );
+        assert!(
+            targets
+                .iter()
+                .any(|(key, label)| key == "mono_lfo_1_frequency" && label == "LFO 1 rate")
+        );
+        assert!(
+            targets
+                .iter()
+                .any(|(key, label)| key == "master_gain" && label == "Master gain")
+        );
         assert_eq!(
             route_depth_scale(&SynthRoute::new(
                 ModulationSource::Velocity,
@@ -4163,10 +4173,19 @@ mod tests {
             Some("±100 %")
         );
         let poly_targets = route_target_options(Some(ModulationSource::Velocity));
-        assert_eq!(
-            poly_targets.len(),
-            targets.len(),
-            "every R1 target is a voice target, so a poly source sees the full current set"
+        assert_eq!(poly_targets.len(), ModulationTarget::voice_target_count());
+        assert!(poly_targets.iter().all(|(key, _)| {
+            ModulationTarget::from_key(key).is_some_and(|target| target.kind() == ModulationTargetKind::Voice)
+        }));
+        assert!(!poly_targets.iter().any(|(key, _)| key == "master_gain"));
+        assert!(
+            route_depth_scale(&SynthRoute::new(
+                ModulationSource::ModWheel,
+                ModulationTarget::MasterGain,
+                0.0
+            ))
+            .as_deref()
+            .is_some_and(|scale| scale.contains("24 dB"))
         );
 
         let routes = SynthUi::default().routes;

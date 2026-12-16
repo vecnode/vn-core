@@ -30,8 +30,8 @@ use crate::meter::{
 use crate::mixer::Mixer;
 use crate::modulation::{
     AFTERTOUCH as SIGNAL_AFTERTOUCH, GATE as SIGNAL_GATE, MOD_WHEEL as SIGNAL_MOD_WHEEL, ModulationMatrix,
-    NOTE as SIGNAL_NOTE, PITCH_BEND as SIGNAL_PITCH_BEND, PITCH_WHEEL as SIGNAL_PITCH_WHEEL,
-    VELOCITY as SIGNAL_VELOCITY, VoiceSignal,
+    NOTE as SIGNAL_NOTE, PERFORMANCE_MOD_WHEEL, PERFORMANCE_PITCH_WHEEL, PITCH_BEND as SIGNAL_PITCH_BEND,
+    PITCH_WHEEL as SIGNAL_PITCH_WHEEL, SharedPerformance, VELOCITY as SIGNAL_VELOCITY, VoiceSignal,
 };
 use crate::osc::{FREQUENCY as OSCILLATOR_FREQUENCY, OscModulationInputs, OscModulationTarget, OscStack};
 use crate::pattern::{StepPositionReadback, StepSequencer};
@@ -149,6 +149,17 @@ pub const MATRIX_TARGET_FILTER_ENV_DEPTH: usize = 44;
 pub const MATRIX_TARGET_POLY_LFO_FREQUENCY: usize = 45;
 /// The matrix target for the per-voice LFO depth.
 pub const MATRIX_TARGET_POLY_LFO_AMPLITUDE: usize = 46;
+
+/// The shared-matrix target for the first shared LFO rate.
+pub const MATRIX_SHARED_TARGET_MONO_LFO_1_FREQUENCY: usize = 0;
+/// The shared-matrix target for the second shared LFO rate.
+pub const MATRIX_SHARED_TARGET_MONO_LFO_2_FREQUENCY: usize = 1;
+/// The shared-matrix target for the first shared LFO depth.
+pub const MATRIX_SHARED_TARGET_MONO_LFO_1_AMPLITUDE: usize = 2;
+/// The shared-matrix target for the second shared LFO depth.
+pub const MATRIX_SHARED_TARGET_MONO_LFO_2_AMPLITUDE: usize = 3;
+/// The shared-matrix target for the master gain.
+pub const MATRIX_SHARED_TARGET_MASTER_GAIN: usize = 4;
 
 /// The most shared LFOs a builder can add before the voices.
 ///
@@ -764,7 +775,7 @@ impl VoiceTemplate for RoutedVoice {
             mod_envelope = Some(envelope);
         }
 
-        let mut matrix = ModulationMatrix::new(self.source_count, ModulationTarget::ALL.len());
+        let mut matrix = ModulationMatrix::new(self.source_count, ModulationTarget::voice_target_count());
         for row in &self.rows {
             let _ = matrix.add_row(row.source, row.target, row.depth.abs(), row.depth < 0.0);
         }
@@ -995,6 +1006,79 @@ impl VoiceTemplate for RoutedVoice {
             strip: Some(keys.key(6)),
             output: strip,
         })
+    }
+}
+
+struct SharedRoutedRow {
+    source: usize,
+    target: usize,
+    depth: f64,
+}
+
+struct SharedRouting {
+    rows: Vec<SharedRoutedRow>,
+    source_slots: [Option<usize>; ModulationSource::ALL.len()],
+    source_count: usize,
+    lfo_inputs: [LfoModulationInputs; MAX_SHARED_LFOS],
+    master_gain: bool,
+}
+
+impl SharedRouting {
+    fn new(routes: &[ModulationRoute]) -> Self {
+        let mut used = [false; ModulationSource::ALL.len()];
+        for route in routes {
+            if route.target.shared_target_index().is_some() {
+                used[route.source.index()] = true;
+            }
+        }
+        let mut source_slots = [None; ModulationSource::ALL.len()];
+        let mut source_count = 0;
+        for source in ModulationSource::ALL {
+            if used[source.index()] {
+                source_slots[source.index()] = Some(source_count);
+                source_count += 1;
+            }
+        }
+        let mut rows = Vec::new();
+        let mut lfo_inputs = [LfoModulationInputs::none(); MAX_SHARED_LFOS];
+        let mut master_gain = false;
+        for route in routes {
+            let Some(target) = route.target.shared_target_index() else {
+                continue;
+            };
+            let Some(source) = source_slots[route.source.index()] else {
+                continue;
+            };
+            let depth = if route.depth.is_finite() {
+                route.depth.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+            rows.push(SharedRoutedRow {
+                source,
+                target,
+                depth,
+            });
+            if let Some((lfo, input)) = route.target.shared_lfo_target()
+                && let Some(mask) = lfo_inputs.get_mut(lfo)
+            {
+                *mask = mask.with(input);
+            }
+            if route.target == ModulationTarget::MasterGain {
+                master_gain = true;
+            }
+        }
+        Self {
+            rows,
+            source_slots,
+            source_count,
+            lfo_inputs,
+            master_gain,
+        }
+    }
+
+    fn active(&self) -> bool {
+        !self.rows.is_empty()
     }
 }
 
@@ -1230,7 +1314,8 @@ impl VoiceBuilder {
     pub fn build_routed(self, routes: &[ModulationRoute]) -> Result<VoiceGraph, VoiceBuildError> {
         validate_voice_routes(routes, self.route_features())?;
         let template = RoutedVoice::new(routes);
-        self.build_with(template).map_err(VoiceBuildError::Graph)
+        self.build_with_routes(template, routes)
+            .map_err(VoiceBuildError::Graph)
     }
 
     /// Build one voice per voice count from `template`, then add the shared mixer, DC blocker and
@@ -1245,7 +1330,15 @@ impl VoiceBuilder {
     ///
     /// Returns the graph builder's typed refusal for an invalid rate, block size, channel count
     /// or connection.
-    pub fn build_with<T: VoiceTemplate>(self, mut template: T) -> Result<VoiceGraph, GraphError> {
+    pub fn build_with<T: VoiceTemplate>(self, template: T) -> Result<VoiceGraph, GraphError> {
+        self.build_with_routes(template, &[])
+    }
+
+    fn build_with_routes<T: VoiceTemplate>(
+        self,
+        mut template: T,
+        routes: &[ModulationRoute],
+    ) -> Result<VoiceGraph, GraphError> {
         let voices = self.voices.clamp(1, MAX_VOICES);
         let shared_lfo_count = self.shared_lfos.min(MAX_SHARED_LFOS);
         let modulation_readback = if self.modulation_readback {
@@ -1254,21 +1347,23 @@ impl VoiceBuilder {
             None
         };
         let mut builder = EngineBuilder::new(self.sample_rate, self.max_block_frames, 0, 2)?;
-        let mut shared_lfo_keys = [None; MAX_SHARED_LFOS];
         let mut shared_lfo_nodes = [None; MAX_SHARED_LFOS];
-        let lfo_base = self
-            .key_base
-            .saturating_add(MAX_VOICES as u64 * VOICE_KEY_STRIDE)
-            .saturating_add(2);
+        let mut shared_lfo_keys = [None; MAX_SHARED_LFOS];
+        let shared = SharedRouting::new(routes);
+        let mixer_key = NodeKey::new(self.key_base.saturating_add(MAX_VOICES as u64 * VOICE_KEY_STRIDE));
+        let lfo_base = mixer_key.get().saturating_add(2);
+        let shared_matrix_key =
+            NodeKey::new(lfo_base.saturating_add(MAX_SHARED_LFOS as u64).saturating_add(7));
         for index in 0..shared_lfo_count {
             let key = NodeKey::new(lfo_base.saturating_add(index as u64));
-            let mut lfo = Lfo::new(1, LfoWaveform::Sine).with_seed(index as u64 + 1);
-            if let Some(readback) = &modulation_readback {
-                lfo = lfo.with_readback(readback.clone(), 0, MODULATION_SOURCE_LFO_1 + index);
-            }
-            let node = builder.add(key, Box::new(lfo));
             shared_lfo_keys[index] = Some(key);
-            shared_lfo_nodes[index] = Some(node);
+            if shared.lfo_inputs[index].is_empty() {
+                let mut lfo = Lfo::new(1, LfoWaveform::Sine).with_seed(index as u64 + 1);
+                if let Some(readback) = &modulation_readback {
+                    lfo = lfo.with_readback(readback.clone(), 0, MODULATION_SOURCE_LFO_1 + index);
+                }
+                shared_lfo_nodes[index] = Some(builder.add(key, Box::new(lfo)));
+            }
         }
         let step_sequencer = if self.step_sequencer {
             let key = NodeKey::new(lfo_base.saturating_add(MAX_SHARED_LFOS as u64).saturating_add(6));
@@ -1282,6 +1377,76 @@ impl VoiceBuilder {
         } else {
             None
         };
+        let mut shared_matrix_node = None;
+        if shared.active() {
+            let performance_key = NodeKey::new(shared_matrix_key.get().saturating_add(1));
+            let performance = builder.add(performance_key, Box::new(SharedPerformance::new()));
+            let mut matrix =
+                ModulationMatrix::new(shared.source_count, ModulationTarget::SHARED_TARGETS.len());
+            for row in &shared.rows {
+                let _ = matrix.add_row(row.source, row.target, row.depth.abs(), row.depth < 0.0);
+            }
+            let matrix = builder.add(shared_matrix_key, Box::new(matrix));
+            for source in ModulationSource::ALL {
+                let Some(slot) = shared.source_slots[source.index()] else {
+                    continue;
+                };
+                let connection = match source {
+                    ModulationSource::MonoLfo1 => shared_lfo_nodes[0].map(|node| Source::node(node, 0)),
+                    ModulationSource::MonoLfo2 => shared_lfo_nodes[1].map(|node| Source::node(node, 0)),
+                    ModulationSource::StepSequencer => {
+                        step_sequencer.as_ref().map(|(_, node, _)| Source::node(*node, 0))
+                    }
+                    ModulationSource::ModWheel => Some(Source::node(performance, 0)),
+                    ModulationSource::PitchWheel => Some(Source::node(performance, 1)),
+                    _ => None,
+                };
+                let Some(connection) = connection else {
+                    return Err(GraphError::UnconnectedInput {
+                        node: matrix,
+                        input: slot,
+                    });
+                };
+                builder.connect(matrix, slot, connection)?;
+            }
+            shared_matrix_node = Some(matrix);
+            for index in 0..shared_lfo_count {
+                if shared.lfo_inputs[index].is_empty() {
+                    continue;
+                }
+                let Some(key) = shared_lfo_keys[index] else {
+                    continue;
+                };
+                let mut lfo = Lfo::new(1, LfoWaveform::Sine).with_seed(index as u64 + 1);
+                if let Some(readback) = &modulation_readback {
+                    lfo = lfo.with_readback(readback.clone(), 0, MODULATION_SOURCE_LFO_1 + index);
+                }
+                if shared.lfo_inputs[index].contains(LfoModulationTarget::Frequency) {
+                    lfo = lfo.with_rate_modulation();
+                }
+                if shared.lfo_inputs[index].contains(LfoModulationTarget::Amplitude) {
+                    lfo = lfo.with_depth_modulation();
+                }
+                let node = builder.add(key, Box::new(lfo));
+                for input_target in LfoModulationTarget::ALL {
+                    let Some(input) = shared.lfo_inputs[index].input_index(input_target) else {
+                        continue;
+                    };
+                    let target = match (index, input_target) {
+                        (0, LfoModulationTarget::Frequency) => ModulationTarget::MonoLfo1Frequency,
+                        (0, LfoModulationTarget::Amplitude) => ModulationTarget::MonoLfo1Amplitude,
+                        (1, LfoModulationTarget::Frequency) => ModulationTarget::MonoLfo2Frequency,
+                        (1, LfoModulationTarget::Amplitude) => ModulationTarget::MonoLfo2Amplitude,
+                        _ => continue,
+                    };
+                    let Some(target_index) = target.shared_target_index() else {
+                        continue;
+                    };
+                    builder.connect(node, input, Source::node(matrix, target_index))?;
+                }
+                shared_lfo_nodes[index] = Some(node);
+            }
+        }
         let mut nodes = Vec::with_capacity(voices);
         for voice in 0..voices {
             let keys = VoiceKeySpace {
@@ -1299,8 +1464,20 @@ impl VoiceBuilder {
             };
             nodes.push(template.add(voice, keys, &mut builder)?);
         }
-        let mixer_key = NodeKey::new(self.key_base.saturating_add(MAX_VOICES as u64 * VOICE_KEY_STRIDE));
-        let mixer = builder.add(mixer_key, Box::new(Mixer::new(voices, self.master_gain_db)));
+        let mut mixer_processor = Mixer::new(voices, self.master_gain_db);
+        if shared.master_gain {
+            mixer_processor = mixer_processor.with_gain_modulation();
+        }
+        let mixer = builder.add(mixer_key, Box::new(mixer_processor));
+        if shared.master_gain
+            && let Some(matrix) = shared_matrix_node
+        {
+            builder.connect(
+                mixer,
+                voices * 2,
+                Source::node(matrix, MATRIX_SHARED_TARGET_MASTER_GAIN),
+            )?;
+        }
         for (voice, node) in nodes.iter().enumerate() {
             builder.connect(mixer, voice * 2, Source::node(node.output, 0))?;
             builder.connect(mixer, voice * 2 + 1, Source::node(node.output, 1))?;
@@ -1376,6 +1553,10 @@ impl VoiceBuilder {
                 master_filter,
                 effects: effects.map(|(keys, _)| keys),
                 step_sequencer: step_sequencer.as_ref().map(|(key, _, _)| *key),
+                shared_matrix: shared.active().then_some(shared_matrix_key),
+                shared_performance: shared
+                    .active()
+                    .then_some(NodeKey::new(shared_matrix_key.get().saturating_add(1))),
             },
             modulation: modulation_readback,
             step_position: step_sequencer.as_ref().map(|(_, _, position)| position.clone()),
@@ -1421,6 +1602,8 @@ pub struct VoiceAtlas {
     step_sequencer: Option<NodeKey>,
     master_filter: Option<NodeKey>,
     effects: Option<MasterEffectsKeys>,
+    shared_matrix: Option<NodeKey>,
+    shared_performance: Option<NodeKey>,
 }
 
 impl VoiceAtlas {
@@ -1464,6 +1647,18 @@ impl VoiceAtlas {
     #[must_use]
     pub fn shared_lfo_count(&self) -> usize {
         self.shared_lfos.len()
+    }
+
+    /// The optional shared modulation matrix's stable key.
+    #[must_use]
+    pub const fn shared_matrix(&self) -> Option<NodeKey> {
+        self.shared_matrix
+    }
+
+    /// The optional shared performance source's stable key.
+    #[must_use]
+    pub const fn shared_performance(&self) -> Option<NodeKey> {
+        self.shared_performance
     }
 
     /// The optional master filter's stable key.
@@ -1641,6 +1836,48 @@ impl VoiceAtlas {
             events.push(ScheduledEvent::new(
                 signal,
                 SIGNAL_PITCH_WHEEL,
+                frame,
+                value.clamp(-1.0, 1.0),
+            ));
+        }
+        events
+    }
+
+    /// Set the shared mod wheel at `frame`, for shared-matrix routes.
+    ///
+    /// This targets the shared performance source, not a voice signal. It returns no events
+    /// when the graph has no shared routes or the value is not finite.
+    #[must_use]
+    pub fn shared_mod_wheel(&self, value: f64, frame: u64) -> VoiceEvents {
+        let mut events = VoiceEvents::new();
+        if !value.is_finite() {
+            return events;
+        }
+        if let Some(node) = self.shared_performance {
+            events.push(ScheduledEvent::new(
+                node,
+                PERFORMANCE_MOD_WHEEL,
+                frame,
+                value.clamp(0.0, 1.0),
+            ));
+        }
+        events
+    }
+
+    /// Set the shared raw pitch wheel at `frame`, for shared-matrix routes.
+    ///
+    /// This targets the shared performance source, not a voice signal. It returns no events
+    /// when the graph has no shared routes or the value is not finite.
+    #[must_use]
+    pub fn shared_pitch_wheel(&self, value: f64, frame: u64) -> VoiceEvents {
+        let mut events = VoiceEvents::new();
+        if !value.is_finite() {
+            return events;
+        }
+        if let Some(node) = self.shared_performance {
+            events.push(ScheduledEvent::new(
+                node,
+                PERFORMANCE_PITCH_WHEEL,
                 frame,
                 value.clamp(-1.0, 1.0),
             ));
@@ -2630,6 +2867,68 @@ mod tests {
         let lfo = voice.poly_lfo.expect("the per-voice LFO");
         let info = graph.plan.node_info(lfo).expect("the per-voice LFO node");
         assert_eq!(info.input_channels, 2);
+    }
+
+    #[test]
+    fn routed_builder_creates_the_shared_matrix_and_master_gain_input() {
+        let routes = [
+            routed_route(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+            routed_route(ModulationSource::ModWheel, ModulationTarget::MasterGain, 0.2),
+        ];
+        let graph = routed_builder().build_routed(&routes).expect("the shared target");
+        let matrix = graph.atlas.shared_matrix().expect("the shared matrix");
+        assert!(graph.atlas.shared_performance().is_some());
+        let matrix_info = graph.plan.node_info(matrix).expect("the shared matrix node");
+        assert_eq!(matrix_info.input_channels, 1);
+        assert_eq!(
+            matrix_info.output_channels,
+            ModulationTarget::SHARED_TARGETS.len()
+        );
+        let mixer_info = graph.plan.node_info(graph.atlas.mixer()).expect("the mixer node");
+        assert_eq!(mixer_info.input_channels, 3);
+        assert_eq!(graph.atlas.shared_mod_wheel(0.5, 4).as_slice().len(), 1);
+        assert_eq!(graph.atlas.shared_pitch_wheel(-0.5, 4).as_slice().len(), 1);
+    }
+
+    #[test]
+    fn routed_builder_targets_a_shared_lfo_after_the_shared_matrix() {
+        let routes = [routed_route(
+            ModulationSource::ModWheel,
+            ModulationTarget::MonoLfo1Frequency,
+            0.2,
+        )];
+        let graph = routed_builder()
+            .build_routed(&routes)
+            .expect("the shared LFO target");
+        let lfo = graph.atlas.shared_lfos()[0];
+        let info = graph.plan.node_info(lfo).expect("the shared LFO node");
+        assert_eq!(info.input_channels, 1);
+        let matrix = graph.atlas.shared_matrix().expect("the shared matrix");
+        assert_eq!(
+            graph
+                .plan
+                .node_info(matrix)
+                .expect("the shared matrix node")
+                .input_channels,
+            1
+        );
+    }
+
+    #[test]
+    fn a_targeted_shared_lfo_may_still_feed_the_voice_matrix() {
+        let routes = [
+            routed_route(
+                ModulationSource::ModWheel,
+                ModulationTarget::MonoLfo1Frequency,
+                0.2,
+            ),
+            routed_route(ModulationSource::MonoLfo1, ModulationTarget::Cutoff, 0.3),
+        ];
+        let graph = routed_builder()
+            .build_routed(&routes)
+            .expect("the shared target and voice source are acyclic");
+        assert!(graph.atlas.shared_matrix().is_some());
+        assert!(graph.plan.node_id(graph.atlas.shared_lfos()[0]).is_some());
     }
 
     #[test]

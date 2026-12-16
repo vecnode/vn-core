@@ -18,6 +18,7 @@ use crate::filter::{
     Q_MODULATION_OCTAVES,
 };
 use crate::lfo::{DEPTH_MODULATION_PERCENT, LfoModulationTarget, RATE_MODULATION_OCTAVES};
+use crate::mixer::MASTER_GAIN_MODULATION_DB;
 use crate::modulation::MAX_MODULATION_ROWS;
 use crate::osc::{
     DETUNE_MODULATION_CENTS, FEEDBACK_TRANSPOSE_MODULATION_SEMITONES, FEEDBACK_TUNE_MODULATION_CENTS,
@@ -25,18 +26,20 @@ use crate::osc::{
     TUNE_MODULATION_CENTS,
 };
 use crate::voice::{
-    MATRIX_TARGET_AMP_ATTACK, MATRIX_TARGET_AMP_CURVE, MATRIX_TARGET_AMP_DECAY, MATRIX_TARGET_AMP_DELAY,
-    MATRIX_TARGET_AMP_HOLD, MATRIX_TARGET_AMP_RELEASE, MATRIX_TARGET_AMP_SUSTAIN,
-    MATRIX_TARGET_CROSS_MODULATION, MATRIX_TARGET_CUTOFF, MATRIX_TARGET_FILTER_ATTACK,
-    MATRIX_TARGET_FILTER_BLEND, MATRIX_TARGET_FILTER_CURVE, MATRIX_TARGET_FILTER_DECAY,
-    MATRIX_TARGET_FILTER_DELAY, MATRIX_TARGET_FILTER_DRIVE, MATRIX_TARGET_FILTER_ENV_DEPTH,
-    MATRIX_TARGET_FILTER_HOLD, MATRIX_TARGET_FILTER_RELEASE, MATRIX_TARGET_FILTER_SUSTAIN,
-    MATRIX_TARGET_GAIN, MATRIX_TARGET_KEYTRACK, MATRIX_TARGET_MOD_ATTACK, MATRIX_TARGET_MOD_CURVE,
-    MATRIX_TARGET_MOD_DECAY, MATRIX_TARGET_MOD_DELAY, MATRIX_TARGET_MOD_HOLD, MATRIX_TARGET_MOD_RELEASE,
-    MATRIX_TARGET_MOD_SUSTAIN, MATRIX_TARGET_NOISE_LEVEL, MATRIX_TARGET_OSC_1_LEVEL,
-    MATRIX_TARGET_OSC_1_TRANSPOSE, MATRIX_TARGET_OSC_1_TUNE, MATRIX_TARGET_OSC_1_UNISON_DETUNE,
-    MATRIX_TARGET_OSC_2_LEVEL, MATRIX_TARGET_OSC_2_TRANSPOSE, MATRIX_TARGET_OSC_2_TUNE,
-    MATRIX_TARGET_OSC_2_UNISON_DETUNE, MATRIX_TARGET_OSC_FEEDBACK_AMOUNT,
+    MATRIX_SHARED_TARGET_MASTER_GAIN, MATRIX_SHARED_TARGET_MONO_LFO_1_AMPLITUDE,
+    MATRIX_SHARED_TARGET_MONO_LFO_1_FREQUENCY, MATRIX_SHARED_TARGET_MONO_LFO_2_AMPLITUDE,
+    MATRIX_SHARED_TARGET_MONO_LFO_2_FREQUENCY, MATRIX_TARGET_AMP_ATTACK, MATRIX_TARGET_AMP_CURVE,
+    MATRIX_TARGET_AMP_DECAY, MATRIX_TARGET_AMP_DELAY, MATRIX_TARGET_AMP_HOLD, MATRIX_TARGET_AMP_RELEASE,
+    MATRIX_TARGET_AMP_SUSTAIN, MATRIX_TARGET_CROSS_MODULATION, MATRIX_TARGET_CUTOFF,
+    MATRIX_TARGET_FILTER_ATTACK, MATRIX_TARGET_FILTER_BLEND, MATRIX_TARGET_FILTER_CURVE,
+    MATRIX_TARGET_FILTER_DECAY, MATRIX_TARGET_FILTER_DELAY, MATRIX_TARGET_FILTER_DRIVE,
+    MATRIX_TARGET_FILTER_ENV_DEPTH, MATRIX_TARGET_FILTER_HOLD, MATRIX_TARGET_FILTER_RELEASE,
+    MATRIX_TARGET_FILTER_SUSTAIN, MATRIX_TARGET_GAIN, MATRIX_TARGET_KEYTRACK, MATRIX_TARGET_MOD_ATTACK,
+    MATRIX_TARGET_MOD_CURVE, MATRIX_TARGET_MOD_DECAY, MATRIX_TARGET_MOD_DELAY, MATRIX_TARGET_MOD_HOLD,
+    MATRIX_TARGET_MOD_RELEASE, MATRIX_TARGET_MOD_SUSTAIN, MATRIX_TARGET_NOISE_LEVEL,
+    MATRIX_TARGET_OSC_1_LEVEL, MATRIX_TARGET_OSC_1_TRANSPOSE, MATRIX_TARGET_OSC_1_TUNE,
+    MATRIX_TARGET_OSC_1_UNISON_DETUNE, MATRIX_TARGET_OSC_2_LEVEL, MATRIX_TARGET_OSC_2_TRANSPOSE,
+    MATRIX_TARGET_OSC_2_TUNE, MATRIX_TARGET_OSC_2_UNISON_DETUNE, MATRIX_TARGET_OSC_FEEDBACK_AMOUNT,
     MATRIX_TARGET_OSC_FEEDBACK_TRANSPOSE, MATRIX_TARGET_OSC_FEEDBACK_TUNE, MATRIX_TARGET_POLY_LFO_AMPLITUDE,
     MATRIX_TARGET_POLY_LFO_FREQUENCY, MATRIX_TARGET_PULSE_WIDTH, MATRIX_TARGET_RESONANCE,
     MATRIX_TARGET_SATURATION, MATRIX_TARGET_SUB_LEVEL, MATRIX_TARGET_SUB_SHUFFLE,
@@ -300,11 +303,21 @@ pub enum ModulationTarget {
     PolyLfoFrequency,
     /// Per-voice LFO depth.
     PolyLfoAmplitude,
+    /// First shared LFO rate.
+    MonoLfo1Frequency,
+    /// Second shared LFO rate.
+    MonoLfo2Frequency,
+    /// First shared LFO depth.
+    MonoLfo1Amplitude,
+    /// Second shared LFO depth.
+    MonoLfo2Amplitude,
+    /// Master mixer gain.
+    MasterGain,
 }
 
 impl ModulationTarget {
     /// Every target, in the catalogue's stable order.
-    pub const ALL: [Self; 47] = [
+    pub const ALL: [Self; 52] = [
         Self::AmpGain,
         Self::Cutoff,
         Self::AmpAttack,
@@ -352,7 +365,27 @@ impl ModulationTarget {
         Self::FilterEnvDepth,
         Self::PolyLfoFrequency,
         Self::PolyLfoAmplitude,
+        Self::MonoLfo1Frequency,
+        Self::MonoLfo2Frequency,
+        Self::MonoLfo1Amplitude,
+        Self::MonoLfo2Amplitude,
+        Self::MasterGain,
     ];
+
+    /// The shared targets, in the shared matrix's stable order.
+    pub const SHARED_TARGETS: [Self; 5] = [
+        Self::MonoLfo1Frequency,
+        Self::MonoLfo2Frequency,
+        Self::MonoLfo1Amplitude,
+        Self::MonoLfo2Amplitude,
+        Self::MasterGain,
+    ];
+
+    /// How many targets belong to the per-voice matrix.
+    #[must_use]
+    pub const fn voice_target_count() -> usize {
+        Self::ALL.len() - Self::SHARED_TARGETS.len()
+    }
 
     /// The stable patch key.
     #[must_use]
@@ -405,6 +438,11 @@ impl ModulationTarget {
             Self::FilterEnvDepth => "filter_env_depth",
             Self::PolyLfoFrequency => "poly_lfo_frequency",
             Self::PolyLfoAmplitude => "poly_lfo_amplitude",
+            Self::MonoLfo1Frequency => "mono_lfo_1_frequency",
+            Self::MonoLfo2Frequency => "mono_lfo_2_frequency",
+            Self::MonoLfo1Amplitude => "mono_lfo_1_amplitude",
+            Self::MonoLfo2Amplitude => "mono_lfo_2_amplitude",
+            Self::MasterGain => "master_gain",
         }
     }
 
@@ -459,6 +497,11 @@ impl ModulationTarget {
             Self::FilterEnvDepth => "Filter env depth",
             Self::PolyLfoFrequency => "Poly LFO rate",
             Self::PolyLfoAmplitude => "Poly LFO depth",
+            Self::MonoLfo1Frequency => "LFO 1 rate",
+            Self::MonoLfo2Frequency => "LFO 2 rate",
+            Self::MonoLfo1Amplitude => "LFO 1 depth",
+            Self::MonoLfo2Amplitude => "LFO 2 depth",
+            Self::MasterGain => "Master gain",
         }
     }
 
@@ -513,6 +556,11 @@ impl ModulationTarget {
             | Self::FilterEnvDepth
             | Self::PolyLfoFrequency
             | Self::PolyLfoAmplitude => ModulationTargetKind::Voice,
+            Self::MonoLfo1Frequency
+            | Self::MonoLfo2Frequency
+            | Self::MonoLfo1Amplitude
+            | Self::MonoLfo2Amplitude
+            | Self::MasterGain => ModulationTargetKind::Shared,
         }
     }
 
@@ -546,6 +594,9 @@ impl ModulationTarget {
             Self::FilterEnvDepth => "semitones",
             Self::PolyLfoFrequency => "oct",
             Self::PolyLfoAmplitude => "%",
+            Self::MonoLfo1Frequency | Self::MonoLfo2Frequency => "oct",
+            Self::MonoLfo1Amplitude | Self::MonoLfo2Amplitude => "%",
+            Self::MasterGain => "dB",
             _ => "ms",
         }
     }
@@ -583,6 +634,9 @@ impl ModulationTarget {
             Self::FilterEnvDepth => ENV_DEPTH_MODULATION_SEMITONES,
             Self::PolyLfoFrequency => RATE_MODULATION_OCTAVES,
             Self::PolyLfoAmplitude => DEPTH_MODULATION_PERCENT,
+            Self::MonoLfo1Frequency | Self::MonoLfo2Frequency => RATE_MODULATION_OCTAVES,
+            Self::MonoLfo1Amplitude | Self::MonoLfo2Amplitude => DEPTH_MODULATION_PERCENT,
+            Self::MasterGain => MASTER_GAIN_MODULATION_DB,
             _ => ENVELOPE_TIME_SCALE_MS,
         }
     }
@@ -638,6 +692,42 @@ impl ModulationTarget {
             Self::FilterEnvDepth => MATRIX_TARGET_FILTER_ENV_DEPTH,
             Self::PolyLfoFrequency => MATRIX_TARGET_POLY_LFO_FREQUENCY,
             Self::PolyLfoAmplitude => MATRIX_TARGET_POLY_LFO_AMPLITUDE,
+            Self::MonoLfo1Frequency => MATRIX_SHARED_TARGET_MONO_LFO_1_FREQUENCY,
+            Self::MonoLfo2Frequency => MATRIX_SHARED_TARGET_MONO_LFO_2_FREQUENCY,
+            Self::MonoLfo1Amplitude => MATRIX_SHARED_TARGET_MONO_LFO_1_AMPLITUDE,
+            Self::MonoLfo2Amplitude => MATRIX_SHARED_TARGET_MONO_LFO_2_AMPLITUDE,
+            Self::MasterGain => MATRIX_SHARED_TARGET_MASTER_GAIN,
+        }
+    }
+
+    /// The shared-matrix target channel, for a shared target.
+    #[must_use]
+    pub const fn shared_target_index(self) -> Option<usize> {
+        match self.kind() {
+            ModulationTargetKind::Voice => None,
+            ModulationTargetKind::Shared => Some(self.voice_target_index()),
+        }
+    }
+
+    /// The shared LFO and input a shared LFO target drives, if any.
+    #[must_use]
+    pub const fn shared_lfo_target(self) -> Option<(usize, LfoModulationTarget)> {
+        match self {
+            Self::MonoLfo1Frequency => Some((0, LfoModulationTarget::Frequency)),
+            Self::MonoLfo2Frequency => Some((1, LfoModulationTarget::Frequency)),
+            Self::MonoLfo1Amplitude => Some((0, LfoModulationTarget::Amplitude)),
+            Self::MonoLfo2Amplitude => Some((1, LfoModulationTarget::Amplitude)),
+            _ => None,
+        }
+    }
+
+    /// The shared LFO source whose output this target would drive, if any.
+    #[must_use]
+    pub const fn shared_lfo_source(self) -> Option<ModulationSource> {
+        match self {
+            Self::MonoLfo1Frequency | Self::MonoLfo1Amplitude => Some(ModulationSource::MonoLfo1),
+            Self::MonoLfo2Frequency | Self::MonoLfo2Amplitude => Some(ModulationSource::MonoLfo2),
+            _ => None,
         }
     }
 
@@ -666,6 +756,8 @@ impl ModulationTarget {
             | Self::ModHold
             | Self::ModCurve => features.mod_envelope,
             Self::PolyLfoFrequency | Self::PolyLfoAmplitude => features.poly_lfo,
+            Self::MonoLfo1Frequency | Self::MonoLfo1Amplitude => features.shared_lfos >= 1,
+            Self::MonoLfo2Frequency | Self::MonoLfo2Amplitude => features.shared_lfos >= 2,
             _ => true,
         }
     }
@@ -760,6 +852,13 @@ pub enum ModulationRouteError {
         /// The maximum the matrix can hold.
         max: usize,
     },
+    /// The shared route count exceeds the shared matrix capacity.
+    TooManySharedRoutes {
+        /// The requested shared route count.
+        count: usize,
+        /// The maximum the shared matrix can hold.
+        max: usize,
+    },
     /// The same source/target pair appears twice.
     DuplicateRoute {
         /// The repeated source.
@@ -803,6 +902,13 @@ pub enum ModulationRouteError {
         /// The LFO target that would close the loop.
         target: ModulationTarget,
     },
+    /// A shared LFO is a source in the shared matrix, so it cannot also be a shared target.
+    SharedLfoCycle {
+        /// The shared LFO source that would close the loop.
+        source: ModulationSource,
+        /// The shared LFO target that would close the loop.
+        target: ModulationTarget,
+    },
 }
 
 impl fmt::Display for ModulationRouteError {
@@ -814,6 +920,12 @@ impl fmt::Display for ModulationRouteError {
                 write!(
                     formatter,
                     "the plan has {count} modulation routes; the matrix holds {max}"
+                )
+            }
+            Self::TooManySharedRoutes { count, max } => {
+                write!(
+                    formatter,
+                    "the plan has {count} shared modulation routes; the shared matrix holds {max}"
                 )
             }
             Self::DuplicateRoute { source, target } => write!(
@@ -859,6 +971,12 @@ impl fmt::Display for ModulationRouteError {
                 "poly_lfo is routed as a source, so {} cannot also be a target",
                 target.key()
             ),
+            Self::SharedLfoCycle { source, target } => write!(
+                formatter,
+                "{} is a shared-matrix source, so {} cannot also be a shared target",
+                source.key(),
+                target.key()
+            ),
         }
     }
 }
@@ -878,10 +996,24 @@ pub fn validate_voice_routes(
     routes: &[ModulationRoute],
     features: RouteFeatures,
 ) -> Result<(), ModulationRouteError> {
-    if routes.len() > MAX_MODULATION_ROWS {
+    let voice_count = routes
+        .iter()
+        .filter(|route| route.target.kind() == ModulationTargetKind::Voice)
+        .count();
+    if voice_count > MAX_MODULATION_ROWS {
         return Err(ModulationRouteError::TooManyRoutes {
-            count: routes.len(),
+            count: voice_count,
             max: MAX_MODULATION_ROWS,
+        });
+    }
+    let shared_count = routes
+        .iter()
+        .filter(|route| route.target.kind() == ModulationTargetKind::Shared)
+        .count();
+    if shared_count > MAX_SHARED_MODULATION_ROWS {
+        return Err(ModulationRouteError::TooManySharedRoutes {
+            count: shared_count,
+            max: MAX_SHARED_MODULATION_ROWS,
         });
     }
     for (index, route) in routes.iter().enumerate() {
@@ -934,6 +1066,20 @@ pub fn validate_voice_routes(
             .find(|route| route.target.lfo_modulation().is_some())
     {
         return Err(ModulationRouteError::PolyLfoCycle { target: route.target });
+    }
+    for route in routes {
+        let Some(source) = route.target.shared_lfo_source() else {
+            continue;
+        };
+        if routes
+            .iter()
+            .any(|other| other.source == source && other.target.kind() == ModulationTargetKind::Shared)
+        {
+            return Err(ModulationRouteError::SharedLfoCycle {
+                source,
+                target: route.target,
+            });
+        }
     }
     Ok(())
 }
@@ -1104,7 +1250,10 @@ mod tests {
         }
         for target in ModulationTarget::ALL {
             assert_eq!(ModulationTarget::from_key(target.key()), Some(target));
-            assert_eq!(target.kind(), ModulationTargetKind::Voice);
+            assert_eq!(
+                target.kind() == ModulationTargetKind::Shared,
+                target.shared_target_index().is_some()
+            );
         }
     }
 
@@ -1268,6 +1417,133 @@ mod tests {
             }
         }
         assert_eq!(mapped, LfoModulationTarget::ALL.len());
+    }
+
+    #[test]
+    fn shared_targets_are_shared_and_have_stable_indices() {
+        assert_eq!(
+            ModulationTarget::ALL.len(),
+            ModulationTarget::voice_target_count() + ModulationTarget::SHARED_TARGETS.len()
+        );
+        for target in ModulationTarget::SHARED_TARGETS {
+            assert_eq!(target.kind(), ModulationTargetKind::Shared);
+            assert!(target.shared_target_index().is_some());
+            assert!(target.voice_target_index() < ModulationTarget::SHARED_TARGETS.len());
+        }
+        for target in ModulationTarget::ALL {
+            assert_eq!(
+                target.kind() == ModulationTargetKind::Shared,
+                target.shared_target_index().is_some()
+            );
+        }
+    }
+
+    #[test]
+    fn shared_lfo_cycles_are_refused_but_voice_sources_are_allowed() {
+        let allowed = [
+            route(ModulationSource::MonoLfo1, ModulationTarget::Cutoff, 0.2),
+            route(
+                ModulationSource::ModWheel,
+                ModulationTarget::MonoLfo1Frequency,
+                0.3,
+            ),
+        ];
+        assert!(validate_voice_routes(&allowed, features_all()).is_ok());
+
+        let cycle = [
+            route(ModulationSource::MonoLfo1, ModulationTarget::MasterGain, 0.2),
+            route(
+                ModulationSource::ModWheel,
+                ModulationTarget::MonoLfo1Frequency,
+                0.3,
+            ),
+        ];
+        assert_eq!(
+            validate_voice_routes(&cycle, features_all()),
+            Err(ModulationRouteError::SharedLfoCycle {
+                source: ModulationSource::MonoLfo1,
+                target: ModulationTarget::MonoLfo1Frequency,
+            })
+        );
+
+        let cross = [
+            route(
+                ModulationSource::MonoLfo1,
+                ModulationTarget::MonoLfo2Frequency,
+                0.2,
+            ),
+            route(ModulationSource::MonoLfo2, ModulationTarget::MasterGain, 0.3),
+        ];
+        assert_eq!(
+            validate_voice_routes(&cross, features_all()),
+            Err(ModulationRouteError::SharedLfoCycle {
+                source: ModulationSource::MonoLfo2,
+                target: ModulationTarget::MonoLfo2Frequency,
+            })
+        );
+    }
+
+    #[test]
+    fn shared_targets_require_a_mono_source_and_an_available_node() {
+        assert_eq!(
+            validate_voice_routes(
+                &[route(
+                    ModulationSource::Velocity,
+                    ModulationTarget::MasterGain,
+                    0.1
+                )],
+                features_all()
+            ),
+            Err(ModulationRouteError::KindMismatch {
+                source: ModulationSource::Velocity,
+                target: ModulationTarget::MasterGain,
+            })
+        );
+        assert!(
+            validate_voice_routes(
+                &[route(
+                    ModulationSource::ModWheel,
+                    ModulationTarget::MasterGain,
+                    0.1
+                )],
+                features_all()
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            validate_voice_routes(
+                &[route(
+                    ModulationSource::ModWheel,
+                    ModulationTarget::MonoLfo2Frequency,
+                    0.1
+                )],
+                RouteFeatures {
+                    shared_lfos: 1,
+                    ..features_all()
+                }
+            ),
+            Err(ModulationRouteError::TargetUnavailable {
+                target: ModulationTarget::MonoLfo2Frequency,
+            })
+        );
+    }
+
+    #[test]
+    fn shared_routes_have_their_own_capacity() {
+        let too_many: Vec<_> = (0..=MAX_SHARED_MODULATION_ROWS)
+            .map(|_| route(ModulationSource::ModWheel, ModulationTarget::MasterGain, 0.0))
+            .collect();
+        assert_eq!(
+            validate_voice_routes(&too_many, features_all()),
+            Err(ModulationRouteError::TooManySharedRoutes {
+                count: MAX_SHARED_MODULATION_ROWS + 1,
+                max: MAX_SHARED_MODULATION_ROWS,
+            })
+        );
+        let voice_only: Vec<_> = (0..MAX_MODULATION_ROWS)
+            .map(|index| route(ModulationSource::Velocity, ModulationTarget::ALL[index], 0.0))
+            .collect();
+        assert!(validate_voice_routes(&voice_only, features_all()).is_ok());
     }
 
     #[test]
