@@ -27,7 +27,12 @@ A5 musical time and host adapters remain next. 0.5.0 adds optional
 FLAC, `vn-audio-session`, the two-tab Audio page, a bounded control-side spectrum adapter
 (`vn-audio-analysis`) and the first A7 synthesizer-core primitives (voice allocation with
 sustain/mono/legato/portamento, an LFO node, the first oscillator stack, a bounded modulation
-matrix and a voice builder/atlas) are added.** This
+matrix and a voice builder/atlas) are added.** On the development line after 0.5.1 the Audio
+page has a third Helm-shaped Synth tab over a 16-voice plan, with the playable keyboard and
+allocator, three shared LFOs, envelope delay/hold/curve, an optional filter envelope,
+oscillator/sub/noise levels, per-oscillator transpose/tune/unison/harmonize, bidirectional
+cross modulation, 24 dB filter answers, drive and keytrack; the first H2 parity rows are
+recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md). This
 page is the contract for
 the audio crates, the record of what has been measured, and the plan for what comes next. The
 reference application's Audio screen is a consumer and a test of the engine, not the engine's
@@ -79,13 +84,13 @@ written to:
 
 | Crate | Licence | What it owns |
 | --- | --- | --- |
-| [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, absolute scheduled parameter events with a retained timeline, block-local processor events, a deterministic public offline driver, a lossless parameter-target command path, compiled parameter metadata and readback, and the reference nodes `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter` and the smaller `Gain` and `Sine`. No I/O, threads, clocks, files, sockets or `unsafe`. |
+| [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, absolute scheduled parameter events with a retained timeline, block-local processor events, a deterministic public offline driver, a lossless parameter-target command path, compiled parameter metadata and readback, the reference nodes `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter`, `Gain`, `Sine`, `Lfo`, `OscStack`, `ModulationMatrix`/`VoiceSignal`, and the A7 voice allocator/builder/atlas. No I/O, threads, clocks, files, sockets or `unsafe`. |
 | [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output, full-duplex and capture-only streams, typed device selection with stable identity and structured metadata, input/output device listing, classified stream errors and control-side restart, sample-format conversion, a lock-free queue of scheduled events with a control-side producer mutex, the per-parameter target table that keeps the final control value out of that queue, left/right global peaks, clip, error, input overrun/underrun and dropped-event counters, the capture recording ring, a bounded engine-output tap (`Output::start_with_tap` / `OutputTapHandle`) for control-side analysis, and the `Output`/`Duplex`/`Capture` and handle splits. |
 | [`vn-audio-file`](../crates/vn-audio-file/src/lib.rs) | **MIT** | Bounded in-crate RIFF/WAVE PCM 8/16/24/32 and IEEE float 32/64, optional FLAC integer-PCM behind `flac-codec`, file and live SPSC adapters, the shared decoder/encoder traits, and the offline playback/recording engine sessions. |
 | [`vn-audio-rate`](../crates/vn-audio-rate/src/lib.rs) | **MIT** | Explicit `rubato` streaming resampling with named `Fast`/`Balanced`/`High` profiles, a 1:1 bit-exact bypass, bounded caller-owned blocks and a `RateReport` for latency, tail and flush. |
 | [`vn-audio-session`](../crates/vn-audio-session/src/lib.rs) | **MIT** | Control-side file → optional rate adapter → engine → device composition and `SessionLatency`; no file, codec or FFT work in the device callback. |
 | [`vn-audio-analysis`](../crates/vn-audio-analysis/src/lib.rs) | **MIT** | Fixed-window control-side spectrum analysis over `rustfft`: periodic Hann window, preallocated plan/scratch, dBFS bins, no allocation in `push`, no I/O and no engine dependency. |
-| [`apps/vn-core-demo`](../apps/vn-core-demo) | AGPL-3.0-only | The Audio screen and its worker: two `Signal → Envelope → ChannelStrip` voices into a `Mixer`, `DcBlocker` and `Filter`, an engine strip with latency/tail/graph state, a signal-flow lane, ADSR curves, a prepared-graph card with cut/fade transitions, device and source controls, and the live meter. |
+| [`apps/vn-core-demo`](../apps/vn-core-demo) | AGPL-3.0-only | The Audio screen and its worker: the Signal & mixer tab keeps the two `Signal → Envelope → ChannelStrip` test voices into a `Mixer`, `DcBlocker` and `Filter`; the Synth tab drives a 16-voice `VoiceBuilder` plan with the keyboard/allocator, shared LFOs, matrix, envelopes, oscillator stack and per-voice filter; Analysis keeps the spectrum. The page owns the engine strip, signal-flow lane, prepared-graph card, device controls, scope and live meter. |
 
 The audio crates are the recorded licence exception to the workspace's AGPL-3.0-only rule:
 they carry no application policy and are meant to be reused in other audio software. The
@@ -229,18 +234,21 @@ control side. The accepted [`mockups/audio-mixer.html`](mockups/audio-mixer.html
 design reference for the mixer page. The A2 page proposal is
 [`mockups/audio-a2.html`](mockups/audio-a2.html); it keeps that composition and adds the
 engine strip, per-node stable keys with latency and tail, the ADSR curve and the
-prepared-graph transition. The page is implemented since 0.4.8 for A2. In 0.5.0 it has two
-tabs: the existing **Signal & mixer** page and a compact **Analysis** page
-with a live L/R spectrum, selectable 512–4096-frame Hann windows and 0/50/75/90% power
-smoothing. The design record is [`AUDIO-UI.md`](AUDIO-UI.md) with
-[`mockups/audio-studio.html`](mockups/audio-studio.html). The spectrum is computed by the
-separate [`vn-audio-analysis`](../crates/vn-audio-analysis) crate from a bounded
-`vn-audio-io` output tap; `vn-audio` itself still has no FFT API or analysis scratch, and the
-device callback only copies frames into an SPSC ring.
+prepared-graph transition. The page is implemented since 0.4.8 for A2. 0.5.0 added the existing
+**Signal & mixer** page and a compact **Analysis** page with a live L/R spectrum, selectable
+512–4096-frame Hann windows and 0/50/75/90% power smoothing; the development line after 0.5.1
+adds the **Synth** tab first, over a separate 16-voice prepared graph (keyboard/allocator,
+three shared LFOs, matrix, envelopes, oscillator stack and per-voice filter). The design record
+is [`AUDIO-UI.md`](AUDIO-UI.md) with [`mockups/audio-studio.html`](mockups/audio-studio.html).
+The spectrum is computed by the separate [`vn-audio-analysis`](../crates/vn-audio-analysis)
+crate from a bounded `vn-audio-io` output tap; `vn-audio` itself still has no FFT API or
+analysis scratch, and the device callback only copies frames into an SPSC ring.
 
-This is still a fixed two-voice shape. The page can prepare a filter-node replacement and
-install it at a cut or fade, but it does not author an arbitrary graph: changing the two-voice
-shape itself is a build change, not an in-place edit.
+The Signal & mixer tab is still a fixed two-voice shape. The page can prepare a filter-node
+replacement and install it at a cut or fade, but it does not author an arbitrary graph:
+changing that shape itself is a build change, not an in-place edit. The Synth tab owns a fixed
+16-voice shape built from `VoiceBuilder`; switching between Synth and Signal & mixer installs
+the matching prepared plan at a block boundary.
 
 ### 2.5 Evidence
 
@@ -587,7 +595,12 @@ row depths and per-voice routing), A7.6 (the voice builder and note-event atlas,
 template carries a shared LFO, a per-voice filter and velocity gain) and the first A7.4 oscillator stack
 (`OscStack`) are in 0.5.0. 0.5.1 adds twelve periodic waveforms (including Helm's step and pyramid
 families) and a sub-oscillator shuffle; the Helm-shaped Audio page proposal is in
-[`AUDIO-HELM.md`](AUDIO-HELM.md).
+[`AUDIO-HELM.md`](AUDIO-HELM.md). The development line after 0.5.1 delivers the H1 Synth tab and
+the first H2 voice-parity slices: three shared LFOs, filter envelope, envelope
+delay/hold/curve, seeded noise, sub octave, two full oscillators with
+transpose/tune/unison/detune/harmonize, bidirectional cross modulation, integrated mixer
+levels, 24 dB filter answers, drive, keytrack and a measured harmonic/alias profile. The
+Oscillators, Sub and Mixer comparison rows are marked done in [`AUDIO-HELM.md`](AUDIO-HELM.md).
 
 **Exit.** A fixed-capacity allocator compiles note on/off into voice assignments without
 allocating after construction; an LFO renders each declared waveform allocation-free and
@@ -640,12 +653,12 @@ stable-key addressing) are delivered.
 | `rustfft` 6.4 (control-side analysis only) | MIT OR Apache-2.0 | Fixed-window FFT for `vn-audio-analysis`; it is not linked into `vn-audio`, `vn-audio-io` or `vn-audio-file`. The analyzer preallocates its plan and scratch and its `push` path is allocation-guarded. |
 | `assert_no_alloc` 1.1 (tests only) | BSD-1-Clause | Fails a test if the render path calls the allocator. It is not linked into a playing build. |
 
-The current DSP is deliberately small: one signal generator, one ADSR, one stereo channel
-strip, one stereo mixer, one DC blocker and one stereo filter, plus the A7.1 voice allocator,
-A7.2 LFO, A7.3 modulation matrix/VoiceSignal, A7.4 oscillator stack and A7.6 voice builder on the
-development line. There is still no effect chain, resampler or plugin host behind them. The
-resampler lives in `vn-audio-rate` and is used only at an explicit adapter edge; codecs and file
-I/O live in `vn-audio-file`.
+The current DSP is deliberately small: the reference nodes plus the A7 voice allocator, LFO,
+modulation matrix/VoiceSignal, `OscStack` (two full oscillators, sub, noise and integrated
+levels), envelope delay/hold/curve, filter envelope and 24 dB/drive/keytrack filter, and the
+`VoiceBuilder`/`VoiceAtlas` polyphonic graph on the development line. There is still no effect
+chain, resampler or plugin host behind them. The resampler lives in `vn-audio-rate` and is used
+only at an explicit adapter edge; codecs and file I/O live in `vn-audio-file`.
 
 `fundsp`, `symphonia`, `midir`, other compressed-codec adapters and the plugin adapters are
 **candidate** dependencies of later phases, not commitments. The A4 WAV container and sample

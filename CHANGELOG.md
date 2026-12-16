@@ -6,23 +6,30 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Added
 
-- **H2 voice-parity slices** — `OscStack` gains a seeded white-noise source and a one/two
-  octave sub choice. `Envelope` gains delay, hold and a curve parameter, and `VoiceBuilder`
-  can add an optional per-voice filter envelope gated with the note and routed as the last
-  matrix source. `Filter` gains 24 dB low/high/band answers, input drive and keyboard tracking
-  with a note input; the second oscillator gains its own unison/detune/spread bank;
-  `VoiceBuilder` now offers up to three shared LFOs. A harmonic-profile test measures the
-  sine, saw, square and triangle at 44.1, 48 and 96 kHz. The Synth page exposes all of these,
-  including a five-row matrix whose last row starts at depth zero. Harmonize, filter shelves,
-  per-voice readback, the full step/pyramid alias table and the remaining A7.5–A7.8 work stay
-  open.
+- **H2 voice-parity slices** — `OscStack` gains a seeded white-noise source, a one/two-octave
+  sub choice, two full oscillators with per-oscillator transpose/tune/unison/detune/harmonize
+  and level controls, Helm's paired detune slots, bidirectional sine cross modulation, and an
+  explicit primary level alongside the second, sub and noise levels. `Envelope` gains delay,
+  hold and a curve parameter, and `VoiceBuilder` can add an optional per-voice filter envelope
+  gated with the note and routed as the last matrix source. `Filter` gains 24 dB
+  low/high/band answers, input drive and keyboard tracking with a note input; `VoiceBuilder`
+  now offers up to three shared LFOs. A harmonic-profile test measures the sine, saw, square
+  and triangle at 44.1, 48 and 96 kHz. The Synth page exposes all of these, including a
+  five-row matrix whose last row starts at depth zero. The **Oscillators**, **Sub** and
+  **Mixer** rows in `docs/AUDIO-HELM.md` are marked **(DONE)** with parity notes (the mixer is
+  integrated in `OscStack`, not a separate node). Filter shelves, per-voice readback, the full
+  step/pyramid alias table and the remaining A7.5–A7.8 work stay open.
+- **Audio review record** — `docs/AUDIO-REVIEW.md` records the scope, verification, limits
+  and Helm parity notes for the H1 wiring and H2 slices; `docs/AUDIO.md`,
+  `docs/ARCHITECTURE.md`, `docs/MODULES.md` and `docs/AUDIO-CONFORMANCE.md` were reconciled
+  with the current engine and page state.
 - **H1 Synth surface over the real voice graph** — `VoiceBuilder` now adds up to
   `MAX_SHARED_LFOS` three shared LFOs and an optional master filter after the DC blocker, with
   one live cutoff row per LFO in the default voice template. `vn-ui::audio` gains the playable
   `KeyboardView` and its `KeyboardEvent`. The demo's Synth tab now owns a 16-voice prepared
   plan: the keyboard drives a real `VoiceAllocator` and `VoiceAtlas`, the three LFO nodes and
-  the four-row modulation matrix are live, and the oscillator, amplitude envelope and
-  per-voice filter controls broadcast to every voice. Switching between Synth and Signal &
+  the modulation matrix are live, and the oscillator, amplitude envelope and per-voice filter
+  controls broadcast to every voice. Switching between Synth and Signal &
   mixer installs the matching prepared plan at a block boundary; the Analysis tab keeps the
   running graph.
 - **H1 Synth tab and audio view widgets** — `vn-audio` gains pure, allocation-free preview

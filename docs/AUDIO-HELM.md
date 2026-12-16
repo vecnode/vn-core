@@ -4,8 +4,9 @@
 [`audio-helm.html`](mockups/audio-helm.html), with a rendered reference at
 [`audio-helm.png`](mockups/audio-helm.png). The Synth tab now runs the real polyphonic voice
 graph: the keyboard feeds the allocator, three shared LFOs feed the modulation matrix, and the
-per-voice filter and envelopes are live. The step sequencer and effects cards remain labelled
-previews until their engine slices land. H2–H5 remain the plan. The engine gaps behind it are
+per-voice filter and envelopes are live. The **Oscillators**, **Sub** and **Mixer** comparison
+rows are closed with their parity notes below. The step sequencer and effects cards remain
+labelled previews until their engine slices land. H2–H5 remain the plan. The engine gaps behind it are
 the same ones tracked in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). This note adds the front-end view:
 what Helm's editor is
 made of, which visualisations the page needs, which of them deserve custom widgets in pure
@@ -101,22 +102,22 @@ rather than pretending to be wired.
 
 The engine detail is in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the front-end-facing gaps are:
 
-| Area | Helm has | vn-core today |
-| --- | --- | --- |
-| Oscillators | Two full oscillators with per-oscillator unison/harmonize, cross mod, noise | One `OscStack`: a primary unison bank, a second oscillator with waveform/ratio/level/FM/sync, and a seeded noise source; no second unison bank, no harmonize, no per-oscillator transpose/tune in the graph |
-| Sub | Waveform, shuffle and an octave switch | Waveform, level, shuffle and a one/two octave choice |
-| Mixer | Osc 1/2, sub and noise levels | Oscillator/sub/noise levels inside `OscStack`; no separate mixer node |
-| Filter | Several 12/24 dB low/high/band/shelf styles, blend, drive, keytrack, envelope depth | Low/high/band/notch plus 24 dB low/high/band answers, one-pole/biquad forms, cutoff/Q/drive/keytrack and optional audio-rate cutoff/Q/keytrack inputs, and an optional per-voice filter envelope; no shelves or slope blend |
-| Envelopes | Amp, filter and mod envelopes with graphical editing; velocity/delay/hold/curve | Amplitude and optional filter envelope per voice with delay/hold/curve and a linear ADSR; no mod envelope or envelope-time targets |
-| LFOs | Two mono and one poly LFO, with phase | Up to three shared `Lfo` nodes with wave/rate/depth/phase; no per-voice LFO |
-| Modulation | A full matrix, mod buttons/highlights, aftertouch, modulation meters | 16-row matrix with live signed depth; the default voice template uses a velocity row, one cutoff row per shared LFO and a filter-envelope row; source/target fixed at build; `VoiceSignal` includes aftertouch; no modulation UI or live source meters |
-| Feedback | Amount, transpose and tune | An output-feedback amount in `OscStack`; no separate feedback oscillator controls |
-| Effects | Distortion, delay, reverb, formant, stutter | None; the engine is dry |
-| Time/pattern | Step sequencer and arpeggiator | None; transport belongs to A5 |
-| Presets | Patch browser/save | Parameter targets and readback exist; no patch document or browser |
-| Input | Keyboard, MIDI/MPE, pitch bend range | No note-event type or input path; A5 |
-| Analysis | Top-bar oscilloscope, peak/voice meters, modulation meters | Output tap and spectrum; no oscilloscope, voice meter or modulation readback |
-| Host | VST/AU/LV2/CLAP | None; CLAP is the first A5 host target |
+| Area | Helm has | vn-core today | Status |
+| --- | --- | --- | --- |
+| Oscillators | Two full oscillators with per-oscillator unison/harmonize, cross mod, noise | Two `OscStack` oscillators, each with waveform, transpose, tune, unison/detune/spread, harmonize and level; bidirectional sine cross-modulation and a seeded noise source | (DONE) |
+| Sub | Waveform, shuffle and an octave switch | Waveform, level, shuffle and a one/two octave choice | (DONE) |
+| Mixer | Osc 1/2, sub and noise levels | Osc 1, oscillator 2, sub and noise levels are all live `OscStack` parameters. The mixer is integrated in the stack rather than a separate node; the four level controls are wired on the Synth page and tested | (DONE) |
+| Filter | Several 12/24 dB low/high/band/shelf styles, blend, drive, keytrack, envelope depth | Low/high/band/notch plus 24 dB low/high/band answers, one-pole/biquad forms, cutoff/Q/drive/keytrack and optional audio-rate cutoff/Q/keytrack inputs, and an optional per-voice filter envelope; no shelves or slope blend | Open |
+| Envelopes | Amp, filter and mod envelopes with graphical editing; velocity/delay/hold/curve | Amplitude and optional filter envelope per voice with delay/hold/curve and a linear ADSR; no mod envelope or envelope-time targets | Open |
+| LFOs | Two mono and one poly LFO, with phase | Up to three shared `Lfo` nodes with wave/rate/depth/phase; no per-voice LFO | Open |
+| Modulation | A full matrix, mod buttons/highlights, aftertouch, modulation meters | 16-row matrix with live signed depth; the default voice template uses a velocity row, one cutoff row per shared LFO and a filter-envelope row; source/target fixed at build; `VoiceSignal` includes aftertouch; no modulation UI or live source meters | Open |
+| Feedback | Amount, transpose and tune | An output-feedback amount in `OscStack`; no separate feedback oscillator controls | Open |
+| Effects | Distortion, delay, reverb, formant, stutter | None; the engine is dry | Open |
+| Time/pattern | Step sequencer and arpeggiator | None; transport belongs to A5 | Open |
+| Presets | Patch browser/save | Parameter targets and readback exist; no patch document or browser | Open |
+| Input | Keyboard, MIDI/MPE, pitch bend range | Keyboard and allocator exist on the Synth page; no MIDI/MPE input path or pitch bend range; A5 | Open |
+| Analysis | Top-bar oscilloscope, peak/voice meters, modulation meters | Output tap, spectrum, scoped output and voice/peak meter on the Synth page; no per-voice modulation readback | Open |
+| Host | VST/AU/LV2/CLAP | None; CLAP is the first A5 host target | Open |
 
 ## 5. Visualisations the page needs
 
@@ -127,7 +128,7 @@ The engine detail is in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the front-end-facing
 | Envelope graph | Attack, decay, sustain, release — and later delay/hold/curve | Envelope parameters | H1 | Yes (`EnvelopeView`) |
 | LFO waveform | The selected LFO shape and its rate/phase | LFO parameters | H1 | Yes (`LfoView`) |
 | Top-bar oscilloscope | The current output in the time domain | The existing bounded output tap | H1 | Yes (`ScopeView`) |
-| Output spectrum | What the current two-tab page already shows | `vn-audio-analysis` on the control side | H1 (reuse) | No; reuse `SpectrumChart` |
+| Output spectrum | What the current Analysis tab already shows | `vn-audio-analysis` on the control side | H1 (reuse) | No; reuse `SpectrumChart` |
 | Step sequencer | A pattern and which step is sounding | A future clock/pattern source | H3 | Yes (`StepSequencerView`) |
 | Modulation matrix | Which source feeds which target and at what signed depth | `ModulationMatrix` rows and live depth readback | H1; live sources H5 | Yes (`ModMatrixGrid`) |
 | Voice/peak meter | Voices in use, peak level, clipping | Voice count and output tap | H2 | Yes, or a small `Meter` extension |
@@ -257,12 +258,34 @@ H2 has started on `dev`. The delivered first slices are:
 - 24 dB low/high/band filter answers, input drive and keyboard tracking, with a keytrack
   input fed by the voice's note channel.
 - The second oscillator's own unison, detune and stereo-spread bank.
+- Per-oscillator transpose (±48 semitones), fine tune (±100 cents) and harmonize, with
+  Helm's paired detune distribution and harmonic-series ratios; bidirectional sine cross
+  modulation; a primary oscillator level alongside the second oscillator, sub and noise
+  levels. The four mixer levels live in `OscStack`; there is no separate mixer node, which is
+  an architectural difference recorded in the comparison table.
 - A measured harmonic/alias profile for the sine, saw, square and triangle at 44.1, 48 and
   96 kHz.
 
-The remaining H2 work is harmonize, filter shelves and slope blending, mono
-note-priority/velocity details, the full step/pyramid alias table and per-voice readback.
-The plan in section 7 is unchanged.
+The remaining H2 work is filter shelves and slope blending, mono note-priority/velocity
+details, the full step/pyramid alias table, feedback transpose/tune and per-voice readback.
+The plan in section 7 is unchanged. Helm was used as a behavioural reference only; no Helm
+source, skin or asset is copied into the MIT audio crates.
+
+### Parity notes for the DONE rows
+
+- **Oscillators:** Helm's harmonize flag adds the unison voice index to the detune ratio, so
+  voices 0..n play the harmonic series with the paired detune still applied; the reference
+  implementation does the same. Its detune slot formula and ±100-cent clamp are reproduced.
+  Helm scales unison by `sqrt(1 / voices)`; this engine normalises by `1 / voices`, which
+  keeps the existing zero-detune equality test and is a deliberate level difference. The
+  waveform set includes Helm's twelve families with floating-point band-limiting rather than
+  Helm's fixed-point tables.
+- **Sub:** waveform, level, shuffle and the two octave choices are in `OscStack`; its
+  frequency follows the note base, not the oscillator transposition. That is an explicit
+  implementation choice recorded here.
+- **Mixer:** all four levels exist as live parameters and are tested. The mixing is inside
+  `OscStack`, not a separate node; per-level modulation is through parameter events, not a
+  matrix target.
 
 ### Audit notes from the Helm components
 

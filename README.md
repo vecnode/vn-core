@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1397 tests" src="https://img.shields.io/badge/tests-1397-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1400 tests" src="https://img.shields.io/badge/tests-1400-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -101,13 +101,13 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,397 tests** — 1,290 unit, 101 integration and 6
-doctests. The default workspace run is 1,393; the feature-gated tests account for the
+The all-features workspace suite is **1,400 tests** — 1,293 unit, 101 integration and 6
+doctests. The default workspace run is 1,396; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
-| Audio engine | 195 |
+| Audio engine | 198 |
 | Audio device | 48 |
 | Audio file, rate and session | 34 |
 | Audio analysis | 14 |
@@ -118,7 +118,7 @@ difference.
 | Platform and system | 110 |
 | Shell and reference app | 169 |
 | UI kit and headless | 173 |
-| **Total** | **1,397** |
+| **Total** | **1,400** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
@@ -157,10 +157,12 @@ The full inventory, per-crate breakdown and improvement targets are in
   16-voice prepared graph: the playable `KeyboardView` drives the voice allocator, three LFO
   nodes and the modulation matrix are live, and oscillator, envelope and per-voice filter
   controls broadcast to every voice. The first H2 slices add envelope delay/hold/curve, a
-  per-voice filter envelope, seeded noise, a sub-octave choice, a second-oscillator unison
-  bank, 24 dB filter answers, filter drive and keytrack, and a harmonic/alias profile at
-  44.1/48/96 kHz. The step sequencer and effects rack remain visibly previewed. The remaining
-  synthesizer plan is in
+  per-voice filter envelope, seeded noise, a sub-octave choice, two full oscillators with
+  transpose/tune/unison/detune/harmonize, bidirectional cross modulation, integrated
+  osc1/osc2/sub/noise levels, 24 dB filter answers, filter drive and keytrack, and a
+  harmonic/alias profile at 44.1/48/96 kHz. The Oscillators, Sub and Mixer comparison rows are
+  marked done in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md). The step sequencer and effects
+  rack remain visibly previewed. The remaining synthesizer plan is in
   [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the Helm front-end study is in
   [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
 - **The engine describes its own parameters.** Each reference node declares names, units,
@@ -216,7 +218,8 @@ platform binary and no signing. Only the newest release keeps its attached zip.
 | [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
 | [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the three-tab Audio page, the Synth surface, the spectrum implementation and its limits |
 | [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the Helm comparison, the synthesizer-core gaps and the A7 plan |
-| [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) | the Helm front-end study, the visualisations, the pure-Rust widget plan and the H1 Synth-tab status |
+| [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) | the Helm comparison, visualisations, pure-Rust widget plan, H1 Synth status, H2 progress and the parity notes for the done rows |
+| [`docs/AUDIO-REVIEW.md`](docs/AUDIO-REVIEW.md) | the review of the H1 wiring and H2 voice-parity changes, their verification, limits and open parity gaps |
 | [`docs/TESTS.md`](docs/TESTS.md) | the categorized test inventory, counts and improvement targets |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |

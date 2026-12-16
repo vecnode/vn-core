@@ -13,16 +13,16 @@ voice-parity slices:
 cargo test --workspace --all-features -- --list
 ```
 
-The all-features workspace is **1,397 tests**:
+The all-features workspace is **1,400 tests**:
 
 | Type | Count |
 | --- | --- |
-| Unit tests (`#[test]` in libraries and the reference application) | 1,290 |
+| Unit tests (`#[test]` in libraries and the reference application) | 1,293 |
 | Integration tests (`crates/*/tests/*.rs`) | 101 |
 | Doctests | 6 |
-| **Total** | **1,397** |
+| **Total** | **1,400** |
 
-The default workspace run is 1,393 tests; the feature-gated tests account for the difference.
+The default workspace run is 1,396 tests; the feature-gated tests account for the difference.
 The gate runs the default workspace suite and the all-features suites for `vn-ui`,
 `vn-core-demo`, `vn-audio-file` and `vn-audio-session`.
 
@@ -32,7 +32,7 @@ The categories are assigned by test binary so a test is counted once.
 
 | Category | Tests | What it protects |
 | --- | ---: | --- |
-| Audio engine | 195 | Planning, graph install/fade, events, targets, parameter metadata, offline rendering, DSP quality, voice allocation, LFO generation, oscillator stack (including noise, sub octave, second unison bank and measured harmonics), envelope delay/hold/curve, filter envelope, 24 dB/drive/keytrack filter modes, modulation matrix, voice builder, pure waveform/filter-response previews and allocation-free render paths. |
+| Audio engine | 198 | Planning, graph install/fade, events, targets, parameter metadata, offline rendering, DSP quality, voice allocation, LFO generation, two full oscillators (unison, transpose/tune, harmonize, bidirectional cross mod, noise, sub octave, mixer levels and measured harmonics), envelope delay/hold/curve, filter envelope, 24 dB/drive/keytrack filter modes, modulation matrix, voice builder, pure waveform/filter-response previews and allocation-free render paths. |
 | Audio device | 48 | Device/format selection, cpal callback paths, bounded input/output rings, the output tap, overload counters, capture, classification and recovery advice. |
 | Audio file, rate and session | 34 | WAV RIFF/codec tests, FLAC feature tests, file/live rings, rate profiles, adaptive feeding and latency aggregation. |
 | Audio analysis | 14 | Spectrum calculation: sine/two-tone/DC calibration, silence floor, streaming parity, window sizes, power smoothing, reset, no-allocation push, configuration and non-finite input. |
@@ -43,13 +43,13 @@ The categories are assigned by test binary so a test is counted once.
 | Platform and system | 110 | Files, locks, processes, paths, jobs, hashing, autostart, watches, git, machine inventory. |
 | Shell and reference app | 169 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests, including the Synth surface, its allocator and its graph switch. |
 | UI kit and headless | 173 | Palette/contrast, widgets, charts (including the spectrum chart and peak label), the pure audio-instrument views including the playable keyboard, document painting, node canvas and the headless egui harness. |
-| **Total** | **1,397** | |
+| **Total** | **1,400** | |
 
 Audio subcategory detail:
 
 | Subcategory | Tests | Where |
 | --- | ---: | --- |
-| Engine unit and integration | 195 | `vn-audio` (including the voice allocator, LFO, oscillator stack with noise, sub octave and second unison bank, measured harmonics, envelope delay/hold/curve, filter envelope and 24 dB/drive/keytrack modes, modulation matrix, voice builder, preview helpers and their allocation guard) |
+| Engine unit and integration | 198 | `vn-audio` (including the voice allocator, LFO, two oscillators with unison/transpose/tune/harmonize/cross mod, noise, sub octave and mixer levels, measured harmonics, envelope delay/hold/curve, filter envelope and 24 dB/drive/keytrack modes, modulation matrix, voice builder, preview helpers and their allocation guard) |
 | Device layer | 48 | `vn-audio-io` (including the output tap and stereo order) |
 | File codec and live rings | 25 | `vn-audio-file` (including the `no_alloc_live` integration and doctest) |
 | Rate adapter | 5 | `vn-audio-rate` |
@@ -69,10 +69,11 @@ Audio subcategory detail:
   legato, all-off, reset, clamps, note-to-frequency mapping and portamento; the LFO is tested for
   all five waveforms, rate, depth, phase, waveform changes, deterministic sample-and-hold, reset
   and invalid events; `OscStack` is tested for all twelve waveforms, the sub-shuffle warp,
-  the seeded noise source, the two sub-octave choices, the second unison bank, unison level
-  normalisation, detune/spread stereo separation, FM, feedback, saturation, sync, portamento,
-  reset and bounded output; the harmonic-profile test measures the sine, saw, square and
-  triangle at 44.1, 48 and 96 kHz. The envelope is tested for delay, hold and curve shaping,
+  the seeded noise source, the two sub-octave choices, both unison banks, per-oscillator
+  transpose/tune/level, harmonize, bidirectional cross modulation, unison level normalisation,
+  detune/spread stereo separation, feedback, saturation, sync, portamento, reset and bounded
+  output; the harmonic-profile test measures the sine, saw, square and triangle at 44.1, 48
+  and 96 kHz. The envelope is tested for delay, hold and curve shaping,
   and the filter for the 24 dB answers, drive and keytrack; the filter envelope is tested as a
   gated matrix source. The modulation
   matrix and voice builder are tested for bounded rows, live signed depth parameters,
@@ -121,12 +122,13 @@ Audio subcategory detail:
 9. **Hardware, network and timing tests have environment limits.** They must remain explicit
    about what was not run; a green suite is not a hardware row.
 10. **The A7 synthesizer core has moved through the first H2 slices.** Three shared LFOs, the
-   filter envelope, envelope delay/hold/curve, the noise source, the sub octave, the second
-   unison bank, a harmonic/alias profile at 44.1/48/96 kHz, 24 dB filter answers, drive and
-   keytrack are tested. Harmonize, filter shelves, per-voice modulation readback, the full
-   step/pyramid alias table, live matrix source/target editing, effects/presets and the
-   MIDI/host path remain planned in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); their tests do not
-   exist until those slices land.
+   filter envelope, envelope delay/hold/curve, the noise source, the sub octave, two full
+   oscillators with unison/transpose/tune/harmonize, bidirectional cross modulation, four
+   mixer levels, a harmonic/alias profile at 44.1/48/96 kHz, 24 dB filter answers, drive and
+   keytrack are tested. Filter shelves, per-voice modulation readback, the full step/pyramid
+   alias table, live matrix source/target editing, effects/presets and the MIDI/host path
+   remain planned in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); their tests do not exist until those
+   slices land.
 
 ## How to keep the counts current
 

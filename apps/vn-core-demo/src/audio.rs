@@ -11,10 +11,11 @@ use vn_audio::{
     ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope,
     FILTER_DRIVE, FILTER_FORM, FILTER_KEYTRACK, FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan,
     HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM, MASTER_GAIN_DB,
-    MAX_SHARED_LFOS, MAX_VOICES, Mixer, NodeId, NodeKey, OSC_B_DETUNE, OSC_B_LEVEL, OSC_B_RATIO,
-    OSC_B_SPREAD, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_NOISE_LEVEL,
-    OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL,
-    OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_UNISON, OSC_WAVEFORM, PAN,
+    MAX_SHARED_LFOS, MAX_VOICES, Mixer, NodeId, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL,
+    OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE,
+    OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS,
+    OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE,
+    OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN,
     ParameterDescriptor, ParameterId, Q, RELEASE, SUSTAIN, Signal, Source, Tail, VoiceAllocator, VoiceAtlas,
     VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM, Waveform,
 };
@@ -154,6 +155,20 @@ pub struct OscControls {
     pub b_detune: f64,
     /// Second oscillator stereo spread percentage.
     pub b_spread: f64,
+    /// Primary oscillator transpose in semitones.
+    pub a_transpose: f64,
+    /// Primary oscillator fine tune in cents.
+    pub a_tune: f64,
+    /// Whether the primary unison voices are harmonic multiples.
+    pub a_harmonize: bool,
+    /// Primary oscillator level percentage.
+    pub level: f64,
+    /// Second oscillator transpose in semitones.
+    pub b_transpose: f64,
+    /// Second oscillator fine tune in cents.
+    pub b_tune: f64,
+    /// Whether the second unison voices are harmonic multiples.
+    pub b_harmonize: bool,
     /// Cross-modulation amount percentage.
     pub fm_amount: f64,
     /// Hard sync switch.
@@ -186,6 +201,13 @@ impl Default for OscControls {
             b_unison: default_of(OSC_PARAMETERS, OSC_B_UNISON),
             b_detune: default_of(OSC_PARAMETERS, OSC_B_DETUNE),
             b_spread: default_of(OSC_PARAMETERS, OSC_B_SPREAD),
+            a_transpose: default_of(OSC_PARAMETERS, OSC_TRANSPOSE),
+            a_tune: default_of(OSC_PARAMETERS, OSC_TUNE),
+            a_harmonize: default_of(OSC_PARAMETERS, OSC_HARMONIZE) >= 0.5,
+            level: default_of(OSC_PARAMETERS, OSC_LEVEL),
+            b_transpose: default_of(OSC_PARAMETERS, OSC_B_TRANSPOSE),
+            b_tune: default_of(OSC_PARAMETERS, OSC_B_TUNE),
+            b_harmonize: default_of(OSC_PARAMETERS, OSC_B_HARMONIZE) >= 0.5,
             fm_amount: default_of(OSC_PARAMETERS, OSC_FM_AMOUNT),
             sync: default_of(OSC_PARAMETERS, OSC_SYNC) >= 0.5,
             feedback: default_of(OSC_PARAMETERS, OSC_FEEDBACK),
@@ -1373,6 +1395,21 @@ impl AudioUi {
             self.send_parameter(oscillator, OSC_B_UNISON, self.synth.osc.b_unison);
             self.send_parameter(oscillator, OSC_B_DETUNE, self.synth.osc.b_detune);
             self.send_parameter(oscillator, OSC_B_SPREAD, self.synth.osc.b_spread);
+            self.send_parameter(oscillator, OSC_TRANSPOSE, self.synth.osc.a_transpose);
+            self.send_parameter(oscillator, OSC_TUNE, self.synth.osc.a_tune);
+            self.send_parameter(
+                oscillator,
+                OSC_HARMONIZE,
+                if self.synth.osc.a_harmonize { 1.0 } else { 0.0 },
+            );
+            self.send_parameter(oscillator, OSC_LEVEL, self.synth.osc.level);
+            self.send_parameter(oscillator, OSC_B_TRANSPOSE, self.synth.osc.b_transpose);
+            self.send_parameter(oscillator, OSC_B_TUNE, self.synth.osc.b_tune);
+            self.send_parameter(
+                oscillator,
+                OSC_B_HARMONIZE,
+                if self.synth.osc.b_harmonize { 1.0 } else { 0.0 },
+            );
             self.send_parameter(oscillator, OSC_FM_AMOUNT, self.synth.osc.fm_amount);
             self.send_parameter(oscillator, OSC_SYNC, if self.synth.osc.sync { 1.0 } else { 0.0 });
             self.send_parameter(oscillator, OSC_FEEDBACK, self.synth.osc.feedback);
@@ -1674,6 +1711,12 @@ mod tests {
             audio.synth.osc.noise_level,
             default_of(OSC_PARAMETERS, OSC_NOISE_LEVEL)
         );
+        assert_eq!(
+            audio.synth.osc.a_transpose,
+            default_of(OSC_PARAMETERS, OSC_TRANSPOSE)
+        );
+        assert!(!audio.synth.osc.a_harmonize);
+        assert_eq!(audio.synth.osc.level, default_of(OSC_PARAMETERS, OSC_LEVEL));
     }
 
     #[test]

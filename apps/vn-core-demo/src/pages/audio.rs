@@ -6,9 +6,10 @@ use vn_audio::{
     ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DcBlocker, ENABLED, Envelope, FILTER_DRIVE,
     FILTER_FORM, FILTER_KEYTRACK, FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, HOLD, LFO_DEPTH, LFO_PARAMETERS,
     LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform, MASTER_GAIN_DB, MODULATION_PARAMETERS, Mixer, NodeKey,
-    OSC_B_DETUNE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE,
-    OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH,
-    OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC,
+    OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE,
+    OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL,
+    OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD,
+    OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE,
     OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN, ParameterDescriptor, ParameterFormat, ParameterId,
     ParameterKind, ParameterScale, Q, RELEASE, SUSTAIN, Signal, Tail, VoiceMode, WAVEFORM, Waveform,
 };
@@ -522,6 +523,10 @@ fn synth_oscillator_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_UNISON, &mut synth.osc.unison);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_DETUNE, &mut synth.osc.detune);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SPREAD, &mut synth.osc.spread);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_LEVEL, &mut synth.osc.level);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TRANSPOSE, &mut synth.osc.a_transpose);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TUNE, &mut synth.osc.a_tune);
+            *changed |= parameter_switch(ui, OSC_PARAMETERS, OSC_HARMONIZE, &mut synth.osc.a_harmonize);
         });
         ui.add_space(2.0);
         ui.columns(3, |columns| {
@@ -556,6 +561,9 @@ fn synth_oscillator_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_UNISON, &mut synth.osc.b_unison);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_DETUNE, &mut synth.osc.b_detune);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_SPREAD, &mut synth.osc.b_spread);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_TRANSPOSE, &mut synth.osc.b_transpose);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_TUNE, &mut synth.osc.b_tune);
+            *changed |= parameter_switch(ui, OSC_PARAMETERS, OSC_B_HARMONIZE, &mut synth.osc.b_harmonize);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_FM_AMOUNT, &mut synth.osc.fm_amount);
         });
         ui.horizontal_wrapped(|ui| {
@@ -572,8 +580,10 @@ fn synth_oscillator_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         });
         caption(
             ui,
-            "Pitch comes from the allocator's note events; the waveform, unison, sub, noise \
-             source, second oscillator, sync and feedback targets reach every voice's stack.",
+            "Pitch comes from the allocator's note events; each oscillator has its own \
+             waveform, transpose, tune, unison/detune/spread, harmonize and level, the cross-mod \
+             control phase-modulates both directions, and the sub, noise, sync and feedback \
+             targets reach every voice's stack.",
         );
     });
 }
@@ -2884,6 +2894,10 @@ mod tests {
             "LFO 1",
             "Filter env",
             "Sustain",
+            "Transpose",
+            "Harmonize",
+            "Cross mod",
+            "Noise level",
         ] {
             assert!(
                 drawn.contains(expected),

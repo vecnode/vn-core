@@ -310,17 +310,24 @@ shapes. `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` form the r
 and signal chain; each node declares its controls through `Processor::parameters()`. The A7
 synth-core primitives are `poly::VoiceAllocator` (fixed-capacity note policy with sustain,
 mono/legato and `Portamento`), the `Lfo` generator (waveform, rate, depth, phase and
-deterministic sample-and-hold), `OscStack` (unison/detune/spread, second oscillator with FM and
-sync, sub oscillator with phase-shuffle, feedback, saturation, pulse width and twelve
-band-limited periodic waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 16 live signed
-row depths and per-voice velocity/key/aftertouch/gate), and `VoiceBuilder`/`VoiceAtlas`
-(templated voice chains with stable keys, a shared LFO, a default per-voice filter and
-velocity→amplitude matrix, and allocation-free note-event mapping); the allocation test also
+deterministic sample-and-hold), `OscStack` (primary and second unison banks with
+detune/spread, harmonize and transpose/tune controls, bidirectional cross modulation, hard
+sync and a seeded noise source, plus a sub oscillator with a one/two-octave switch and
+phase-shuffle, feedback, saturation, pulse width and twelve band-limited periodic waveforms),
+`ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 16 live signed row depths
+and per-voice velocity/key/aftertouch/gate), `Envelope` (delay, hold, ADSR and curve), `Filter`
+(one-pole/biquad/24 dB answers, drive, keytrack and optional modulation inputs), and
+`VoiceBuilder`/`VoiceAtlas` (templated voice chains with stable keys, up to three shared LFOs,
+an optional master filter, a default per-voice filter and filter envelope, and
+velocity→amplitude matrix plus allocation-free note-event mapping). The allocation test also
 runs a complete modulated voice graph. The ABI-shaped guarantees are checked by
 the `assert_no_alloc` test binary, including the full two-voice chain, the target path and the
 scheduled event path, not only by review. `vn-audio`
 deliberately does not depend on `vn-graph`: the value graph is an authoring model, not a block
-scheduler.
+scheduler. The reference application exposes the H1 Synth surface over its own 16-voice
+prepared graph: a playable `KeyboardView` feeds the allocator, three shared LFOs and a
+per-voice filter envelope feed a five-row matrix, and the Synth and Signal & mixer tabs install
+their matching prepared plan at a block boundary.
 
 `vn-audio-io` is the only crate that opens an audio device. `output_devices` lists cpal outputs.
 `Output::start(request, engine)` checks the engine's shape, builds one target slot per declared
