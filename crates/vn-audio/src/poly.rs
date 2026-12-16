@@ -249,7 +249,7 @@ impl VoiceAllocator {
         }
         if let Some(index) = self.oldest(VoicePhase::Released) {
             let stolen = self.voices[index].note;
-            return self.assign(index, note, velocity, stolen, false);
+            return self.assign(index, note, velocity, stolen, true);
         }
         let Some(index) = self.oldest(VoicePhase::Held) else {
             // The table is never empty: `new` clamps the count to at least one.
@@ -262,7 +262,7 @@ impl VoiceAllocator {
             };
         };
         let stolen = self.voices[index].note;
-        self.assign(index, note, velocity, stolen, false)
+        self.assign(index, note, velocity, stolen, true)
     }
 
     fn mono_note_on(&mut self, note: u8, velocity: f64) -> VoiceAssignment {
@@ -529,6 +529,10 @@ mod tests {
         let next = allocator.note_on(67, 0.7);
         assert_eq!(next.voice, 0);
         assert_eq!(next.stolen, Some(60));
+        assert!(
+            next.retrigger,
+            "a released but active voice restarts its envelope"
+        );
         assert_eq!(allocator.held_voices(), 2);
         assert_eq!(allocator.released_voices(), 0);
     }
@@ -541,6 +545,7 @@ mod tests {
         let third = allocator.note_on(67, 0.5);
         assert_eq!(third.voice, first.voice);
         assert_eq!(third.stolen, Some(60));
+        assert!(third.retrigger, "a stolen held voice restarts its envelope");
         assert_eq!(allocator.voice_state(second.voice).unwrap().note, Some(64));
         assert_eq!(allocator.held_voices(), 2);
     }

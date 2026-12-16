@@ -310,9 +310,12 @@ shapes. `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` form the r
 and signal chain; each node declares its controls through `Processor::parameters()`. The A7
 synth-core primitives are `poly::VoiceAllocator` (fixed-capacity note policy with sustain,
 mono/legato and `Portamento`), the `Lfo` generator (waveform, rate, depth, phase and
-deterministic sample-and-hold) and `OscStack` (unison/detune/spread, second oscillator with
-FM and sync, sub oscillator, feedback, saturation, pulse width and six band-limited periodic
-waveforms); the allocation test also runs all of them. The ABI-shaped guarantees are checked by
+deterministic sample-and-hold), `OscStack` (unison/detune/spread, second oscillator with FM and
+sync, sub oscillator, feedback, saturation, pulse width and six band-limited periodic
+waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing and per-voice
+velocity/key/aftertouch/gate), and `VoiceBuilder`/`VoiceAtlas` (templated voice chains with
+stable keys and allocation-free note-event mapping); the allocation test also runs a complete
+modulated voice graph. The ABI-shaped guarantees are checked by
 the `assert_no_alloc` test binary, including the full two-voice chain, the target path and the
 scheduled event path, not only by review. `vn-audio`
 deliberately does not depend on `vn-graph`: the value graph is an authoring model, not a block

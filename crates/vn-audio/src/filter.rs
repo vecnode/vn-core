@@ -23,6 +23,10 @@ const DEFAULT_CUTOFF: f64 = 800.0;
 const DEFAULT_Q: f64 = 0.71;
 const MIN_Q: f64 = 0.1;
 const MAX_Q: f64 = 100.0;
+/// The cutoff modulation input's range, in octaves around the base cutoff.
+pub const CUTOFF_MODULATION_OCTAVES: f64 = 5.0;
+/// The Q modulation input's range, in octaves around the base Q.
+pub const Q_MODULATION_OCTAVES: f64 = 2.0;
 
 const TYPE_CHOICES: &[ParameterChoice] = &[
     ParameterChoice {
@@ -136,6 +140,8 @@ pub struct Filter {
     form_parameter: f64,
     current_form: f64,
     maximum_cutoff: f64,
+    cutoff_modulation: bool,
+    q_modulation: bool,
     smoothing_seconds: f64,
     coefficient: f64,
     one_pole_state: Vec<f64>,
@@ -163,6 +169,8 @@ impl Filter {
             form_parameter: DEFAULT_FORM,
             current_form: DEFAULT_FORM,
             maximum_cutoff: 20_000.0,
+            cutoff_modulation: false,
+            q_modulation: false,
             smoothing_seconds: 0.010,
             coefficient: 1.0,
             one_pole_state: vec![0.0; channels],
@@ -219,11 +227,39 @@ impl Filter {
         }
         self
     }
+
+    /// Add an audio-rate cutoff modulation input after the audio channels.
+    ///
+    /// The modulation channel is normalised to `-1..=1` and multiplies the base cutoff by
+    /// `2^(modulation * CUTOFF_MODULATION_OCTAVES)`. The base cutoff still comes from the
+    /// [`CUTOFF`] parameter or event.
+    #[must_use]
+    pub fn with_cutoff_modulation(mut self) -> Self {
+        self.cutoff_modulation = true;
+        self
+    }
+
+    /// Add an audio-rate Q modulation input after the audio and cutoff channels.
+    ///
+    /// The modulation channel is normalised to `-1..=1` and multiplies the base Q by
+    /// `2^(modulation * Q_MODULATION_OCTAVES)`. The base Q still comes from the [`Q`]
+    /// parameter or event.
+    #[must_use]
+    pub fn with_q_modulation(mut self) -> Self {
+        self.q_modulation = true;
+        self
+    }
+
+    /// How many modulation inputs follow the audio channels: cutoff first, then Q.
+    #[must_use]
+    pub fn modulation_channel_count(&self) -> usize {
+        usize::from(self.cutoff_modulation) + usize::from(self.q_modulation)
+    }
 }
 
 impl Processor for Filter {
     fn input_channels(&self) -> usize {
-        self.channels
+        self.channels + self.modulation_channel_count()
     }
 
     fn output_channels(&self) -> usize {
@@ -290,6 +326,17 @@ impl Processor for Filter {
             return;
         }
         let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        let cutoff_mod = if self.cutoff_modulation {
+            inputs.channel(self.channels)
+        } else {
+            None
+        };
+        let q_channel = self.channels + usize::from(self.cutoff_modulation);
+        let q_mod = if self.q_modulation {
+            inputs.channel(q_channel)
+        } else {
+            None
+        };
         let starting_cutoff = self.current_cutoff;
         let starting_cutoff_target = self.cutoff_target;
         let starting_q = self.current_q;
@@ -349,9 +396,13 @@ impl Processor for Filter {
                 }
 
                 current_cutoff += (cutoff_target - current_cutoff) * self.coefficient;
-                let cutoff = current_cutoff.clamp(0.0, self.maximum_cutoff);
+                let base_cutoff = current_cutoff.clamp(0.0, self.maximum_cutoff);
+                let cutoff_modulation = modulation_sample(cutoff_mod, frame) * CUTOFF_MODULATION_OCTAVES;
+                let cutoff = (base_cutoff * 2.0_f64.powf(cutoff_modulation)).clamp(0.0, self.maximum_cutoff);
                 current_q += (q_target - current_q) * self.coefficient;
-                let q = current_q.clamp(MIN_Q, MAX_Q);
+                let base_q = current_q.clamp(MIN_Q, MAX_Q);
+                let q_modulation = modulation_sample(q_mod, frame) * Q_MODULATION_OCTAVES;
+                let q = (base_q * 2.0_f64.powf(q_modulation)).clamp(MIN_Q, MAX_Q);
                 let form_goal = if type_target >= 3 { 1.0 } else { form_parameter };
                 current_form += (form_goal - current_form) * self.coefficient;
                 if (current_form - form_goal).abs() < 1e-12 {
@@ -428,6 +479,14 @@ impl Filter {
             self.form_parameter
         }
     }
+}
+
+fn modulation_sample(signal: Option<&[f64]>, frame: usize) -> f64 {
+    signal
+        .and_then(|channel| channel.get(frame).copied())
+        .filter(|value| value.is_finite())
+        .unwrap_or(0.0)
+        .clamp(-1.0, 1.0)
 }
 
 fn type_code(value: f64) -> Option<usize> {

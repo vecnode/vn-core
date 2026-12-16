@@ -9,11 +9,12 @@ mod common;
 
 use assert_no_alloc::assert_no_alloc;
 use vn_audio::{
-    ATTACK, CUTOFF, ENABLED, Engine, EngineBuilder, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN, GAIN_DB, GATE,
-    Gain, GraphPlan, InputBlock, InstallOptions, Lfo, LfoWaveform, MASTER_GAIN_DB, NodeKey, OSC_B_LEVEL,
-    OSC_B_RATIO, OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL,
-    OSC_SYNC, OSC_UNISON, OSC_WAVEFORM, OscStack, OutputBlock, PAN, ParameterTarget, PrepareContext,
-    ProcessContext, Processor, Q, SUSTAIN, ScheduledEvent, Signal, Sine, Source, VoiceAllocator, WAVEFORM,
+    ATTACK, CUTOFF, ChannelStrip, ENABLED, Engine, EngineBuilder, Envelope, FILTER_FORM, FILTER_TYPE,
+    FREQUENCY, Filter, GAIN, GAIN_DB, GATE, Gain, GraphPlan, InputBlock, InstallOptions, Lfo, LfoWaveform,
+    MASTER_GAIN_DB, ModulationMatrix, NodeKey, OSC_B_LEVEL, OSC_B_RATIO, OSC_DETUNE, OSC_FEEDBACK,
+    OSC_FM_AMOUNT, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SYNC, OSC_UNISON, OSC_WAVEFORM, OscStack,
+    OutputBlock, PAN, ParameterTarget, PrepareContext, ProcessContext, Processor, Q, SUSTAIN, ScheduledEvent,
+    Signal, Sine, Source, VoiceAllocator, VoiceBuilder, VoiceKeySpace, VoiceNodes, VoiceSignal, WAVEFORM,
     Waveform,
 };
 
@@ -365,4 +366,84 @@ fn the_oscillator_stack_allocates_nothing_after_preparation() {
     });
     assert!(output.iter().all(|sample| sample.is_finite()));
     assert!(output.iter().all(|sample| sample.abs() <= 1.0));
+}
+
+#[test]
+fn a_modulated_voice_graph_allocates_nothing_after_preparation() {
+    let graph = VoiceBuilder::new(1, 48_000.0, 64)
+        .build_with(
+            |_voice: usize, keys: VoiceKeySpace, builder: &mut EngineBuilder| {
+                let signal = builder.add(keys.key(0), Box::new(VoiceSignal::new()));
+                let matrix = builder.add(
+                    keys.key(1),
+                    Box::new(
+                        ModulationMatrix::new(1, 4)
+                            .with_row(0, 0, 1.0, false)
+                            .with_row(0, 1, 0.5, false)
+                            .with_row(0, 2, 0.7, false)
+                            .with_row(0, 3, 0.5, false),
+                    ),
+                );
+                let oscillator = builder.add(
+                    keys.key(2),
+                    Box::new(OscStack::new(2).with_frequency_modulation()),
+                );
+                let envelope = builder.add(keys.key(3), Box::new(Envelope::new(2)));
+                let gain = builder.add(
+                    keys.key(4),
+                    Box::new(
+                        Gain::new(2, 0.5)
+                            .with_smoothing_seconds(0.0)
+                            .with_gain_modulation(),
+                    ),
+                );
+                let filter = builder.add(keys.key(5), Box::new(Filter::new(2).with_cutoff_modulation()));
+                let strip = builder.add(
+                    keys.key(6),
+                    Box::new(ChannelStrip::new(-12.0, 0.0).with_pan_modulation()),
+                );
+                builder.connect(matrix, 0, Source::node(signal, 0)).unwrap();
+                builder.connect(oscillator, 0, Source::node(matrix, 1)).unwrap();
+                builder.connect(gain, 2, Source::node(matrix, 3)).unwrap();
+                builder.connect(filter, 2, Source::node(matrix, 0)).unwrap();
+                builder.connect(strip, 2, Source::node(matrix, 2)).unwrap();
+                for channel in 0..2 {
+                    builder
+                        .connect(envelope, channel, Source::node(oscillator, channel))
+                        .unwrap();
+                    builder
+                        .connect(gain, channel, Source::node(envelope, channel))
+                        .unwrap();
+                    builder
+                        .connect(filter, channel, Source::node(gain, channel))
+                        .unwrap();
+                    builder
+                        .connect(strip, channel, Source::node(filter, channel))
+                        .unwrap();
+                }
+                Ok(VoiceNodes {
+                    oscillator: keys.key(2),
+                    envelope: keys.key(3),
+                    signal: Some(keys.key(0)),
+                    output: strip,
+                })
+            },
+        )
+        .unwrap();
+    let atlas = graph.atlas.clone();
+    let mut engine = Engine::new(graph.plan);
+    let mut allocator = VoiceAllocator::new(1);
+    let mut output = vec![0.0; 2 * 64];
+    assert_no_alloc(|| {
+        let assignment = allocator.note_on(60, 0.7);
+        let events = atlas.note_on(assignment, 0);
+        engine
+            .process(
+                InputBlock::empty(64),
+                OutputBlock::new(&mut output, 2, 64, 64),
+                events.as_slice(),
+            )
+            .unwrap();
+    });
+    assert!(output.iter().all(|sample| sample.is_finite()));
 }

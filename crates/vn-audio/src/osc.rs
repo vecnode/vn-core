@@ -395,6 +395,7 @@ impl OscWaveform {
 #[derive(Debug)]
 pub struct OscStack {
     channels: usize,
+    frequency_modulation: bool,
     targets: [f64; PARAM_COUNT],
     currents: [f64; PARAM_COUNT],
     phases: [f64; MAX_UNISON],
@@ -416,6 +417,7 @@ impl OscStack {
     pub fn new(channels: usize) -> Self {
         Self {
             channels: channels.max(1),
+            frequency_modulation: false,
             targets: DEFAULT_TARGETS,
             currents: DEFAULT_TARGETS,
             phases: [0.0; MAX_UNISON],
@@ -427,6 +429,17 @@ impl OscStack {
             smoothing_coefficient: 1.0,
             portamento: Portamento::new(0.0, 0.0, DEFAULT_FREQUENCY),
         }
+    }
+
+    /// Add an audio-rate frequency modulation input before the output channels.
+    ///
+    /// The modulation channel is normalised to `-1..=1` and multiplies the base frequency by
+    /// `2^(modulation * FREQUENCY_MODULATION_OCTAVES)`. The base frequency still comes from the
+    /// [`FREQUENCY`] parameter or event.
+    #[must_use]
+    pub fn with_frequency_modulation(mut self) -> Self {
+        self.frequency_modulation = true;
+        self
     }
 
     /// Set a parameter target before the graph is prepared.
@@ -459,9 +472,12 @@ impl OscStack {
     }
 }
 
+/// The frequency modulation input's range, in octaves around the base frequency.
+pub const FREQUENCY_MODULATION_OCTAVES: f64 = 4.0;
+
 impl Processor for OscStack {
     fn input_channels(&self) -> usize {
-        0
+        usize::from(self.frequency_modulation)
     }
 
     fn output_channels(&self) -> usize {
@@ -527,9 +543,14 @@ impl Processor for OscStack {
         mut outputs: OutputBlock<'_>,
         events: &[Event],
     ) {
-        if inputs.channels() != 0 || !context.sample_rate.is_finite() || context.sample_rate <= 0.0 {
+        if !context.sample_rate.is_finite() || context.sample_rate <= 0.0 {
             return;
         }
+        let frequency_modulation = if self.frequency_modulation {
+            inputs.channel(0)
+        } else {
+            None
+        };
         let channels = self.channels.min(outputs.channels());
         let starting_targets = self.targets;
         let starting_currents = self.currents;
@@ -585,7 +606,14 @@ impl Processor for OscStack {
                 for index in SMOOTHED {
                     currents[index] += (targets[index] - currents[index]) * self.smoothing_coefficient;
                 }
-                let frequency = portamento.advance();
+                let base_frequency = portamento.advance();
+                let modulation = frequency_modulation
+                    .and_then(|channel| channel.get(frame).copied())
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.0)
+                    .clamp(-1.0, 1.0);
+                let frequency = (base_frequency * 2.0_f64.powf(modulation * FREQUENCY_MODULATION_OCTAVES))
+                    .clamp(0.0, self.maximum_frequency);
                 let unison = (currents[UNISON_INDEX].round() as usize).clamp(1, MAX_UNISON);
                 let detune = currents[DETUNE_INDEX];
                 let spread = currents[SPREAD_INDEX] / 100.0;
