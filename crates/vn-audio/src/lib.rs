@@ -80,12 +80,12 @@ mod voice;
 pub use block::{InputBlock, OutputBlock};
 pub use channel::{ChannelStrip, GAIN_DB, PAN};
 pub use dc::{DcBlocker, ENABLED};
-pub use envelope::{ATTACK, DECAY, Envelope, GATE, RELEASE, SUSTAIN};
+pub use envelope::{ATTACK, CURVE, DECAY, DELAY, Envelope, GATE, HOLD, RELEASE, SUSTAIN};
 pub use error::{GraphError, InstallError, OfflineError, RenderError};
 pub use event::{Event, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledEvent};
 pub use filter::{
-    CUTOFF, CUTOFF_MODULATION_OCTAVES, FILTER_FORM, FILTER_TYPE, Filter, Q, Q_MODULATION_OCTAVES,
-    filter_response_db,
+    CUTOFF, CUTOFF_MODULATION_OCTAVES, DRIVE as FILTER_DRIVE, FILTER_FORM, FILTER_TYPE, Filter,
+    KEYTRACK as FILTER_KEYTRACK, Q, Q_MODULATION_OCTAVES, filter_response_db,
 };
 pub use gain::{GAIN, GAIN_MODULATION_OCTAVES, Gain};
 pub use graph::{Engine, EngineBuilder, GraphPlan, InstallOptions, Source, StateTransfer, Transition};
@@ -102,10 +102,11 @@ pub use modulation::{
 pub use osc::{
     B_LEVEL as OSC_B_LEVEL, B_RATIO as OSC_B_RATIO, B_WAVEFORM as OSC_B_WAVEFORM, DETUNE as OSC_DETUNE,
     FEEDBACK as OSC_FEEDBACK, FM_AMOUNT as OSC_FM_AMOUNT, FREQUENCY as OSC_FREQUENCY,
-    FREQUENCY_MODULATION_OCTAVES, MAX_UNISON, OscStack, OscWaveform, PARAMETERS as OSC_PARAMETERS,
-    PORTAMENTO_MS as OSC_PORTAMENTO_MS, PULSE_WIDTH as OSC_PULSE_WIDTH, SATURATION as OSC_SATURATION,
-    SPREAD as OSC_SPREAD, SUB_LEVEL as OSC_SUB_LEVEL, SUB_SHUFFLE as OSC_SUB_SHUFFLE,
-    SUB_WAVEFORM as OSC_SUB_WAVEFORM, SYNC as OSC_SYNC, UNISON as OSC_UNISON, WAVEFORM as OSC_WAVEFORM,
+    FREQUENCY_MODULATION_OCTAVES, MAX_UNISON, NOISE_LEVEL as OSC_NOISE_LEVEL, OscStack, OscWaveform,
+    PARAMETERS as OSC_PARAMETERS, PORTAMENTO_MS as OSC_PORTAMENTO_MS, PULSE_WIDTH as OSC_PULSE_WIDTH,
+    SATURATION as OSC_SATURATION, SPREAD as OSC_SPREAD, SUB_LEVEL as OSC_SUB_LEVEL,
+    SUB_OCTAVE as OSC_SUB_OCTAVE, SUB_SHUFFLE as OSC_SUB_SHUFFLE, SUB_WAVEFORM as OSC_SUB_WAVEFORM,
+    SYNC as OSC_SYNC, UNISON as OSC_UNISON, WAVEFORM as OSC_WAVEFORM,
 };
 pub use parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterInfo, ParameterKind, ParameterScale,

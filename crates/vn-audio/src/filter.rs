@@ -8,7 +8,8 @@ use crate::parameter::{
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 use crate::smooth;
 
-/// The filter response parameter: 0 off, 1 low-pass, 2 high-pass, 3 band-pass, 4 notch.
+/// The filter response parameter: 0 off, 1 low-pass, 2 high-pass, 3 band-pass, 4 notch, 5
+/// low-pass 24 dB, 6 high-pass 24 dB, 7 band-pass 24 dB.
 pub const FILTER_TYPE: ParameterId = ParameterId::new(0);
 /// The filter form parameter: `0` is one pole and `1` is biquad.
 pub const FILTER_FORM: ParameterId = ParameterId::new(1);
@@ -16,17 +17,24 @@ pub const FILTER_FORM: ParameterId = ParameterId::new(1);
 pub const CUTOFF: ParameterId = ParameterId::new(2);
 /// The quality-factor parameter, used only by the biquad form.
 pub const Q: ParameterId = ParameterId::new(3);
+/// The input drive, in percent; zero is unity and one hundred is the strongest saturation.
+pub const DRIVE: ParameterId = ParameterId::new(4);
+/// Keyboard tracking in percent: one hundred tracks one octave of cutoff per octave of note.
+pub const KEYTRACK: ParameterId = ParameterId::new(5);
 
 const DEFAULT_TYPE: usize = 1;
 const DEFAULT_FORM: f64 = 1.0;
 const DEFAULT_CUTOFF: f64 = 800.0;
 const DEFAULT_Q: f64 = 0.71;
+const DEFAULT_DRIVE: f64 = 0.0;
+const DEFAULT_KEYTRACK: f64 = 0.0;
 const MIN_Q: f64 = 0.1;
 const MAX_Q: f64 = 100.0;
 /// The cutoff modulation input's range, in octaves around the base cutoff.
 pub const CUTOFF_MODULATION_OCTAVES: f64 = 5.0;
 /// The Q modulation input's range, in octaves around the base Q.
 pub const Q_MODULATION_OCTAVES: f64 = 2.0;
+const TYPE_COUNT: usize = 8;
 
 const TYPE_CHOICES: &[ParameterChoice] = &[
     ParameterChoice {
@@ -49,6 +57,18 @@ const TYPE_CHOICES: &[ParameterChoice] = &[
         value: 4.0,
         label: "Notch",
     },
+    ParameterChoice {
+        value: 5.0,
+        label: "Low-pass 24 dB",
+    },
+    ParameterChoice {
+        value: 6.0,
+        label: "High-pass 24 dB",
+    },
+    ParameterChoice {
+        value: 7.0,
+        label: "Band-pass 24 dB",
+    },
 ];
 
 const FORM_CHOICES: &[ParameterChoice] = &[
@@ -70,7 +90,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         unit: "",
         default: 1.0,
         min: 0.0,
-        max: 4.0,
+        max: 7.0,
         kind: ParameterKind::Choice,
         scale: ParameterScale::Linear,
         precision: 0,
@@ -116,6 +136,32 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         format: ParameterFormat::Plain,
         choices: &[],
     },
+    ParameterDescriptor {
+        id: DRIVE,
+        name: "Drive",
+        unit: "%",
+        default: DEFAULT_DRIVE,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: KEYTRACK,
+        name: "Keytrack",
+        unit: "%",
+        default: DEFAULT_KEYTRACK,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
 ];
 
 /// A stereo filter with a selectable response and a selectable one-pole or biquad form.
@@ -135,18 +181,25 @@ pub struct Filter {
     current_cutoff: f64,
     q_target: f64,
     current_q: f64,
+    drive_target: f64,
+    current_drive: f64,
+    keytrack_target: f64,
+    current_keytrack: f64,
     type_target: usize,
-    type_weights: [f64; 5],
+    type_weights: [f64; TYPE_COUNT],
     form_parameter: f64,
     current_form: f64,
     maximum_cutoff: f64,
     cutoff_modulation: bool,
     q_modulation: bool,
+    keytrack_modulation: bool,
     smoothing_seconds: f64,
     coefficient: f64,
     one_pole_state: Vec<f64>,
     biquad_ic1: Vec<f64>,
     biquad_ic2: Vec<f64>,
+    biquad2_ic1: Vec<f64>,
+    biquad2_ic2: Vec<f64>,
 }
 
 impl Filter {
@@ -164,6 +217,10 @@ impl Filter {
             current_cutoff: DEFAULT_CUTOFF,
             q_target: DEFAULT_Q,
             current_q: DEFAULT_Q,
+            drive_target: DEFAULT_DRIVE,
+            current_drive: DEFAULT_DRIVE,
+            keytrack_target: DEFAULT_KEYTRACK,
+            current_keytrack: DEFAULT_KEYTRACK,
             type_target: DEFAULT_TYPE,
             type_weights: type_weights(DEFAULT_TYPE),
             form_parameter: DEFAULT_FORM,
@@ -171,11 +228,14 @@ impl Filter {
             maximum_cutoff: 20_000.0,
             cutoff_modulation: false,
             q_modulation: false,
+            keytrack_modulation: false,
             smoothing_seconds: 0.010,
             coefficient: 1.0,
             one_pole_state: vec![0.0; channels],
             biquad_ic1: vec![0.0; channels],
             biquad_ic2: vec![0.0; channels],
+            biquad2_ic1: vec![0.0; channels],
+            biquad2_ic2: vec![0.0; channels],
         }
     }
 
@@ -186,7 +246,8 @@ impl Filter {
         self
     }
 
-    /// Start with a response code: 0 off, 1 low-pass, 2 high-pass, 3 band-pass, 4 notch.
+    /// Start with a response code: 0 off, 1 low-pass, 2 high-pass, 3 band-pass, 4 notch, and
+    /// 5/6/7 the 24 dB low-pass, high-pass and band-pass responses.
     #[must_use]
     pub fn with_type(mut self, code: f64) -> Self {
         if let Some(target) = type_code(code) {
@@ -228,6 +289,28 @@ impl Filter {
         self
     }
 
+    /// Start with an input drive in percent: zero is unity.
+    #[must_use]
+    pub fn with_drive(mut self, percent: f64) -> Self {
+        if percent.is_finite() {
+            let drive = percent.clamp(0.0, 100.0);
+            self.drive_target = drive;
+            self.current_drive = drive;
+        }
+        self
+    }
+
+    /// Start with keyboard tracking in percent: one hundred tracks an octave per octave.
+    #[must_use]
+    pub fn with_keytrack(mut self, percent: f64) -> Self {
+        if percent.is_finite() {
+            let keytrack = percent.clamp(0.0, 100.0);
+            self.keytrack_target = keytrack;
+            self.current_keytrack = keytrack;
+        }
+        self
+    }
+
     /// Add an audio-rate cutoff modulation input after the audio channels.
     ///
     /// The modulation channel is normalised to `-1..=1` and multiplies the base cutoff by
@@ -250,10 +333,24 @@ impl Filter {
         self
     }
 
-    /// How many modulation inputs follow the audio channels: cutoff first, then Q.
+    /// Add a keyboard-tracking input after the audio and modulation channels.
+    ///
+    /// The input carries a MIDI note number normalised to `0..=1` by `127` (the voice signal's
+    /// note channel); the filter converts it back to a note and offsets the cutoff by
+    /// `(note - 60) / 12 * KEYTRACK / 100` octaves. At one hundred percent the cutoff follows
+    /// the keyboard one-for-one, and at zero it is unchanged.
+    #[must_use]
+    pub fn with_keytrack_modulation(mut self) -> Self {
+        self.keytrack_modulation = true;
+        self
+    }
+
+    /// How many modulation inputs follow the audio channels: cutoff, Q, then keytrack.
     #[must_use]
     pub fn modulation_channel_count(&self) -> usize {
-        usize::from(self.cutoff_modulation) + usize::from(self.q_modulation)
+        usize::from(self.cutoff_modulation)
+            + usize::from(self.q_modulation)
+            + usize::from(self.keytrack_modulation)
     }
 }
 
@@ -280,6 +377,8 @@ impl Processor for Filter {
             FILTER_FORM => Some(self.form_parameter),
             CUTOFF => Some(self.cutoff_target),
             Q => Some(self.q_target),
+            DRIVE => Some(self.drive_target),
+            KEYTRACK => Some(self.keytrack_target),
             _ => None,
         }
     }
@@ -295,6 +394,10 @@ impl Processor for Filter {
         self.current_cutoff = self.cutoff_target;
         self.q_target = self.q_target.clamp(MIN_Q, MAX_Q);
         self.current_q = self.q_target;
+        self.drive_target = self.drive_target.clamp(0.0, 100.0);
+        self.current_drive = self.drive_target;
+        self.keytrack_target = self.keytrack_target.clamp(0.0, 100.0);
+        self.current_keytrack = self.keytrack_target;
         self.type_weights = type_weights(self.type_target);
         self.current_form = self.form_target();
         self.one_pole_state.resize(self.channels, 0.0);
@@ -303,16 +406,24 @@ impl Processor for Filter {
         self.biquad_ic1.fill(0.0);
         self.biquad_ic2.resize(self.channels, 0.0);
         self.biquad_ic2.fill(0.0);
+        self.biquad2_ic1.resize(self.channels, 0.0);
+        self.biquad2_ic1.fill(0.0);
+        self.biquad2_ic2.resize(self.channels, 0.0);
+        self.biquad2_ic2.fill(0.0);
     }
 
     fn reset(&mut self) {
         self.current_cutoff = self.cutoff_target;
         self.current_q = self.q_target;
+        self.current_drive = self.drive_target;
+        self.current_keytrack = self.keytrack_target;
         self.type_weights = type_weights(self.type_target);
         self.current_form = self.form_target();
         self.one_pole_state.fill(0.0);
         self.biquad_ic1.fill(0.0);
         self.biquad_ic2.fill(0.0);
+        self.biquad2_ic1.fill(0.0);
+        self.biquad2_ic2.fill(0.0);
     }
 
     fn process(
@@ -337,10 +448,20 @@ impl Processor for Filter {
         } else {
             None
         };
+        let keytrack_channel = q_channel + usize::from(self.q_modulation);
+        let keytrack_mod = if self.keytrack_modulation {
+            inputs.channel(keytrack_channel)
+        } else {
+            None
+        };
         let starting_cutoff = self.current_cutoff;
         let starting_cutoff_target = self.cutoff_target;
         let starting_q = self.current_q;
         let starting_q_target = self.q_target;
+        let starting_drive = self.current_drive;
+        let starting_drive_target = self.drive_target;
+        let starting_keytrack = self.current_keytrack;
+        let starting_keytrack_target = self.keytrack_target;
         let starting_type_target = self.type_target;
         let starting_weights = self.type_weights;
         let starting_form_parameter = self.form_parameter;
@@ -356,10 +477,16 @@ impl Processor for Filter {
             let mut one_pole_state = self.one_pole_state.get(channel).copied().unwrap_or(0.0);
             let mut ic1 = self.biquad_ic1.get(channel).copied().unwrap_or(0.0);
             let mut ic2 = self.biquad_ic2.get(channel).copied().unwrap_or(0.0);
+            let mut ic3 = self.biquad2_ic1.get(channel).copied().unwrap_or(0.0);
+            let mut ic4 = self.biquad2_ic2.get(channel).copied().unwrap_or(0.0);
             let mut current_cutoff = starting_cutoff;
             let mut cutoff_target = starting_cutoff_target;
             let mut current_q = starting_q;
             let mut q_target = starting_q_target;
+            let mut current_drive = starting_drive;
+            let mut drive_target = starting_drive_target;
+            let mut current_keytrack = starting_keytrack;
+            let mut keytrack_target = starting_keytrack_target;
             let mut type_target = starting_type_target;
             let mut weights = starting_weights;
             let mut form_parameter = starting_form_parameter;
@@ -389,6 +516,16 @@ impl Processor for Filter {
                                 if self.coefficient >= 1.0 {
                                     current_q = q_target;
                                 }
+                            } else if parameter == DRIVE && value.is_finite() {
+                                drive_target = value.clamp(0.0, 100.0);
+                                if self.coefficient >= 1.0 {
+                                    current_drive = drive_target;
+                                }
+                            } else if parameter == KEYTRACK && value.is_finite() {
+                                keytrack_target = value.clamp(0.0, 100.0);
+                                if self.coefficient >= 1.0 {
+                                    current_keytrack = keytrack_target;
+                                }
                             }
                         }
                     }
@@ -397,18 +534,23 @@ impl Processor for Filter {
 
                 current_cutoff += (cutoff_target - current_cutoff) * self.coefficient;
                 let base_cutoff = current_cutoff.clamp(0.0, self.maximum_cutoff);
+                current_keytrack += (keytrack_target - current_keytrack) * self.coefficient;
+                let keytrack = keytrack_octaves(keytrack_mod, frame, current_keytrack);
                 let cutoff_modulation = modulation_sample(cutoff_mod, frame) * CUTOFF_MODULATION_OCTAVES;
-                let cutoff = (base_cutoff * 2.0_f64.powf(cutoff_modulation)).clamp(0.0, self.maximum_cutoff);
+                let cutoff = (base_cutoff * 2.0_f64.powf(keytrack + cutoff_modulation))
+                    .clamp(0.0, self.maximum_cutoff);
                 current_q += (q_target - current_q) * self.coefficient;
                 let base_q = current_q.clamp(MIN_Q, MAX_Q);
                 let q_modulation = modulation_sample(q_mod, frame) * Q_MODULATION_OCTAVES;
                 let q = (base_q * 2.0_f64.powf(q_modulation)).clamp(MIN_Q, MAX_Q);
+                current_drive += (drive_target - current_drive) * self.coefficient;
+                let drive = current_drive.clamp(0.0, 100.0) / 100.0;
                 let form_goal = if type_target >= 3 { 1.0 } else { form_parameter };
                 current_form += (form_goal - current_form) * self.coefficient;
                 if (current_form - form_goal).abs() < 1e-12 {
                     current_form = form_goal;
                 }
-                let target_index = type_target.min(4);
+                let target_index = type_target.min(TYPE_COUNT - 1);
                 for (index, weight) in weights.iter_mut().enumerate() {
                     let goal = if index == target_index { 1.0 } else { 0.0 };
                     *weight += (goal - *weight) * self.coefficient;
@@ -417,7 +559,8 @@ impl Processor for Filter {
                     }
                 }
 
-                let x = input.get(frame).copied().unwrap_or(0.0);
+                let input_sample = input.get(frame).copied().unwrap_or(0.0);
+                let x = saturate(input_sample, drive);
                 let g = smooth::tangent(cutoff, context.sample_rate);
                 let one_pole_alpha = g / (1.0 + g);
                 let one_pole_step = (x - one_pole_state) * one_pole_alpha;
@@ -438,6 +581,16 @@ impl Processor for Filter {
                 let biquad_high = x - k * v1 - v2;
                 let biquad_band = v1;
                 let biquad_notch = x - k * v1;
+                let cascade_input =
+                    weights[5] * biquad_low + weights[6] * biquad_high + weights[7] * biquad_band;
+                let cascade_v3 = cascade_input - ic4;
+                let cascade_v1 = a1 * ic3 + a2 * cascade_v3;
+                let cascade_v2 = ic4 + a2 * ic3 + a3 * cascade_v3;
+                ic3 = 2.0 * cascade_v1 - ic3;
+                ic4 = 2.0 * cascade_v2 - ic4;
+                let cascade_low = cascade_v2;
+                let cascade_high = cascade_input - k * cascade_v1 - cascade_v2;
+                let cascade_band = cascade_v1;
 
                 let low = one_pole_low + (biquad_low - one_pole_low) * current_form;
                 let high = one_pole_high + (biquad_high - one_pole_high) * current_form;
@@ -447,6 +600,9 @@ impl Processor for Filter {
                 value += weights[2] * high;
                 value += weights[3] * biquad_band;
                 value += weights[4] * biquad_notch;
+                value += weights[5] * cascade_low;
+                value += weights[6] * cascade_high;
+                value += weights[7] * cascade_band;
                 *slot = value;
             }
 
@@ -459,10 +615,20 @@ impl Processor for Filter {
             if let Some(state) = self.biquad_ic2.get_mut(channel) {
                 *state = ic2;
             }
+            if let Some(state) = self.biquad2_ic1.get_mut(channel) {
+                *state = ic3;
+            }
+            if let Some(state) = self.biquad2_ic2.get_mut(channel) {
+                *state = ic4;
+            }
             self.current_cutoff = current_cutoff;
             self.cutoff_target = cutoff_target;
             self.current_q = current_q;
             self.q_target = q_target;
+            self.current_drive = current_drive;
+            self.drive_target = drive_target;
+            self.current_keytrack = current_keytrack;
+            self.keytrack_target = keytrack_target;
             self.type_target = type_target;
             self.type_weights = weights;
             self.form_parameter = form_parameter;
@@ -487,6 +653,22 @@ fn modulation_sample(signal: Option<&[f64]>, frame: usize) -> f64 {
         .filter(|value| value.is_finite())
         .unwrap_or(0.0)
         .clamp(-1.0, 1.0)
+}
+
+fn keytrack_octaves(signal: Option<&[f64]>, frame: usize, percent: f64) -> f64 {
+    let note = match signal.and_then(|channel| channel.get(frame).copied()) {
+        Some(value) if value.is_finite() => value.clamp(0.0, 1.0) * 127.0,
+        _ => 60.0,
+    };
+    (note - 60.0) / 12.0 * (percent / 100.0).clamp(0.0, 1.0)
+}
+
+fn saturate(sample: f64, amount: f64) -> f64 {
+    if amount <= 0.0 || !amount.is_finite() {
+        return sample;
+    }
+    let drive = 1.0 + amount.clamp(0.0, 1.0) * 9.0;
+    (sample * drive).tanh() / drive.tanh()
 }
 
 /// The magnitude response of the filter's target settings at one frequency, in decibels.
@@ -556,7 +738,10 @@ pub fn filter_response_db(
         1 => one_pole_low * Complex::new(1.0 - form, 0.0) + low * Complex::new(form, 0.0),
         2 => one_pole_high * Complex::new(1.0 - form, 0.0) + high * Complex::new(form, 0.0),
         3 => band,
-        _ => notch,
+        4 => notch,
+        5 => low * low,
+        6 => high * high,
+        _ => band * band,
     };
     let magnitude = gain.re.hypot(gain.im);
     if magnitude > 0.0 {
@@ -633,12 +818,12 @@ fn type_code(value: f64) -> Option<usize> {
         return None;
     }
     let code = value.round() as i64;
-    usize::try_from(code).ok().filter(|code| *code <= 4)
+    usize::try_from(code).ok().filter(|code| *code < TYPE_COUNT)
 }
 
-fn type_weights(target: usize) -> [f64; 5] {
-    let mut weights = [0.0; 5];
-    if let Some(weight) = weights.get_mut(target.min(4)) {
+fn type_weights(target: usize) -> [f64; TYPE_COUNT] {
+    let mut weights = [0.0; TYPE_COUNT];
+    if let Some(weight) = weights.get_mut(target.min(TYPE_COUNT - 1)) {
         *weight = 1.0;
     }
     weights
@@ -682,6 +867,100 @@ mod tests {
         assert!(band_far < -20.0, "band far: {band_far}");
         let notch = filter_response_db(1_000.0, RATE, 4.0, 1.0, 1_000.0, 0.71);
         assert!(notch < -30.0, "notch: {notch}");
+    }
+
+    #[test]
+    fn the_24_db_responses_are_steeper_than_the_12_db_ones() {
+        let low_12 = filter_response_db(4_000.0, RATE, 1.0, 1.0, 1_000.0, 0.71);
+        let low_24 = filter_response_db(4_000.0, RATE, 5.0, 1.0, 1_000.0, 0.71);
+        assert!(low_24 < low_12 - 10.0, "low-pass: {low_24} vs {low_12}");
+        let high_12 = filter_response_db(250.0, RATE, 2.0, 1.0, 1_000.0, 0.71);
+        let high_24 = filter_response_db(250.0, RATE, 6.0, 1.0, 1_000.0, 0.71);
+        assert!(high_24 < high_12 - 10.0, "high-pass: {high_24} vs {high_12}");
+        let band_12 = filter_response_db(100.0, RATE, 3.0, 1.0, 1_000.0, 0.71);
+        let band_24 = filter_response_db(100.0, RATE, 7.0, 1.0, 1_000.0, 0.71);
+        assert!(band_24 < band_12 - 10.0, "band-pass: {band_24} vs {band_12}");
+    }
+
+    fn render_filter(filter: &mut Filter, data: &[f64], channels: usize, frames: usize) -> Vec<f64> {
+        filter.prepare(&PrepareContext {
+            sample_rate: RATE,
+            max_block_frames: frames,
+        });
+        let mut output = vec![0.0; frames];
+        filter.process(
+            &ProcessContext {
+                sample_rate: RATE,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::new(data, channels, frames, frames),
+            OutputBlock::new(&mut output, 1, frames, frames),
+            &[],
+        );
+        output
+    }
+
+    #[test]
+    fn drive_saturates_the_input_and_keytrack_moves_the_cutoff() {
+        let frames = 512;
+        let tone = |frequency: f64| -> Vec<f64> {
+            (0..frames)
+                .map(|index| (std::f64::consts::TAU * frequency * index as f64 / RATE).sin())
+                .collect()
+        };
+        let audio = tone(440.0);
+        let dry = render_filter(
+            &mut Filter::new(1)
+                .with_type(1.0)
+                .with_cutoff(20_000.0)
+                .with_q(0.71)
+                .with_smoothing_seconds(0.0),
+            &audio,
+            1,
+            frames,
+        );
+        let driven = render_filter(
+            &mut Filter::new(1)
+                .with_type(1.0)
+                .with_cutoff(20_000.0)
+                .with_q(0.71)
+                .with_drive(100.0)
+                .with_smoothing_seconds(0.0),
+            &audio,
+            1,
+            frames,
+        );
+        assert_ne!(dry, driven);
+        assert!(driven.iter().all(|sample| sample.is_finite()));
+
+        let high_tone = tone(2_000.0);
+        let render_note = |note: f64| -> f64 {
+            let key = vec![note / 127.0; frames];
+            let mut data = high_tone.clone();
+            data.extend_from_slice(&key);
+            let output = render_filter(
+                &mut Filter::new(1)
+                    .with_type(1.0)
+                    .with_form(1.0)
+                    .with_cutoff(1_000.0)
+                    .with_q(0.71)
+                    .with_keytrack(100.0)
+                    .with_keytrack_modulation()
+                    .with_smoothing_seconds(0.0),
+                &data,
+                2,
+                frames,
+            );
+            let energy = output.iter().map(|sample| sample * sample).sum::<f64>();
+            (energy / frames as f64).sqrt()
+        };
+        let middle_c = render_note(60.0);
+        let octave_up = render_note(72.0);
+        assert!(
+            octave_up > middle_c * 1.5,
+            "keytrack did not open the cutoff: {octave_up} vs {middle_c}"
+        );
     }
 
     #[test]

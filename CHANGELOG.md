@@ -6,6 +6,14 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Added
 
+- **H2 voice-parity slices** — `OscStack` gains a seeded white-noise source and a one/two
+  octave sub choice. `Envelope` gains delay, hold and a curve parameter, and `VoiceBuilder`
+  can add an optional per-voice filter envelope gated with the note and routed as the last
+  matrix source. `Filter` gains 24 dB low/high/band answers, input drive and keyboard tracking
+  with a note input; `VoiceBuilder` now offers up to three shared LFOs. The Synth page exposes
+  all of these, including a five-row matrix whose last row starts at depth zero. The second
+  unison bank, harmonize, filter shelves, per-voice readback, harmonic/alias tables and the
+  remaining A7.5–A7.8 work stay open.
 - **H1 Synth surface over the real voice graph** — `VoiceBuilder` now adds up to
   `MAX_SHARED_LFOS` three shared LFOs and an optional master filter after the DC blocker, with
   one live cutoff row per LFO in the default voice template. `vn-ui::audio` gains the playable

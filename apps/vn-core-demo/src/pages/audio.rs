@@ -3,13 +3,14 @@
 use egui::{RichText, Ui};
 
 use vn_audio::{
-    ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, ENABLED, Envelope, FILTER_FORM, FILTER_TYPE, FREQUENCY,
-    Filter, GAIN_DB, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform,
-    MASTER_GAIN_DB, MODULATION_PARAMETERS, Mixer, NodeKey, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_WAVEFORM,
-    OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH,
-    OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_UNISON,
-    OSC_WAVEFORM, OscWaveform, PAN, ParameterDescriptor, ParameterFormat, ParameterId, ParameterKind,
-    ParameterScale, Q, RELEASE, SUSTAIN, Signal, Tail, VoiceMode, WAVEFORM, Waveform,
+    ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DcBlocker, ENABLED, Envelope, FILTER_DRIVE,
+    FILTER_FORM, FILTER_KEYTRACK, FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, HOLD, LFO_DEPTH, LFO_PARAMETERS,
+    LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform, MASTER_GAIN_DB, MODULATION_PARAMETERS, Mixer, NodeKey,
+    OSC_B_LEVEL, OSC_B_RATIO, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_NOISE_LEVEL,
+    OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL,
+    OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN,
+    ParameterDescriptor, ParameterFormat, ParameterId, ParameterKind, ParameterScale, Q, RELEASE, SUSTAIN,
+    Signal, Tail, VoiceMode, WAVEFORM, Waveform,
 };
 
 use crate::action::{Action, Screen};
@@ -419,9 +420,9 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         Some("polyphonic · live voice graph"),
         Some(
             "Sixteen voices are summed through the Synth graph. The keyboard drives the real \
-             allocator, three shared LFOs feed the modulation matrix, and the filter, envelope \
-             and oscillator controls broadcast to every voice. The Signal & mixer tab keeps the \
-             separate test-signal graph and its prepared filter.",
+             allocator, three shared LFOs and a per-voice filter envelope feed the modulation \
+             matrix, and the filter, envelope and oscillator controls broadcast to every voice. \
+             The Signal & mixer tab keeps the separate test-signal graph and its prepared filter.",
         ),
     );
     engine_actions(ui, audio, actions);
@@ -435,6 +436,7 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     ui.columns(3, |columns| {
         synth_oscillator_card(&mut columns[0], &mut audio.synth, &mut changed);
         synth_envelope_card(&mut columns[0], &mut audio.synth, &mut changed);
+        synth_filter_envelope_card(&mut columns[0], &mut audio.synth, &mut changed);
         synth_filter_card(&mut columns[1], audio, sample_rate, &mut changed);
         synth_output_card(&mut columns[1], audio, meter);
         synth_lfo_card(&mut columns[2], &mut audio.synth, &mut changed);
@@ -522,7 +524,7 @@ fn synth_oscillator_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SPREAD, &mut synth.osc.spread);
         });
         ui.add_space(2.0);
-        ui.columns(2, |columns| {
+        ui.columns(3, |columns| {
             *changed |= parameter_choice(
                 &mut columns[0],
                 OSC_PARAMETERS,
@@ -537,10 +539,18 @@ fn synth_oscillator_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
                 &mut synth.osc.b_waveform,
                 "synth-b-wave",
             );
+            *changed |= parameter_choice(
+                &mut columns[2],
+                OSC_PARAMETERS,
+                OSC_SUB_OCTAVE,
+                &mut synth.osc.sub_octave,
+                "synth-sub-octave",
+            );
         });
         ui.horizontal_wrapped(|ui| {
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SUB_LEVEL, &mut synth.osc.sub_level);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SUB_SHUFFLE, &mut synth.osc.sub_shuffle);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_NOISE_LEVEL, &mut synth.osc.noise_level);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_LEVEL, &mut synth.osc.b_level);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_RATIO, &mut synth.osc.b_ratio);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_FM_AMOUNT, &mut synth.osc.fm_amount);
@@ -559,8 +569,8 @@ fn synth_oscillator_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         });
         caption(
             ui,
-            "Pitch comes from the allocator's note events; the waveform, unison, sub, second \
-             oscillator, sync and feedback targets reach every voice's stack.",
+            "Pitch comes from the allocator's note events; the waveform, unison, sub, noise \
+             source, second oscillator, sync and feedback targets reach every voice's stack.",
         );
     });
 }
@@ -587,10 +597,73 @@ fn synth_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
                 &mut synth.envelope.sustain_percent,
             );
             *changed |= parameter_knob(ui, Envelope::PARAMETERS, RELEASE, &mut synth.envelope.release_ms);
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, DELAY, &mut synth.envelope.delay_ms);
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, HOLD, &mut synth.envelope.hold_ms);
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, CURVE, &mut synth.envelope.curve_percent);
         });
         caption(
             ui,
-            "Each voice has its own envelope; the allocator's gate events open and release it.",
+            "Each voice has its own amplitude envelope; the allocator's gate events open and \
+             release it. Delay, hold and curve are live targets alongside the ADSR times.",
+        );
+    });
+}
+
+fn synth_filter_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+    widgets::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "Filter envelope", "per voice");
+        EnvelopeView::new(
+            synth.filter_envelope.attack_ms,
+            synth.filter_envelope.decay_ms,
+            synth.filter_envelope.sustain_percent,
+            synth.filter_envelope.release_ms,
+        )
+        .height(52.0)
+        .show(ui);
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(
+                ui,
+                Envelope::PARAMETERS,
+                ATTACK,
+                &mut synth.filter_envelope.attack_ms,
+            );
+            *changed |= parameter_knob(
+                ui,
+                Envelope::PARAMETERS,
+                DECAY,
+                &mut synth.filter_envelope.decay_ms,
+            );
+            *changed |= parameter_knob(
+                ui,
+                Envelope::PARAMETERS,
+                SUSTAIN,
+                &mut synth.filter_envelope.sustain_percent,
+            );
+            *changed |= parameter_knob(
+                ui,
+                Envelope::PARAMETERS,
+                RELEASE,
+                &mut synth.filter_envelope.release_ms,
+            );
+            *changed |= parameter_knob(
+                ui,
+                Envelope::PARAMETERS,
+                DELAY,
+                &mut synth.filter_envelope.delay_ms,
+            );
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, HOLD, &mut synth.filter_envelope.hold_ms);
+            *changed |= parameter_knob(
+                ui,
+                Envelope::PARAMETERS,
+                CURVE,
+                &mut synth.filter_envelope.curve_percent,
+            );
+        });
+        caption(
+            ui,
+            "A second gated envelope per voice feeds matrix row 5 into the cutoff; its depth \
+             starts at zero, so turn that row up to hear it.",
         );
     });
 }
@@ -620,13 +693,21 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
         ui.horizontal_wrapped(|ui| {
             *changed |= parameter_knob(ui, Filter::PARAMETERS, CUTOFF, &mut audio.filter_cutoff_hz);
             *changed |= parameter_knob(ui, Filter::PARAMETERS, Q, &mut audio.filter_q);
+            *changed |= parameter_knob(ui, Filter::PARAMETERS, FILTER_DRIVE, &mut audio.filter_drive);
+            *changed |= parameter_knob(
+                ui,
+                Filter::PARAMETERS,
+                FILTER_KEYTRACK,
+                &mut audio.filter_keytrack,
+            );
         });
         ui.add_space(4.0);
         *changed |= parameter_switch(ui, DcBlocker::PARAMETERS, ENABLED, &mut audio.dc_enabled);
         caption(
             ui,
-            "The Synth graph has a filter in every voice; type, cutoff, Q and form are broadcast \
-             to all of them. The prepared node swap belongs to Signal & mixer's master filter.",
+            "The Synth graph has a filter in every voice; 12/24 dB types, cutoff, Q, form, drive \
+             and keytrack are broadcast to all of them. The prepared node swap belongs to Signal \
+             & mixer's master filter.",
         );
     });
 }
@@ -716,13 +797,13 @@ fn synth_step_card(ui: &mut Ui) {
     });
 }
 
-const MATRIX_SOURCES: [&str; SYNTH_MATRIX_ROWS] = ["Velocity", "LFO 1", "LFO 2", "LFO 3"];
-const MATRIX_DESTINATIONS: [&str; SYNTH_MATRIX_ROWS] = ["Amp", "Cutoff", "Cutoff", "Cutoff"];
+const MATRIX_SOURCES: [&str; SYNTH_MATRIX_ROWS] = ["Velocity", "LFO 1", "LFO 2", "LFO 3", "Filter env"];
+const MATRIX_DESTINATIONS: [&str; SYNTH_MATRIX_ROWS] = ["Amp", "Cutoff", "Cutoff", "Cutoff", "Cutoff"];
 
 fn synth_matrix_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "Modulation matrix", "4 rows · live depths");
+        card_header(ui, "Modulation matrix", "5 rows · live depths");
         let rows: [ModMatrixRow<'_>; SYNTH_MATRIX_ROWS] = std::array::from_fn(|index| ModMatrixRow {
             source: MATRIX_SOURCES[index],
             destination: MATRIX_DESTINATIONS[index],
@@ -738,8 +819,9 @@ fn synth_matrix_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         ui.add_space(2.0);
         caption(
             ui,
-            "Row 1 is the velocity-to-amplitude law. Rows 2–4 are LFO 1–3 into the cutoff; the \
-             signed depth is a live target on every voice's matrix, so a negative value inverts it.",
+            "Row 1 is the velocity-to-amplitude law. Rows 2–4 are LFO 1–3 and row 5 is the \
+             filter envelope into the cutoff; the signed depth is a live target on every voice's \
+             matrix, so a negative value inverts it.",
         );
     });
 }
@@ -2785,6 +2867,7 @@ mod tests {
             "Synth",
             "OSCILLATOR",
             "AMPLITUDE ENVELOPE",
+            "FILTER ENVELOPE",
             "FILTER",
             "OUTPUT",
             "LFOS",
@@ -2796,6 +2879,7 @@ mod tests {
             "Cutoff",
             "Velocity",
             "LFO 1",
+            "Filter env",
             "Sustain",
         ] {
             assert!(

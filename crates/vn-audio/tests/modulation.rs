@@ -209,6 +209,7 @@ fn custom_voice_engine(velocity: f64, frames: usize) -> (Engine, Vec<ScheduledEv
                 Ok(VoiceNodes {
                     oscillator: oscillator_key,
                     envelope: envelope_key,
+                    filter_envelope: None,
                     signal: Some(signal_key),
                     matrix: Some(matrix_key),
                     filter: Some(filter_key),

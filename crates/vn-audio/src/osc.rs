@@ -56,10 +56,14 @@ pub const PULSE_WIDTH: ParameterId = ParameterId::new(14);
 pub const PORTAMENTO_MS: ParameterId = ParameterId::new(15);
 /// The sub oscillator's phase-shuffle warp, in percent.
 pub const SUB_SHUFFLE: ParameterId = ParameterId::new(16);
+/// The white-noise source level mixed into the stack, in percent.
+pub const NOISE_LEVEL: ParameterId = ParameterId::new(17);
+/// The sub oscillator's octave choice: `0` is one octave down, `1` is two octaves down.
+pub const SUB_OCTAVE: ParameterId = ParameterId::new(18);
 
 /// The most unison voices one stack can render.
 pub const MAX_UNISON: usize = 15;
-const PARAM_COUNT: usize = 17;
+const PARAM_COUNT: usize = 19;
 const DEFAULT_FREQUENCY: f64 = 440.0;
 const MAX_FREQUENCY: f64 = 20_000.0;
 const SMOOTHING_SECONDS: f64 = 0.005;
@@ -126,6 +130,19 @@ const SWITCH_CHOICES: &[ParameterChoice] = &[
     },
 ];
 
+const SUB_OCTAVE_CHOICES: &[ParameterChoice] = &[
+    ParameterChoice {
+        value: 0.0,
+        label: "One octave down",
+    },
+    ParameterChoice {
+        value: 1.0,
+        label: "Two octaves down",
+    },
+];
+
+const DEFAULT_NOISE_SEED: u64 = 0x4F53_435F_4E4F_4953;
+
 const DEFAULT_TARGETS: [f64; PARAM_COUNT] = [
     0.0,
     DEFAULT_FREQUENCY,
@@ -142,6 +159,8 @@ const DEFAULT_TARGETS: [f64; PARAM_COUNT] = [
     0.0,
     0.0,
     50.0,
+    0.0,
+    0.0,
     0.0,
     0.0,
 ];
@@ -369,6 +388,32 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         format: ParameterFormat::Plain,
         choices: &[],
     },
+    ParameterDescriptor {
+        id: NOISE_LEVEL,
+        name: "Noise level",
+        unit: "%",
+        default: 0.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: SUB_OCTAVE,
+        name: "Sub octave",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Choice,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: SUB_OCTAVE_CHOICES,
+    },
 ];
 
 /// The periodic waveforms the stack can generate.
@@ -483,6 +528,8 @@ pub struct OscStack {
     maximum_frequency: f64,
     smoothing_coefficient: f64,
     portamento: Portamento,
+    noise_seed: u64,
+    noise_state: Vec<u64>,
 }
 
 impl OscStack {
@@ -505,6 +552,28 @@ impl OscStack {
             maximum_frequency: 0.0,
             smoothing_coefficient: 1.0,
             portamento: Portamento::new(0.0, 0.0, DEFAULT_FREQUENCY),
+            noise_seed: DEFAULT_NOISE_SEED,
+            noise_state: Vec::new(),
+        }
+    }
+
+    /// Set the deterministic seed for the noise source.
+    #[must_use]
+    pub fn with_seed(mut self, seed: u64) -> Self {
+        self.noise_seed = seed;
+        self
+    }
+
+    fn seed_noise(&mut self) {
+        self.noise_state.clear();
+        for channel in 0..self.channels {
+            let mut state = self
+                .noise_seed
+                .wrapping_add((channel as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            if state == 0 {
+                state = 1;
+            }
+            self.noise_state.push(state);
         }
     }
 
@@ -600,6 +669,7 @@ impl Processor for OscStack {
         self.b_phase = 0.0;
         self.sub_phase = 0.0;
         self.last_output = 0.0;
+        self.seed_noise();
     }
 
     fn reset(&mut self) {
@@ -611,6 +681,7 @@ impl Processor for OscStack {
         self.b_phase = 0.0;
         self.sub_phase = 0.0;
         self.last_output = 0.0;
+        self.seed_noise();
     }
 
     fn process(
@@ -647,6 +718,7 @@ impl Processor for OscStack {
             let mut sub_phase = starting_sub_phase;
             let mut last_output = starting_last_output;
             let mut portamento = starting_portamento;
+            let mut noise_state = self.noise_state.get(channel).copied().unwrap_or(1);
             let mut event_index = 0_usize;
             for (frame, slot) in output.iter_mut().enumerate() {
                 while let Some(event) = events.get(event_index) {
@@ -671,7 +743,7 @@ impl Processor for OscStack {
                                     portamento.set_seconds(value / 1_000.0);
                                 }
                                 WAVEFORM_INDEX | UNISON_INDEX | SUB_WAVEFORM_INDEX | B_WAVEFORM_INDEX
-                                | SYNC_INDEX => {
+                                | SYNC_INDEX | SUB_OCTAVE_INDEX => {
                                     currents[index] = value;
                                 }
                                 _ => {}
@@ -700,6 +772,12 @@ impl Processor for OscStack {
                 let b_waveform = OscWaveform::from_code(currents[B_WAVEFORM_INDEX]).unwrap_or_default();
                 let sub_level = currents[SUB_LEVEL_INDEX] / 100.0;
                 let sub_shuffle = (currents[SUB_SHUFFLE_INDEX] / 100.0).clamp(0.0, 1.0) * 0.9;
+                let noise_level = currents[NOISE_LEVEL_INDEX] / 100.0;
+                let sub_ratio = if currents[SUB_OCTAVE_INDEX] >= 0.5 {
+                    0.25
+                } else {
+                    0.5
+                };
                 let b_level = currents[B_LEVEL_INDEX] / 100.0;
                 let fm_amount = currents[FM_AMOUNT_INDEX] / 100.0;
                 let feedback = currents[FEEDBACK_INDEX] / 100.0;
@@ -731,7 +809,7 @@ impl Processor for OscStack {
                 }
                 let b_dt = (frequency * currents[B_RATIO_INDEX] / context.sample_rate).clamp(0.0, 0.45);
                 b_phase = (b_phase + b_dt).fract();
-                let sub_dt = (frequency * 0.5 / context.sample_rate).clamp(0.0, 0.45);
+                let sub_dt = (frequency * sub_ratio / context.sample_rate).clamp(0.0, 0.45);
                 sub_phase = (sub_phase + sub_dt).fract();
                 let b_sample = self.wave(b_waveform, b_phase, b_dt, pulse_width);
                 let (sub_shape_phase, sub_slope) = if sub_phase < 0.5 {
@@ -743,6 +821,7 @@ impl Processor for OscStack {
                     )
                 };
                 let sub_sample = self.wave(sub_waveform, sub_shape_phase, sub_dt * sub_slope, pulse_width);
+                let noise_sample = noise_level * next_noise(&mut noise_state);
                 let fm_phase = fm_amount * b_sample;
                 let feedback_phase = feedback * 0.5 * last_output;
                 let unison_gain = 1.0 / unison as f64;
@@ -755,8 +834,8 @@ impl Processor for OscStack {
                     mono_sum += sample * unison_gain;
                     channel_sum += sample * unison_gain * pan_gain(pans[index], channel, channels);
                 }
-                mono_sum += b_level * b_sample + sub_level * sub_sample;
-                channel_sum += b_level * b_sample + sub_level * sub_sample;
+                mono_sum += b_level * b_sample + sub_level * sub_sample + noise_sample;
+                channel_sum += b_level * b_sample + sub_level * sub_sample + noise_sample;
                 last_output = saturate(mono_sum, saturation).clamp(-1.0, 1.0);
                 *slot = saturate(channel_sum, saturation).clamp(-1.0, 1.0);
             }
@@ -767,6 +846,9 @@ impl Processor for OscStack {
             self.sub_phase = sub_phase;
             self.last_output = last_output;
             self.portamento = portamento;
+            if let Some(state) = self.noise_state.get_mut(channel) {
+                *state = noise_state;
+            }
         }
     }
 }
@@ -788,8 +870,10 @@ const SATURATION_INDEX: usize = 13;
 const PULSE_WIDTH_INDEX: usize = 14;
 const PORTAMENTO_MS_INDEX: usize = 15;
 const SUB_SHUFFLE_INDEX: usize = 16;
+const NOISE_LEVEL_INDEX: usize = 17;
+const SUB_OCTAVE_INDEX: usize = 18;
 
-const SMOOTHED: [usize; 10] = [
+const SMOOTHED: [usize; 11] = [
     DETUNE_INDEX,
     SPREAD_INDEX,
     SUB_LEVEL_INDEX,
@@ -800,6 +884,7 @@ const SMOOTHED: [usize; 10] = [
     SATURATION_INDEX,
     PULSE_WIDTH_INDEX,
     SUB_SHUFFLE_INDEX,
+    NOISE_LEVEL_INDEX,
 ];
 
 fn clamp_parameter(index: usize, value: f64) -> f64 {
@@ -879,6 +964,21 @@ fn saturate(sample: f64, amount: f64) -> f64 {
     }
     let drive = 1.0 + amount * 9.0;
     (sample * drive).tanh() / drive.tanh()
+}
+
+/// Deterministic white noise in `-1..=1`; each channel keeps its own xorshift state.
+fn next_noise(state: &mut u64) -> f64 {
+    let mut value = *state;
+    if value == 0 {
+        value = 1;
+    }
+    value ^= value >> 12;
+    value ^= value << 25;
+    value ^= value >> 27;
+    *state = value;
+    let bits = value.wrapping_mul(0x2545_F491_4F6C_DD1D);
+    let unit = (bits >> 11) as f64 / (1_u64 << 53) as f64;
+    unit * 2.0 - 1.0
 }
 
 #[cfg(test)]
@@ -1095,6 +1195,72 @@ mod tests {
         assert_ne!(dry, wet);
         assert!(wet.iter().all(|sample| sample.is_finite()));
         assert!(wet.iter().all(|sample| sample.abs() <= 1.0));
+    }
+
+    #[test]
+    fn the_noise_source_is_seeded_deterministic_and_bounded() {
+        let render = |seed: u64, noise: f64| {
+            let mut stack = OscStack::new(1).with_seed(seed);
+            assert!(stack.set_parameter(NOISE_LEVEL, noise));
+            stack.prepare(&PrepareContext {
+                sample_rate: 48_000.0,
+                max_block_frames: 1_024,
+            });
+            let mut output = [0.0; 1_024];
+            render(&mut stack, &mut output, &[]);
+            output
+        };
+        let first = render(7, 100.0);
+        let same = render(7, 100.0);
+        let other = render(8, 100.0);
+        let dry = render(7, 0.0);
+        assert_eq!(first, same);
+        assert_ne!(first, other);
+        assert_ne!(first, dry);
+        assert!(first.iter().all(|sample| sample.is_finite()));
+        assert!(first.iter().all(|sample| sample.abs() <= 1.0));
+        assert_eq!(
+            prepared(1).parameter_value(NOISE_LEVEL),
+            Some(0.0),
+            "the noise level starts at its descriptor default"
+        );
+    }
+
+    #[test]
+    fn the_sub_octave_choice_halves_the_sub_frequency() {
+        let sub_only = |octave: f64| {
+            let render_with = |level: f64| {
+                let mut stack = OscStack::new(1).with_seed(1);
+                assert!(stack.set_parameter(SUB_LEVEL, level));
+                assert!(stack.set_parameter(SUB_WAVEFORM, OscWaveform::Sine.code()));
+                assert!(stack.set_parameter(SUB_OCTAVE, octave));
+                stack.prepare(&PrepareContext {
+                    sample_rate: 48_000.0,
+                    max_block_frames: 4_096,
+                });
+                let mut output = [0.0; 4_096];
+                render(&mut stack, &mut output, &[]);
+                output
+            };
+            let wet = render_with(100.0);
+            let dry = render_with(0.0);
+            let crossings = wet.iter().zip(dry.iter()).map(|(wet, dry)| wet - dry).fold(
+                (0_usize, None::<f64>),
+                |(count, previous), sample| {
+                    let crossed = previous.is_some_and(|last| (last > 0.0) != (sample > 0.0));
+                    (count + usize::from(crossed), Some(sample))
+                },
+            );
+            crossings.0
+        };
+        let one_octave = sub_only(0.0);
+        let two_octaves = sub_only(1.0);
+        assert!(one_octave > 0 && two_octaves > 0);
+        let ratio = one_octave as f64 / two_octaves as f64;
+        assert!(
+            (ratio - 2.0).abs() < 0.2,
+            "one octave down had {one_octave} crossings, two had {two_octaves}"
+        );
     }
 
     #[test]

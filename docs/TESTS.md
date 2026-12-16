@@ -6,22 +6,23 @@ of code.
 
 ## Measurement
 
-Measured on 2026-12-16 with the workspace at `0.5.1` plus the H1 Synth-tab slice:
+Measured on 2026-12-16 with the workspace at `0.5.1` plus the H1 Synth surface and H2
+voice-parity slices:
 
 ```text
 cargo test --workspace --all-features -- --list
 ```
 
-The all-features workspace is **1,379 tests**:
+The all-features workspace is **1,395 tests**:
 
 | Type | Count |
 | --- | --- |
-| Unit tests (`#[test]` in libraries and the reference application) | 1,272 |
+| Unit tests (`#[test]` in libraries and the reference application) | 1,288 |
 | Integration tests (`crates/*/tests/*.rs`) | 101 |
 | Doctests | 6 |
-| **Total** | **1,379** |
+| **Total** | **1,395** |
 
-The default workspace run is 1,375 tests; the feature-gated tests account for the difference.
+The default workspace run is 1,391 tests; the feature-gated tests account for the difference.
 The gate runs the default workspace suite and the all-features suites for `vn-ui`,
 `vn-core-demo`, `vn-audio-file` and `vn-audio-session`.
 
@@ -31,7 +32,7 @@ The categories are assigned by test binary so a test is counted once.
 
 | Category | Tests | What it protects |
 | --- | ---: | --- |
-| Audio engine | 182 | Planning, graph install/fade, events, targets, parameter metadata, offline rendering, DSP quality, voice allocation, LFO generation, oscillator stack, modulation matrix, voice builder, pure waveform/filter-response previews and allocation-free render paths. |
+| Audio engine | 193 | Planning, graph install/fade, events, targets, parameter metadata, offline rendering, DSP quality, voice allocation, LFO generation, oscillator stack (including noise and sub octave), envelope delay/hold/curve, filter envelope, 24 dB/drive/keytrack filter modes, modulation matrix, voice builder, pure waveform/filter-response previews and allocation-free render paths. |
 | Audio device | 48 | Device/format selection, cpal callback paths, bounded input/output rings, the output tap, overload counters, capture, classification and recovery advice. |
 | Audio file, rate and session | 34 | WAV RIFF/codec tests, FLAC feature tests, file/live rings, rate profiles, adaptive feeding and latency aggregation. |
 | Audio analysis | 14 | Spectrum calculation: sine/two-tone/DC calibration, silence floor, streaming parity, window sizes, power smoothing, reset, no-allocation push, configuration and non-finite input. |
@@ -40,15 +41,15 @@ The categories are assigned by test binary so a test is counted once.
 | Graph | 77 | Value graph compilation, cycles, budgets, evaluation, memoization and the versioned graph document. |
 | Network and media | 125 | Bounded HTTP, downloads, cache, Ollama data, HTML/HLS/media parsing and network failure paths. |
 | Platform and system | 110 | Files, locks, processes, paths, jobs, hashing, autostart, watches, git, machine inventory. |
-| Shell and reference app | 165 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests, including the Synth surface. |
-| UI kit and headless | 172 | Palette/contrast, widgets, charts (including the spectrum chart and peak label), the pure audio-instrument views, document painting, node canvas and the headless egui harness. |
-| **Total** | **1,379** | |
+| Shell and reference app | 169 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests, including the Synth surface, its allocator and its graph switch. |
+| UI kit and headless | 173 | Palette/contrast, widgets, charts (including the spectrum chart and peak label), the pure audio-instrument views including the playable keyboard, document painting, node canvas and the headless egui harness. |
+| **Total** | **1,395** | |
 
 Audio subcategory detail:
 
 | Subcategory | Tests | Where |
 | --- | ---: | --- |
-| Engine unit and integration | 182 | `vn-audio` (including the voice allocator, LFO, oscillator stack, modulation matrix, voice builder, preview helpers and their allocation guard) |
+| Engine unit and integration | 193 | `vn-audio` (including the voice allocator, LFO, oscillator stack with noise and sub octave, envelope delay/hold/curve, filter envelope and 24 dB/drive/keytrack modes, modulation matrix, voice builder, preview helpers and their allocation guard) |
 | Device layer | 48 | `vn-audio-io` (including the output tap and stereo order) |
 | File codec and live rings | 25 | `vn-audio-file` (including the `no_alloc_live` integration and doctest) |
 | Rate adapter | 5 | `vn-audio-rate` |
@@ -68,13 +69,15 @@ Audio subcategory detail:
   legato, all-off, reset, clamps, note-to-frequency mapping and portamento; the LFO is tested for
   all five waveforms, rate, depth, phase, waveform changes, deterministic sample-and-hold, reset
   and invalid events; `OscStack` is tested for all twelve waveforms, the sub-shuffle warp,
-  unison level normalisation, detune/spread stereo separation, FM, feedback, saturation, sync,
-  portamento, reset and bounded output. The modulation matrix and voice builder are tested for
-  bounded rows, live signed
-  depth parameters, inversion, clamping, audio-rate source/target behaviour, stable keys, a
-  16-voice render, default filter and velocity amplitude, the shared LFO reaching the filter
-  cutoff, retrigger and sustain event order, and a complete per-voice modulated graph. The
-  allocation guard also runs all of those paths.
+  the seeded noise source, the two sub-octave choices, unison level normalisation, detune/spread
+  stereo separation, FM, feedback, saturation, sync, portamento, reset and bounded output. The
+  envelope is tested for delay, hold and curve shaping, and the filter for the 24 dB answers,
+  drive and keytrack; the filter envelope is tested as a gated matrix source. The modulation
+  matrix and voice builder are tested for bounded rows, live signed depth parameters,
+  inversion, clamping, audio-rate source/target behaviour, stable keys, a 16-voice render,
+  default filter and velocity amplitude, three shared LFOs reaching the cutoff, retrigger and
+  sustain event order, and a complete per-voice modulated graph. The allocation guard also
+  runs all of those paths.
 - **The spectrum path has its own tests at both edges.** The analyzer's calibration, streaming
   parity, window sizes, smoothing, silence, stereo order and no-allocation push are tested;
   the tap's whole-frame drops and the callback copy are tested under the allocation guard; the
@@ -115,11 +118,12 @@ Audio subcategory detail:
    reader.
 9. **Hardware, network and timing tests have environment limits.** They must remain explicit
    about what was not run; a green suite is not a hardware row.
-10. **The A7 synthesizer core is at A7.1/A7.2/A7.3/A7.6 and the A7.4 shapes/shuffle surface.**
-   Live matrix source/target editing, envelope-time targets, a second shared/per-voice LFO, a
-   second unison bank, measured harmonic/alias tables, wider oscillator/filter expansions,
-   effects/presets and the MIDI/host path remain planned in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md);
-   their tests do not exist until those slices land.
+10. **The A7 synthesizer core has moved through the first H2 slices.** Three shared LFOs, the
+   filter envelope, envelope delay/hold/curve, the noise source, the sub octave, 24 dB filter
+   answers, drive and keytrack are tested. A second unison bank and harmonize, filter shelves,
+   per-voice modulation readback, measured harmonic/alias tables, live matrix source/target
+   editing, effects/presets and the MIDI/host path remain planned in
+   [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); their tests do not exist until those slices land.
 
 ## How to keep the counts current
 

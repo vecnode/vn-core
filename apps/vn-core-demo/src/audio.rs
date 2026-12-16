@@ -8,11 +8,12 @@
 use std::time::Instant;
 
 use vn_audio::{
-    ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope, FILTER_FORM,
-    FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan, InstallOptions, LFO_DEPTH, LFO_PARAMETERS,
-    LFO_PHASE, LFO_RATE, LFO_WAVEFORM, MASTER_GAIN_DB, MAX_SHARED_LFOS, MAX_VOICES, Mixer, NodeId, NodeKey,
-    OSC_B_LEVEL, OSC_B_RATIO, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_PARAMETERS,
-    OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_SHUFFLE,
+    ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope,
+    FILTER_DRIVE, FILTER_FORM, FILTER_KEYTRACK, FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan,
+    HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM, MASTER_GAIN_DB,
+    MAX_SHARED_LFOS, MAX_VOICES, Mixer, NodeId, NodeKey, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_WAVEFORM,
+    OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS,
+    OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE,
     OSC_SUB_WAVEFORM, OSC_SYNC, OSC_UNISON, OSC_WAVEFORM, PAN, ParameterDescriptor, ParameterId, Q, RELEASE,
     SUSTAIN, Signal, Source, Tail, VoiceAllocator, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode,
     VoicePhase, WAVEFORM, Waveform,
@@ -99,8 +100,9 @@ pub const SYNTH_VOICES: usize = 16;
 /// Shared LFOs in the Synth graph: the first routes to cutoff through matrix row 1, the second
 /// through row 2 and the third through row 3.
 pub const SYNTH_LFOS: usize = 3;
-/// Matrix rows the Synth page exposes: velocity to amplitude, then one cutoff row per LFO.
-pub const SYNTH_MATRIX_ROWS: usize = 1 + SYNTH_LFOS;
+/// Matrix rows the Synth page exposes: velocity to amplitude, one cutoff row per LFO, then the
+/// filter envelope to cutoff.
+pub const SYNTH_MATRIX_ROWS: usize = 1 + SYNTH_LFOS + 1;
 /// Frames between the control side's queued note event and its intended frame.
 ///
 /// The event must still be in the future when the callback receives it, so the lead is larger
@@ -136,6 +138,10 @@ pub struct OscControls {
     pub sub_waveform: f64,
     /// Sub phase shuffle percentage.
     pub sub_shuffle: f64,
+    /// The sub oscillator's octave choice: `0` one octave down, `1` two octaves down.
+    pub sub_octave: f64,
+    /// White-noise source level percentage.
+    pub noise_level: f64,
     /// Second oscillator waveform code.
     pub b_waveform: f64,
     /// Second oscillator frequency ratio.
@@ -166,6 +172,8 @@ impl Default for OscControls {
             sub_level: default_of(OSC_PARAMETERS, OSC_SUB_LEVEL),
             sub_waveform: default_of(OSC_PARAMETERS, OSC_SUB_WAVEFORM),
             sub_shuffle: default_of(OSC_PARAMETERS, OSC_SUB_SHUFFLE),
+            sub_octave: default_of(OSC_PARAMETERS, OSC_SUB_OCTAVE),
+            noise_level: default_of(OSC_PARAMETERS, OSC_NOISE_LEVEL),
             b_waveform: default_of(OSC_PARAMETERS, OSC_B_WAVEFORM),
             b_ratio: default_of(OSC_PARAMETERS, OSC_B_RATIO),
             b_level: default_of(OSC_PARAMETERS, OSC_B_LEVEL),
@@ -190,6 +198,12 @@ pub struct EnvelopeControls {
     pub sustain_percent: f64,
     /// Release time in milliseconds.
     pub release_ms: f64,
+    /// Delay before the attack in milliseconds.
+    pub delay_ms: f64,
+    /// Hold at full level after the attack in milliseconds.
+    pub hold_ms: f64,
+    /// Curve amount percentage; zero is linear.
+    pub curve_percent: f64,
 }
 
 impl Default for EnvelopeControls {
@@ -199,6 +213,9 @@ impl Default for EnvelopeControls {
             decay_ms: default_of(Envelope::PARAMETERS, DECAY),
             sustain_percent: default_of(Envelope::PARAMETERS, SUSTAIN),
             release_ms: default_of(Envelope::PARAMETERS, RELEASE),
+            delay_ms: default_of(Envelope::PARAMETERS, DELAY),
+            hold_ms: default_of(Envelope::PARAMETERS, HOLD),
+            curve_percent: default_of(Envelope::PARAMETERS, CURVE),
         }
     }
 }
@@ -238,6 +255,8 @@ pub struct SynthUi {
     pub osc: OscControls,
     /// Amplitude-envelope controls broadcast to every voice.
     pub envelope: EnvelopeControls,
+    /// Filter-envelope controls broadcast to every voice.
+    pub filter_envelope: EnvelopeControls,
     /// The shared LFO controls, in builder order.
     pub lfos: [LfoControls; SYNTH_LFOS],
     /// Live signed depths for the default matrix rows.
@@ -267,6 +286,7 @@ impl Default for SynthUi {
         Self {
             osc: OscControls::default(),
             envelope: EnvelopeControls::default(),
+            filter_envelope: EnvelopeControls::default(),
             lfos: [LfoControls::default(); SYNTH_LFOS],
             matrix_depths,
             mode: VoiceMode::Poly,
@@ -529,6 +549,7 @@ pub fn test_signal_plan(sample_rate: u32, filter: FilterSettings) -> Result<Grap
 pub fn synth_graph(sample_rate: u32) -> Result<VoiceGraph, String> {
     VoiceBuilder::new(SYNTH_VOICES, f64::from(sample_rate), MAX_BLOCK_FRAMES)
         .with_shared_lfo_count(SYNTH_LFOS.min(MAX_SHARED_LFOS))
+        .with_filter_envelope(true)
         .build()
         .map_err(|error| error.to_string())
 }
@@ -648,6 +669,10 @@ pub struct AudioUi {
     pub filter_cutoff_hz: f64,
     /// The filter quality factor.
     pub filter_q: f64,
+    /// The filter input drive in percent.
+    pub filter_drive: f64,
+    /// The per-voice filter keyboard tracking in percent.
+    pub filter_keytrack: f64,
     /// Whether the page's explicit signal control is sounding. The stream can be open while
     /// this is false; then both voice gates are closed.
     pub signal_on: bool,
@@ -709,6 +734,8 @@ impl Default for AudioUi {
             graph,
             filter_cutoff_hz: default_of(Filter::PARAMETERS, CUTOFF),
             filter_q: default_of(Filter::PARAMETERS, Q),
+            filter_drive: default_of(Filter::PARAMETERS, FILTER_DRIVE),
+            filter_keytrack: default_of(Filter::PARAMETERS, FILTER_KEYTRACK),
             signal_on: false,
             handle: None,
             synth,
@@ -1305,6 +1332,8 @@ impl AudioUi {
                 self.send_parameter(self.filter_key, FILTER_TYPE, self.filter_type);
                 self.send_parameter(self.filter_key, CUTOFF, self.filter_cutoff_hz);
                 self.send_parameter(self.filter_key, Q, self.filter_q);
+                self.send_parameter(self.filter_key, FILTER_DRIVE, self.filter_drive);
+                self.send_parameter(self.filter_key, FILTER_KEYTRACK, self.filter_keytrack);
             }
             Some(ActiveGraph::Synth) => self.push_synth_parameters(),
             None => {}
@@ -1327,6 +1356,8 @@ impl AudioUi {
             self.send_parameter(oscillator, OSC_SUB_LEVEL, self.synth.osc.sub_level);
             self.send_parameter(oscillator, OSC_SUB_WAVEFORM, self.synth.osc.sub_waveform);
             self.send_parameter(oscillator, OSC_SUB_SHUFFLE, self.synth.osc.sub_shuffle);
+            self.send_parameter(oscillator, OSC_SUB_OCTAVE, self.synth.osc.sub_octave);
+            self.send_parameter(oscillator, OSC_NOISE_LEVEL, self.synth.osc.noise_level);
             self.send_parameter(oscillator, OSC_B_WAVEFORM, self.synth.osc.b_waveform);
             self.send_parameter(oscillator, OSC_B_RATIO, self.synth.osc.b_ratio);
             self.send_parameter(oscillator, OSC_B_LEVEL, self.synth.osc.b_level);
@@ -1336,15 +1367,17 @@ impl AudioUi {
             self.send_parameter(oscillator, OSC_SATURATION, self.synth.osc.saturation);
             self.send_parameter(oscillator, OSC_PULSE_WIDTH, self.synth.osc.pulse_width);
             self.send_parameter(oscillator, OSC_PORTAMENTO_MS, self.synth.osc.portamento_ms);
-            self.send_parameter(nodes.envelope, ATTACK, self.synth.envelope.attack_ms);
-            self.send_parameter(nodes.envelope, DECAY, self.synth.envelope.decay_ms);
-            self.send_parameter(nodes.envelope, SUSTAIN, self.synth.envelope.sustain_percent);
-            self.send_parameter(nodes.envelope, RELEASE, self.synth.envelope.release_ms);
+            push_envelope_controls(self, nodes.envelope, &self.synth.envelope);
+            if let Some(filter_envelope) = nodes.filter_envelope {
+                push_envelope_controls(self, filter_envelope, &self.synth.filter_envelope);
+            }
             if let Some(filter) = nodes.filter {
                 self.send_parameter(filter, FILTER_TYPE, self.filter_type);
                 self.send_parameter(filter, FILTER_FORM, self.filter_form);
                 self.send_parameter(filter, CUTOFF, self.filter_cutoff_hz);
                 self.send_parameter(filter, Q, self.filter_q);
+                self.send_parameter(filter, FILTER_DRIVE, self.filter_drive);
+                self.send_parameter(filter, FILTER_KEYTRACK, self.filter_keytrack);
             }
             if let Some(matrix) = nodes.matrix {
                 for (row, depth) in self.synth.matrix_depths.iter().enumerate() {
@@ -1377,6 +1410,16 @@ impl AudioUi {
         self.send_parameter(strip, GAIN_DB, channel.gain_db);
         self.send_parameter(strip, PAN, channel.pan_percent);
     }
+}
+
+fn push_envelope_controls(audio: &AudioUi, node: NodeKey, controls: &EnvelopeControls) {
+    audio.send_parameter(node, ATTACK, controls.attack_ms);
+    audio.send_parameter(node, DECAY, controls.decay_ms);
+    audio.send_parameter(node, SUSTAIN, controls.sustain_percent);
+    audio.send_parameter(node, RELEASE, controls.release_ms);
+    audio.send_parameter(node, DELAY, controls.delay_ms);
+    audio.send_parameter(node, HOLD, controls.hold_ms);
+    audio.send_parameter(node, CURVE, controls.curve_percent);
 }
 
 #[cfg(test)]
@@ -1562,6 +1605,7 @@ mod tests {
                 );
             }
             assert!(nodes.filter.is_some());
+            assert!(nodes.filter_envelope.is_some());
             assert!(nodes.envelope.get() > 0);
         }
     }
@@ -1610,6 +1654,14 @@ mod tests {
         assert_eq!(audio.synth.lfos[0].rate_hz, default_of(LFO_PARAMETERS, LFO_RATE));
         assert_eq!(audio.synth.matrix_depths[0], 1.0);
         assert!(audio.synth.matrix_depths[1..].iter().all(|depth| *depth == 0.0));
+        assert_eq!(
+            audio.synth.filter_envelope.attack_ms,
+            default_of(Envelope::PARAMETERS, ATTACK)
+        );
+        assert_eq!(
+            audio.synth.osc.noise_level,
+            default_of(OSC_PARAMETERS, OSC_NOISE_LEVEL)
+        );
     }
 
     #[test]

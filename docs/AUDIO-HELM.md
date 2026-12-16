@@ -103,13 +103,13 @@ The engine detail is in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the front-end-facing
 
 | Area | Helm has | vn-core today |
 | --- | --- | --- |
-| Oscillators | Two full oscillators with per-oscillator unison/harmonize, cross mod, noise | One `OscStack`: a primary unison bank and a second oscillator with waveform/ratio/level/FM/sync; no second unison bank, no harmonize, no noise, no per-oscillator transpose/tune in the graph |
-| Sub | Waveform, shuffle and an octave switch | Waveform, level and shuffle; the sub is a fixed half-frequency oscillator |
-| Mixer | Osc 1/2, sub and noise levels | Oscillator/sub levels inside `OscStack`; no noise source or separate mixer node |
-| Filter | Several 12/24 dB low/high/band/shelf styles, blend, drive, keytrack, envelope depth | Low/high/band/notch with one-pole/biquad forms, cutoff/Q and optional audio-rate modulation; no shelves, slope blend, drive, keytrack, filter envelope |
-| Envelopes | Amp, filter and mod envelopes with graphical editing; velocity/delay/hold/curve | One linear ADSR per voice; velocity is a matrix source; no multiple envelopes, delay/hold/curve or envelope-time targets |
-| LFOs | Two mono and one poly LFO, with phase | One `Lfo`, available shared or per voice; five waveforms; no second/third LFO or phase/reset UI |
-| Modulation | A full matrix, mod buttons/highlights, aftertouch, modulation meters | 16-row matrix with live signed depth; source/target fixed at build; `VoiceSignal` includes aftertouch; no modulation UI or live source meters |
+| Oscillators | Two full oscillators with per-oscillator unison/harmonize, cross mod, noise | One `OscStack`: a primary unison bank, a second oscillator with waveform/ratio/level/FM/sync, and a seeded noise source; no second unison bank, no harmonize, no per-oscillator transpose/tune in the graph |
+| Sub | Waveform, shuffle and an octave switch | Waveform, level, shuffle and a one/two octave choice |
+| Mixer | Osc 1/2, sub and noise levels | Oscillator/sub/noise levels inside `OscStack`; no separate mixer node |
+| Filter | Several 12/24 dB low/high/band/shelf styles, blend, drive, keytrack, envelope depth | Low/high/band/notch plus 24 dB low/high/band answers, one-pole/biquad forms, cutoff/Q/drive/keytrack and optional audio-rate cutoff/Q/keytrack inputs, and an optional per-voice filter envelope; no shelves or slope blend |
+| Envelopes | Amp, filter and mod envelopes with graphical editing; velocity/delay/hold/curve | Amplitude and optional filter envelope per voice with delay/hold/curve and a linear ADSR; no mod envelope or envelope-time targets |
+| LFOs | Two mono and one poly LFO, with phase | Up to three shared `Lfo` nodes with wave/rate/depth/phase; no per-voice LFO |
+| Modulation | A full matrix, mod buttons/highlights, aftertouch, modulation meters | 16-row matrix with live signed depth; the default voice template uses a velocity row, one cutoff row per shared LFO and a filter-envelope row; source/target fixed at build; `VoiceSignal` includes aftertouch; no modulation UI or live source meters |
 | Feedback | Amount, transpose and tune | An output-feedback amount in `OscStack`; no separate feedback oscillator controls |
 | Effects | Distortion, delay, reverb, formant, stutter | None; the engine is dry |
 | Time/pattern | Step sequencer and arpeggiator | None; transport belongs to A5 |
@@ -247,10 +247,19 @@ H1 is complete on `dev` after 0.5.1. The Synth surface is the real voice graph:
   control rows, and a single compact five-cell effects rack instead of the large two-by-two
   knob grid.
 
-H2 is now the work: the second unison bank, noise source, sub octave, filter
-styles/slopes/shelves, filter envelope, multiple envelopes with delay/hold/curve, mono
-note-priority/velocity details, measured harmonic/alias tables and per-voice readback. The
-LFO count and the filter-envelope wiring begin in H2; the plan in section 7 is unchanged.
+H2 has started on `dev`. The delivered first slices are:
+
+- Three shared LFOs (the builder limit), each with a live cutoff matrix row.
+- A seeded white-noise source and a two-choice sub octave in `OscStack`.
+- Envelope delay, hold and curve on both the amplitude and filter envelopes.
+- An optional per-voice filter envelope, gated with the note and routed as the last matrix
+  source (row 5 on the Synth page, starting at depth `0`).
+- 24 dB low/high/band filter answers, input drive and keyboard tracking, with a keytrack
+  input fed by the voice's note channel.
+
+The remaining H2 work is the second unison bank/harmonize, filter shelves and slope blending,
+mono note-priority/velocity details, measured harmonic/alias tables and per-voice readback.
+The plan in section 7 is unchanged.
 
 ### Audit notes from the Helm components
 
