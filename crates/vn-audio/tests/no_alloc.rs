@@ -425,6 +425,10 @@ fn a_modulated_voice_graph_allocates_nothing_after_preparation() {
                     oscillator: keys.key(2),
                     envelope: keys.key(3),
                     signal: Some(keys.key(0)),
+                    matrix: Some(keys.key(1)),
+                    filter: Some(keys.key(5)),
+                    gain: Some(keys.key(4)),
+                    strip: Some(keys.key(6)),
                     output: strip,
                 })
             },

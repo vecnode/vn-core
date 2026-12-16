@@ -228,7 +228,46 @@ fn signal_value(channel: usize, targets: &[f64; SIGNAL_PARAMETERS]) -> f64 {
 }
 
 /// The most rows one matrix can hold.
-pub const MAX_MODULATION_ROWS: usize = 64;
+///
+/// Each row has a live depth parameter at the same parameter id as its row index. A negative
+/// value inverts the row; the magnitude is used as the depth.
+pub const MAX_MODULATION_ROWS: usize = 16;
+
+const fn row_depth_descriptor(id: u16, name: &'static str) -> ParameterDescriptor {
+    ParameterDescriptor {
+        id: ParameterId::new(id),
+        name,
+        unit: "",
+        default: 0.0,
+        min: -1.0,
+        max: 1.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    }
+}
+
+/// The live depth parameters: one signed control per row, negative for inversion.
+pub const MODULATION_PARAMETERS: &[ParameterDescriptor] = &[
+    row_depth_descriptor(0, "Row 1 depth"),
+    row_depth_descriptor(1, "Row 2 depth"),
+    row_depth_descriptor(2, "Row 3 depth"),
+    row_depth_descriptor(3, "Row 4 depth"),
+    row_depth_descriptor(4, "Row 5 depth"),
+    row_depth_descriptor(5, "Row 6 depth"),
+    row_depth_descriptor(6, "Row 7 depth"),
+    row_depth_descriptor(7, "Row 8 depth"),
+    row_depth_descriptor(8, "Row 9 depth"),
+    row_depth_descriptor(9, "Row 10 depth"),
+    row_depth_descriptor(10, "Row 11 depth"),
+    row_depth_descriptor(11, "Row 12 depth"),
+    row_depth_descriptor(12, "Row 13 depth"),
+    row_depth_descriptor(13, "Row 14 depth"),
+    row_depth_descriptor(14, "Row 15 depth"),
+    row_depth_descriptor(15, "Row 16 depth"),
+];
 
 /// One bounded modulation row: one source channel into one target channel.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -253,8 +292,8 @@ impl ModulationRow {
 
 /// A bounded, allocation-free modulation matrix node.
 ///
-/// Rows are fixed at construction, after which the node only reads its input channels and
-/// writes its output channels; there is no allocation in [`Processor::process`]. An input
+/// A row's source and target are fixed when it is added. Its depth is live: parameter events
+/// whose id is the row index set a signed depth, and a negative value inverts the row. An input
 /// source or target outside the declared channels is ignored. A non-finite input sample is
 /// treated as silence, and every output is clamped to `-1..=1`.
 #[derive(Debug)]
@@ -352,6 +391,22 @@ impl Processor for ModulationMatrix {
         self.targets
     }
 
+    fn parameters(&self) -> &'static [ParameterDescriptor] {
+        MODULATION_PARAMETERS
+    }
+
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        let index = parameter.get() as usize;
+        if index >= MAX_MODULATION_ROWS {
+            return None;
+        }
+        if index < self.row_count {
+            self.rows.get(index).map(|row| row.gain())
+        } else {
+            Some(0.0)
+        }
+    }
+
     fn prepare(&mut self, _context: &PrepareContext) {}
 
     fn process(
@@ -359,41 +414,54 @@ impl Processor for ModulationMatrix {
         _context: &ProcessContext,
         inputs: InputBlock<'_>,
         mut outputs: OutputBlock<'_>,
-        _events: &[Event],
+        events: &[Event],
     ) {
         let sources = self.sources.min(inputs.channels());
         let targets = self.targets.min(outputs.channels());
+        let starting_rows = self.rows;
         for target in 0..targets {
-            if let Some(output) = outputs.channel_mut(target) {
-                output.fill(0.0);
-            }
-        }
-        for row in self.rows() {
-            if row.source >= sources || row.target >= targets {
-                continue;
-            }
-            let Some(input) = inputs.channel(row.source) else {
+            let Some(output) = outputs.channel_mut(target) else {
                 continue;
             };
-            let Some(output) = outputs.channel_mut(row.target) else {
-                continue;
-            };
-            let gain = row.gain();
+            let mut rows = starting_rows;
+            let mut event_index = 0_usize;
             for (frame, slot) in output.iter_mut().enumerate() {
-                let sample = input
-                    .get(frame)
-                    .copied()
-                    .filter(|value| value.is_finite())
-                    .unwrap_or(0.0);
-                *slot += sample * gain;
-            }
-        }
-        for target in 0..targets {
-            if let Some(output) = outputs.channel_mut(target) {
-                for sample in output {
-                    *sample = sample.clamp(-1.0, 1.0);
+                while let Some(event) = events.get(event_index) {
+                    if event.frame() as usize > frame {
+                        break;
+                    }
+                    if let Event::Parameter { parameter, value, .. } = *event
+                        && value.is_finite()
+                    {
+                        let row = parameter.get() as usize;
+                        if row < self.row_count
+                            && let Some(target_row) = rows.get_mut(row)
+                        {
+                            let signed = value.clamp(-1.0, 1.0);
+                            target_row.depth = signed.abs();
+                            target_row.inverted = signed < 0.0;
+                        }
+                    }
+                    event_index += 1;
                 }
+                let mut sum = 0.0;
+                for row in rows.iter().take(self.row_count) {
+                    if row.source >= sources || row.target != target {
+                        continue;
+                    }
+                    let Some(input) = inputs.channel(row.source) else {
+                        continue;
+                    };
+                    let sample = input
+                        .get(frame)
+                        .copied()
+                        .filter(|value| value.is_finite())
+                        .unwrap_or(0.0);
+                    sum += sample * row.gain();
+                }
+                *slot = sum.clamp(-1.0, 1.0);
             }
+            self.rows = rows;
         }
     }
 }
@@ -554,12 +622,40 @@ mod tests {
     }
 
     #[test]
-    fn matrix_parameters_are_absent_and_counts_match() {
+    fn matrix_declares_one_live_depth_per_row_and_counts_match() {
         let matrix = ModulationMatrix::new(3, 2);
         assert_eq!(matrix.source_count(), 3);
         assert_eq!(matrix.target_count(), 2);
         assert_eq!(matrix.input_channels(), 3);
         assert_eq!(matrix.output_channels(), 2);
-        assert!(matrix.parameters().is_empty());
+        assert_eq!(matrix.parameters().len(), MAX_MODULATION_ROWS);
+        assert_eq!(matrix.parameter_value(ParameterId::new(0)), Some(0.0));
+        assert_eq!(matrix.parameter_value(ParameterId::new(16)), None);
+    }
+
+    #[test]
+    fn a_row_depth_event_is_live_and_negative_values_invert() {
+        let mut matrix = ModulationMatrix::new(1, 1).with_row(0, 0, 0.5, false);
+        let input = [1.0; 4];
+        let mut data = [0.0; 4];
+        let events = [Event::parameter(
+            crate::event::NodeId::new(0),
+            ParameterId::new(0),
+            2,
+            -0.25,
+        )];
+        matrix.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: 4,
+            },
+            InputBlock::new(&input, 1, 4, 4),
+            OutputBlock::new(&mut data, 1, 4, 4),
+            &events,
+        );
+        assert_eq!(&data[..2], &[0.5, 0.5]);
+        assert_eq!(&data[2..], &[-0.25, -0.25]);
+        assert_eq!(matrix.parameter_value(ParameterId::new(0)), Some(-0.25));
     }
 }

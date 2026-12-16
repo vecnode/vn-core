@@ -582,8 +582,9 @@ bounded, real-time library: a fixed voice allocator, note-to-frequency mapping, 
 sources such as an LFO, an oscillator stack, a bounded modulation matrix, filter/envelope
 expansions and a control-side voice builder. The full comparison, slices and exit conditions are
 in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). A7.1 (voice allocation with sustain, mono/legato and
-portamento), A7.2 (the LFO generator), A7.3 (the audio-rate modulation matrix and per-voice
-routing), A7.6 (the voice builder and note-event atlas) and the first A7.4 oscillator stack
+portamento), A7.2 (the LFO generator), A7.3 (the audio-rate modulation matrix with live signed
+row depths and per-voice routing), A7.6 (the voice builder and note-event atlas, whose default
+template carries a shared LFO, a per-voice filter and velocity gain) and the first A7.4 oscillator stack
 (`OscStack`) are on the development line after 0.4.9.
 
 **Exit.** A fixed-capacity allocator compiles note on/off into voice assignments without

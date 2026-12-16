@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1361 tests" src="https://img.shields.io/badge/tests-1361-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1365 tests" src="https://img.shields.io/badge/tests-1365-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -101,13 +101,13 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,361 tests** — 1,254 unit, 101 integration and 6
-doctests. The default workspace run is 1,357; the feature-gated tests account for the
+The all-features workspace suite is **1,365 tests** — 1,258 unit, 101 integration and 6
+doctests. The default workspace run is 1,361; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
-| Audio engine | 168 |
+| Audio engine | 172 |
 | Audio device | 48 |
 | Audio file, rate and session | 34 |
 | Audio analysis | 14 |
@@ -118,7 +118,7 @@ difference.
 | Platform and system | 110 |
 | Shell and reference app | 164 |
 | UI kit and headless | 169 |
-| **Total** | **1,361** |
+| **Total** | **1,365** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
@@ -149,8 +149,9 @@ The full inventory, per-crate breakdown and improvement targets are in
   side. The A7 synth-core has a fixed-capacity `VoiceAllocator` (note on/off, retrigger,
   stealing, sustain, mono/legato and `Portamento`), an allocation-free `Lfo`, an `OscStack`
   (unison/detune/spread, sub oscillator, FM, sync, feedback, saturation and six band-limited
-  waves), a bounded audio-rate `ModulationMatrix` with `VoiceSignal` sources, and
-  `VoiceBuilder`/`VoiceAtlas` for stable-key voice chains and gate/frequency events. The
+  waves), a bounded audio-rate `ModulationMatrix` with live signed row-depth parameters and
+  `VoiceSignal` sources, and `VoiceBuilder`/`VoiceAtlas` for stable-key voice chains with a
+  shared LFO, a per-voice filter, a velocity→amplitude matrix and gate/frequency events. The
   remaining synthesizer plan is in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md).
 - **The engine describes its own parameters.** Each reference node declares names, units,
   ranges, defaults and choice labels in `vn-audio`, and the Audio page builds its editors from

@@ -5,8 +5,10 @@ allocation-free signal engine with a small reference node set. It is not yet a f
 synthesizer engine. A7.1 (voice allocation with sustain, mono/legato and `Portamento`), A7.2
 (the LFO generator), A7.3 (the bounded audio-rate modulation matrix and per-voice routing) and
 A7.6 (the voice builder and note-event atlas) are delivered, together with the first A7.4
-oscillator stack (`OscStack`). Filter/envelope expansions, effects, presets and the MIDI/host
-path remain planned, and the gaps inside A7.3/A7.4/A7.6 are listed below. This note records
+oscillator stack (`OscStack`). The matrix has live signed row depths, and the default voice
+template carries a shared LFO, a per-voice filter and velocity gain. Filter/envelope
+expansions, effects, presets and the MIDI/host path remain planned, and the gaps inside
+A7.3/A7.4/A7.6 are listed below. This note records
 what Helm has ([`mtytel/helm`](https://github.com/mtytel/helm)) that the engine does not, what
 the slices add in pure safe real-time Rust, and what deliberately stays outside the engine.
 
@@ -26,12 +28,12 @@ of those primitives.
 
 | Helm capability | What `vn-audio` has now | What is missing here |
 | --- | --- | --- |
-| 32-voice polyphony and note stealing | `VoiceAllocator` drives a `VoiceBuilder`/`VoiceAtlas` graph: fixed-capacity notes, retrigger, stealing, sustain, mono/legato, `Portamento` and sample-accurate gate/frequency events. The demo still builds two fixed voices. | Global/shared modulation sources in the default template, a per-voice filter by default, a master filter/effects chain, and the A5 MIDI/MPE input path. |
+| 32-voice polyphony and note stealing | `VoiceAllocator` drives a `VoiceBuilder`/`VoiceAtlas` graph: fixed-capacity notes, retrigger, stealing, sustain, mono/legato, `Portamento` and sample-accurate gate/frequency events. The default template carries a per-voice filter, velocity gain and a shared LFO. The demo still builds two fixed voices. | A master filter/effects chain, a second shared/per-voice LFO, and the A5 MIDI/MPE input path. |
 | Note input, velocity, aftertouch | No note event type; parameters and scheduled parameter events only. MIDI is A5. | Note events with velocity, per-note frequency and release, polyphonic aftertouch and MPE routing. |
 | Dual oscillators, sub oscillator with shuffle waveshaping, unison, detune | `Signal` supplies ten calibration waveforms; `OscStack` now has a 15-voice unison bank with detune/spread, a second oscillator with FM and hard sync, a half-frequency sub oscillator, feedback, saturation, pulse width and six periodic waveforms. | Sub-oscillator shuffle waveshaping, per-bank dual-oscillator unison, more than six periodic shapes, and the full Helm oscillator surface. |
 | 12/24 dB low/band/high filters and shelves | `Filter` with off/low-pass/high-pass/band-pass/notch, one-pole and topology-preserving biquad forms; cutoff/Q smoothing and optional audio-rate cutoff/Q modulation inputs. | 4-pole or slope-blended responses, low/high shelves, a per-voice filter in the default template and a filter envelope path. |
 | Several ADSR envelopes | One linear ADSR `Envelope` per voice, gate parameter and smoothed ranges; an envelope can be a matrix source through a DC signal. | Multiple envelopes, velocity/delay/hold stages, curve control and envelope-time modulation targets. |
-| 2 mono + 1 poly LFO, mod matrix, aftertouch sources | `Lfo`, `VoiceSignal` (velocity/key/aftertouch/gate) and a bounded audio-rate `ModulationMatrix` node; audio-rate cutoff/Q, oscillator frequency, gain and pan inputs exist on their processors. | Multiple global/per-voice LFOs, live editing of matrix rows, envelope-time targets, aftertouch input from MIDI/MPE, and a matrix parameter surface; row depth/inversion is fixed at build time. |
+| 2 mono + 1 poly LFO, mod matrix, aftertouch sources | `Lfo` (one shared in the default voice graph), `VoiceSignal` (velocity/key/aftertouch/gate) and a bounded audio-rate `ModulationMatrix` node with live signed depth parameters; audio-rate cutoff/Q, oscillator frequency, gain and pan inputs exist on their processors. | A second shared/per-voice LFO, matrix source/target live editing (they are fixed at build), envelope-time targets and aftertouch input from MIDI/MPE. |
 | Effects: formant, stutter, delay, distortion, reverb | The engine is dry; the device tap and the spectrum are the only analysis. | Effect nodes or a separate effects crate, wet/dry and lookahead where required. |
 | Step sequencer and arpeggiator | No transport or sequence clock. | Sequence/clock primitives (A5) and an arpeggiator policy on the control side. |
 | Presets and a plugin-hostable state | `GraphPlan`, parameter targets and readback exist; there is no patch document. | A versioned preset/state schema and mapping between stable node keys and voice parameters. |
@@ -128,12 +130,14 @@ editors and readback.
   (`note / 127`), aftertouch and gate on four channels; `Lfo` and an `Envelope` fed by a DC
   signal can feed the matrix directly.
 - Targets are the processors that now have an optional modulation input: `OscStack` frequency,
-  `Filter` cutoff and Q, `Gain` amplitude, and `ChannelStrip` pan. Every target multiplies its
-  base parameter by `2^(modulation * octaves)` and clamps the result; the octave ranges are
-  exported as constants.
-- A row has a source channel, target channel, magnitude in `0..=1` and an inversion flag.
-  Outputs are clamped to `-1..=1`. Rows are fixed at construction and the render path allocates
-  nothing.
+  `Filter` cutoff and Q, `Gain` amplitude, and `ChannelStrip` pan. The default law multiplies
+  the base parameter by `2^(modulation * octaves)` and clamps the result; `Gain` also has a
+  linear `0..=1` law used by the default velocity→amplitude row. The octave ranges are exported
+  as constants.
+- A row has a source channel, target channel, signed depth and an inversion flag. Source and
+  target are fixed when the row is added; the depth is live through parameter `id = row index`,
+  with a negative value inverting the row. There are at most 16 rows, outputs are clamped to
+  `-1..=1`, and the render path allocates nothing.
 - The direct parameter event or target sets the base value; the matrix adds its contribution
   afterwards. This is the explicit precedence rule.
 - `VoiceBuilder::build_with` accepts a `VoiceTemplate`, so each voice can own its own matrix and
@@ -145,11 +149,12 @@ inversion, an envelope-driven gain, Q modulation, pan modulation and a per-voice
 velocity→pitch/cutoff routing template. The allocation guard runs the whole modulated voice
 graph.
 
-**Still open in A7.3:** live row editing (magnitude and inversion are fixed at construction),
-matrix parameter descriptors, envelope-time modulation, global/shared LFOs in the default
-template, aftertouch input from MIDI/MPE, and a UI for the matrix. Source signals are used in
-their own units, so a unipolar source such as velocity only pushes a target upward unless it is
-inverted or combined with another row.
+**Still open in A7.3:** each row's source and target are still fixed at build time, and a matrix
+UI is not drawn; depth and inversion are live and have descriptors. Envelope-time targets
+remain, as does aftertouch input from MIDI/MPE. Source signals are used in their own units, so
+a unipolar source such as velocity only pushes a target upward unless it is inverted or
+combined with another row; the default `Gain` linear law is the one place a 0..1 source has a
+built-in meaning.
 
 ### A7.4 — oscillator stack (first slice delivered)
 
@@ -186,26 +191,30 @@ sample-accurate; the cutoff/Q smoothing and state transfer still hold.
 ### A7.6 — voice builder and polyphonic graph policy (delivered)
 
 `VoiceBuilder` builds N voice chains from one `VoiceTemplate` with stable keys, sums them
-through one stereo `Mixer`, and adds the shared `DcBlocker`. The default `SimpleVoice` template
-is a per-voice `VoiceSignal` + `OscStack` + `Envelope` + `ChannelStrip`; a custom template adds
-anything else, including a per-voice filter and `ModulationMatrix`. Each voice gets a
-`VoiceKeySpace` of 1,024 local keys, so adding voices does not move the keys of existing voices.
+through one stereo `Mixer`, and adds the shared `DcBlocker`. The builder also adds one shared
+`Lfo` before the voices. The default `SimpleVoice` template is a per-voice `VoiceSignal` +
+`ModulationMatrix` + `OscStack` + `Envelope` + low-pass `Filter` + linear velocity `Gain` +
+`ChannelStrip`; the matrix's row 0 maps velocity to gain and row 1 maps the shared LFO to the
+filter cutoff at depth `0`, so the live row-2 depth parameter can bring it in without changing
+the default sound. A custom template can still add anything else. Each voice gets a
+`VoiceKeySpace` of 1,024 local keys, so adding voices does not move the keys of existing
+voices.
 
-`VoiceAtlas` exposes each voice's oscillator, envelope, optional signal node and output, plus
-the shared mixer and DC keys. `note_on` produces the frequency, envelope-gate and
+`VoiceAtlas` exposes each voice's oscillator, envelope, optional signal, matrix, filter, gain,
+strip and output, plus the shared mixer and DC keys. `note_on` produces the frequency,
+envelope-gate and
 velocity/note/gate events; a retrigger emits a same-frame gate-off/gate-on pair, which the
 engine applies in arrival order. `note_off` respects a sustain deferral, `gate_off` is the
 explicit release for a pedal release or panic, and `aftertouch` writes the voice signal's
 aftertouch channel for a future MIDI/MPE source.
 
 The tests cover stable keys, a 16-voice overlapping-note render, one voice matching the same
-voice in a two-voice graph (no state leak), retrigger event order, sustain deferral, a custom
-filter template and the existing plan-install retirement path.
+voice in a two-voice graph (no state leak), default velocity amplitude, the shared LFO reaching
+the default filter cutoff, retrigger event order, sustain deferral, a custom filter template
+and the existing plan-install retirement path.
 
-**Still open in A7.6:** shared/global LFOs and a matrix in the default template, a per-voice
-filter by default, a master filter/effects chain, velocity hard-wired to the default amplitude
-(it is a `VoiceSignal` source, not a built-in amplitude law), note-priority policy beyond the
-simple mono/legato modes, and the A5 MIDI/MPE input path.
+**Still open in A7.6:** a master filter/effects chain, note-priority policy beyond the simple
+mono/legato modes, and the A5 MIDI/MPE input path.
 
 ### A7.7 — effects and presets
 
