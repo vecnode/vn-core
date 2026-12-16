@@ -35,8 +35,17 @@ pub const MODULATION_SOURCE_STEP_SEQUENCER: usize = 10;
 /// This is an analysis-only slot: the amplitude envelope is not a matrix source in the default
 /// acyclic template, but the per-voice envelope view reads it through the same lock-free table.
 pub const MODULATION_SOURCE_AMPLITUDE_ENVELOPE: usize = 11;
+/// The raw pitch wheel, normalized to `-1..=1`.
+///
+/// This is the matrix source, distinct from the performance pitch bend that is scaled by the
+/// bend range before reaching the oscillator.
+pub const MODULATION_SOURCE_PITCH_WHEEL: usize = 12;
+/// The mod wheel, normalized to `0..=1`.
+pub const MODULATION_SOURCE_MOD_WHEEL: usize = 13;
+/// The per-voice signed random source, retriggered on each voice gate-on.
+pub const MODULATION_SOURCE_RANDOM: usize = 14;
 /// How many source slots one voice carries.
-pub const MODULATION_SOURCE_COUNT: usize = 12;
+pub const MODULATION_SOURCE_COUNT: usize = 15;
 
 /// A lock-free, allocation-free readback of the latest modulation source values.
 ///

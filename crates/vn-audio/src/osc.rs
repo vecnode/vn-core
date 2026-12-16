@@ -1,8 +1,8 @@
 //! A synthesizer oscillator stack: unison, sub, modulation, sync, feedback and saturation.
 //!
-//! This is the first Helm-like oscillator section for A7. It is an ordinary generator node: no
-//! inputs, one output per requested channel, fixed capacity and no allocation in
-//! [`Processor::process`]. The primary bank has a bounded unison count, cents detune and stereo
+//! This is the Helm-like oscillator section. It is a generator node with optional frequency and
+//! route-driven modulation inputs, one output per requested channel, fixed capacity and no
+//! allocation in [`Processor::process`]. The primary bank has a bounded unison count, cents detune and stereo
 //! spread; a second oscillator provides cross modulation/FM and hard sync; a half-frequency
 //! sub oscillator adds weight; feedback and a soft-clip stage provide the wave shaping.
 //!
@@ -710,12 +710,138 @@ impl OscWaveform {
     }
 }
 
+/// An oscillator parameter that a routed modulation input can drive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OscModulationTarget {
+    /// Primary oscillator transpose, in semitones.
+    Transpose,
+    /// Primary oscillator fine tune, in cents.
+    Tune,
+    /// Second oscillator transpose, in semitones.
+    BTranspose,
+    /// Second oscillator fine tune, in cents.
+    BTune,
+    /// Feedback oscillator transpose, in semitones.
+    FeedbackTranspose,
+    /// Feedback oscillator fine tune, in cents.
+    FeedbackTune,
+    /// Primary oscillator level.
+    Level,
+    /// Second oscillator level.
+    BLevel,
+    /// Sub oscillator level.
+    SubLevel,
+    /// Noise level.
+    NoiseLevel,
+    /// Bidirectional cross modulation.
+    CrossModulation,
+    /// Output feedback amount.
+    Feedback,
+    /// Output saturation.
+    Saturation,
+    /// Pulse width.
+    PulseWidth,
+    /// Sub oscillator phase shuffle.
+    SubShuffle,
+    /// Primary unison detune.
+    Detune,
+    /// Second unison detune.
+    BDetune,
+}
+
+impl OscModulationTarget {
+    /// Every oscillator modulation target, in input order.
+    pub const ALL: [Self; 17] = [
+        Self::Transpose,
+        Self::Tune,
+        Self::BTranspose,
+        Self::BTune,
+        Self::FeedbackTranspose,
+        Self::FeedbackTune,
+        Self::Level,
+        Self::BLevel,
+        Self::SubLevel,
+        Self::NoiseLevel,
+        Self::CrossModulation,
+        Self::Feedback,
+        Self::Saturation,
+        Self::PulseWidth,
+        Self::SubShuffle,
+        Self::Detune,
+        Self::BDetune,
+    ];
+
+    /// The stable position in the input order.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// The oscillator modulation inputs enabled on one node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct OscModulationInputs {
+    mask: u32,
+}
+
+impl OscModulationInputs {
+    /// No modulation inputs.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self { mask: 0 }
+    }
+
+    /// Enable one target.
+    #[must_use]
+    pub const fn with(mut self, target: OscModulationTarget) -> Self {
+        self.mask |= 1 << target.index();
+        self
+    }
+
+    /// Whether a target is enabled.
+    #[must_use]
+    pub const fn contains(self, target: OscModulationTarget) -> bool {
+        self.mask & (1 << target.index()) != 0
+    }
+
+    /// How many inputs are enabled.
+    #[must_use]
+    pub const fn count(self) -> usize {
+        self.mask.count_ones() as usize
+    }
+
+    /// Whether no input is enabled.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.mask == 0
+    }
+
+    /// The input channel of an enabled target, after the optional frequency-modulation input.
+    #[must_use]
+    pub fn input_index(self, frequency_modulation: bool, target: OscModulationTarget) -> Option<usize> {
+        if !self.contains(target) {
+            return None;
+        }
+        let mut index = usize::from(frequency_modulation);
+        for candidate in OscModulationTarget::ALL {
+            if self.contains(candidate) {
+                if candidate == target {
+                    return Some(index);
+                }
+                index += 1;
+            }
+        }
+        None
+    }
+}
+
 /// A synthesizer oscillator stack with a bounded unison bank, second oscillator, sub oscillator,
 /// sync, feedback and saturation.
 #[derive(Debug)]
 pub struct OscStack {
     channels: usize,
     frequency_modulation: bool,
+    modulation: OscModulationInputs,
     targets: [f64; PARAM_COUNT],
     currents: [f64; PARAM_COUNT],
     phases: [f64; MAX_UNISON],
@@ -741,6 +867,7 @@ impl OscStack {
         Self {
             channels: channels.max(1),
             frequency_modulation: false,
+            modulation: OscModulationInputs::none(),
             targets: DEFAULT_TARGETS,
             currents: DEFAULT_TARGETS,
             phases: [0.0; MAX_UNISON],
@@ -788,6 +915,23 @@ impl OscStack {
         self
     }
 
+    /// Enable one route-driven modulation input.
+    ///
+    /// The input is added after the optional frequency-modulation input and before the output
+    /// channels. The order of enabled targets follows [`OscModulationTarget::ALL`].
+    #[must_use]
+    pub fn with_modulation(mut self, target: OscModulationTarget) -> Self {
+        self.modulation = self.modulation.with(target);
+        self
+    }
+
+    /// Enable a prepared set of route-driven modulation inputs.
+    #[must_use]
+    pub fn with_modulation_inputs(mut self, inputs: OscModulationInputs) -> Self {
+        self.modulation = inputs;
+        self
+    }
+
     /// Set a parameter target before the graph is prepared.
     ///
     /// This is the builder-side convenience for a fixed voice; a live change should use a
@@ -820,10 +964,23 @@ impl OscStack {
 
 /// The frequency modulation input's range, in octaves around the base frequency.
 pub const FREQUENCY_MODULATION_OCTAVES: f64 = 4.0;
+/// The primary and second oscillator transpose modulation range, in semitones.
+pub const TRANSPOSE_MODULATION_SEMITONES: f64 = 48.0;
+/// The oscillator fine-tune modulation range, in cents.
+pub const TUNE_MODULATION_CENTS: f64 = 100.0;
+/// The feedback oscillator transpose modulation range, in semitones.
+pub const FEEDBACK_TRANSPOSE_MODULATION_SEMITONES: f64 = 24.0;
+/// The feedback oscillator fine-tune modulation range, in cents.
+pub const FEEDBACK_TUNE_MODULATION_CENTS: f64 = 100.0;
+/// The unison-detune modulation range, in cents.
+pub const DETUNE_MODULATION_CENTS: f64 = 100.0;
+/// The percentage-point range shared by the level, cross-modulation, feedback, saturation,
+/// pulse-width and sub-shuffle modulation targets.
+pub const OSCILLATOR_MODULATION_PERCENT: f64 = 100.0;
 
 impl Processor for OscStack {
     fn input_channels(&self) -> usize {
-        usize::from(self.frequency_modulation)
+        usize::from(self.frequency_modulation) + self.modulation.count()
     }
 
     fn output_channels(&self) -> usize {
@@ -903,6 +1060,16 @@ impl Processor for OscStack {
         } else {
             None
         };
+        let mut modulation_channels = [None; OscModulationTarget::ALL.len()];
+        if !self.modulation.is_empty() {
+            let mut input = usize::from(self.frequency_modulation);
+            for target in OscModulationTarget::ALL {
+                if self.modulation.contains(target) {
+                    modulation_channels[target.index()] = inputs.channel(input);
+                    input += 1;
+                }
+            }
+        }
         let channels = self.channels.min(outputs.channels());
         let starting_targets = self.targets;
         let starting_currents = self.currents;
@@ -959,34 +1126,62 @@ impl Processor for OscStack {
                     currents[index] += (targets[index] - currents[index]) * self.smoothing_coefficient;
                 }
                 let base_frequency = portamento.advance();
-                let modulation = frequency_modulation
+                let modulation = if self.modulation.is_empty() {
+                    [0.0; OscModulationTarget::ALL.len()]
+                } else {
+                    std::array::from_fn(|index| modulation_sample(modulation_channels[index], frame))
+                };
+                let pitch_bend = frequency_modulation
                     .and_then(|channel| channel.get(frame).copied())
                     .filter(|value| value.is_finite())
                     .unwrap_or(0.0)
                     .clamp(-1.0, 1.0);
-                let frequency = (base_frequency * 2.0_f64.powf(modulation * FREQUENCY_MODULATION_OCTAVES))
+                let frequency = (base_frequency * 2.0_f64.powf(pitch_bend * FREQUENCY_MODULATION_OCTAVES))
                     .clamp(0.0, self.maximum_frequency);
                 let unison = (currents[UNISON_INDEX].round() as usize).clamp(1, MAX_UNISON);
-                let detune = currents[DETUNE_INDEX];
+                let detune = (currents[DETUNE_INDEX]
+                    + modulation[OscModulationTarget::Detune.index()] * DETUNE_MODULATION_CENTS)
+                    .clamp(0.0, 100.0);
                 let spread = currents[SPREAD_INDEX] / 100.0;
-                let pulse_width = (currents[PULSE_WIDTH_INDEX] / 100.0).clamp(0.05, 0.95);
+                let pulse_width = ((currents[PULSE_WIDTH_INDEX]
+                    + modulation[OscModulationTarget::PulseWidth.index()] * OSCILLATOR_MODULATION_PERCENT)
+                    / 100.0)
+                    .clamp(0.05, 0.95);
                 let waveform = OscWaveform::from_code(currents[WAVEFORM_INDEX]).unwrap_or_default();
                 let sub_waveform = OscWaveform::from_code(currents[SUB_WAVEFORM_INDEX]).unwrap_or_default();
                 let b_waveform = OscWaveform::from_code(currents[B_WAVEFORM_INDEX]).unwrap_or_default();
-                let sub_level = currents[SUB_LEVEL_INDEX] / 100.0;
-                let sub_shuffle = (currents[SUB_SHUFFLE_INDEX] / 100.0).clamp(0.0, 1.0) * 0.9;
-                let noise_level = currents[NOISE_LEVEL_INDEX] / 100.0;
+                let sub_level = ((currents[SUB_LEVEL_INDEX]
+                    + modulation[OscModulationTarget::SubLevel.index()] * OSCILLATOR_MODULATION_PERCENT)
+                    .clamp(0.0, 100.0))
+                    / 100.0;
+                let sub_shuffle = (((currents[SUB_SHUFFLE_INDEX]
+                    + modulation[OscModulationTarget::SubShuffle.index()] * OSCILLATOR_MODULATION_PERCENT)
+                    .clamp(0.0, 100.0))
+                    / 100.0)
+                    .clamp(0.0, 1.0)
+                    * 0.9;
+                let noise_level = ((currents[NOISE_LEVEL_INDEX]
+                    + modulation[OscModulationTarget::NoiseLevel.index()] * OSCILLATOR_MODULATION_PERCENT)
+                    .clamp(0.0, 100.0))
+                    / 100.0;
                 let sub_ratio = if currents[SUB_OCTAVE_INDEX] >= 0.5 {
                     0.25
                 } else {
                     0.5
                 };
-                let a_transpose = currents[TRANSPOSE_INDEX];
-                let a_tune = currents[TUNE_INDEX];
+                let a_transpose = currents[TRANSPOSE_INDEX]
+                    + modulation[OscModulationTarget::Transpose.index()] * TRANSPOSE_MODULATION_SEMITONES;
+                let a_tune = currents[TUNE_INDEX]
+                    + modulation[OscModulationTarget::Tune.index()] * TUNE_MODULATION_CENTS;
                 let a_harmonize = currents[HARMONIZE_INDEX] >= 0.5;
-                let a_level = currents[LEVEL_INDEX] / 100.0;
-                let b_transpose = currents[B_TRANSPOSE_INDEX];
-                let b_tune = currents[B_TUNE_INDEX];
+                let a_level = ((currents[LEVEL_INDEX]
+                    + modulation[OscModulationTarget::Level.index()] * OSCILLATOR_MODULATION_PERCENT)
+                    .clamp(0.0, 100.0))
+                    / 100.0;
+                let b_transpose = currents[B_TRANSPOSE_INDEX]
+                    + modulation[OscModulationTarget::BTranspose.index()] * TRANSPOSE_MODULATION_SEMITONES;
+                let b_tune = currents[B_TUNE_INDEX]
+                    + modulation[OscModulationTarget::BTune.index()] * TUNE_MODULATION_CENTS;
                 let b_harmonize = currents[B_HARMONIZE_INDEX] >= 0.5;
                 let a_frequency = (frequency * 2.0_f64.powf((a_transpose + a_tune / 100.0) / 12.0))
                     .clamp(0.0, self.maximum_frequency);
@@ -995,13 +1190,28 @@ impl Processor for OscStack {
                     * 2.0_f64.powf((b_transpose + b_tune / 100.0) / 12.0))
                 .clamp(0.0, self.maximum_frequency);
                 let b_unison = (currents[B_UNISON_INDEX].round() as usize).clamp(1, MAX_UNISON);
-                let b_detune = currents[B_DETUNE_INDEX];
+                let b_detune = (currents[B_DETUNE_INDEX]
+                    + modulation[OscModulationTarget::BDetune.index()] * DETUNE_MODULATION_CENTS)
+                    .clamp(0.0, 100.0);
                 let b_spread = currents[B_SPREAD_INDEX] / 100.0;
-                let b_level = currents[B_LEVEL_INDEX] / 100.0;
-                let cross_amount = currents[FM_AMOUNT_INDEX] / 200.0;
-                let feedback = currents[FEEDBACK_INDEX] / 100.0;
-                let feedback_transpose = currents[FEEDBACK_TRANSPOSE_INDEX];
-                let feedback_tune = currents[FEEDBACK_TUNE_INDEX];
+                let b_level = ((currents[B_LEVEL_INDEX]
+                    + modulation[OscModulationTarget::BLevel.index()] * OSCILLATOR_MODULATION_PERCENT)
+                    .clamp(0.0, 100.0))
+                    / 100.0;
+                let cross_amount = ((currents[FM_AMOUNT_INDEX]
+                    + modulation[OscModulationTarget::CrossModulation.index()]
+                        * OSCILLATOR_MODULATION_PERCENT)
+                    .clamp(0.0, 100.0))
+                    / 200.0;
+                let feedback = ((currents[FEEDBACK_INDEX]
+                    + modulation[OscModulationTarget::Feedback.index()] * OSCILLATOR_MODULATION_PERCENT)
+                    .clamp(-100.0, 100.0))
+                    / 100.0;
+                let feedback_transpose = currents[FEEDBACK_TRANSPOSE_INDEX]
+                    + modulation[OscModulationTarget::FeedbackTranspose.index()]
+                        * FEEDBACK_TRANSPOSE_MODULATION_SEMITONES;
+                let feedback_tune = currents[FEEDBACK_TUNE_INDEX]
+                    + modulation[OscModulationTarget::FeedbackTune.index()] * FEEDBACK_TUNE_MODULATION_CENTS;
                 let feedback_frequency = (base_frequency
                     * 2.0_f64.powf((feedback_transpose + feedback_tune / 100.0) / 12.0))
                 .clamp(0.0, self.maximum_frequency);
@@ -1010,7 +1220,10 @@ impl Processor for OscStack {
                 } else {
                     1.0
                 };
-                let saturation = currents[SATURATION_INDEX] / 100.0;
+                let saturation = ((currents[SATURATION_INDEX]
+                    + modulation[OscModulationTarget::Saturation.index()] * OSCILLATOR_MODULATION_PERCENT)
+                    .clamp(0.0, 100.0))
+                    / 100.0;
                 let sync = currents[SYNC_INDEX] >= 0.5;
                 let base_dt = (a_frequency / context.sample_rate).clamp(0.0, 0.45);
                 let mut detune_ratios = [1.0; MAX_UNISON];
@@ -1115,6 +1328,14 @@ impl Processor for OscStack {
             }
         }
     }
+}
+
+fn modulation_sample(signal: Option<&[f64]>, frame: usize) -> f64 {
+    signal
+        .and_then(|channel| channel.get(frame).copied())
+        .filter(|value| value.is_finite())
+        .unwrap_or(0.0)
+        .clamp(-1.0, 1.0)
 }
 
 const WAVEFORM_INDEX: usize = 0;
@@ -1803,6 +2024,152 @@ mod tests {
             }
             assert!(waveform.preview(f64::NAN, 35.0).is_finite());
             assert_eq!(waveform.preview(2.25, 35.0), waveform.preview(0.25, 35.0));
+        }
+    }
+
+    fn render_with_osc_modulation(
+        target: OscModulationTarget,
+        value: f64,
+        frames: usize,
+        configure: impl FnOnce(&mut OscStack),
+    ) -> Vec<f64> {
+        let mut stack = OscStack::new(1).with_modulation(target);
+        configure(&mut stack);
+        stack.prepare(&PrepareContext {
+            sample_rate: 48_000.0,
+            max_block_frames: frames,
+        });
+        let input = vec![value; frames];
+        let mut output = vec![0.0; frames];
+        let channels = stack.input_channels();
+        stack.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::new(&input, channels, frames, frames),
+            OutputBlock::new(&mut output, 1, frames, frames),
+            &[],
+        );
+        output
+    }
+
+    fn configure_osc_modulation_target(stack: &mut OscStack, target: OscModulationTarget) {
+        assert!(stack.set_parameter(FREQUENCY, 220.0));
+        assert!(stack.set_parameter(WAVEFORM, OscWaveform::Sine.code()));
+        match target {
+            OscModulationTarget::Transpose | OscModulationTarget::Tune => {}
+            OscModulationTarget::BTranspose | OscModulationTarget::BTune => {
+                assert!(stack.set_parameter(LEVEL, 0.0));
+                assert!(stack.set_parameter(B_LEVEL, 100.0));
+                assert!(stack.set_parameter(B_WAVEFORM, OscWaveform::Sine.code()));
+                assert!(stack.set_parameter(B_RATIO, 1.0));
+            }
+            OscModulationTarget::FeedbackTranspose | OscModulationTarget::FeedbackTune => {
+                assert!(stack.set_parameter(FEEDBACK, 80.0));
+            }
+            OscModulationTarget::Level => {
+                assert!(stack.set_parameter(LEVEL, 0.0));
+            }
+            OscModulationTarget::BLevel => {
+                assert!(stack.set_parameter(LEVEL, 0.0));
+                assert!(stack.set_parameter(B_LEVEL, 0.0));
+                assert!(stack.set_parameter(B_WAVEFORM, OscWaveform::Sine.code()));
+                assert!(stack.set_parameter(B_RATIO, 1.0));
+            }
+            OscModulationTarget::SubLevel => {
+                assert!(stack.set_parameter(LEVEL, 0.0));
+                assert!(stack.set_parameter(SUB_LEVEL, 0.0));
+            }
+            OscModulationTarget::NoiseLevel => {
+                assert!(stack.set_parameter(LEVEL, 0.0));
+                assert!(stack.set_parameter(NOISE_LEVEL, 0.0));
+            }
+            OscModulationTarget::CrossModulation => {
+                assert!(stack.set_parameter(B_LEVEL, 100.0));
+                assert!(stack.set_parameter(B_WAVEFORM, OscWaveform::Sine.code()));
+                assert!(stack.set_parameter(B_RATIO, 2.0));
+            }
+            OscModulationTarget::Feedback => {
+                assert!(stack.set_parameter(FEEDBACK, 0.0));
+            }
+            OscModulationTarget::Saturation => {
+                assert!(stack.set_parameter(SATURATION, 0.0));
+            }
+            OscModulationTarget::PulseWidth => {
+                assert!(stack.set_parameter(WAVEFORM, OscWaveform::Pulse.code()));
+                assert!(stack.set_parameter(PULSE_WIDTH, 50.0));
+            }
+            OscModulationTarget::SubShuffle => {
+                assert!(stack.set_parameter(LEVEL, 0.0));
+                assert!(stack.set_parameter(SUB_LEVEL, 100.0));
+                assert!(stack.set_parameter(SUB_SHUFFLE, 0.0));
+            }
+            OscModulationTarget::Detune => {
+                assert!(stack.set_parameter(UNISON, 4.0));
+                assert!(stack.set_parameter(DETUNE, 0.0));
+            }
+            OscModulationTarget::BDetune => {
+                assert!(stack.set_parameter(LEVEL, 0.0));
+                assert!(stack.set_parameter(B_LEVEL, 100.0));
+                assert!(stack.set_parameter(B_UNISON, 4.0));
+                assert!(stack.set_parameter(B_DETUNE, 0.0));
+                assert!(stack.set_parameter(B_WAVEFORM, OscWaveform::Sine.code()));
+            }
+        }
+    }
+
+    fn modulation_for_target(target: OscModulationTarget) -> f64 {
+        match target {
+            OscModulationTarget::Transpose
+            | OscModulationTarget::BTranspose
+            | OscModulationTarget::FeedbackTranspose => 0.25,
+            OscModulationTarget::Tune
+            | OscModulationTarget::BTune
+            | OscModulationTarget::FeedbackTune
+            | OscModulationTarget::SubShuffle
+            | OscModulationTarget::Detune
+            | OscModulationTarget::BDetune => 0.5,
+            OscModulationTarget::PulseWidth => 0.4,
+            _ => 1.0,
+        }
+    }
+
+    #[test]
+    fn modulation_input_indexes_follow_the_enabled_order() {
+        let inputs = OscModulationInputs::none()
+            .with(OscModulationTarget::Transpose)
+            .with(OscModulationTarget::PulseWidth)
+            .with(OscModulationTarget::BDetune);
+        assert_eq!(inputs.count(), 3);
+        assert_eq!(inputs.input_index(false, OscModulationTarget::Transpose), Some(0));
+        assert_eq!(
+            inputs.input_index(false, OscModulationTarget::PulseWidth),
+            Some(1)
+        );
+        assert_eq!(inputs.input_index(false, OscModulationTarget::BDetune), Some(2));
+        assert_eq!(inputs.input_index(true, OscModulationTarget::Transpose), Some(1));
+        assert_eq!(inputs.input_index(false, OscModulationTarget::Feedback), None);
+    }
+
+    #[test]
+    fn every_oscillator_modulation_target_changes_the_output() {
+        for target in OscModulationTarget::ALL {
+            let baseline = render_with_osc_modulation(target, 0.0, 4_096, |stack| {
+                configure_osc_modulation_target(stack, target);
+            });
+            let modulated =
+                render_with_osc_modulation(target, modulation_for_target(target), 4_096, |stack| {
+                    configure_osc_modulation_target(stack, target);
+                });
+            assert!(
+                baseline
+                    .iter()
+                    .zip(&modulated)
+                    .any(|(left, right)| left.to_bits() != right.to_bits()),
+                "{target:?} should change the oscillator output"
+            );
         }
     }
 }

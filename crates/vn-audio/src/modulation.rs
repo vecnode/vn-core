@@ -13,8 +13,8 @@
 use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
 use crate::meter::{
-    MODULATION_SOURCE_AFTERTOUCH, MODULATION_SOURCE_GATE, MODULATION_SOURCE_KEY, MODULATION_SOURCE_VELOCITY,
-    ModulationReadback,
+    MODULATION_SOURCE_AFTERTOUCH, MODULATION_SOURCE_GATE, MODULATION_SOURCE_KEY, MODULATION_SOURCE_MOD_WHEEL,
+    MODULATION_SOURCE_PITCH_WHEEL, MODULATION_SOURCE_RANDOM, MODULATION_SOURCE_VELOCITY, ModulationReadback,
 };
 use crate::parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale,
@@ -35,13 +35,22 @@ pub const GATE: ParameterId = ParameterId::new(3);
 /// `FREQUENCY_MODULATION_OCTAVES` of four octaves expects. The caller multiplies the MIDI bend
 /// by the selected bend range before sending this event.
 pub const PITCH_BEND: ParameterId = ParameterId::new(4);
+/// The mod wheel parameter, normalized to `0..=1`.
+pub const MOD_WHEEL: ParameterId = ParameterId::new(5);
+/// The raw pitch wheel parameter, normalized to `-1..=1`.
+pub const PITCH_WHEEL: ParameterId = ParameterId::new(6);
+/// The per-voice random parameter, normalized to `-1..=1`.
+pub const RANDOM: ParameterId = ParameterId::new(7);
 
 const VELOCITY_INDEX: usize = 0;
 const NOTE_INDEX: usize = 1;
 const AFTERTOUCH_INDEX: usize = 2;
 const GATE_INDEX: usize = 3;
 const PITCH_BEND_INDEX: usize = 4;
-const SIGNAL_PARAMETERS: usize = 5;
+const MOD_WHEEL_INDEX: usize = 5;
+const PITCH_WHEEL_INDEX: usize = 6;
+const RANDOM_INDEX: usize = 7;
+const SIGNAL_PARAMETERS: usize = 8;
 const PITCH_BEND_SEMITONES: f64 = 48.0;
 
 const GATE_CHOICES: &[ParameterChoice] = &[
@@ -122,32 +131,90 @@ pub const VOICE_SIGNAL_PARAMETERS: &[ParameterDescriptor] = &[
         format: ParameterFormat::Plain,
         choices: &[],
     },
+    ParameterDescriptor {
+        id: MOD_WHEEL,
+        name: "Mod wheel",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: PITCH_WHEEL,
+        name: "Pitch wheel",
+        unit: "",
+        default: 0.0,
+        min: -1.0,
+        max: 1.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: RANDOM,
+        name: "Random",
+        unit: "",
+        default: 0.0,
+        min: -1.0,
+        max: 1.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
 ];
 
-const DEFAULT_SIGNAL: [f64; SIGNAL_PARAMETERS] = [0.0, 60.0, 0.0, 0.0, 0.0];
+const DEFAULT_SIGNAL: [f64; SIGNAL_PARAMETERS] = [0.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
 
-/// The per-voice control source: velocity, key, aftertouch, gate and pitch bend as five
-/// audio-rate channels.
+/// The per-voice control source: velocity, key, aftertouch, gate, pitch bend, mod wheel, raw
+/// pitch wheel and random as eight audio-rate channels.
 ///
 /// Channel `0` is velocity (`0..=1`), channel `1` is the key (`note / 127`), channel `2` is
-/// aftertouch (`0..=1`), channel `3` is gate (`0` or `1`) and channel `4` is the pitch bend
-/// normalized to the oscillator's four-octave modulation input. A matrix can connect the first
-/// four channels to a target; the default voice sends channel `4` directly to its oscillator's
-/// frequency modulation input.
+/// aftertouch (`0..=1`), channel `3` is gate (`0` or `1`), channel `4` is the performance pitch
+/// bend normalized to the oscillator's four-octave modulation input, channel `5` is the mod
+/// wheel (`0..=1`), channel `6` is the raw pitch wheel (`-1..=1`) and channel `7` is the
+/// per-voice random source (`-1..=1`), which retriggers on a gate-on.
 #[derive(Debug)]
 pub struct VoiceSignal {
     targets: [f64; SIGNAL_PARAMETERS],
     readback: Option<(ModulationReadback, usize)>,
+    rng_seed: u64,
+    rng_state: u64,
+    gate_open: bool,
 }
 
 impl VoiceSignal {
-    /// A voice signal with closed gate, zero velocity, note 60 and zero aftertouch.
+    /// A voice signal with closed gate, zero velocity, note 60 and zero expression.
     #[must_use]
     pub fn new() -> Self {
+        let seed = 0x9E37_79B9_7F4A_7C15;
         Self {
             targets: DEFAULT_SIGNAL,
             readback: None,
+            rng_seed: seed,
+            rng_state: seed,
+            gate_open: false,
         }
+    }
+
+    /// Use a deterministic seed for the per-voice random source.
+    ///
+    /// A zero seed is replaced by a fixed non-zero seed so the xorshift state never becomes
+    /// stuck at zero.
+    #[must_use]
+    pub fn with_seed(mut self, seed: u64) -> Self {
+        let seed = if seed == 0 { 1 } else { seed };
+        self.rng_seed = seed;
+        self.rng_state = seed;
+        self
     }
 
     /// Publish the latest velocity, key, aftertouch and gate values into `readback`.
@@ -207,6 +274,12 @@ impl Processor for VoiceSignal {
         }
     }
 
+    fn reset(&mut self) {
+        self.rng_state = self.rng_seed;
+        self.gate_open = self.targets[GATE_INDEX] >= 0.5;
+        self.targets[RANDOM_INDEX] = 0.0;
+    }
+
     fn process(
         &mut self,
         _context: &ProcessContext,
@@ -216,11 +289,13 @@ impl Processor for VoiceSignal {
     ) {
         let channels = outputs.channels().min(SIGNAL_PARAMETERS);
         let starting = self.targets;
+        let mut rng_state = self.rng_state;
         for channel in 0..channels {
             let Some(output) = outputs.channel_mut(channel) else {
                 continue;
             };
             let mut targets = starting;
+            let mut gate_open = self.gate_open;
             let mut event_index = 0_usize;
             for (frame, slot) in output.iter_mut().enumerate() {
                 while let Some(event) = events.get(event_index) {
@@ -233,11 +308,22 @@ impl Processor for VoiceSignal {
                         let index = parameter.get() as usize;
                         if index < SIGNAL_PARAMETERS {
                             targets[index] = clamp_signal(index, value);
+                            if index == GATE_INDEX {
+                                let gate_now = targets[GATE_INDEX] >= 0.5;
+                                if channel == RANDOM_INDEX && gate_now && !gate_open {
+                                    targets[RANDOM_INDEX] = next_random(&mut rng_state);
+                                }
+                                gate_open = gate_now;
+                            }
                         }
                     }
                     event_index += 1;
                 }
                 *slot = signal_value(channel, &targets);
+            }
+            if channel == RANDOM_INDEX {
+                self.gate_open = gate_open;
+                self.rng_state = rng_state;
             }
             if let Some((readback, voice)) = &self.readback
                 && let Some(source) = signal_source(channel)
@@ -249,12 +335,25 @@ impl Processor for VoiceSignal {
     }
 }
 
+fn next_random(state: &mut u64) -> f64 {
+    let mut value = *state;
+    value ^= value << 13;
+    value ^= value >> 7;
+    value ^= value << 17;
+    *state = value;
+    let unit = (value >> 11) as f64 / (1_u64 << 53) as f64;
+    unit * 2.0 - 1.0
+}
+
 fn signal_source(channel: usize) -> Option<usize> {
     match channel {
         0 => Some(MODULATION_SOURCE_VELOCITY),
         1 => Some(MODULATION_SOURCE_KEY),
         2 => Some(MODULATION_SOURCE_AFTERTOUCH),
         3 => Some(MODULATION_SOURCE_GATE),
+        5 => Some(MODULATION_SOURCE_MOD_WHEEL),
+        6 => Some(MODULATION_SOURCE_PITCH_WHEEL),
+        7 => Some(MODULATION_SOURCE_RANDOM),
         _ => None,
     }
 }
@@ -278,6 +377,9 @@ fn signal_value(channel: usize, targets: &[f64; SIGNAL_PARAMETERS]) -> f64 {
         GATE_INDEX if targets[GATE_INDEX] >= 0.5 => 1.0,
         GATE_INDEX => 0.0,
         PITCH_BEND_INDEX => targets[PITCH_BEND_INDEX] / PITCH_BEND_SEMITONES,
+        MOD_WHEEL_INDEX => targets[MOD_WHEEL_INDEX],
+        PITCH_WHEEL_INDEX => targets[PITCH_WHEEL_INDEX],
+        RANDOM_INDEX => targets[RANDOM_INDEX],
         _ => 0.0,
     }
 }
@@ -286,7 +388,7 @@ fn signal_value(channel: usize, targets: &[f64; SIGNAL_PARAMETERS]) -> f64 {
 ///
 /// Each row has a live depth parameter at the same parameter id as its row index. A negative
 /// value inverts the row; the magnitude is used as the depth.
-pub const MAX_MODULATION_ROWS: usize = 16;
+pub const MAX_MODULATION_ROWS: usize = 32;
 
 const fn row_depth_descriptor(id: u16, name: &'static str) -> ParameterDescriptor {
     ParameterDescriptor {
@@ -322,6 +424,22 @@ pub const MODULATION_PARAMETERS: &[ParameterDescriptor] = &[
     row_depth_descriptor(13, "Row 14 depth"),
     row_depth_descriptor(14, "Row 15 depth"),
     row_depth_descriptor(15, "Row 16 depth"),
+    row_depth_descriptor(16, "Row 17 depth"),
+    row_depth_descriptor(17, "Row 18 depth"),
+    row_depth_descriptor(18, "Row 19 depth"),
+    row_depth_descriptor(19, "Row 20 depth"),
+    row_depth_descriptor(20, "Row 21 depth"),
+    row_depth_descriptor(21, "Row 22 depth"),
+    row_depth_descriptor(22, "Row 23 depth"),
+    row_depth_descriptor(23, "Row 24 depth"),
+    row_depth_descriptor(24, "Row 25 depth"),
+    row_depth_descriptor(25, "Row 26 depth"),
+    row_depth_descriptor(26, "Row 27 depth"),
+    row_depth_descriptor(27, "Row 28 depth"),
+    row_depth_descriptor(28, "Row 29 depth"),
+    row_depth_descriptor(29, "Row 30 depth"),
+    row_depth_descriptor(30, "Row 31 depth"),
+    row_depth_descriptor(31, "Row 32 depth"),
 ];
 
 /// One bounded modulation row: one source channel into one target channel.
@@ -534,6 +652,23 @@ mod tests {
         signal
     }
 
+    fn render_all(signal: &mut VoiceSignal, frames: usize, events: &[Event]) -> Vec<Vec<f64>> {
+        let mut data = vec![0.0; frames * SIGNAL_PARAMETERS];
+        signal.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::empty(frames),
+            OutputBlock::new(&mut data, SIGNAL_PARAMETERS, frames, frames),
+            events,
+        );
+        (0..SIGNAL_PARAMETERS)
+            .map(|channel| data[channel * frames..(channel + 1) * frames].to_vec())
+            .collect()
+    }
+
     fn render_signal(
         signal: &mut VoiceSignal,
         frames: usize,
@@ -626,6 +761,50 @@ mod tests {
     }
 
     #[test]
+    fn mod_wheel_and_raw_pitch_wheel_are_separate_channels() {
+        let mut signal = prepared_signal();
+        let channels = render_all(
+            &mut signal,
+            2,
+            &[
+                Event::parameter(crate::event::NodeId::new(0), MOD_WHEEL, 0, 0.6),
+                Event::parameter(crate::event::NodeId::new(0), PITCH_WHEEL, 0, -0.5),
+            ],
+        );
+        assert!(channels[5].iter().all(|value| (*value - 0.6).abs() < 1e-12));
+        assert!(channels[6].iter().all(|value| (*value + 0.5).abs() < 1e-12));
+        let clamped = render_all(
+            &mut signal,
+            1,
+            &[
+                Event::parameter(crate::event::NodeId::new(0), MOD_WHEEL, 0, 9.0),
+                Event::parameter(crate::event::NodeId::new(0), PITCH_WHEEL, 0, -9.0),
+            ],
+        );
+        assert_eq!(clamped[5][0], 1.0);
+        assert_eq!(clamped[6][0], -1.0);
+    }
+
+    #[test]
+    fn the_random_source_retriggers_only_on_a_gate_rise() {
+        let mut signal = prepared_signal().with_seed(9);
+        let readback = ModulationReadback::new(1);
+        signal = signal.with_readback(readback.clone(), 0);
+        let gate_on = [Event::parameter(crate::event::NodeId::new(0), GATE, 0, 1.0)];
+        let gate_off = [Event::parameter(crate::event::NodeId::new(0), GATE, 0, 0.0)];
+        let first = render_all(&mut signal, 1, &gate_on)[7][0];
+        assert!(first.is_finite() && (-1.0..=1.0).contains(&first) && first != 0.0);
+        assert_eq!(readback.value(MODULATION_SOURCE_RANDOM), first);
+        let held = render_all(&mut signal, 1, &[])[7][0];
+        assert_eq!(held, first);
+        let released = render_all(&mut signal, 1, &gate_off)[7][0];
+        assert_eq!(released, first);
+        let second = render_all(&mut signal, 1, &gate_on)[7][0];
+        assert_ne!(second, first);
+        assert_eq!(readback.value(MODULATION_SOURCE_RANDOM), second);
+    }
+
+    #[test]
     fn a_matrix_sums_rows_and_inverts_them() {
         let mut matrix = ModulationMatrix::new(2, 2);
         assert!(matrix.add_row(0, 0, 0.5, false));
@@ -711,7 +890,14 @@ mod tests {
         assert_eq!(matrix.output_channels(), 2);
         assert_eq!(matrix.parameters().len(), MAX_MODULATION_ROWS);
         assert_eq!(matrix.parameter_value(ParameterId::new(0)), Some(0.0));
-        assert_eq!(matrix.parameter_value(ParameterId::new(16)), None);
+        assert_eq!(
+            matrix.parameter_value(ParameterId::new(MAX_MODULATION_ROWS as u16)),
+            None
+        );
+        assert_eq!(
+            matrix.parameter_value(ParameterId::new(MAX_MODULATION_ROWS as u16 - 1)),
+            Some(0.0)
+        );
     }
 
     #[test]

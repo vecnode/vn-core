@@ -307,15 +307,16 @@ once, submits the first targets and schedule once, and returns `OfflineError` fo
 `Gain`, `Sine` and `Signal` are the reference smooth nodes; `Signal` covers ten source shapes,
 including three noise colors, DC, impulse and a logarithmic sweep, and crossfades between
 shapes. `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` form the reference voice
-and signal chain; each node declares its controls through `Processor::parameters()`. The A7
+and signal chain; each node declares its controls through `Processor::parameters()`. The
 synth-core primitives are `poly::VoiceAllocator` (fixed-capacity note policy with sustain,
 mono/legato and `Portamento`), the `Lfo` generator (thirteen waveform codes, rate, depth,
 phase, reset and deterministic random state), `OscStack` (primary and second unison banks with
 detune/spread, harmonize and transpose/tune controls, bidirectional cross modulation, hard
 sync, a seeded noise source and feedback with transpose/tune, plus a sub oscillator with a
 one/two-octave switch and phase-shuffle, saturation, pulse width and twelve band-limited
-periodic waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 16 live
-signed row depths and per-voice velocity/key/aftertouch/gate/pitch-bend), `ModulationReadback`
+periodic waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 19 live
+signed row depths and per-voice velocity/key/aftertouch/gate/pitch-bend/mod-wheel/raw-pitch-wheel/
+random), `ModulationReadback`
 (fixed atomic slots that publish the latest source value per voice, including an analysis-only
 amplitude-envelope slot), `Envelope` (delay, hold,
 ADSR, curve and seven audio-rate time inputs), `Filter` (one-pole/biquad, 12/24 dB
@@ -328,20 +329,24 @@ value, reset and position readback), `Arpeggiator` (held-note order and octave p
 `VoiceBuilder`/`VoiceAtlas` (templated voice chains with stable keys, up to three shared LFOs,
 an optional per-voice LFO, optional filter and modulation envelopes, an optional master filter,
 an optional effects chain, optional step sequencer, optional modulation-source readback,
-amplitude envelope-time targets, and a sixteen-row matrix plus allocation-free note-event
-mapping). The allocation test also
+amplitude envelope-time targets, R2 oscillator/filter/per-voice-LFO modulation targets, route
+catalogues and validation, a route-aware voice matrix (up to 32 routes) and the legacy fixed
+template plus allocation-free note-event mapping). The
+allocation test also
 runs a complete modulated voice graph. The ABI-shaped guarantees are checked by
 the `assert_no_alloc` test binary, including the full two-voice chain, the target path and the
 scheduled event path, not only by review. `vn-audio`
 deliberately does not depend on `vn-graph`: the value graph is an authoring model, not a block
-scheduler. The reference application exposes the Helm-shaped Synth surface over its own
-32-voice prepared graph with a live 1–32 allocation limit: a playable `KeyboardView` feeds the
-allocator, two shared LFOs and
-one per-voice LFO, three envelopes, the sixteen-row matrix, aftertouch, pitch bend, the
-five-node effects chain, the tempo-synced step sequencer and live modulation-source meters are
-wired, the arpeggiator schedules held notes, a Voice · Analysis card traces the selected
-voice's envelope readback, and a versioned `SynthPatch` bank saves and loads the Synth controls
-through the application's data folder. Its MIDI/MPE byte parser and channel router are
+scheduler. The reference application exposes the Synth surface over its own 32-voice prepared
+graph with a live 1–32 allocation limit: a playable `KeyboardView` feeds the allocator, two
+shared LFOs and one per-voice LFO, three envelopes, the route-based matrix with a route
+editor and the R1/R2 target catalogue, aftertouch, pitch bend, the five-node effects chain,
+the tempo-synced step sequencer and live modulation-source meters are wired, the arpeggiator
+schedules held notes, a Voice ·
+Analysis card traces the selected voice's envelope readback, and a version-3 `SynthPatch`
+document saves and loads the Synth controls and route list through the application's data
+folder while an embedded bank of original factory patches sits beside it. Its MIDI/MPE byte
+parser and channel router are
 in-process; the app lists MIDI inputs and opens the selected port through `midir` on its worker,
 forwarding raw bytes to that parser rather than into the audio callback. Plugin hosting is
 deferred. The Synth and Signal & mixer tabs install their matching prepared plan at a block
@@ -400,21 +405,20 @@ bins with `vn-ui::chart::SpectrumChart`. All of these are MIT adapters; only `vn
 a device, and no codec, file, resampler or FFT dependency enters `vn-audio`. The output tap
 adds a bounded callback copy, not an FFT, to the device layer.
 
-The current audio section describes A1, the delivered A2, the in-progress A3 and the delivered
-A4 adapters. The A2 split —
-a `GraphPlan` prepared off-thread, installed at a block boundary by the engine, with the
-retiring plan returned to the control side, plus node latency, tails and compensation — is
-defined in [`AUDIO-A2.md`](AUDIO-A2.md). Stable `NodeKey` identity, the `GraphPlan`/`Engine`
-split, block-boundary install, cut/fade, cut-time processor retention, the adapter
-replacement/return queues, stable-key target carry, node latency/tail metadata, compile-time
-compensation, the click test, the rebuilt Audio page and the A2 conformance/measurement are
-delivered. A3 device truth is in progress in [`AUDIO-A3.md`](AUDIO-A3.md) with A3.1 capture and
-clock, A3.2 identity and recovery, the A3.3 measurement core, the A3.4 guard/stress close and
-the A3.5 capture recording surface delivered; **the recorded hardware rows and soak are next**.
-The platform order and cpal audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); no device
-row is claimed yet. A4's bounded WAV codec (PCM and float 32/64), file/live playback/recording
-adapters and explicit resampler are delivered in [`AUDIO-A4.md`](AUDIO-A4.md); compressed
-formats, a sample corpus and a device-level file+rate+device session remain deferred.
+The audio contracts are described in [`AUDIO.md`](AUDIO.md),
+[`AUDIO-CONTROL.md`](AUDIO-CONTROL.md), [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md),
+[`AUDIO-UI.md`](AUDIO-UI.md), [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). A `GraphPlan` is prepared off-thread
+and installed at a block boundary by the engine, with the retiring plan returned to the
+control side; node latency, tails and compensation are compiled into the plan. The engine has
+stable `NodeKey` identity, the `GraphPlan`/`Engine` split, cut/fade install, cut-time processor
+retention, the adapter replacement/return queues, stable-key target carry and node latency/tail
+metadata. The device layer provides capture, device identity and recovery, classified stream
+errors, a measurement core and a capture recording surface; **no hardware row and no 24-hour
+soak is claimed yet**. The bounded WAV codec (PCM and float 32/64), file/live
+playback/recording adapters, the optional FLAC codec and the explicit resampler are present;
+compressed formats beyond FLAC, a sample corpus and a device-level file+rate+device session
+remain deferred.
 
 The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in
 [`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio`, `vn-audio-file`, `vn-audio-io`,
@@ -598,4 +602,71 @@ Domain logic. A tax rule, a scan collector, a quarantine decision, a document li
 launcher catalogue, a Portuguese string — none of it belongs here. The rule is: a crate
 enters `vn-core` only when at least two downstream applications need it, and a change that
 is useful to one application belongs in that application.
+
+## 9. What is guaranteed
+
+- **The core is independent.** No crate under `crates/` depends on the reference
+  application, and `cargo xtask audit` proves it with `cargo tree` for every crate. The
+  example implements the interfaces; it does not define them.
+- **No `unsafe` in our code.** `unsafe_code = "forbid"` in every crate, plus a textual
+  audit over all sources. The audio device layer's FFI lives inside `cpal`, behind its safe
+  API; that is what makes sound possible without the workspace writing `unsafe`.
+- **A render path with no allocator.** `vn-audio` compiles the graph, every scratch buffer and
+  the pending event schedule before the stream starts; `Engine::process` and its target and
+  schedule paths allocate nothing and tests assert it with `assert_no_alloc`. The callback's
+  queue drain, schedule, target and conversion work is under the same guard.
+- **One path for live and offline renders.** `Engine::render_offline` drives the same prepared
+  graph, schedule and target rules from caller-owned planar buffers. It allocates its block
+  scratch once and is not a callback function; direct, split and offline renders are compared
+  sample for sample at 44.1, 48 and 96 kHz.
+- **An audio stream that opens silent, and a live synthesized voice chain.** The Audio page
+  opens the device with two voice gates closed; `Play signal` opens both and `Stop signal`
+  closes them without closing the stream. Each test voice has a source, an ADSR envelope, gain
+  and pan; a mixer, master gain, DC blocker and one-pole/biquad filter follow. A source can
+  change between ten shapes — including filtered white, pink and brown noise, DC, impulses and a
+  logarithmic sweep — while sounding, through a short crossfade. Its stereo meter shows
+  per-channel peaks, a decaying peak hold and a latched clip count; the hold and the latch stay
+  on the control side. The synthesizer provides a fixed-capacity `VoiceAllocator` (note
+  on/off, retrigger, stealing, sustain, mono/legato, a live 1–32 polyphony limit and
+  `PortamentoType`), an allocation-free `Lfo`, an `OscStack` (two oscillators with
+  unison/detune/spread, sub oscillator, noise, FM, sync, feedback, saturation and twelve
+  band-limited waves), a bounded audio-rate `ModulationMatrix` with live signed depths and
+  `VoiceSignal` sources, three envelopes, a filter with 12/24 dB pass and shelf responses,
+  drive, keytrack and envelope depth, the `Distortion`, `Delay`, `Reverb`, `Formant` and
+  `Stutter` effects, a lock-free `ModulationReadback`, and `VoiceBuilder`/`VoiceAtlas` for
+  stable-key voice chains. The Synth tab runs a 32-voice prepared graph with two shared LFOs,
+  one per-voice LFO, three envelopes, the route-based matrix, the five-node effects chain, the
+  tempo-synced step sequencer, the held-note arpeggiator, MIDI/MPE input and an embedded
+  factory bank of 24 original presets. The bottom row splits 50/50 between Voice · Dynamics
+  and the keyboard, whose Hold latch shares the sustain state. The sample-accurate transport
+  and plugin hosting remain out of scope.
+- **The engine describes its own parameters.** Each reference node declares names, units,
+  ranges, defaults and choice labels in `vn-audio`, and the Audio page builds its editors from
+  those descriptors rather than duplicating them. The compiled parameter map also drives target
+  readback and the control adapter's lossless target slots; an immediate control write no longer
+  competes with the scheduled-event queue. A scheduled event names an absolute frame and is retained
+  until its block, so a block or callback boundary does not lose a future event. The audio tests
+  measure the engine, not just its types: harmonic and alias power, noise slopes, filter
+  cutoff/stopband responses at 44.1–96 kHz, pan and mixer laws, ADSR timing, target semantics,
+  schedule ordering and an allocation-free full chain.
+- **No telemetry, no network by default.** `vn-core`, `vn-platform`, `vn-ui`, `vn-ui-test`,
+  `vn-audio`, `vn-audio-io` and `vn-shell` contain no socket. `vn-net` is the only crate that
+  opens one, and the audit proves the reference application's dependency graph does not
+  contain it.
+- **Safe files.** Every write is a temporary file, `sync_all`, rename and directory sync;
+  a corrupt settings file is reported and replaced by defaults, never a crash.
+- **A download is a file or nothing.** The bytes go to a part file and are hashed as they
+  arrive; only a matching digest renames it into place. An archive is unpacked with every
+  path, entry and byte budgeted, into a staging folder that is renamed when complete.
+- **Safe URLs.** A URL handed to the operating system must use `http`, `https` or
+  `mailto` and must contain none of the characters that would become dangerous if a future
+  change put the opener through a shell.
+- **One window per data folder.** An advisory lock, released by the operating system even
+  when the process is killed, plus a wake flag so a second launch raises the first.
+- **A window that does not block.** Work goes to the job board; the UI thread only draws.
+  A job that panics becomes a reported failure; a cancelled job is cancelled, not failed.
+- **A graph that is a library, not a canvas.** `vn-graph` is a pure model and a bounded
+  evaluator: typed pins, one wire per input, fan-out, cycles refused with their path, a
+  deterministic plan, a report and a budget. The reference application's Graph page is the
+  first consumer, and it exercises every control without a line of I/O in the crate.
 

@@ -11,25 +11,27 @@ use vn_audio::{
     LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform, MASTER_GAIN_DB, MODULATION_PARAMETERS,
     MODULATION_SOURCE_AFTERTOUCH, MODULATION_SOURCE_AMPLITUDE_ENVELOPE, MODULATION_SOURCE_FILTER_ENVELOPE,
     MODULATION_SOURCE_GATE, MODULATION_SOURCE_KEY, MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_LFO_2,
-    MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_STEP_SEQUENCER,
-    MODULATION_SOURCE_VELOCITY, Mixer, NUM_STEPS as STEP_NUM_STEPS, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE,
-    OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM,
-    OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE,
-    OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION,
-    OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE,
-    OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN, PATTERN_BPM, ParameterDescriptor, ParameterFormat,
-    ParameterId, ParameterKind, ParameterScale, PortamentoType, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED,
-    REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS,
-    STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN,
-    SYNC_DIVISION_LABELS, Signal, StepPositionReadback, Tail, TempoSync, VoiceMode, VoicePhase, WAVEFORM,
-    Waveform, synced_hz,
+    MODULATION_SOURCE_MOD_WHEEL, MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_PITCH_WHEEL,
+    MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_RANDOM, MODULATION_SOURCE_STEP_SEQUENCER,
+    MODULATION_SOURCE_VELOCITY, Mixer, ModulationRoute, ModulationSource, ModulationSourceKind,
+    ModulationTarget, ModulationTargetKind, NUM_STEPS as STEP_NUM_STEPS, NodeKey, OSC_B_DETUNE,
+    OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON,
+    OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT,
+    OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH,
+    OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC,
+    OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN, PATTERN_BPM, ParameterDescriptor,
+    ParameterFormat, ParameterId, ParameterKind, ParameterScale, PortamentoType, Q, RELEASE, REVERB_DAMPING,
+    REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, RouteFeatures, STEP_SEQUENCER_PARAMETERS,
+    STEP_SMOOTHING_MS, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE,
+    STUTTER_SOFTNESS, SUSTAIN, SYNC_DIVISION_LABELS, Signal, StepPositionReadback, Tail, TempoSync,
+    VoiceMode, VoicePhase, WAVEFORM, Waveform, synced_hz, validate_voice_routes,
 };
 
 use crate::action::{Action, Screen};
 use crate::audio::{
     AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, EnvelopeControls, FADE_MS, GraphTransition,
-    MAX_BLOCK_FRAMES, MeterReading, SAMPLE_RATES, SPECTRUM_SMOOTHING, SPECTRUM_WINDOWS, SYNTH_MATRIX_ROWS,
-    SYNTH_SHARED_LFOS, SYNTH_VOICES, SpectrumChannel, SynthUi,
+    MAX_BLOCK_FRAMES, MeterReading, SAMPLE_RATES, SPECTRUM_SMOOTHING, SPECTRUM_WINDOWS, SYNTH_ROUTE_LIMIT,
+    SYNTH_SHARED_LFOS, SYNTH_VOICES, SpectrumChannel, SynthRoute, SynthUi,
 };
 use crate::icons::Icon;
 use crate::theme;
@@ -438,8 +440,9 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         Some(
             "Thirty-two prepared voices are summed through the Synth graph; Polyphony limits \
              allocation to 1–32 (default 16). The keyboard drives the real allocator; two shared \
-             LFOs, one per-voice LFO, and the amplitude, filter and modulation envelopes feed the \
-             matrix. The filter, envelope, oscillator and master effects controls broadcast to \
+             LFOs, one per-voice LFO, and the amplitude, filter and modulation envelopes are \
+             available to the route-based matrix. The filter, envelope, oscillator and master \
+             effects controls broadcast to \
              every voice. The Signal & mixer tab keeps the separate test-signal graph and its \
              prepared filter.",
         ),
@@ -464,7 +467,7 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         synth_output_card(&mut columns[1], audio, meter);
         synth_effects_card(&mut columns[1], &mut audio.synth, &mut changed);
         synth_lfo_card(&mut columns[2], &mut audio.synth, &mut changed);
-        synth_matrix_card(&mut columns[2], &mut audio.synth, &mut changed);
+        synth_matrix_card(&mut columns[2], audio, &mut changed);
         synth_step_card(&mut columns[2], &mut audio.synth, &mut changed);
         synth_arp_card(&mut columns[2], audio, &mut changed);
     });
@@ -477,18 +480,18 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     widgets::footnote(
         ui,
         "The voice allocator, two shared LFOs plus one per-voice LFO, three envelopes, the \
-         sixteen-row matrix, live modulation-source meters, the tempo-synced step sequencer, \
-         the held-note arpeggiator and the five-node effects chain are live in this graph. \
-         Polyphony, velocity track, portamento type and the LFO/pattern/effect sync selectors \
-         are live; the step sequencer is matrix row 16 (Step seq → Cutoff). Signal and analysis \
-         detail stays in the other two tabs.",
+         route-based modulation matrix, live modulation-source meters, the tempo-synced step \
+         sequencer, the held-note arpeggiator and the five-node effects chain are live in this \
+         graph. Polyphony, velocity track, portamento type and the LFO/pattern/effect sync \
+         selectors are live; the step sequencer is a route source. Signal and analysis detail \
+         stays in the other two tabs.",
     );
 }
 
 fn synth_patch_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "Patch", "versioned controls · local bank");
+        card_header(ui, "Patch", "versioned controls · factory + local bank");
         let palette = theme::palette(ui.ctx());
         ui.horizontal(|ui| {
             ui.add(
@@ -519,7 +522,7 @@ fn synth_patch_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>)
             });
         } else {
             ui.add_space(2.0);
-            caption(ui, "No saved patches yet; name this one and press Save.");
+            caption(ui, "No patches in the bank; name this one and press Save.");
         }
     });
 }
@@ -735,9 +738,9 @@ fn synth_filter_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bo
         });
         caption(
             ui,
-            "A second gated envelope per voice feeds the filter's dedicated envelope input and \
-             matrix row 5 into the cutoff. Set Env depth on the filter card or turn row 5 up to \
-             hear it.",
+            "A second gated envelope per voice feeds the filter's dedicated envelope input. It is \
+             not in the route list by default; add a Filter env → Cutoff route, or set Env depth \
+             on the filter card, to hear it in the cutoff.",
         );
     });
 }
@@ -802,8 +805,8 @@ fn synth_mod_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool)
         });
         caption(
             ui,
-            "The third envelope is a free modulation source: it feeds matrix row 6 into the \
-             cutoff and row 8 into the amplitude decay time.",
+            "The third envelope is a free modulation source. Add Mod env → Cutoff or Mod env → \
+             Amp decay routes in the matrix to use it.",
         );
     });
 }
@@ -1058,7 +1061,7 @@ fn synth_step_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         }
         caption(
             ui,
-            "The smoothed sequence feeds matrix row 16 (Step seq → Cutoff) at its depth. \
+            "The smoothed sequence is a route source; add a Step seq → Cutoff route to use it. \
              Retrigger resets on a note; Sync to playhead aligns the next reset to the shared \
              tempo grid.",
         );
@@ -1196,45 +1199,8 @@ fn portamento_options() -> Vec<(f64, String)> {
         .collect()
 }
 
-const MATRIX_SOURCES: [&str; SYNTH_MATRIX_ROWS] = [
-    "Velocity",
-    "LFO 1",
-    "LFO 2",
-    "Poly LFO",
-    "Filter env",
-    "Mod env",
-    "Velocity",
-    "Mod env",
-    "Aftertouch",
-    "Aftertouch",
-    "Note",
-    "Gate",
-    "Velocity",
-    "Aftertouch",
-    "Mod env",
-    "Step seq",
-];
-const MATRIX_DESTINATIONS: [&str; SYNTH_MATRIX_ROWS] = [
-    "Amp",
-    "Cutoff",
-    "Cutoff",
-    "Cutoff",
-    "Cutoff",
-    "Cutoff",
-    "Amp attack",
-    "Amp decay",
-    "Cutoff",
-    "Amp",
-    "Cutoff",
-    "Amp",
-    "Amp decay",
-    "Amp attack",
-    "Amp release",
-    "Cutoff",
-];
-
 /// The mod buttons and source meters: a display name and its readback slot.
-const MOD_SOURCES: [(&str, usize); 11] = [
+const MOD_SOURCES: [(&str, usize); 14] = [
     ("Velocity", MODULATION_SOURCE_VELOCITY),
     ("LFO 1", MODULATION_SOURCE_LFO_1),
     ("LFO 2", MODULATION_SOURCE_LFO_2),
@@ -1245,13 +1211,89 @@ const MOD_SOURCES: [(&str, usize); 11] = [
     ("Aftertouch", MODULATION_SOURCE_AFTERTOUCH),
     ("Note", MODULATION_SOURCE_KEY),
     ("Gate", MODULATION_SOURCE_GATE),
+    ("Pitch wheel", MODULATION_SOURCE_PITCH_WHEEL),
+    ("Mod wheel", MODULATION_SOURCE_MOD_WHEEL),
+    ("Random", MODULATION_SOURCE_RANDOM),
     ("Step seq", MODULATION_SOURCE_STEP_SEQUENCER),
 ];
 
-fn synth_matrix_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+fn route_source_label(route: &SynthRoute) -> &str {
+    route
+        .source_enum()
+        .map_or(route.source.as_str(), |source| source.label())
+}
+
+fn route_target_label(route: &SynthRoute) -> &str {
+    route
+        .target_enum()
+        .map_or(route.target.as_str(), |target| target.label())
+}
+
+fn route_source_options() -> Vec<(String, String)> {
+    ModulationSource::ALL
+        .iter()
+        .map(|source| (source.key().to_owned(), source.label().to_owned()))
+        .collect()
+}
+
+fn route_target_options(source: Option<ModulationSource>) -> Vec<(String, String)> {
+    let monophonic = source.is_none_or(|source| source.kind() == ModulationSourceKind::Mono);
+    ModulationTarget::ALL
+        .iter()
+        .filter(|target| monophonic || target.kind() == ModulationTargetKind::Voice)
+        .map(|target| (target.key().to_owned(), target.label().to_owned()))
+        .collect()
+}
+
+fn route_depth_scale(route: &SynthRoute) -> Option<String> {
+    let target = route.target_enum()?;
+    let unit = if target.unit().is_empty() {
+        "gain"
+    } else {
+        target.unit()
+    };
+    Some(format!("±{:.0} {unit}", target.full_scale()))
+}
+
+fn new_route_candidate(routes: &[SynthRoute]) -> Option<SynthRoute> {
+    let mut existing = routes
+        .iter()
+        .map(SynthRoute::engine_route)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    let features = RouteFeatures {
+        shared_lfos: SYNTH_SHARED_LFOS,
+        filter_envelope: true,
+        mod_envelope: true,
+        poly_lfo: true,
+        step_sequencer: true,
+    };
+    for source in ModulationSource::ALL {
+        for target in ModulationTarget::ALL {
+            existing.push(ModulationRoute {
+                source,
+                target,
+                depth: 0.0,
+            });
+            let valid = validate_voice_routes(&existing, features).is_ok();
+            existing.pop();
+            if valid {
+                return Some(SynthRoute::new(source, target, 0.0));
+            }
+        }
+    }
+    None
+}
+
+fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
+    let mut structural: Option<Vec<SynthRoute>> = None;
+    let mut depth_changed = false;
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "Modulation matrix", "16 rows · live depths");
+        let count = audio.synth.routes.len();
+        card_header(ui, "Modulation matrix", &format!("{count} routes · live depths"));
+        let synth = &mut audio.synth;
+        let palette = theme::palette(ui.ctx());
         let selected = synth.selected_mod_source;
         ui.horizontal_wrapped(|ui| {
             for (label, _) in MOD_SOURCES {
@@ -1273,33 +1315,130 @@ fn synth_matrix_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
             caption(ui, "Open the output to feed the live modulation-source meters.");
         }
         ui.add_space(6.0);
-        let rows: [ModMatrixRow<'_>; SYNTH_MATRIX_ROWS] = std::array::from_fn(|index| ModMatrixRow {
-            source: MATRIX_SOURCES[index],
-            destination: MATRIX_DESTINATIONS[index],
-            depth: synth.matrix_depths[index],
-            highlighted: selected == Some(MATRIX_SOURCES[index]),
-        });
-        ModMatrixView::new(&rows).show(ui);
+        let current_routes = synth.routes.clone();
+        {
+            let rows: Vec<ModMatrixRow<'_>> = current_routes
+                .iter()
+                .map(|route| {
+                    let source = route_source_label(route);
+                    ModMatrixRow {
+                        source,
+                        destination: route_target_label(route),
+                        depth: route.depth,
+                        highlighted: selected.is_some_and(|name| name == source),
+                    }
+                })
+                .collect();
+            ModMatrixView::new(&rows).show(ui);
+        }
         ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            for (row, depth) in synth.matrix_depths.iter_mut().enumerate() {
-                *changed |= parameter_knob(ui, MODULATION_PARAMETERS, ParameterId::new(row as u16), depth);
+        let mut routes = current_routes;
+        let source_options = route_source_options();
+        let mut routes_changed = false;
+        let mut routes_edited = false;
+        let mut remove = None;
+        egui::ScrollArea::vertical()
+            .max_height(220.0)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for (index, route) in routes.iter_mut().enumerate() {
+                    let mut source = route.source.clone();
+                    let mut target = route.target.clone();
+                    ui.horizontal(|ui| {
+                        micro_label(ui, &format!("{:02}", index + 1), palette.text_4);
+                        let source_changed = compact_dropdown(
+                            ui,
+                            ("synth-route-source", index),
+                            &mut source,
+                            &source_options,
+                            104.0,
+                        );
+                        let target_options = route_target_options(ModulationSource::from_key(&source));
+                        if source_changed {
+                            route.source = source;
+                            routes_changed = true;
+                        }
+                        if compact_dropdown(
+                            ui,
+                            ("synth-route-target", index),
+                            &mut target,
+                            &target_options,
+                            122.0,
+                        ) {
+                            route.target = target;
+                            routes_changed = true;
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        if parameter_knob(
+                            ui,
+                            MODULATION_PARAMETERS,
+                            ParameterId::new(index as u16),
+                            &mut route.depth,
+                        ) {
+                            routes_edited = true;
+                        }
+                        if widgets::button_with(ui, ButtonKind::Ghost, None, "Remove", true).clicked() {
+                            remove = Some(index);
+                        }
+                        if let Some(scale) = route_depth_scale(route) {
+                            caption(ui, &scale);
+                        }
+                    });
+                }
+            });
+        if let Some(index) = remove {
+            routes.remove(index);
+            routes_changed = true;
+        }
+        ui.horizontal(|ui| {
+            let full = routes.len() >= SYNTH_ROUTE_LIMIT;
+            if widgets::button(ui, "Add route").clicked()
+                && !full
+                && let Some(route) = new_route_candidate(&routes)
+            {
+                routes.push(route);
+                routes_changed = true;
             }
+            caption(ui, &format!("{}/{} routes", routes.len(), SYNTH_ROUTE_LIMIT));
         });
+        if routes_changed {
+            structural = Some(routes);
+        } else if routes_edited {
+            synth.routes = routes;
+            depth_changed = true;
+        }
+        if let Some(selected) = synth.selected_mod_source {
+            caption(ui, &format!("Highlighted source: {selected}."));
+        }
         ui.add_space(2.0);
         caption(
             ui,
-            "Row 1 is the velocity-to-amplitude law. Rows 2–4 are LFO 1, LFO 2 and the \
-             per-voice LFO; rows 5 and 6 are the filter and modulation envelopes into cutoff. \
-             Rows 7–8 are velocity into amplitude attack and the modulation envelope into \
-             amplitude decay. Rows 9–12 add aftertouch to cutoff and amplitude, note to cutoff \
-             and gate to amplitude. Rows 13–15 add velocity into decay, aftertouch into attack \
-             and the modulation envelope into release; row 16 is the step sequencer into \
-             cutoff. Pick a source chip to highlight its rows; the meters show the latest \
-             voice value for each source. Every signed depth is live, so a negative value \
-             inverts it.",
+            "Each row is a source, a signed depth and a target. Depth changes are live; a changed \
+             source or target, an added row or a removed row prepares a new plan and installs it \
+             at the next block boundary. The list is capped at 32 routes and one route per \
+             source/target pair. An envelope cannot be both a route source and one of its own \
+             time targets. The row-one Amp gain route is the amplitude law, so removing it \
+             silences the patch unless another route drives Amp gain. Source chips highlight \
+             rows and show the live meters; the amplitude envelope is analysis-only in this \
+             version.",
         );
     });
+    if let Some(routes) = structural {
+        let sounding = audio.synth_active() && audio.synth.allocator.active_voices() > 0;
+        match audio.apply_synth_routes(routes) {
+            Ok(()) => {
+                if sounding {
+                    audio.patch_notice =
+                        Some("Voice graph reloaded; sounding notes were released.".to_owned());
+                }
+                *changed = true;
+            }
+            Err(error) => audio.synth_error = Some(error),
+        }
+    } else if depth_changed {
+        *changed = true;
+    }
 }
 
 fn synth_voice_analysis_card(ui: &mut Ui, synth: &mut SynthUi) {
@@ -1364,7 +1503,7 @@ fn synth_bottom_row(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, action
         synth_keyboard_card(ui, audio, actions);
         return;
     }
-    let left_width = ((width - GAP) * 0.30).max(320.0);
+    let left_width = ((width - GAP) * 0.5).max(320.0);
     let right_width = (width - GAP - left_width).max(0.0);
     ui.horizontal_top(|ui| {
         ui.allocate_ui_with_layout(
@@ -1453,6 +1592,14 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
             if (audio.synth.aftertouch - aftertouch_before).abs() > 1e-9 {
                 audio.set_synth_aftertouch(audio.synth.aftertouch);
             }
+            let mod_before = audio.synth.mod_wheel;
+            *changed |= Knob::new("Mod wheel", &mut audio.synth.mod_wheel, 0.0, 1.0)
+                .decimals(2)
+                .size(30.0)
+                .show(ui);
+            if (audio.synth.mod_wheel - mod_before).abs() > 1e-9 {
+                audio.set_synth_mod_wheel(audio.synth.mod_wheel);
+            }
             let bend_before = audio.synth.pitch_bend;
             *changed |= Knob::new("Bend", &mut audio.synth.pitch_bend, -1.0, 1.0)
                 .decimals(2)
@@ -1479,7 +1626,7 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
         });
         ui.horizontal_wrapped(|ui| {
             let sustain = audio.synth.sustain;
-            if widgets::switch(ui, sustain, "Sustain") {
+            if widgets::switch(ui, sustain, "Sustain pedal") {
                 audio.set_synth_sustain(!sustain);
             }
             if widgets::button_with(
@@ -1501,7 +1648,9 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
              voices of the prepared thirty-two may be allocated. Porta type gates the pitch \
              glide (Off, Auto on a reused/legato voice, On for every note), and Vel track \
              interpolates amplitude from raw velocity (1) to full level (0). Velocity, \
-             aftertouch and bend reach the sounding voices through the voice signal.",
+             aftertouch, mod wheel, pitch bend and the raw pitch wheel reach the sounding \
+             voices through the voice signal; the pitch wheel is a matrix source and the bend \
+             remains the performance gesture.",
         );
     });
 }
@@ -1511,7 +1660,19 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
         ui.set_width(ui.available_width());
         let palette = theme::palette(ui.ctx());
         card_header(ui, "Keyboard", "4 octaves · C3–B6");
-        ui.add_space(4.0);
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            let held = audio.synth.sustain;
+            if widgets::switch(ui, held, "Hold") {
+                audio.set_synth_sustain(!held);
+            }
+            caption(
+                ui,
+                "Keeps released notes sounding until Hold is cleared; the Voice · Dynamics \
+                 sustain pedal shares this latch.",
+            );
+        });
+        ui.add_space(2.0);
         let events = KeyboardView::new(&audio.synth.pressed)
             .octaves(4)
             .height(74.0)
@@ -3741,6 +3902,7 @@ mod tests {
             "Vel track",
             "Porta type",
             "Retrigger",
+            "Mod wheel",
             "1/16",
             "Amp env",
             "Step seq",
@@ -3750,11 +3912,13 @@ mod tests {
             "LFO 1",
             "Poly LFO",
             "Filter env",
-            "Amp attack",
-            "Amp decay",
+            "Amp gain",
+            "Remove",
+            "Add route",
             "Shelf gain",
             "Env depth",
             "Sustain",
+            "Hold",
             "Transpose",
             "Harmonize",
             "Cross mod",
@@ -3932,5 +4096,88 @@ mod tests {
         assert_eq!(level_fraction(0.001), 0.0);
         assert!((level_fraction(1.0) - 1.0).abs() < f32::EPSILON);
         assert!((level_fraction(0.5) - 0.9).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_route_editor_offers_the_engine_catalogue_and_a_free_candidate() {
+        let sources = route_source_options();
+        assert_eq!(sources.len(), ModulationSource::ALL.len());
+        assert!(
+            sources
+                .iter()
+                .any(|(key, label)| key == "pitch_bend" && label == "Pitch bend")
+        );
+        assert!(sources.iter().any(|(key, _)| key == "pitch_wheel"));
+        let targets = route_target_options(None);
+        assert_eq!(targets.len(), ModulationTarget::ALL.len());
+        assert!(
+            targets
+                .iter()
+                .any(|(key, label)| key == "amp_gain" && label == "Amp gain")
+        );
+        assert!(
+            targets
+                .iter()
+                .any(|(key, label)| key == "filter_attack" && label == "Filter attack")
+        );
+        assert!(
+            targets
+                .iter()
+                .any(|(key, label)| key == "osc_1_transpose" && label == "Osc 1 transpose")
+        );
+        assert!(
+            targets
+                .iter()
+                .any(|(key, label)| key == "resonance" && label == "Resonance")
+        );
+        assert!(
+            targets
+                .iter()
+                .any(|(key, label)| key == "poly_lfo_frequency" && label == "Poly LFO rate")
+        );
+        assert_eq!(
+            route_depth_scale(&SynthRoute::new(
+                ModulationSource::Velocity,
+                ModulationTarget::Osc1Transpose,
+                0.0
+            ))
+            .as_deref(),
+            Some("±48 semitones")
+        );
+        assert_eq!(
+            route_depth_scale(&SynthRoute::new(
+                ModulationSource::Velocity,
+                ModulationTarget::FilterBlend,
+                0.0
+            ))
+            .as_deref(),
+            Some("±1 blend")
+        );
+        assert_eq!(
+            route_depth_scale(&SynthRoute::new(
+                ModulationSource::Velocity,
+                ModulationTarget::PolyLfoAmplitude,
+                0.0
+            ))
+            .as_deref(),
+            Some("±100 %")
+        );
+        let poly_targets = route_target_options(Some(ModulationSource::Velocity));
+        assert_eq!(
+            poly_targets.len(),
+            targets.len(),
+            "every R1 target is a voice target, so a poly source sees the full current set"
+        );
+
+        let routes = SynthUi::default().routes;
+        let candidate = new_route_candidate(&routes).expect("a free source/target pair");
+        assert!(
+            !routes
+                .iter()
+                .any(|route| route.source == candidate.source && route.target == candidate.target)
+        );
+        assert_eq!(candidate.depth, 0.0);
+        assert!(candidate.source_enum().is_some());
+        assert!(candidate.target_enum().is_some());
     }
 }

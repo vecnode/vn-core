@@ -1,9 +1,8 @@
 //! A low-frequency oscillator for modulation.
 //!
-//! The LFO is an ordinary generator node: zero inputs, one output per requested channel, the
-//! same waveform on every channel, and a bounded, allocation-free render path. It is the first
-//! modulation source for the A7 synthesizer-core plan; a later modulation matrix routes its
-//! output to a target parameter at a sample-accurate application point.
+//! The LFO has optional audio-rate rate and depth inputs, one output per requested channel, the
+//! same waveform on every channel, and a bounded, allocation-free render path. A modulation
+//! matrix can route its output to a target parameter at a sample-accurate application point.
 //!
 //! The output is bipolar `-1..=1`, scaled by the depth percentage. The rate and depth move
 //! through short one-pole smoothers, and a waveform change crossfades over the same kind of
@@ -33,6 +32,88 @@ pub const DEPTH: ParameterId = ParameterId::new(2);
 pub const PHASE: ParameterId = ParameterId::new(3);
 /// A trigger-like reset switch: an event at or above `0.5` restarts the phase and random state.
 pub const RESET: ParameterId = ParameterId::new(4);
+
+/// The rate modulation input's range, in octaves around the base rate.
+pub const RATE_MODULATION_OCTAVES: f64 = 4.0;
+/// The depth modulation input's range, in percentage points.
+pub const DEPTH_MODULATION_PERCENT: f64 = 100.0;
+
+/// An LFO parameter that a routed modulation input can drive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LfoModulationTarget {
+    /// The LFO rate.
+    Frequency,
+    /// The LFO depth (amplitude).
+    Amplitude,
+}
+
+impl LfoModulationTarget {
+    /// Every LFO modulation target, in input order.
+    pub const ALL: [Self; 2] = [Self::Frequency, Self::Amplitude];
+
+    /// The stable position in the input order.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// The LFO modulation inputs enabled on one node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LfoModulationInputs {
+    mask: u32,
+}
+
+impl LfoModulationInputs {
+    /// No modulation inputs.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self { mask: 0 }
+    }
+
+    /// Enable one target.
+    #[must_use]
+    pub const fn with(mut self, target: LfoModulationTarget) -> Self {
+        self.mask |= 1 << target.index();
+        self
+    }
+
+    /// Whether a target is enabled.
+    #[must_use]
+    pub const fn contains(self, target: LfoModulationTarget) -> bool {
+        self.mask & (1 << target.index()) != 0
+    }
+
+    /// How many inputs are enabled.
+    #[must_use]
+    pub const fn count(self) -> usize {
+        self.mask.count_ones() as usize
+    }
+
+    /// Whether no input is enabled.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.mask == 0
+    }
+
+    /// The input channel of an enabled target, in catalogue order.
+    #[must_use]
+    pub fn input_index(self, target: LfoModulationTarget) -> Option<usize> {
+        if !self.contains(target) {
+            return None;
+        }
+        let mut index = 0;
+        for candidate in LfoModulationTarget::ALL {
+            if self.contains(candidate) {
+                if candidate == target {
+                    return Some(index);
+                }
+                index += 1;
+            }
+        }
+        None
+    }
+}
 
 const WAVEFORM_COUNT: usize = 13;
 const DEFAULT_RATE_HZ: f64 = 1.0;
@@ -318,6 +399,8 @@ pub struct Lfo {
     depth_current: f64,
     phase_offset_target: f64,
     phase_offset_current: f64,
+    rate_modulation: bool,
+    depth_modulation: bool,
     waveform: LfoWaveform,
     mix: [f64; WAVEFORM_COUNT],
     phase: f64,
@@ -350,6 +433,8 @@ impl Lfo {
             depth_current: DEFAULT_DEPTH_PERCENT,
             phase_offset_target: 0.0,
             phase_offset_current: 0.0,
+            rate_modulation: false,
+            depth_modulation: false,
             waveform,
             mix,
             phase: 0.0,
@@ -398,6 +483,26 @@ impl Lfo {
         self
     }
 
+    /// Add an audio-rate rate modulation input before the output channels.
+    ///
+    /// The input is normalised to `-1..=1` and multiplies the base rate by
+    /// `2^(modulation * RATE_MODULATION_OCTAVES)`.
+    #[must_use]
+    pub fn with_rate_modulation(mut self) -> Self {
+        self.rate_modulation = true;
+        self
+    }
+
+    /// Add an audio-rate depth modulation input after the optional rate input.
+    ///
+    /// The input is normalised to `-1..=1` and adds
+    /// [`DEPTH_MODULATION_PERCENT`] percentage points to the base depth.
+    #[must_use]
+    pub fn with_depth_modulation(mut self) -> Self {
+        self.depth_modulation = true;
+        self
+    }
+
     /// The waveform the next [`WAVEFORM`] target reaches.
     #[must_use]
     pub fn waveform(&self) -> LfoWaveform {
@@ -430,7 +535,7 @@ impl Lfo {
 
 impl Processor for Lfo {
     fn input_channels(&self) -> usize {
-        0
+        usize::from(self.rate_modulation) + usize::from(self.depth_modulation)
     }
 
     fn output_channels(&self) -> usize {
@@ -489,9 +594,20 @@ impl Processor for Lfo {
         mut outputs: OutputBlock<'_>,
         events: &[Event],
     ) {
-        if inputs.channels() != 0 || !context.sample_rate.is_finite() || context.sample_rate <= 0.0 {
+        if !context.sample_rate.is_finite() || context.sample_rate <= 0.0 {
             return;
         }
+        let rate_modulation = if self.rate_modulation {
+            inputs.channel(0)
+        } else {
+            None
+        };
+        let depth_channel = usize::from(self.rate_modulation);
+        let depth_modulation = if self.depth_modulation {
+            inputs.channel(depth_channel)
+        } else {
+            None
+        };
         let channels = self.channels.min(outputs.channels());
         let starting_phase = self.phase;
         let starting_rate = self.rate_current;
@@ -555,7 +671,13 @@ impl Processor for Lfo {
                 rate += (rate_target - rate) * self.smoothing_coefficient;
                 depth += (depth_target - depth) * self.smoothing_coefficient;
                 offset += (offset_target - offset) * self.smoothing_coefficient;
-                let advanced = phase + rate / context.sample_rate;
+                let effective_rate = (rate
+                    * 2.0_f64.powf(modulation_sample(rate_modulation, frame) * RATE_MODULATION_OCTAVES))
+                .clamp(MIN_RATE_HZ, self.maximum_rate);
+                let effective_depth = (depth
+                    + modulation_sample(depth_modulation, frame) * DEPTH_MODULATION_PERCENT)
+                    .clamp(0.0, 100.0);
+                let advanced = phase + effective_rate / context.sample_rate;
                 let wrapped = advanced >= 1.0;
                 phase = advanced - advanced.floor();
                 if wrapped {
@@ -576,7 +698,7 @@ impl Processor for Lfo {
                     let shape = LfoWaveform::ALL[index].value(shape_phase, sample_hold, previous_hold);
                     value += *weight * shape;
                 }
-                last_value = value * (depth / 100.0);
+                last_value = value * (effective_depth / 100.0);
                 *slot = last_value;
             }
             if channel == 0
@@ -604,6 +726,14 @@ impl Processor for Lfo {
             }
         }
     }
+}
+
+fn modulation_sample(signal: Option<&[f64]>, frame: usize) -> f64 {
+    signal
+        .and_then(|channel| channel.get(frame).copied())
+        .filter(|value| value.is_finite())
+        .unwrap_or(0.0)
+        .clamp(-1.0, 1.0)
 }
 
 fn next_random(state: &mut u64) -> f64 {
@@ -822,5 +952,78 @@ mod tests {
             LfoWaveform::SampleAndHold.preview(0.2),
             LfoWaveform::SampleAndHold.preview(1.2)
         );
+    }
+
+    #[test]
+    fn lfo_modulation_input_indexes_follow_the_enabled_order() {
+        let inputs = LfoModulationInputs::none()
+            .with(LfoModulationTarget::Amplitude)
+            .with(LfoModulationTarget::Frequency);
+        assert_eq!(inputs.count(), 2);
+        assert_eq!(inputs.input_index(LfoModulationTarget::Frequency), Some(0));
+        assert_eq!(inputs.input_index(LfoModulationTarget::Amplitude), Some(1));
+        let only_amplitude = LfoModulationInputs::none().with(LfoModulationTarget::Amplitude);
+        assert_eq!(
+            only_amplitude.input_index(LfoModulationTarget::Amplitude),
+            Some(0)
+        );
+        assert_eq!(only_amplitude.input_index(LfoModulationTarget::Frequency), None);
+    }
+
+    fn render_lfo_modulation(
+        target: LfoModulationTarget,
+        value: f64,
+        base_rate: f64,
+        base_depth: f64,
+    ) -> Vec<f64> {
+        let frames = 4_096;
+        let mut lfo = Lfo::new(1, LfoWaveform::Sine)
+            .with_smoothing_seconds(0.0)
+            .with_waveform_fade_seconds(0.0);
+        lfo = match target {
+            LfoModulationTarget::Frequency => lfo.with_rate_modulation(),
+            LfoModulationTarget::Amplitude => lfo.with_depth_modulation(),
+        };
+        lfo.prepare(&PrepareContext {
+            sample_rate: 48_000.0,
+            max_block_frames: frames,
+        });
+        lfo.rate_target = base_rate;
+        lfo.rate_current = base_rate;
+        lfo.depth_target = base_depth;
+        lfo.depth_current = base_depth;
+        let input = vec![value; frames];
+        let channels = lfo.input_channels();
+        let mut output = vec![0.0; frames];
+        lfo.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::new(&input, channels, frames, frames),
+            OutputBlock::new(&mut output, 1, frames, frames),
+            &[],
+        );
+        output
+    }
+
+    #[test]
+    fn every_lfo_modulation_target_changes_the_output() {
+        let cases = [
+            (LfoModulationTarget::Frequency, 0.25, 5.0, 100.0),
+            (LfoModulationTarget::Amplitude, 0.5, 5.0, 0.0),
+        ];
+        for (target, value, base_rate, base_depth) in cases {
+            let baseline = render_lfo_modulation(target, 0.0, base_rate, base_depth);
+            let modulated = render_lfo_modulation(target, value, base_rate, base_depth);
+            assert!(
+                baseline
+                    .iter()
+                    .zip(&modulated)
+                    .any(|(left, right)| left.to_bits() != right.to_bits()),
+                "{target:?} should change the LFO output"
+            );
+        }
     }
 }

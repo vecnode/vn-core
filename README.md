@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1452 tests" src="https://img.shields.io/badge/tests-1452-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1490 tests" src="https://img.shields.io/badge/tests-1490-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -75,13 +75,13 @@ Depend on an exact tag, never a branch:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-core" }
-vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-doc" }
-vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-media" }
-vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-net" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-core" }
+vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-doc" }
+vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-media" }
+vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-net" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-shell" }
 ```
 
 ## Running it
@@ -101,13 +101,13 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,452 tests** — 1,344 unit, 102 integration and 6
-doctests. The default workspace run is 1,448; the feature-gated tests account for the
+The all-features workspace suite is **1,490 tests** — 1,381 unit, 103 integration and 6
+doctests. The default workspace run is 1,486; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
-| Audio engine | 237 |
+| Audio engine | 265 |
 | Audio device | 48 |
 | Audio file, rate and session | 34 |
 | Audio analysis | 14 |
@@ -116,101 +116,12 @@ difference.
 | Graph | 77 |
 | Network and media | 125 |
 | Platform and system | 110 |
-| Shell and reference app | 181 |
+| Shell and reference app | 191 |
 | UI kit and headless | 174 |
-| **Total** | **1,452** |
+| **Total** | **1,490** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
-
-## What is guaranteed
-
-- **The core is independent.** No crate under `crates/` depends on the reference
-  application, and `cargo xtask audit` proves it with `cargo tree` for every crate. The
-  example implements the interfaces; it does not define them.
-- **No `unsafe` in our code.** `unsafe_code = "forbid"` in every crate, plus a textual
-  audit over all sources. The audio device layer's FFI lives inside `cpal`, behind its safe
-  API; that is what makes sound possible without the workspace writing `unsafe`.
-- **A render path with no allocator.** `vn-audio` compiles the graph, every scratch buffer and
-  the pending event schedule before the stream starts; `Engine::process` and its target and
-  schedule paths allocate nothing and tests assert it with `assert_no_alloc`. The callback's
-  queue drain, schedule, target and conversion work is under the same guard.
-- **One path for live and offline renders.** `Engine::render_offline` drives the same prepared
-  graph, schedule and target rules from caller-owned planar buffers. It allocates its block
-  scratch once and is not a callback function; direct, split and offline renders are compared
-  sample for sample at 44.1, 48 and 96 kHz.
-- **An audio stream that opens silent, and a two-voice signal chain.** The Audio page opens the
-  device with two voice gates closed; `Play signal` opens both and `Stop signal` closes them
-  without closing the stream. Each voice has a source, an ADSR envelope, gain and pan; a mixer,
-  master gain, DC blocker and one-pole/biquad filter follow. A source can change between ten
-  shapes — including filtered white, pink and brown noise, DC, impulses and a logarithmic
-  sweep — while sounding, through a short crossfade. Its stereo meter shows per-channel peaks,
-  a decaying peak hold and a latched clip count; the hold and the latch stay on the control
-  side. The A7 synth-core has a fixed-capacity `VoiceAllocator` (note on/off, retrigger,
-  stealing, sustain, mono/legato and `Portamento`), an allocation-free `Lfo`, an `OscStack`
-  (unison/detune/spread, sub oscillator with shuffle, FM, sync, feedback amount with
-  transpose/tune, saturation and twelve band-limited waves including Helm's step and pyramid
-  families), a bounded audio-rate `ModulationMatrix` with live signed row-depth parameters and
-  `VoiceSignal` sources, the `Distortion`, `Delay`, `Reverb`, `Formant` and `Stutter` master
-  effects, a lock-free `ModulationReadback`, and `VoiceBuilder`/`VoiceAtlas` for stable-key
-  voice chains with up to three shared LFOs, an optional per-voice LFO, optional
-  filter/modulation envelopes, a per-voice filter, a sixteen-row matrix, an optional effects
-  chain, gate/frequency events and an optional live readback. The 0.5.2 release adds a
-  Helm-shaped **Synth** Audio tab over its own 32-voice prepared graph with a live
-  1–32 polyphony limit (default 16): the
-  playable `KeyboardView` drives the voice allocator, two shared LFOs plus one per-voice LFO,
-  three envelopes, the sixteen-row matrix and the five-node effects chain are live, the
-  feedback and aftertouch controls are wired, source chips highlight matrix rows and live
-  source meters read the readback, and oscillator, envelope, per-voice filter and effects
-  controls broadcast to every voice. The H2 slices add envelope delay/hold/curve with
-  draggable ADSR editing, a per-voice filter envelope and modulation envelope, seeded noise, a
-  sub-octave choice, two full oscillators with transpose/tune/unison/detune/harmonize,
-  bidirectional cross modulation, integrated osc1/osc2/sub/noise levels, 12/24 dB
-  low/high/band, blended-pass and low/band/high shelf filters with drive, invertible keytrack
-  and envelope depth, and a harmonic/alias profile at 44.1/48/96 kHz. A tempo-synced step
-  sequencer feeds matrix row 16, a held-note arpeggiator schedules through the allocator, a
-  versioned patch strip saves and loads the Synth controls, and the page has pitch-bend range,
-  channel aftertouch, a MIDI/MPE byte parser/router and a MIDI input selector that opens an
-  operating-system port on the worker. A Voice · Analysis card traces the selected voice's
-  amplitude, filter and modulation envelopes from the lock-free readback, and the keyboard sits
-  beside Voice · Dynamics on the right rather than spanning the page. Voice · Dynamics adds the
-  polyphony limit, global velocity track and Off/Auto/On portamento type, while each LFO, the
-  step sequencer, arpeggiator, delay and stutter select Seconds/Tempo/Dotted/Triplets with free
-  or synced divisions and retrigger/playhead choices. The Oscillators, Sub, Mixer, Filter,
-  Envelopes, LFOs, Modulation, Feedback, Effects, Time/pattern, Presets, Input, Analysis, Voice
-  policy and Tempo sync comparison rows are marked done in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md); a
-  hardware MIDI capture is not part of the automated tests, and plugin hosting is deferred.
-  The remaining synthesizer plan is in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the
-  Helm front-end study and gap audit are in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
-- **The engine describes its own parameters.** Each reference node declares names, units,
-  ranges, defaults and choice labels in `vn-audio`, and the Audio page builds its editors from
-  those descriptors rather than duplicating them. The compiled parameter map also drives target
-  readback and the control adapter's lossless target slots; an immediate control write no longer
-  competes with the scheduled-event queue. A scheduled event names an absolute frame and is retained
-  until its block, so a block or callback boundary does not lose a future event. The audio tests
-  measure the engine, not just its types: harmonic and alias power, noise slopes, filter
-  cutoff/stopband responses at 44.1–96 kHz, pan and mixer laws, ADSR timing, target semantics,
-  schedule ordering and an allocation-free full chain.
-- **No telemetry, no network by default.** `vn-core`, `vn-platform`, `vn-ui`, `vn-ui-test`,
-  `vn-audio`, `vn-audio-io` and `vn-shell` contain no socket. `vn-net` is the only crate that
-  opens one, and the audit proves the reference application's dependency graph does not
-  contain it.
-- **Safe files.** Every write is a temporary file, `sync_all`, rename and directory sync;
-  a corrupt settings file is reported and replaced by defaults, never a crash.
-- **A download is a file or nothing.** The bytes go to a part file and are hashed as they
-  arrive; only a matching digest renames it into place. An archive is unpacked with every
-  path, entry and byte budgeted, into a staging folder that is renamed when complete.
-- **Safe URLs.** A URL handed to the operating system must use `http`, `https` or
-  `mailto` and must contain none of the characters that would become dangerous if a future
-  change put the opener through a shell.
-- **One window per data folder.** An advisory lock, released by the operating system even
-  when the process is killed, plus a wake flag so a second launch raises the first.
-- **A window that does not block.** Work goes to the job board; the UI thread only draws.
-  A job that panics becomes a reported failure; a cancelled job is cancelled, not failed.
-- **A graph that is a library, not a canvas.** `vn-graph` is a pure model and a bounded
-  evaluator: typed pins, one wire per input, fan-out, cycles refused with their path, a
-  deterministic plan, a report and a budget. The reference application's Graph page is the
-  first consumer, and it exercises every control without a line of I/O in the crate.
 
 ## Releases
 
@@ -225,23 +136,19 @@ platform binary and no signing. Only the newest release keeps its attached zip.
 | --- | --- |
 | [`docs/PLAN.md`](docs/PLAN.md) | what this repository is, the survey behind it, and the architecture |
 | [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) | the current wave: the graph model, the canvas and the Graph screen |
-| [`docs/AUDIO.md`](docs/AUDIO.md) | the audio engine's contract, evidence, A0–A6 plan, dependencies, delivered signal chain and non-goals |
-| [`docs/AUDIO-CONTROL.md`](docs/AUDIO-CONTROL.md) | the A1 contract for absolute time, scheduled events, final targets, readback, reset and the offline driver |
-| [`docs/AUDIO-A2.md`](docs/AUDIO-A2.md) | the A2 plan for graph replacement, stable identity, state, latency, tails and compensation |
-| [`docs/AUDIO-A3.md`](docs/AUDIO-A3.md) | the A3 device-truth contract, delivered slices, solution summary, device runbook and the open hardware rows |
-| [`docs/AUDIO-A4.md`](docs/AUDIO-A4.md) | the delivered A4 file/rate adapters: bounded WAV, live file rings, explicit resampling, evidence and limits |
-| [`docs/AUDIO-PLATFORM.md`](docs/AUDIO-PLATFORM.md) | the Windows/macOS/Linux backend order, cpal audit and work after A2 |
+| [`docs/AUDIO.md`](docs/AUDIO.md) | the audio foundation's current contract: crates and licences, the engine, devices, tests, limits and non-goals |
+| [`docs/AUDIO-CONTROL.md`](docs/AUDIO-CONTROL.md) | the timing and control contract: absolute time, scheduled events, final targets, readback, reset and the offline driver |
 | [`docs/AUDIO-CONFORMANCE.md`](docs/AUDIO-CONFORMANCE.md) | the audio conformance harness, contract check map and current measurement baseline |
 | [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
-| [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the three-tab Audio page, the Synth surface, the spectrum implementation and its limits |
-| [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the Helm comparison, the synthesizer-core gaps and the A7 plan |
-| [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) | the Helm comparison, visualisations, pure-Rust widget plan, H1 Synth status, H2 progress and the parity notes for the done rows |
-| [`docs/AUDIO-REVIEW.md`](docs/AUDIO-REVIEW.md) | the review of the H1 wiring and H2 voice-parity changes, their verification, limits and open parity gaps |
+| [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the three-tab Audio page, the Synth surface, the spectrum implementation and its current limits |
+| [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the synthesizer core: voice graph, route-based matrix, effects, patterns, patch documents, tests and current limits |
+| [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md) | the live modulation-routing contract (R1/R2 implemented; later slices proposed): route model, target/source inventory, patch migration, tests and the later UI-parity checklist |
+| [`presets/README.md`](presets/README.md) | the 24 original factory Synth patches and how the reference application embeds and lists them |
 | [`docs/TESTS.md`](docs/TESTS.md) | the categorized test inventory, counts and improvement targets |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |
 | [`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) | what the core should be next: the real-time-safe modules, and the three classes that admit one |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | the dependency law and each crate's contract |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | the dependency law, each crate's contract, and what the repository guarantees |
 | [`docs/UI.md`](docs/UI.md) | the design system: brand, palette, type, widgets |
 | [`docs/LOG.md`](docs/LOG.md) | the line, the writer, the directives, and how to follow a log from a window or a terminal |
 | [`docs/RELEASING.md`](docs/RELEASING.md) | tag → verify → align the four downstream pins |

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>Audio — Helm-shaped proposal</title>
+<title>vn-core — Synth</title>
 <style>
   @font-face {
     font-family: "Inter";
@@ -228,7 +228,7 @@
     justify-content: space-between;
     color: var(--text-4);
     font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 8.5px;
+    font-size: 9.5px;
     letter-spacing: .06em;
     text-transform: uppercase;
   }
@@ -316,7 +316,7 @@
   .wave.spectrum path { stroke: var(--accent); }
   .wave.grid { background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px); background-size: 20px 12px; }
 
-  .osc { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 9px; align-items: start; }
+  .osc { display: grid; grid-template-columns: minmax(0, 1fr) 138px; gap: 9px; align-items: start; }
   .osc + .osc { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(29, 48, 72, .8); }
   .osc-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
   .osc-id {
@@ -342,7 +342,7 @@
     color: var(--text-4);
     font-size: 9px;
   }
-  .osc .wave { height: 43px; }
+  .osc .wave { height: 62px; }
   .ctrl-row { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-start; }
   .ctrl { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 38px; }
   .ctrl .lbl { color: var(--text-4); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 8px; letter-spacing: .02em; white-space: nowrap; }
@@ -431,12 +431,36 @@
   .fx-cell .toggle::after { width: 6px; height: 6px; top: 1px; left: 2px; }
   .fx-cell .toggle.on::after { left: 9px; }
 
-  .keyboard-row { display: grid; grid-template-columns: 1fr 180px; gap: 8px; margin-top: 8px; align-items: stretch; }
+  .keyboard-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 8px; align-items: stretch; }
+  .keyboard-card { display: flex; flex-direction: column; }
+  .keyboard-card .card-body { display: flex; flex-direction: column; gap: 6px; }
+  .keyboard-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .keyboard-toolbar .hint { color: var(--text-4); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 8px; }
+  .hold {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 7px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background: var(--surface-2);
+    color: var(--text-3);
+    font: inherit;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 8px;
+    letter-spacing: .08em;
+    cursor: pointer;
+  }
+  .hold.on { color: var(--accent-2); border-color: var(--accent-border); background: var(--accent-bg); }
+  .hold .toggle { width: 18px; height: 10px; }
+  .hold .toggle::after { width: 6px; height: 6px; top: 1px; left: 2px; }
+  .hold .toggle.on::after { left: 9px; }
   .keyboard {
     position: relative;
-    height: 74px;
+    height: 96px;
     border: 1px solid var(--border-2);
-    border-radius: 5px;
+    border-radius: 3px;
     overflow: hidden;
     display: flex;
     background: #101d2f;
@@ -451,17 +475,17 @@
   .black {
     position: absolute;
     top: 0;
-    width: 2.9%;
+    width: 2.15%;
     height: 63%;
     border-radius: 0 0 3px 3px;
     background: linear-gradient(180deg, #263548, #0b111a);
     box-shadow: 0 2px 2px rgba(0,0,0,.45);
   }
-  .voice-card { border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); padding: 8px 10px; }
-  .voice-card .big { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-  .voice-card b { font-size: 16px; font-weight: 600; }
-  .voice-card span { color: var(--text-4); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 8px; }
-  .meter { height: 7px; border-radius: 99px; background: #1c2c43; margin-top: 8px; overflow: hidden; }
+  .voice-status { display: flex; flex-direction: column; gap: 5px; margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--border); }
+  .voice-status .big { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .voice-status b { font-size: 16px; font-weight: 600; }
+  .voice-status span { color: var(--text-4); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 8px; }
+  .meter { height: 7px; max-width: 320px; border-radius: 99px; background: #1c2c43; margin-top: 2px; overflow: hidden; }
   .meter i { display: block; width: 64%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--ok), var(--amber) 78%, var(--danger)); }
 
   .analysis-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 8px; }
@@ -481,48 +505,234 @@
     .synth-grid > .col:nth-child(3) { grid-column: 1 / -1; }
     .keyboard-row { grid-template-columns: 1fr; }
   }
+
+  /* Helm-like instrument refinements: neutral iron palette, flat sections, four dense columns. */
+  :root {
+    --sheet-bg: #0a0c0f;
+    --sheet-text: #d7dce3;
+    --sheet-muted: #8f99a5;
+    --bg: #161a1f;
+    --surface: #1d2229;
+    --surface-2: #181c22;
+    --surface-3: #262c35;
+    --border: #343c46;
+    --border-2: #4b5664;
+    --text: #e2e7ee;
+    --text-2: #c2cad4;
+    --text-3: #a4aeba;
+    --text-4: #8a95a2;
+    --accent: #63a2db;
+    --accent-2: #a4ccef;
+    --accent-bg: #182b3d;
+    --accent-border: #355a79;
+    --amber: #dda65f;
+    --amber-bg: #2b2116;
+    --amber-border: #60492e;
+    --ok: #7ac5a0;
+    --ok-bg: #15261d;
+    --ok-border: #2e5541;
+    --danger: #dd868d;
+    --danger-bg: #2a1619;
+    --danger-border: #5a2b31;
+  }
+  body {
+    background: var(--sheet-bg);
+    padding: 20px 24px 24px;
+  }
+  .sheet { width: 1392px; max-width: 100%; }
+  .page {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 12px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .32);
+  }
+  .panel { padding-top: 0; }
+  .helm-top { gap: 7px; margin-bottom: 7px; }
+  .patch, .top-monitor, .top-controls, .voice-card {
+    background: var(--surface-2);
+    border-color: var(--border);
+    border-radius: 3px;
+  }
+  .patch { padding: 6px 8px; }
+  .patch-mark {
+    border-radius: 2px;
+    background: linear-gradient(145deg, #405366, #1a242f);
+    color: #e4edf6;
+  }
+  .patch-mark { font-size: 12px; }
+  .patch-name b { font-size: 12px; }
+  .patch-name span { color: var(--text-3); font-size: 10px; }
+  .btn, .select {
+    border-radius: 2px;
+    border-color: var(--border);
+    background: var(--surface-3);
+    color: var(--text-2);
+  }
+  .btn { min-height: 26px; font-size: 10px; padding: 5px 8px; }
+  .btn:hover, .select:hover { border-color: var(--border-2); color: var(--text); }
+  .top-controls { gap: 12px; padding: 4px 10px; }
+  .top-monitor { padding: 5px 8px; }
+  .top-scope { height: 42px; }
+  .toggle {
+    background: #3a4450;
+    border-color: #586575;
+  }
+  .toggle::after { background: #c6d0db; }
+  .toggle.on { background: var(--accent-bg); border-color: var(--accent-border); }
+  .toggle.on::after { background: var(--accent); }
+
+  .synth-grid {
+    grid-template-columns: 1.02fr 1.12fr 1.06fr .96fr;
+    gap: 7px;
+  }
+  .col { gap: 7px; }
+  .card {
+    border-color: var(--border);
+    border-radius: 2px;
+    background: var(--surface);
+  }
+  .card-head {
+    padding: 5px 8px 4px;
+    border-bottom-color: var(--border);
+    background: rgba(255, 255, 255, .027);
+  }
+  .card-head h3 { font-size: 9.5px; letter-spacing: .12em; color: var(--text-2); }
+  .card-head .meta { color: var(--text-4); font-size: 8.5px; }
+  .card-body { padding: 6px 8px 7px; }
+  .wave {
+    border-color: #2c343e;
+    border-radius: 2px;
+    background: #101419;
+  }
+  .wave .fill { fill: rgba(99, 162, 219, .12); }
+  .wave.envelope .fill { fill: rgba(221, 166, 95, .1); }
+  .wave.response .fill { fill: rgba(99, 162, 219, .08); }
+  .wave.grid {
+    background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+  }
+  .osc + .osc { border-top-color: var(--border); }
+  .ctrl .lbl { color: var(--text-4); }
+  .knob {
+    background: conic-gradient(from 225deg, var(--accent) 0deg calc(var(--p) * 270deg), #303a46 calc(var(--p) * 270deg) 270deg, transparent 270deg);
+  }
+  .knob.amber {
+    background: conic-gradient(from 225deg, var(--amber) 0deg calc(var(--p) * 270deg), #303a46 calc(var(--p) * 270deg) 270deg, transparent 270deg);
+  }
+  .knob::before {
+    background: radial-gradient(circle at 50% 32%, #303a45, #101419 72%);
+    box-shadow: inset 0 1px rgba(255,255,255,.08), 0 1px 2px rgba(0,0,0,.5);
+  }
+  .knob::after { background: #eff4fa; }
+
+  .lfo-grid { gap: 5px; }
+  .lfo-card {
+    border-color: var(--border);
+    border-radius: 2px;
+    background: var(--surface-2);
+    padding: 5px;
+  }
+  .matrix td { border-top-color: rgba(255,255,255,.07); }
+  .fx-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .fx-cell {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 5px 7px;
+    border-color: var(--border);
+    border-radius: 2px;
+    background: var(--surface-2);
+    text-align: left;
+  }
+  .extra-mod .card-body { padding-bottom: 6px; }
+  .mod-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .mod-button {
+    appearance: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: stretch;
+    gap: 4px;
+    min-height: 38px;
+    padding: 5px 6px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background: var(--surface-2);
+    color: var(--text-3);
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 8px;
+    letter-spacing: .05em;
+    text-align: left;
+    cursor: pointer;
+  }
+  .mod-button span { display: flex; flex-direction: column; gap: 1px; line-height: 1.1; }
+  .mod-button small { color: var(--text-4); font-size: 7px; letter-spacing: .08em; }
+  .mod-button i {
+    display: block;
+    width: var(--level, 0%);
+    height: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+  }
+  .mod-button.on {
+    border-color: var(--accent-border);
+    background: var(--accent-bg);
+    color: var(--accent-2);
+  }
+  .mod-button.on small { color: var(--accent-2); }
+  .mod-button:hover { border-color: var(--border-2); color: var(--text); }
+  .mod-hint {
+    margin: 6px 0 0;
+    color: var(--text-4);
+    font-size: 8px;
+    line-height: 1.35;
+  }
+  .keyboard-row { gap: 7px; margin-top: 7px; }
+  .keyboard-toolbar .hold { border-radius: 2px; }
+
+  @media (max-width: 1100px) {
+    body { padding: 14px; }
+    .helm-top { grid-template-columns: 1fr; }
+    .synth-grid { grid-template-columns: 1fr 1fr; }
+    .synth-grid > .col:nth-child(3) { grid-column: auto; }
+    .keyboard-row { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 760px) {
+    .synth-grid { grid-template-columns: 1fr; }
+    .patch { flex-wrap: wrap; }
+    .patch-actions { margin-left: 0; }
+    .top-controls { flex-wrap: wrap; }
+  }
 </style>
 </head>
 <body>
+<!--
+  impeccable-disable undersized-ui-text: this is a dense Helm-proportioned instrument reference, not a reading page; the product app exposes its own UI scale.
+  impeccable-disable tiny-text: the same dense-instrument brief; values and labels stay compact by design.
+  impeccable-disable codex-grid-background: the ruled waveform and response backgrounds are measurement grids for the synth views.
+  impeccable-disable flat-type-hierarchy: the compact instrument hierarchy follows Helm's small mono labels and a single display patch name.
+  impeccable-disable overused-font: Inter is the vn-core design-system face, not a generic fallback.
+-->
 <div class="sheet">
-  <header class="sheet-head">
-    <p class="eyebrow">Audio · Helm-shaped proposal</p>
-    <h1>A synth surface built around the voice, not around cards.</h1>
-    <p class="lead">A reverse-engineered feature and layout study of Helm’s 992 × 734 editor, reborn in the vn-core Audio page. The page keeps the demo’s chrome and dark palette, adds the Helm vocabulary — patch bar, oscillators, sub, mixer, filter, envelopes, LFOs, step sequencer, effects and keyboard — and keeps the existing spectrum analysis one tab away. This is a proposal: the engine controls are real; the effects, sequencer, presets and arpeggiator are marked as the next core slices.</p>
-  </header>
-
   <section class="page">
-    <header class="page-head">
-      <div>
-        <h2 class="page-title">Audio</h2>
-        <p class="page-subtitle">A prepared graph, a playable voice, and honest analysis.</p>
-      </div>
-      <div class="chips">
-        <span class="chip">48 000 Hz</span>
-        <span class="chip">stereo · 32 voices</span>
-        <span class="chip warn"><span class="dot"></span>output closed</span>
-      </div>
-    </header>
-
-    <div class="tabs" role="tablist" aria-label="Audio views">
-      <button class="tab active" role="tab" aria-selected="true" data-panel="synth">
-        <span class="tab-kicker">01 · instrument</span>Synth
-      </button>
-      <button class="tab" role="tab" aria-selected="false" data-panel="analysis">
-        <span class="tab-kicker">02 · output</span>Analysis
-      </button>
-    </div>
-
     <div class="panel active" id="synth">
       <div class="helm-top">
         <div class="patch">
-          <div class="patch-mark">IN</div>
+          <div class="patch-mark">VF</div>
           <div class="patch-name">
-            <b>Init — Helm-style</b>
-            <span>Polyphonic · shared LFO · 12 waveforms</span>
+            <b>Glass Horizon</b>
+            <span>vn-core factory · Pad · 24 original patches</span>
           </div>
           <div class="patch-actions">
-            <button class="btn">BROWSE</button>
+            <button class="btn">BROWSE 24</button>
             <button class="btn">SAVE</button>
           </div>
         </div>
@@ -548,7 +758,7 @@
               <div class="osc">
                 <div>
                   <div class="osc-head"><span class="osc-id">OSC 1</span><span class="select">Sawtooth</span></div>
-                  <svg class="wave" viewBox="0 0 180 44" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40 L36 7 L36 40 L72 7 L72 40 L108 7 L108 40 L144 7 L144 40 L180 7"/></svg>
+                  <svg class="wave" viewBox="0 0 180 62" preserveAspectRatio="none" aria-hidden="true"><path d="M0 56 L36 9 L36 56 L72 9 L72 56 L108 9 L108 56 L144 9 L144 56 L180 9"/></svg>
                 </div>
                 <div class="ctrl-row">
                   <div class="ctrl"><div class="knob" style="--p:.55"></div><span class="lbl">Transpose</span><span class="val">0 st</span></div>
@@ -560,7 +770,7 @@
               <div class="osc">
                 <div>
                   <div class="osc-head"><span class="osc-id">OSC 2</span><span class="select">Square</span></div>
-                  <svg class="wave" viewBox="0 0 180 44" preserveAspectRatio="none" aria-hidden="true"><path d="M0 36 H30 V8 H60 V36 H90 V8 H120 V36 H150 V8 H180 V22"/></svg>
+                  <svg class="wave" viewBox="0 0 180 62" preserveAspectRatio="none" aria-hidden="true"><path d="M0 51 H30 V12 H60 V51 H90 V12 H120 V51 H150 V12 H180 V32"/></svg>
                 </div>
                 <div class="ctrl-row">
                   <div class="ctrl"><div class="knob" style="--p:.48"></div><span class="lbl">Transpose</span><span class="val">-12 st</span></div>
@@ -609,17 +819,6 @@
             </div>
           </section>
 
-          <section class="card">
-            <div class="card-head"><h3>Voice · Dynamics</h3><span class="meta">poly / mono / legato</span></div>
-            <div class="card-body">
-              <div class="ctrl-row">
-                <div class="ctrl"><div class="knob" style="--p:.31"></div><span class="lbl">Polyphony</span><span class="val">32</span></div>
-                <div class="ctrl"><div class="knob" style="--p:.62"></div><span class="lbl">Portamento</span><span class="val">120 ms</span></div>
-                <div class="ctrl"><div class="knob" style="--p:.5"></div><span class="lbl">Legato</span><span class="val">off</span></div>
-                <div class="ctrl"><div class="knob amber" style="--p:.78"></div><span class="lbl">Velocity</span><span class="val">track 78 %</span></div>
-              </div>
-            </div>
-          </section>
         </div>
 
         <div class="col">
@@ -682,7 +881,7 @@
 
         <div class="col">
           <section class="card">
-            <div class="card-head"><h3>Modulation sources</h3><span class="meta">2 mono + 1 poly LFO</span></div>
+            <div class="card-head"><h3>LFOs</h3><span class="meta">2 mono + 1 poly</span></div>
             <div class="card-body">
               <div class="lfo-grid">
                 <div class="lfo-card">
@@ -747,8 +946,26 @@
             </div>
           </section>
 
+        </div>
+
+        <div class="col">
+          <section class="card extra-mod">
+            <div class="card-head"><h3>Extra modulation</h3><span class="meta">source buttons · live readback</span></div>
+            <div class="card-body">
+              <div class="mod-grid" aria-label="Modulation source buttons">
+                <button class="mod-button on" type="button"><span>MOD<small>WHEEL</small></span><i style="--level:64%"></i></button>
+                <button class="mod-button" type="button"><span>PITCH<small>WHEEL</small></span><i style="--level:18%"></i></button>
+                <button class="mod-button" type="button"><span>RANDOM<small>PER VOICE</small></span><i style="--level:46%"></i></button>
+                <button class="mod-button" type="button"><span>AFTER<small>TOUCH</small></span><i style="--level:22%"></i></button>
+                <button class="mod-button" type="button"><span>NOTE<small>KEY</small></span><i style="--level:60%"></i></button>
+                <button class="mod-button" type="button"><span>VEL<small>OCITY</small></span><i style="--level:78%"></i></button>
+              </div>
+              <p class="mod-hint">Click a source to highlight its matrix rows; the bar reads the latest voice value.</p>
+            </div>
+          </section>
+
           <section class="card">
-            <div class="card-head"><h3>Effects</h3><span class="meta">rack · next slices</span></div>
+            <div class="card-head"><h3>Effects</h3><span class="meta">master tail · five nodes</span></div>
             <div class="card-body">
               <div class="fx-strip">
                 <div class="fx-cell"><span class="toggle"></span>DISTORTION</div>
@@ -763,82 +980,49 @@
       </div>
 
       <div class="keyboard-row">
-        <div class="keyboard" aria-label="Keyboard">
-          <div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div>
-          <div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div>
-          <div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div>
-          <div class="white"></div><div class="white"></div>
-          <div class="black" style="left:5.3%"></div><div class="black" style="left:11.2%"></div>
-          <div class="black" style="left:22.9%"></div><div class="black" style="left:28.8%"></div><div class="black" style="left:34.6%"></div>
-          <div class="black" style="left:46.3%"></div><div class="black" style="left:52.2%"></div>
-          <div class="black" style="left:63.9%"></div><div class="black" style="left:69.8%"></div><div class="black" style="left:75.6%"></div>
-          <div class="black" style="left:87.3%"></div><div class="black" style="left:93.2%"></div>
-        </div>
-        <div class="voice-card">
-          <div class="big"><div><b>01</b> <span>/ 32 voices</span></div><span>voice A</span></div>
-          <div class="meter"><i></i></div>
-          <div class="big" style="margin-top:6px"><span>peak</span><span>-6.0 dBFS</span></div>
-        </div>
+        <section class="card voice-dynamics">
+          <div class="card-head"><h3>Voice · Dynamics</h3><span class="meta">poly / mono / legato</span></div>
+          <div class="card-body">
+            <div class="ctrl-row">
+              <div class="ctrl"><div class="knob" style="--p:.31"></div><span class="lbl">Polyphony</span><span class="val">32</span></div>
+              <div class="ctrl"><div class="knob" style="--p:.62"></div><span class="lbl">Portamento</span><span class="val">120 ms</span></div>
+              <div class="ctrl"><div class="knob" style="--p:.5"></div><span class="lbl">Legato</span><span class="val">off</span></div>
+              <div class="ctrl"><div class="knob amber" style="--p:.78"></div><span class="lbl">Velocity</span><span class="val">track 78 %</span></div>
+            </div>
+            <div class="voice-status">
+              <div class="big"><div><b>01</b> <span>/ 32 voices</span></div><span>voice A</span></div>
+              <div class="meter"><i></i></div>
+              <div class="big"><span>peak</span><span>-6.0 dBFS</span></div>
+            </div>
+          </div>
+        </section>
+        <section class="card keyboard-card">
+          <div class="card-head"><h3>Keyboard</h3><span class="meta">4 octaves · C3–B6</span></div>
+          <div class="card-body">
+            <div class="keyboard-toolbar">
+              <span class="hint">Click or drag to play; notes schedule a block ahead</span>
+              <button class="hold on" type="button" aria-pressed="true"><span class="toggle on"></span><span>HOLD</span></button>
+            </div>
+            <div class="keyboard" aria-label="Keyboard, four octaves C3 to B6">
+              <div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div>
+              <div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div>
+              <div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div>
+              <div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div><div class="white"></div>
+              <div class="black" style="left:6.09%"></div><div class="black" style="left:9.66%"></div>
+              <div class="black" style="left:16.81%"></div><div class="black" style="left:20.38%"></div><div class="black" style="left:23.95%"></div>
+              <div class="black" style="left:27.52%"></div><div class="black" style="left:31.09%"></div>
+              <div class="black" style="left:38.24%"></div><div class="black" style="left:41.81%"></div><div class="black" style="left:45.38%"></div>
+              <div class="black" style="left:52.52%"></div><div class="black" style="left:56.09%"></div>
+              <div class="black" style="left:63.24%"></div><div class="black" style="left:66.81%"></div><div class="black" style="left:70.38%"></div>
+              <div class="black" style="left:77.52%"></div><div class="black" style="left:81.09%"></div>
+              <div class="black" style="left:88.24%"></div><div class="black" style="left:91.81%"></div><div class="black" style="left:95.38%"></div>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
 
-    <div class="panel" id="analysis">
-      <div class="analysis-grid">
-        <section class="analysis-card">
-          <h3>Output spectrum</h3>
-          <svg class="wave grid spectrum" viewBox="0 0 600 220" preserveAspectRatio="none" aria-hidden="true">
-            <path class="fill" d="M0 200 C 80 200 140 200 190 192 C 230 186 255 156 280 170 C 310 188 350 203 410 205 C 470 207 540 208 600 208 L600 220 L0 220 Z"/>
-            <path d="M0 200 C 80 200 140 200 190 192 C 230 186 255 156 280 170 C 310 188 350 203 410 205 C 470 207 540 208 600 208"/>
-            <path d="M280 168 L280 212" style="stroke:rgba(255,189,103,.45);stroke-width:1"/>
-            <circle cx="280" cy="168" r="2.5" style="fill:var(--amber);stroke:none"/>
-          </svg>
-          <div class="chip-row">
-            <span class="chip">window 1024 f</span>
-            <span class="chip ok"><span class="dot"></span>control-side FFT</span>
-            <span class="chip">no FFT in Engine::process</span>
-          </div>
-          <p class="analysis-note">The existing output tap and <span class="kbd">SpectrumChart</span> keep working. From this page the analysis tab is only a second view of the same engine, not a second audio path.</p>
-        </section>
-        <section class="analysis-card">
-          <h3>Oscilloscope · output</h3>
-          <svg class="top-scope wave scope" viewBox="0 0 420 150" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M0 75 C 14 75 18 41 32 41 S 49 105 63 105 S 78 56 94 56 S 111 93 127 93 S 146 44 164 44 S 183 107 201 107 S 222 60 240 60 S 260 88 278 88 S 300 45 318 45 S 339 103 357 103 S 381 64 398 64 S 411 78 420 75"/>
-          </svg>
-          <div class="chip-row">
-            <span class="chip">time domain</span>
-            <span class="chip">output tap</span>
-            <span class="chip">peak −6.0 dBFS</span>
-          </div>
-          <p class="analysis-note">Helm’s top-bar scope is a good first view: one bounded ring buffer on the control side, no engine work, no device callback cost.</p>
-        </section>
-      </div>
-      <div class="footnote">
-        <span><b>Visualisations shown:</b> wave views, filter response, ADSR envelopes, LFO waveforms, top-bar scope, spectrum, step sequencer, modulation matrix, voice meter.</span>
-        <span><b>Next views:</b> per-voice envelope/LFO readback, modulation meters, formant response, XY pad, patch browser.</span>
-      </div>
-    </div>
-
-    <div class="footnote">
-      <span><b>Custom Rust widgets to build:</b> <span class="kbd">Knob</span>, <span class="kbd">WaveView</span>, <span class="kbd">FilterResponseView</span>, <span class="kbd">EnvelopeView</span>, <span class="kbd">LfoView</span>, <span class="kbd">ScopeView</span>, <span class="kbd">StepSequencerView</span>, <span class="kbd">KeyboardView</span>, <span class="kbd">ModMatrixGrid</span>.</span>
-      <span><b>Do we need them?</b> Yes for the synth-specific drawing; use existing cards, dropdowns and sliders for the rest. All of it is pure Rust via <span class="kbd">egui::Painter</span>/<span class="kbd">Shape</span>; no shaders, no browser runtime, no new dependency.</span>
-    </div>
   </section>
 </div>
-
-<script>
-  const tabs = document.querySelectorAll(".tab");
-  const panels = document.querySelectorAll(".panel");
-  for (const tab of tabs) {
-    tab.addEventListener("click", () => {
-      for (const t of tabs) {
-        t.classList.toggle("active", t === tab);
-        t.setAttribute("aria-selected", t === tab ? "true" : "false");
-      }
-      for (const panel of panels) {
-        panel.classList.toggle("active", panel.id === tab.dataset.panel);
-      }
-    });
-  }
-</script>
 </body>
 </html>

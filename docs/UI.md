@@ -220,24 +220,26 @@ values for the page's allocator. Generic cards, buttons, dropdowns and sliders s
 
 ## The Audio page
 
-The reference application's Audio page has three tabs in 0.5.2:
-**Synth** (the Helm-shaped surface over a 32-voice prepared voice graph with a live 1–32
+The reference application's Audio page has three tabs in 0.5.3:
+**Synth** (the instrument surface over a 32-voice prepared voice graph with a live 1–32
 polyphony limit), **Signal & mixer** (the
 existing engine page) and **Analysis** (spectrum, device, latency and diagnostics). The Synth
-tab's keyboard, allocator, two shared LFOs plus one per-voice LFO, three envelopes, sixteen-row
-modulation matrix with source chips and live source meters, oscillator (with noise, sub octave
+tab's keyboard, allocator, two shared LFOs plus one per-voice LFO, three envelopes, route-based
+modulation matrix with a source/target/depth editor, source chips and live source meters,
+oscillator (with noise, sub octave
 and feedback amount/transpose/tune), envelopes (with delay/hold/curve and draggable ADSR),
 per-voice filter (with 12/24 dB and shelf types, pass blend, shelf gain, drive, invertible
 keytrack and envelope depth), aftertouch, pitch bend and range, the five-node effects chain,
-the tempo-synced step sequencer, the arpeggiator, the versioned patch strip, the MIDI/MPE
-byte parser/router, MIDI input selector, selected-voice envelope analysis and output scope are
-live; the selector opens an operating-system MIDI port on the worker, and a hardware capture is
-not part of the automated tests. The bottom row pairs Voice · Dynamics with a narrower keyboard
-on its right, and the knob widget reserves breathing room above its circle. Plugin hosting is
-deferred. [`AUDIO-UI.md`](AUDIO-UI.md) records
+the tempo-synced step sequencer, the arpeggiator, the version-3 route patch strip over the local
+bank and an embedded 24-patch original factory bank, the MIDI/MPE byte parser/router, MIDI
+input selector, selected-voice envelope analysis and output scope are live; the selector opens
+an operating-system MIDI port on the worker, and a hardware capture is not part of the
+automated tests. The bottom row splits 50/50 between Voice · Dynamics and the keyboard, which
+carries a Hold latch that shares the sustain state; the knob widget reserves breathing room
+above its circle. Plugin hosting is deferred. [`AUDIO-UI.md`](AUDIO-UI.md) records
 the implementation, the design
-reference is [`mockups/audio-helm.html`](mockups/audio-helm.html), and the 0.5.0 two-tab
-screenshots remain in [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
+reference is [`mockups/audio-helm.html`](mockups/audio-helm.html); the Signal and Analysis
+screenshots are in [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
 [`screenshots/audio-analysis.png`](screenshots/audio-analysis.png). The page uses compact
 summary rows for the engine facts, the mockup's two-line tab strip, signal lane, voice/level
 columns and analysis cards; the rows stay readable at narrow widths where four large cards

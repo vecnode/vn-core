@@ -2,6 +2,90 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.5.3 — Audio revision, original presets and modulation routing R1/R2 (2026-12-16)
+
+### Added
+
+- **Original factory preset bank** — `presets/factory.json` defines 24 original vn-core
+  Synth patches covering pads, leads, basses, plucks, keys, formant, stutter, sequence and
+  arpeggio material. The reference application embeds the bank at build time and merges it
+  with the user's local bank in the patch browser; a saved patch with the same name shadows the
+  factory version, and the factory bank is never written to disk. The preset examples are
+  original work under the repository licence: the third-party Helm preset seed collection, its
+  attribution and its CC-BY notice entry are removed.
+- **Keyboard Hold latch and the 50/50 bottom row** — the Synth page's bottom row now splits
+  equally between Voice · Dynamics (left) and the keyboard (right), and the keyboard toolbar
+  gains a Hold switch that shares the sustain state: releasing a key while Hold is on keeps
+  that note sounding until the latch is cleared. The mockup places the same Hold button in
+  the keyboard toolbar, and its oscillator rows now use a narrower, taller wave viewer with
+  the four knobs in a 2×2 block. Stale "matrix row 16"/"sixteen-row" references were corrected
+  to matrix row 19 and nineteen rows.
+- **Synth mockup refresh** — `docs/mockups/audio-helm.html` is a four-column instrument
+  reference with a neutral iron palette, a factory patch header, the extra modulation source
+  buttons, LFO/step/matrix columns, a vertical effects rail and the keyboard. The header now
+  names the original factory preset, and `audio-helm.png` was regenerated.
+- **Helm modulation sources** — `VoiceSignal` gains mod-wheel, raw pitch-wheel and per-voice
+  random channels. `ModulationReadback` gains slots for all three (source count 15), the default
+  synth template grows to 19 matrix rows with the raw pitch wheel, mod wheel and random routed
+  into cutoff, and the reference application sends the raw pitch wheel with the performance
+  bend, routes CC1 to the mod wheel, adds a mod-wheel control, expands the source chips and
+  meters, and covers the new sources in engine and UI tests.
+- **Live modulation routing plan** — `docs/AUDIO-ROUTING.md` proposes the route contract, the
+  voice and shared matrix split, the source/target inventories, the version-3 patch migration,
+  the phased engine work and the mockup-parity checklist. It records the agreed boundaries:
+  no `.helm` patch import, no plugin hosting, Helm only as an out-of-tree measurement
+  reference, and routing/targets before formant, per-voice traces and the full UI pass. The
+  planning pass also compiled the pinned Helm engine out-of-tree and rendered a reference WAV;
+  the harness stays outside the repository and no Helm source or patch is committed.
+- **Modulation routing R1** — the engine gains a source/target catalogue, typed route
+  validation (unknown keys, availability, duplicates, the 32-row voice bound, finite depth,
+  source/target kind and envelope cycles), and `VoiceBuilder::build_routed`: a route-aware
+  voice matrix whose rows are the patch's route list, with source inputs and envelope-time
+  targets wired from that list. The existing fixed 19-row `build()` template is unchanged and
+  the routed template matches it sample for sample for the legacy route set and its nonzero
+  subset. The shared matrix remains R3; R1 records its target kind and the 16-row bound.
+  `SynthPatch` is version 3 and stores `routes: [{source,target,depth}]`; version-2 documents
+  are migrated through the legacy table with zero-depth rows dropped, and the 24 factory
+  patches are rewritten as version 3. The Synth matrix card is a route editor with source and
+  target dropdowns, signed depth, add/remove and a 32-row bound; depth edits stay live and a
+  changed route shape prepares and installs a new plan at a block boundary; the route row
+  shows the target's full-scale value and a running graph reports when notes were released.
+  R1's targets were the existing gain, cutoff and envelope-time targets; R2 adds the
+  oscillator, filter and per-voice LFO targets, while shared targets and the amplitude envelope
+  as a source remain the later slices in `docs/AUDIO-ROUTING.md`.
+- **Modulation routing R2** — the voice target catalogue grows from 23 to 47 targets:
+  oscillator pitch (transpose/tune/feedback), oscillator 1/2, sub and noise levels, cross
+  modulation, feedback amount transpose/tune, saturation, pulse width, sub shuffle and unison
+  detune (17); filter resonance, blend, drive, keytrack amount and envelope depth (5); and
+  per-voice LFO rate and depth (2). `OscStack`, `Filter` and `Lfo` gain flag-selected,
+  ordered modulation inputs, and the route-aware builder enables and wires exactly the inputs
+  a route list names; the oscillator and a targeted per-voice LFO are created after the matrix
+  so routed modulation cannot form a cycle. Validation now also refuses the per-voice LFO as
+  both a route source and a rate/depth target. Each target has a direct node test at a nonzero
+  modulation value, plus input-order, catalogue round-trip and builder input-count tests; the
+  routed allocation guard runs R2 oscillator, filter and LFO targets. The route editor exposes
+  the new keys and their unit/full-scale labels. Shared targets, the shared matrix and the
+  amplitude envelope as a source remain R3/R4.
+
+### Changed
+
+- **Audio documentation brought to the current implementation.** The README's guarantee list
+  moves to `docs/ARCHITECTURE.md` §9 and the README keeps its test inventory. `AUDIO.md`,
+  `AUDIO-CONTROL.md`, `AUDIO-SYNTH.md`, `AUDIO-UI.md`, `AUDIO-CONFORMANCE.md` and
+  `AUDIO-DEVICE-PROTOCOL.md` now describe what exists, including the current limits. Obsolete
+  planning and review notes (`AUDIO-A2`, `AUDIO-A3`, `AUDIO-A4`, `AUDIO-PLATFORM`,
+  `AUDIO-HELM`, `AUDIO-REVIEW`) are removed from the repository and from the README index.
+- **README test counts.** The test badge, category table and `docs/TESTS.md` counts were
+  updated after the factory-bank and UI test additions.
+- **Routing R1 documentation.** The README index, `AUDIO.md`, `AUDIO-SYNTH.md`, `AUDIO-UI.md`,
+  `AUDIO-CONFORMANCE.md`, `ARCHITECTURE.md`, `PLAN.md`, `UI.md`, `presets/README.md` and the
+  test inventory now describe the route-aware engine, version-3 routes, migration, the
+  24-patch factory bank and the route editor, and keep R2–R4/F1/M1/U1 as open slices.
+- **Routing R2 documentation.** The README test inventory, `AUDIO-ROUTING.md`,
+  `AUDIO-SYNTH.md`, `AUDIO-UI.md`, `AUDIO.md`, `AUDIO-CONFORMANCE.md`, `ARCHITECTURE.md`,
+  `PLAN.md` and `TESTS.md` now describe the R2 target catalogue, the per-node modulation
+  inputs, the poly-LFO cycle rule and the new tests, and keep R3/R4/F1/M1/U1 open.
+
 ## 0.5.2 — Helm-style synth parity: modulation, pattern, voice policy and tempo sync (2026-12-16)
 
 ### Added
@@ -144,7 +228,7 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Added
 
-- **Helm front-end study and Audio page proposal** — [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md)
+- **Helm front-end study and Audio page proposal** — `docs/AUDIO-HELM.md`
   records what Helm's 992 × 734 editor is made of, what `vn-core` already has, the visualisation
   inventory, the pure-Rust custom widget plan and the H0–H5 path to Helm parity. The design
   reference is [`docs/mockups/audio-helm.html`](docs/mockups/audio-helm.html): a top patch bar,

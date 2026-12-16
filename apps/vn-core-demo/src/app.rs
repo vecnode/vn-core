@@ -256,11 +256,15 @@ impl App {
     #[cfg(feature = "audio")]
     fn load_synth_patch(&mut self, name: &str) {
         match patches::load(&self.paths, name) {
-            Ok(patch) => {
-                self.pages.audio.apply_synth_patch(&patch);
-                self.pages.audio.patch_name = patch.name;
-                self.pages.audio.patch_notice = Some(format!("Loaded {name:?}."));
-            }
+            Ok(patch) => match self.pages.audio.apply_synth_patch(&patch) {
+                Ok(()) => {
+                    self.pages.audio.patch_name = patch.name;
+                    self.pages.audio.patch_notice = Some(format!("Loaded {name:?}."));
+                }
+                Err(error) => {
+                    self.pages.audio.patch_notice = Some(error);
+                }
+            },
             Err(error) => {
                 self.pages.audio.patch_notice = Some(error);
             }

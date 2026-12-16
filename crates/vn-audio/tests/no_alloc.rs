@@ -11,11 +11,11 @@ use assert_no_alloc::assert_no_alloc;
 use vn_audio::{
     ATTACK, CUTOFF, ChannelStrip, ENABLED, Engine, EngineBuilder, Envelope, FILTER_FORM, FILTER_TYPE,
     FREQUENCY, Filter, GAIN, GAIN_DB, GATE, Gain, GraphPlan, InputBlock, InstallOptions, Lfo, LfoWaveform,
-    MASTER_GAIN_DB, ModulationMatrix, NodeKey, OSC_B_LEVEL, OSC_B_RATIO, OSC_DETUNE, OSC_FEEDBACK,
-    OSC_FM_AMOUNT, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_SHUFFLE, OSC_SYNC, OSC_UNISON,
-    OSC_WAVEFORM, OscStack, OutputBlock, PAN, ParameterTarget, PrepareContext, ProcessContext, Processor, Q,
-    SUSTAIN, ScheduledEvent, Signal, Sine, Source, VoiceAllocator, VoiceBuilder, VoiceKeySpace, VoiceNodes,
-    VoiceSignal, WAVEFORM, Waveform,
+    MASTER_GAIN_DB, ModulationMatrix, ModulationRoute, ModulationSource, ModulationTarget, NodeKey,
+    OSC_B_LEVEL, OSC_B_RATIO, OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_SATURATION, OSC_SPREAD,
+    OSC_SUB_LEVEL, OSC_SUB_SHUFFLE, OSC_SYNC, OSC_UNISON, OSC_WAVEFORM, OscStack, OutputBlock, PAN,
+    ParameterTarget, PrepareContext, ProcessContext, Processor, Q, SUSTAIN, ScheduledEvent, Signal, Sine,
+    Source, VoiceAllocator, VoiceBuilder, VoiceKeySpace, VoiceNodes, VoiceSignal, WAVEFORM, Waveform,
 };
 
 #[global_allocator]
@@ -469,6 +469,108 @@ fn a_full_synth_graph_with_effects_and_readback_allocates_nothing() {
         .with_modulation_readback(true)
         .build()
         .expect("the full synth graph");
+    let atlas = graph.atlas.clone();
+    let mut engine = Engine::new(graph.plan);
+    let mut allocator = VoiceAllocator::new(1);
+    let mut output = vec![0.0; 2 * 64];
+    assert_no_alloc(|| {
+        let assignment = allocator.note_on(60, 0.75);
+        let events = atlas.note_on(assignment, 0);
+        engine
+            .process(
+                InputBlock::empty(64),
+                OutputBlock::new(&mut output, 2, 64, 64),
+                events.as_slice(),
+            )
+            .unwrap();
+    });
+    assert!(output.iter().all(|sample| sample.is_finite()));
+}
+
+#[test]
+fn a_routed_synth_graph_allocates_nothing_after_preparation() {
+    let routes = [
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::AmpGain,
+            depth: 1.0,
+        },
+        ModulationRoute {
+            source: ModulationSource::MonoLfo1,
+            target: ModulationTarget::Cutoff,
+            depth: 0.2,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::Osc1Transpose,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::Resonance,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::FilterBlend,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::FilterDrive,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::FilterEnvDepth,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::Keytrack,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::PolyLfoFrequency,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::PolyLfoAmplitude,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::FilterEnvelope,
+            target: ModulationTarget::Cutoff,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::ModAttack,
+            depth: 0.2,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::AmpAttack,
+            depth: 0.2,
+        },
+        ModulationRoute {
+            source: ModulationSource::StepSequencer,
+            target: ModulationTarget::Cutoff,
+            depth: 0.3,
+        },
+    ];
+    let graph = VoiceBuilder::new(1, 48_000.0, 64)
+        .with_shared_lfo_count(2)
+        .with_filter_envelope(true)
+        .with_mod_envelope(true)
+        .with_poly_lfo(true)
+        .with_effects(true)
+        .with_step_sequencer(true)
+        .with_modulation_readback(true)
+        .build_routed(&routes)
+        .expect("the routed synth graph");
     let atlas = graph.atlas.clone();
     let mut engine = Engine::new(graph.plan);
     let mut allocator = VoiceAllocator::new(1);
