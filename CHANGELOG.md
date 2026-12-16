@@ -2,6 +2,19 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased
+
+### Added
+
+- **A7.4 oscillator shapes and sub shuffle** — `OscStack` now declares twelve periodic
+  waveforms: the original sine, triangle, square, sawtooth, saw down and pulse, plus the Helm
+  waveform families three/four/eight step and three/five/nine pyramid. The step shapes use
+  per-edge PolyBLEP; the pyramids sum band-limited squares. Each waveform choice is available
+  on the primary, second and sub oscillators. The sub oscillator also gains a **sub shuffle**
+  parameter, a normalized two-segment phase warp (zero is the unmodified wave) with the local
+  phase slope used for band-limiting. Tests cover the twelve-waveform bounded render, the step
+  levels and the shuffle warp, and the allocation guard runs the shuffled sub path.
+
 ## 0.5.0 — audio A7 synthesizer core, English application and the mockup Audio screen (2026-12-16)
 
 ### Added

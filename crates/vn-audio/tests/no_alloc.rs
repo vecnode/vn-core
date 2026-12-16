@@ -12,10 +12,10 @@ use vn_audio::{
     ATTACK, CUTOFF, ChannelStrip, ENABLED, Engine, EngineBuilder, Envelope, FILTER_FORM, FILTER_TYPE,
     FREQUENCY, Filter, GAIN, GAIN_DB, GATE, Gain, GraphPlan, InputBlock, InstallOptions, Lfo, LfoWaveform,
     MASTER_GAIN_DB, ModulationMatrix, NodeKey, OSC_B_LEVEL, OSC_B_RATIO, OSC_DETUNE, OSC_FEEDBACK,
-    OSC_FM_AMOUNT, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SYNC, OSC_UNISON, OSC_WAVEFORM, OscStack,
-    OutputBlock, PAN, ParameterTarget, PrepareContext, ProcessContext, Processor, Q, SUSTAIN, ScheduledEvent,
-    Signal, Sine, Source, VoiceAllocator, VoiceBuilder, VoiceKeySpace, VoiceNodes, VoiceSignal, WAVEFORM,
-    Waveform,
+    OSC_FM_AMOUNT, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_SHUFFLE, OSC_SYNC, OSC_UNISON,
+    OSC_WAVEFORM, OscStack, OutputBlock, PAN, ParameterTarget, PrepareContext, ProcessContext, Processor, Q,
+    SUSTAIN, ScheduledEvent, Signal, Sine, Source, VoiceAllocator, VoiceBuilder, VoiceKeySpace, VoiceNodes,
+    VoiceSignal, WAVEFORM, Waveform,
 };
 
 #[global_allocator]
@@ -336,6 +336,7 @@ fn the_oscillator_stack_allocates_nothing_after_preparation() {
         (OSC_DETUNE, 50.0),
         (OSC_SPREAD, 100.0),
         (OSC_SUB_LEVEL, 50.0),
+        (OSC_SUB_SHUFFLE, 50.0),
         (OSC_B_RATIO, 2.0),
         (OSC_B_LEVEL, 50.0),
         (OSC_FM_AMOUNT, 50.0),

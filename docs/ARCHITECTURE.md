@@ -311,8 +311,8 @@ and signal chain; each node declares its controls through `Processor::parameters
 synth-core primitives are `poly::VoiceAllocator` (fixed-capacity note policy with sustain,
 mono/legato and `Portamento`), the `Lfo` generator (waveform, rate, depth, phase and
 deterministic sample-and-hold), `OscStack` (unison/detune/spread, second oscillator with FM and
-sync, sub oscillator, feedback, saturation, pulse width and six band-limited periodic
-waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 16 live signed
+sync, sub oscillator with phase-shuffle, feedback, saturation, pulse width and twelve
+band-limited periodic waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 16 live signed
 row depths and per-voice velocity/key/aftertouch/gate), and `VoiceBuilder`/`VoiceAtlas`
 (templated voice chains with stable keys, a shared LFO, a default per-voice filter and
 velocity→amplitude matrix, and allocation-free note-event mapping); the allocation test also

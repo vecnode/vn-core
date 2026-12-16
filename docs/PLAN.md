@@ -8,7 +8,9 @@ velocity gain — plus the two-tab Audio page and the control-side spectrum path
 0.4.9 A4 file/rate adapters and optional `vn-audio-session`/FLAC, and the 0.4.8 A2 graph
 lifecycle and platform-neutral A3 device-truth slices. **The recorded A3 hardware rows, the
 real input-callback guard and the 24-hour soak remain open; A5 musical time and host adapters
-are next, and the A7.3–A7.8 gaps are in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).**
+are next, and the A7.3–A7.8 gaps are in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).** On the
+development line after 0.5.0, `OscStack` adds Helm's step and pyramid waveform families and a
+sub-oscillator shuffle; the remaining A7 gaps are still open.
 The release keeps the capability work of this line: Processar previews the file it is
 converting and reads as four steps, the assistant owns the page while its Ollama panel docks
 beside it, keeps its conversations in `data/sessions`, trims the prompt to the model's window
