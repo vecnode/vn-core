@@ -1,25 +1,32 @@
 # Audio review — H1 Synth wiring and the H2 voice-parity slices
 
 **Status (2026-12-16).** Review of the work on `dev` after 0.5.1: the H1 Synth wiring commits
-`bde946a`, `55f2e71` and `fa17693`, plus the oscillator/sub/mixer parity change that closes those
-three rows in [`AUDIO-HELM.md`](AUDIO-HELM.md). The review checks the engine contract, the
-behavioural Helm comparison and the repository gate. It is **not** a recorded hardware row and
-it is not a listening or perceptual test.
+`bde946a`, `55f2e71` and `fa17693`, the oscillator/sub/mixer parity change `5818a7d`, and the
+change that closes the **Filter**, **Envelopes** and **LFOs** rows in
+[`AUDIO-HELM.md`](AUDIO-HELM.md). The review checks the engine contract, the behavioural Helm
+comparison and the repository gate. It is **not** a recorded hardware row and it is not a
+listening or perceptual test.
 
 ## 1. Scope
 
 The reviewed changes are:
 
-- `VoiceBuilder` gained up to three shared LFOs, an optional master filter and an optional
-  per-voice filter envelope; the default template now carries one cutoff matrix row per shared
-  LFO and a filter-envelope row.
-- `vn-ui::audio` gained the playable `KeyboardView` returning `KeyboardEvent` values.
+- `VoiceBuilder` gained up to three shared LFOs, an optional master filter, an optional
+  per-voice LFO, optional filter and modulation envelopes, and amplitude envelope-time
+  targets. The default local template used by the demo now carries two shared LFOs, one
+  per-voice LFO, three envelopes and an eight-row matrix.
+- `Envelope` gained seven audio-rate modulation inputs (attack, decay, sustain, release,
+  delay, hold, curve) alongside delay, hold and curve parameters. `Filter` gained 12/24 dB
+  low-band-high blends, low/band/high shelves, pass blend, shelf gain, a dedicated envelope
+  depth and an envelope input, and its keytrack can invert.
+- `Lfo` gained Helm's thirteen waveform codes, a reset parameter and deterministic
+  sample-and-hold / smooth-random state; the random source does not use a clock or device.
+- `vn-ui::audio` gained the draggable `EnvelopeEditor` and a richer `FilterResponseView`;
+  `vn-core-demo`'s Synth tab uses the three-envelope editor, shows the expanded filter
+  controls and wires the per-voice LFO and modulation envelope.
 - The demo's Synth tab owns a 16-voice prepared plan. The keyboard drives the real
   `VoiceAllocator`/`VoiceAtlas`; the Synth and Signal & mixer tabs install their matching
   prepared plan at a block boundary; Analysis keeps the running graph.
-- `Envelope` gained delay, hold and curve; `OscStack` gained noise, sub octave, a second
-  unison bank, per-oscillator transpose/tune/harmonize, bidirectional cross modulation and a
-  primary level; `Filter` gained 24 dB answers, drive and keytrack.
 - The old documentation was reconciled with this state: [`AUDIO.md`](AUDIO.md),
   [`ARCHITECTURE.md`](ARCHITECTURE.md), [`MODULES.md`](MODULES.md),
   [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md), [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md),
@@ -37,30 +44,35 @@ The reviewed changes are:
   mono/legato, note-off, panic and the scheduled frame lead are covered by the engine tests and
   the demo's headless allocator tests. The demo schedules note events ahead of the rendered
   frame so they remain future events when the callback drains the queue.
-- **Modulation semantics.** The default voice template's matrix rows were checked for stable
-  indices: row 0 velocity→gain, rows 1–3 shared LFOs→cutoff, row 4 filter envelope→cutoff.
-  A negative depth inverts a row; all rows are live targets broadcast to every voice.
-- **Oscillator behaviour against Helm.** The reference behaviour was read from Helm's public
-  source at the pinned commit as a behavioural comparison only. The paired detune slots and
-  ±100-cent clamp, harmonize's harmonic-series ratios, the ±48-semitone transpose and ±100-cent
-  tune ranges, bidirectional sine cross modulation and the four mixer level controls are
-  implemented and tested. No Helm source, skin, font or asset was copied into the MIT audio
-  crates.
-- **Filter/envelope behaviour.** Delay, hold, curve, the optional filter envelope, 24 dB
-  answers, drive and keytrack have rule tests. The response helper intentionally reports the
-  pre-drive, zero-keytrack curve; that is stated in the documentation.
-- **UI wiring.** Headless tests cover the three tabs, the Synth controls, the five-row matrix,
-  the keyboard press/release event path, the allocator state, the synth plan render, the
-  previews and narrow-width fit. The UI remains a consumer of parameters and events; it does
-  not duplicate the DSP.
+- **Modulation semantics.** The default Synth matrix rows were checked for stable indices:
+  row 0 velocity→gain; rows 1–2 shared LFOs→cutoff; row 3 per-voice LFO→cutoff; rows 4–5
+  filter and modulation envelopes→cutoff; row 6 velocity→amplitude attack; row 7 modulation
+  envelope→amplitude decay. A negative depth inverts a row; all rows are live targets
+  broadcast to every voice.
+- **Filter behaviour against Helm.** The reference behaviour was read from Helm's public
+  source at the pinned commit as a behavioural comparison only. The response codes cover the
+  12/24 dB low/high/band answers, blended pass responses and low/band/high shelves; cutoff,
+  Q, drive, keytrack, pass blend, shelf gain and envelope depth are tested. The shelf gain is
+  explicit in decibels here while Helm derives it from its resonance control; the drive law
+  and inter-stage saturation are recorded differences.
+- **Envelope behaviour against Helm.** Delay, hold, curve, the three per-voice envelopes, the
+  dedicated filter envelope depth, and the amplitude envelope-time targets are covered by
+  rule tests. Helm's pinned source is ADSR-only per envelope; velocity is a modulation source
+  in both implementations. The acyclic default template deliberately does not wire the
+  filter and modulation envelope times back from their own matrix sources.
+- **LFO behaviour against Helm.** The thirteen waveform codes, phase, rate/depth smoothing,
+  deterministic random state, reset parameter, per-voice note reset and waveform crossfade are
+  tested. The oscillator stack's twelve periodic waveforms were not changed by this slice.
+- **UI wiring.** Headless tests cover the three tabs, the Synth controls, the eight-row matrix,
+  the three envelope editors, the keyboard press/release event path, the allocator state, the
+  synth plan render, the previews and narrow-width fit. The UI remains a consumer of
+  parameters and events; it does not duplicate the DSP.
 
 ## 3. Verification
 
 - `cargo xtask ci` passes (fmt, clippy with warnings denied, tests, docs and the four audits).
-- `cargo test --workspace` passes 1,396 tests; `cargo test --workspace --all-features` passes
-  1,400 tests. The `Audio engine` category is 198 tests.
-- The allocation guard, layer audit, `unsafe=forbid` audit and pure-crate checks are part of the
-  gate and pass.
+- `cargo test --workspace` passes 1,404 tests; `cargo test --workspace --all-features` passes
+  1,408 tests. The `Audio engine` category is 205 tests.
 
 ## 4. Known limits and honest statements
 
@@ -70,19 +82,28 @@ The reviewed changes are:
   an opened device in the automated suite.
 - **Helm parity is behavioural, not byte-for-byte.** The oscillator waveform tables remain
   floating-point band-limited implementation, not Helm's fixed-point tables; the unison level
-  normalisation stays `1/voices` where Helm uses `sqrt(1/voices)`; and the oscillator feedback
-  transpose/tune surface is still open. These differences are recorded in
-  [`AUDIO-HELM.md`](AUDIO-HELM.md) and [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
-- **Open H2 work.** Filter shelves and slope blending, mono note-priority/velocity details,
-  the full step/pyramid alias table and per-voice modulation/envelope readback remain open.
-- **Filter response view.** `filter_response_db` does not model nonlinear drive or keytrack;
-  the drawn curve is the linear response of the target settings.
+  normalisation stays `1/voices` where Helm uses `sqrt(1/voices)`; the oscillator feedback
+  transpose/tune surface is still open; the LFO periodic shapes are floating-point and the
+  random generator is a deterministic xorshift; Helm's LFO tempo-sync and retrigger modes are
+  not implemented. These differences are recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md) and
+  [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
+- **Filter response and drive.** `filter_response_db` and `filter_response_db_with` report
+  the small-signal linear magnitude and do not model nonlinear drive, keytrack, envelope
+  depth or the blended 24 dB inter-stage tanh. The drawn curve is the linear response of the
+  target settings.
+- **Envelope-time targets.** The engine exposes target constants and modulation inputs for
+  all three envelopes. The default acyclic template wires only the amplitude envelope's
+  inputs; the filter and modulation envelopes are matrix sources, so wiring the same matrix
+  back into their time inputs would be a cycle.
+- **Open H2 work.** Mono note-priority/velocity details, the full step/pyramid alias table,
+  oscillator feedback transpose/tune, Helm's LFO tempo-sync/retrigger controls and per-voice
+  modulation/envelope readback remain open.
 - **No preset or host path.** Presets, effects, the step sequencer/arpeggiator and the
   MIDI/MPE/CLAP input path remain outside this review.
 
 ## 5. Recommendation
 
-The H1 wiring and the Oscillators, Sub and Mixer comparison rows are ready to stay marked done
-on `dev` with the parity notes above. The next slice should be chosen by user-visible value:
-filter shelves/slope blending or per-voice readback for the modulation display, followed by the
-remaining effects/preset and input work in the plan.
+The H1 wiring and the Oscillators, Sub, Mixer, Filter, Envelopes and LFOs comparison rows are
+ready to stay marked done on `dev` with the parity notes above. The next slice should be
+chosen by user-visible value: per-voice readback for the modulation/envelope visuals, then
+oscillator feedback transpose/tune and the remaining voice-policy details.

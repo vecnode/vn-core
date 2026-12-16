@@ -9,15 +9,16 @@ use std::time::Instant;
 
 use vn_audio::{
     ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope,
-    FILTER_DRIVE, FILTER_FORM, FILTER_KEYTRACK, FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan,
-    HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM, MASTER_GAIN_DB,
-    MAX_SHARED_LFOS, MAX_VOICES, Mixer, NodeId, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL,
-    OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE,
-    OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS,
-    OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE,
-    OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN,
-    ParameterDescriptor, ParameterId, Q, RELEASE, SUSTAIN, Signal, Source, Tail, VoiceAllocator, VoiceAtlas,
-    VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM, Waveform,
+    FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN,
+    FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan, HOLD, InstallOptions, LFO_DEPTH,
+    LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM, MASTER_GAIN_DB, MAX_SHARED_LFOS, MAX_VOICES, Mixer,
+    NodeId, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE,
+    OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_HARMONIZE,
+    OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION,
+    OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE,
+    OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN, ParameterDescriptor, ParameterId, Q, RELEASE, SUSTAIN, Signal,
+    Source, Tail, VoiceAllocator, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM,
+    Waveform,
 };
 use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
 use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
@@ -98,12 +99,14 @@ pub const SPECTRUM_SMOOTHING: [usize; 4] = [0, 50, 75, 90];
 /// The engine allocator supports up to 64; sixteen keeps the demo's prepared graph compact
 /// while exercising the same table, stealing and release policy as the full instrument.
 pub const SYNTH_VOICES: usize = 16;
-/// Shared LFOs in the Synth graph: the first routes to cutoff through matrix row 1, the second
-/// through row 2 and the third through row 3.
-pub const SYNTH_LFOS: usize = 3;
-/// Matrix rows the Synth page exposes: velocity to amplitude, one cutoff row per LFO, then the
-/// filter envelope to cutoff.
-pub const SYNTH_MATRIX_ROWS: usize = 1 + SYNTH_LFOS + 1;
+/// Shared (monophonic) LFOs in the Synth graph: rows 1 and 2 route them to cutoff.
+pub const SYNTH_SHARED_LFOS: usize = 2;
+/// LFO controls the Synth page exposes: the two shared LFOs plus one per-voice LFO.
+pub const SYNTH_LFOS: usize = SYNTH_SHARED_LFOS + 1;
+/// Matrix rows the Synth page exposes: velocity to amplitude, one cutoff row per shared and
+/// per-voice LFO, filter and modulation envelopes to cutoff, then two amplitude-envelope time
+/// rows (velocity to attack, modulation envelope to decay).
+pub const SYNTH_MATRIX_ROWS: usize = 1 + SYNTH_LFOS + 4;
 /// Frames between the control side's queued note event and its intended frame.
 ///
 /// The event must still be in the future when the callback receives it, so the lead is larger
@@ -288,7 +291,9 @@ pub struct SynthUi {
     pub envelope: EnvelopeControls,
     /// Filter-envelope controls broadcast to every voice.
     pub filter_envelope: EnvelopeControls,
-    /// The shared LFO controls, in builder order.
+    /// Modulation-envelope controls broadcast to every voice.
+    pub mod_envelope: EnvelopeControls,
+    /// The LFO controls: two shared mono LFOs followed by one per-voice LFO.
     pub lfos: [LfoControls; SYNTH_LFOS],
     /// Live signed depths for the default matrix rows.
     pub matrix_depths: [f64; SYNTH_MATRIX_ROWS],
@@ -318,6 +323,7 @@ impl Default for SynthUi {
             osc: OscControls::default(),
             envelope: EnvelopeControls::default(),
             filter_envelope: EnvelopeControls::default(),
+            mod_envelope: EnvelopeControls::default(),
             lfos: [LfoControls::default(); SYNTH_LFOS],
             matrix_depths,
             mode: VoiceMode::Poly,
@@ -426,6 +432,10 @@ pub struct FilterSettings {
     pub cutoff: f64,
     /// The quality factor.
     pub q: f64,
+    /// The pass blend for the blended response types.
+    pub blend: f64,
+    /// The shelf gain in decibels for the shelf response types.
+    pub shelf_gain: f64,
 }
 
 impl Default for FilterSettings {
@@ -436,6 +446,8 @@ impl Default for FilterSettings {
             form: default_of(Filter::PARAMETERS, FILTER_FORM),
             cutoff: default_of(Filter::PARAMETERS, CUTOFF),
             q: default_of(Filter::PARAMETERS, Q),
+            blend: default_of(Filter::PARAMETERS, FILTER_BLEND),
+            shelf_gain: default_of(Filter::PARAMETERS, FILTER_SHELF_GAIN),
         }
     }
 }
@@ -554,7 +566,9 @@ pub fn test_signal_plan(sample_rate: u32, filter: FilterSettings) -> Result<Grap
                 .with_type(filter.filter_type)
                 .with_form(filter.form)
                 .with_cutoff(filter.cutoff)
-                .with_q(filter.q),
+                .with_q(filter.q)
+                .with_blend(filter.blend)
+                .with_shelf_gain(filter.shelf_gain),
         ),
     );
     connect_stereo(&mut builder, filter, dc)?;
@@ -570,17 +584,20 @@ pub fn test_signal_plan(sample_rate: u32, filter: FilterSettings) -> Result<Grap
 /// Build the demo's polyphonic Synth graph for `sample_rate`.
 ///
 /// The default voice template gives every voice its own voice signal, velocity matrix,
-/// oscillator stack, amplitude envelope, filter, velocity gain and channel strip. Three shared
-/// LFOs feed matrix rows 1..=3 and the shared mixer and DC blocker close the graph. The plan
-/// is prepared here, off the audio thread.
+/// oscillator stack, three envelopes, filter, velocity gain and channel strip. Two shared
+/// mono LFOs, one per-voice LFO and the envelope sources feed the matrix; the shared mixer and
+/// DC blocker close the graph. The plan is prepared here, off the audio thread.
 ///
 /// # Errors
 ///
 /// Returns the graph builder's typed refusal as a message for the page's notice.
 pub fn synth_graph(sample_rate: u32) -> Result<VoiceGraph, String> {
     VoiceBuilder::new(SYNTH_VOICES, f64::from(sample_rate), MAX_BLOCK_FRAMES)
-        .with_shared_lfo_count(SYNTH_LFOS.min(MAX_SHARED_LFOS))
+        .with_shared_lfo_count(SYNTH_SHARED_LFOS.min(MAX_SHARED_LFOS))
         .with_filter_envelope(true)
+        .with_mod_envelope(true)
+        .with_poly_lfo(true)
+        .with_envelope_time_modulation(true)
         .build()
         .map_err(|error| error.to_string())
 }
@@ -704,6 +721,12 @@ pub struct AudioUi {
     pub filter_drive: f64,
     /// The per-voice filter keyboard tracking in percent.
     pub filter_keytrack: f64,
+    /// The pass blend for the blended filter responses.
+    pub filter_blend: f64,
+    /// The shelf gain in decibels for the shelf filter responses.
+    pub filter_shelf_gain: f64,
+    /// The filter-envelope depth in semitones.
+    pub filter_env_depth: f64,
     /// Whether the page's explicit signal control is sounding. The stream can be open while
     /// this is false; then both voice gates are closed.
     pub signal_on: bool,
@@ -767,6 +790,9 @@ impl Default for AudioUi {
             filter_q: default_of(Filter::PARAMETERS, Q),
             filter_drive: default_of(Filter::PARAMETERS, FILTER_DRIVE),
             filter_keytrack: default_of(Filter::PARAMETERS, FILTER_KEYTRACK),
+            filter_blend: default_of(Filter::PARAMETERS, FILTER_BLEND),
+            filter_shelf_gain: default_of(Filter::PARAMETERS, FILTER_SHELF_GAIN),
+            filter_env_depth: default_of(Filter::PARAMETERS, FILTER_ENV_DEPTH),
             signal_on: false,
             handle: None,
             synth,
@@ -919,6 +945,8 @@ impl AudioUi {
             form: self.filter_form,
             cutoff: self.filter_cutoff_hz,
             q: self.filter_q,
+            blend: self.filter_blend,
+            shelf_gain: self.filter_shelf_gain,
         };
         let plan = test_signal_plan(sample_rate, settings)?;
         let summary = GraphSummary::of_plan(&plan);
@@ -1185,6 +1213,8 @@ impl AudioUi {
             form: self.prepared_filter_form,
             cutoff: self.filter_cutoff_hz,
             q: self.filter_q,
+            blend: self.filter_blend,
+            shelf_gain: self.filter_shelf_gain,
         };
         let plan = match test_signal_plan(self.sample_rate, settings) {
             Ok(plan) => plan,
@@ -1365,6 +1395,9 @@ impl AudioUi {
                 self.send_parameter(self.filter_key, Q, self.filter_q);
                 self.send_parameter(self.filter_key, FILTER_DRIVE, self.filter_drive);
                 self.send_parameter(self.filter_key, FILTER_KEYTRACK, self.filter_keytrack);
+                self.send_parameter(self.filter_key, FILTER_BLEND, self.filter_blend);
+                self.send_parameter(self.filter_key, FILTER_SHELF_GAIN, self.filter_shelf_gain);
+                self.send_parameter(self.filter_key, FILTER_ENV_DEPTH, self.filter_env_depth);
             }
             Some(ActiveGraph::Synth) => self.push_synth_parameters(),
             None => {}
@@ -1420,6 +1453,9 @@ impl AudioUi {
             if let Some(filter_envelope) = nodes.filter_envelope {
                 push_envelope_controls(self, filter_envelope, &self.synth.filter_envelope);
             }
+            if let Some(mod_envelope) = nodes.mod_envelope {
+                push_envelope_controls(self, mod_envelope, &self.synth.mod_envelope);
+            }
             if let Some(filter) = nodes.filter {
                 self.send_parameter(filter, FILTER_TYPE, self.filter_type);
                 self.send_parameter(filter, FILTER_FORM, self.filter_form);
@@ -1427,6 +1463,9 @@ impl AudioUi {
                 self.send_parameter(filter, Q, self.filter_q);
                 self.send_parameter(filter, FILTER_DRIVE, self.filter_drive);
                 self.send_parameter(filter, FILTER_KEYTRACK, self.filter_keytrack);
+                self.send_parameter(filter, FILTER_BLEND, self.filter_blend);
+                self.send_parameter(filter, FILTER_SHELF_GAIN, self.filter_shelf_gain);
+                self.send_parameter(filter, FILTER_ENV_DEPTH, self.filter_env_depth);
             }
             if let Some(matrix) = nodes.matrix {
                 for (row, depth) in self.synth.matrix_depths.iter().enumerate() {
@@ -1442,6 +1481,17 @@ impl AudioUi {
             self.send_parameter(*lfo_key, LFO_RATE, lfo.rate_hz);
             self.send_parameter(*lfo_key, LFO_DEPTH, lfo.depth_percent);
             self.send_parameter(*lfo_key, LFO_PHASE, lfo.phase_percent);
+        }
+        if let Some(poly_lfo_settings) = self.synth.lfos.get(SYNTH_SHARED_LFOS) {
+            for voice in 0..layout.voice_count() {
+                let Some(poly_lfo) = layout.voice(voice).and_then(|nodes| nodes.poly_lfo) else {
+                    continue;
+                };
+                self.send_parameter(poly_lfo, LFO_WAVEFORM, poly_lfo_settings.waveform);
+                self.send_parameter(poly_lfo, LFO_RATE, poly_lfo_settings.rate_hz);
+                self.send_parameter(poly_lfo, LFO_DEPTH, poly_lfo_settings.depth_percent);
+                self.send_parameter(poly_lfo, LFO_PHASE, poly_lfo_settings.phase_percent);
+            }
         }
         self.send_parameter(layout.mixer(), MASTER_GAIN_DB, self.master_gain_db);
         self.send_parameter(layout.dc(), ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
@@ -1633,10 +1683,11 @@ mod tests {
     }
 
     #[test]
-    fn the_synth_graph_has_three_shared_lfos_and_a_four_row_matrix_in_every_voice() {
+    fn the_synth_graph_has_two_shared_lfos_one_poly_lfo_and_a_full_matrix() {
         let graph = synth_graph(48_000).expect("the synth graph");
         assert_eq!(graph.atlas.voice_count(), SYNTH_VOICES);
-        assert_eq!(graph.atlas.shared_lfo_count(), SYNTH_LFOS);
+        assert_eq!(graph.atlas.shared_lfo_count(), SYNTH_SHARED_LFOS);
+        assert_eq!(graph.atlas.shared_lfos().len(), SYNTH_SHARED_LFOS);
         let mixer = graph.atlas.mixer();
         for (index, key) in graph.atlas.shared_lfos().iter().enumerate() {
             assert_eq!(*key, NodeKey::new(mixer.get() + 2 + index as u64));
@@ -1655,7 +1706,10 @@ mod tests {
             }
             assert!(nodes.filter.is_some());
             assert!(nodes.filter_envelope.is_some());
+            assert!(nodes.mod_envelope.is_some());
+            assert!(nodes.poly_lfo.is_some());
             assert!(nodes.envelope.get() > 0);
+            assert_eq!(nodes.poly_lfo, Some(NodeKey::new(voice as u64 * 1_024 + 11)));
         }
     }
 
@@ -1706,6 +1760,14 @@ mod tests {
         assert_eq!(
             audio.synth.filter_envelope.attack_ms,
             default_of(Envelope::PARAMETERS, ATTACK)
+        );
+        assert_eq!(
+            audio.synth.mod_envelope.attack_ms,
+            default_of(Envelope::PARAMETERS, ATTACK)
+        );
+        assert_eq!(
+            audio.filter_env_depth,
+            default_of(Filter::PARAMETERS, FILTER_ENV_DEPTH)
         );
         assert_eq!(
             audio.synth.osc.noise_level,

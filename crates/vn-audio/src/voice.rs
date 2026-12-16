@@ -12,13 +12,15 @@
 
 use crate::channel::ChannelStrip;
 use crate::dc::DcBlocker;
-use crate::envelope::{Envelope, GATE as ENVELOPE_GATE};
+use crate::envelope::{
+    Envelope, GATE as ENVELOPE_GATE, MODULATION_INPUT_COUNT as ENVELOPE_MODULATION_INPUT_COUNT,
+};
 use crate::error::GraphError;
 use crate::event::{NodeId, NodeKey, ParameterId, ScheduledEvent};
 use crate::filter::Filter;
 use crate::gain::Gain;
 use crate::graph::{EngineBuilder, GraphPlan, Source};
-use crate::lfo::{Lfo, LfoWaveform};
+use crate::lfo::{Lfo, LfoWaveform, RESET as LFO_RESET};
 use crate::mixer::Mixer;
 use crate::modulation::{
     AFTERTOUCH as SIGNAL_AFTERTOUCH, GATE as SIGNAL_GATE, ModulationMatrix, NOTE as SIGNAL_NOTE,
@@ -36,9 +38,57 @@ pub const VOICE_KEY_STRIDE: u64 = 1_024;
 
 /// The most events one note-on or note-off can produce.
 ///
-/// The worst case is a retrigger with the optional filter envelope: frequency, two gate pairs,
-/// and the voice signal's note, velocity, aftertouch and gate pair.
-pub const MAX_VOICE_EVENTS: usize = 12;
+/// The worst case is a retrigger with three envelopes and the per-voice LFO reset: frequency,
+/// three gate pairs, the LFO reset, and the voice signal's note, velocity, aftertouch and gate
+/// pair. The array keeps headroom for a future fourth source.
+pub const MAX_VOICE_EVENTS: usize = 16;
+
+/// The matrix target for the amplitude gain, the only linear `0..=1` target.
+pub const MATRIX_TARGET_GAIN: usize = 0;
+/// The matrix target for the filter cutoff, in octaves of cutoff modulation.
+pub const MATRIX_TARGET_CUTOFF: usize = 1;
+/// The matrix target for the amplitude envelope attack time.
+pub const MATRIX_TARGET_AMP_ATTACK: usize = 2;
+/// The matrix target for the amplitude envelope decay time.
+pub const MATRIX_TARGET_AMP_DECAY: usize = 3;
+/// The matrix target for the amplitude envelope sustain level.
+pub const MATRIX_TARGET_AMP_SUSTAIN: usize = 4;
+/// The matrix target for the amplitude envelope release time.
+pub const MATRIX_TARGET_AMP_RELEASE: usize = 5;
+/// The matrix target for the amplitude envelope delay time.
+pub const MATRIX_TARGET_AMP_DELAY: usize = 6;
+/// The matrix target for the amplitude envelope hold time.
+pub const MATRIX_TARGET_AMP_HOLD: usize = 7;
+/// The matrix target for the amplitude envelope curve.
+pub const MATRIX_TARGET_AMP_CURVE: usize = 8;
+/// The matrix target for the filter envelope attack time.
+pub const MATRIX_TARGET_FILTER_ATTACK: usize = 9;
+/// The matrix target for the filter envelope decay time.
+pub const MATRIX_TARGET_FILTER_DECAY: usize = 10;
+/// The matrix target for the filter envelope sustain level.
+pub const MATRIX_TARGET_FILTER_SUSTAIN: usize = 11;
+/// The matrix target for the filter envelope release time.
+pub const MATRIX_TARGET_FILTER_RELEASE: usize = 12;
+/// The matrix target for the filter envelope delay time.
+pub const MATRIX_TARGET_FILTER_DELAY: usize = 13;
+/// The matrix target for the filter envelope hold time.
+pub const MATRIX_TARGET_FILTER_HOLD: usize = 14;
+/// The matrix target for the filter envelope curve.
+pub const MATRIX_TARGET_FILTER_CURVE: usize = 15;
+/// The matrix target for the modulation envelope attack time.
+pub const MATRIX_TARGET_MOD_ATTACK: usize = 16;
+/// The matrix target for the modulation envelope decay time.
+pub const MATRIX_TARGET_MOD_DECAY: usize = 17;
+/// The matrix target for the modulation envelope sustain level.
+pub const MATRIX_TARGET_MOD_SUSTAIN: usize = 18;
+/// The matrix target for the modulation envelope release time.
+pub const MATRIX_TARGET_MOD_RELEASE: usize = 19;
+/// The matrix target for the modulation envelope delay time.
+pub const MATRIX_TARGET_MOD_DELAY: usize = 20;
+/// The matrix target for the modulation envelope hold time.
+pub const MATRIX_TARGET_MOD_HOLD: usize = 21;
+/// The matrix target for the modulation envelope curve.
+pub const MATRIX_TARGET_MOD_CURVE: usize = 22;
 
 /// The most shared LFOs a builder can add before the voices.
 ///
@@ -55,6 +105,9 @@ pub struct VoiceKeySpace {
     shared_lfo_nodes: [Option<NodeId>; MAX_SHARED_LFOS],
     shared_lfo_count: usize,
     filter_envelope: bool,
+    mod_envelope: bool,
+    poly_lfo: bool,
+    envelope_time_modulation: bool,
 }
 
 impl VoiceKeySpace {
@@ -104,6 +157,24 @@ impl VoiceKeySpace {
         self.filter_envelope
     }
 
+    /// Whether the builder adds the optional modulation envelope to this voice.
+    #[must_use]
+    pub const fn has_mod_envelope(&self) -> bool {
+        self.mod_envelope
+    }
+
+    /// Whether the builder adds the per-voice (polyphonic) LFO to this voice.
+    #[must_use]
+    pub const fn has_poly_lfo(&self) -> bool {
+        self.poly_lfo
+    }
+
+    /// Whether the builder enables matrix targets for envelope times.
+    #[must_use]
+    pub const fn has_envelope_time_modulation(&self) -> bool {
+        self.envelope_time_modulation
+    }
+
     /// The first shared LFO's compiled node, for a template that wires it.
     #[must_use]
     pub const fn shared_lfo_node(&self) -> Option<NodeId> {
@@ -130,6 +201,10 @@ pub struct VoiceNodes {
     pub envelope: NodeKey,
     /// The optional filter envelope that also receives the voice's `GATE` events.
     pub filter_envelope: Option<NodeKey>,
+    /// The optional modulation envelope that also receives the voice's `GATE` events.
+    pub mod_envelope: Option<NodeKey>,
+    /// The optional per-voice LFO that restarts on a note-on.
+    pub poly_lfo: Option<NodeKey>,
     /// The node that receives velocity, note and gate, when the template includes one.
     pub signal: Option<NodeKey>,
     /// The per-voice modulation matrix, when the template includes one.
@@ -186,38 +261,106 @@ pub struct SimpleVoice;
 impl VoiceTemplate for SimpleVoice {
     fn add(
         &mut self,
-        _voice: usize,
+        voice: usize,
         keys: VoiceKeySpace,
         builder: &mut EngineBuilder,
     ) -> Result<VoiceNodes, GraphError> {
         let signal = builder.add(keys.key(0), Box::new(VoiceSignal::new()));
         let oscillator = builder.add(keys.key(2), Box::new(OscStack::new(2)));
-        let envelope = builder.add(keys.key(3), Box::new(Envelope::new(2)));
         let lfo_count = keys.shared_lfo_count();
-        let filter_envelope = if keys.has_filter_envelope() {
-            // The envelope needs a constant input so its output is the envelope level itself
-            // and can feed the modulation matrix as a source.
-            let source = builder.add(keys.key(7), Box::new(Signal::new(1, 0.0, Waveform::Dc)));
-            let filter_envelope = builder.add(keys.key(8), Box::new(Envelope::new(1)));
-            builder.connect(filter_envelope, 0, Source::node(source, 0))?;
-            Some(filter_envelope)
+        let has_filter_envelope = keys.has_filter_envelope();
+        let has_mod_envelope = keys.has_mod_envelope();
+        let time_modulation = keys.has_envelope_time_modulation();
+        let poly_lfo = if keys.has_poly_lfo() {
+            Some(builder.add(
+                keys.key(10),
+                Box::new(Lfo::new(1, LfoWaveform::Sine).with_seed(voice as u64 + 1)),
+            ))
         } else {
             None
         };
-        let modulates_cutoff = lfo_count > 0 || filter_envelope.is_some();
-        let matrix_sources = 1 + lfo_count + usize::from(filter_envelope.is_some());
-        let matrix_targets = if modulates_cutoff { 2 } else { 1 };
-        let mut matrix = ModulationMatrix::new(matrix_sources, matrix_targets).with_row(0, 0, 1.0, false);
+        let envelope_source = if has_filter_envelope || has_mod_envelope {
+            Some(builder.add(keys.key(7), Box::new(Signal::new(1, 0.0, Waveform::Dc))))
+        } else {
+            None
+        };
+        let filter_envelope = if has_filter_envelope {
+            let envelope = builder.add(keys.key(8), Box::new(Envelope::new(1)));
+            if let Some(source) = envelope_source {
+                builder.connect(envelope, 0, Source::node(source, 0))?;
+            }
+            Some(envelope)
+        } else {
+            None
+        };
+        let mod_envelope = if has_mod_envelope {
+            let envelope = builder.add(keys.key(9), Box::new(Envelope::new(1)));
+            if let Some(source) = envelope_source {
+                builder.connect(envelope, 0, Source::node(source, 0))?;
+            }
+            Some(envelope)
+        } else {
+            None
+        };
+
+        let modulates_cutoff =
+            lfo_count > 0 || poly_lfo.is_some() || filter_envelope.is_some() || mod_envelope.is_some();
+        let mut next_source = 1 + lfo_count;
+        let poly_source = poly_lfo.map(|_| {
+            let source = next_source;
+            next_source += 1;
+            source
+        });
+        let filter_source = filter_envelope.map(|_| {
+            let source = next_source;
+            next_source += 1;
+            source
+        });
+        let mod_source = mod_envelope.map(|_| {
+            let source = next_source;
+            next_source += 1;
+            source
+        });
+        let matrix_sources = next_source;
+        let matrix_targets = if time_modulation {
+            2 + ENVELOPE_MODULATION_INPUT_COUNT
+        } else if modulates_cutoff {
+            2
+        } else {
+            1
+        };
+        let mut matrix =
+            ModulationMatrix::new(matrix_sources, matrix_targets).with_row(0, MATRIX_TARGET_GAIN, 1.0, false);
         for index in 0..lfo_count {
-            let _ = matrix.add_row(1 + index, 1, 0.0, false);
+            let _ = matrix.add_row(1 + index, MATRIX_TARGET_CUTOFF, 0.0, false);
         }
-        if filter_envelope.is_some() {
-            let _ = matrix.add_row(1 + lfo_count, 1, 0.0, false);
+        if let Some(source) = poly_source {
+            let _ = matrix.add_row(source, MATRIX_TARGET_CUTOFF, 0.0, false);
+        }
+        if let Some(source) = filter_source {
+            let _ = matrix.add_row(source, MATRIX_TARGET_CUTOFF, 0.0, false);
+        }
+        if let Some(source) = mod_source {
+            let _ = matrix.add_row(source, MATRIX_TARGET_CUTOFF, 0.0, false);
+        }
+        if time_modulation {
+            let _ = matrix.add_row(0, MATRIX_TARGET_AMP_ATTACK, 0.0, false);
+            if let Some(source) = mod_source {
+                let _ = matrix.add_row(source, MATRIX_TARGET_AMP_DECAY, 0.0, false);
+            }
         }
         let matrix = builder.add(keys.key(1), Box::new(matrix));
+        let envelope = if time_modulation {
+            builder.add(keys.key(3), Box::new(Envelope::new(2).with_modulation()))
+        } else {
+            builder.add(keys.key(3), Box::new(Envelope::new(2)))
+        };
         let mut filter = Filter::new(2).with_cutoff(20_000.0).with_keytrack_modulation();
         if modulates_cutoff {
             filter = filter.with_cutoff_modulation();
+        }
+        if filter_envelope.is_some() {
+            filter = filter.with_envelope_modulation();
         }
         let filter = builder.add(keys.key(4), Box::new(filter));
         let gain = builder.add(
@@ -230,31 +373,56 @@ impl VoiceTemplate for SimpleVoice {
             ),
         );
         let strip = builder.add(keys.key(6), Box::new(ChannelStrip::new(-12.0, 0.0)));
+
+        // Matrix sources: voice signal, shared LFOs, per-voice LFO, filter and mod envelopes.
         builder.connect(matrix, 0, Source::node(signal, 0))?;
         for index in 0..lfo_count {
             if let Some(lfo) = keys.shared_lfo_node_at(index) {
                 builder.connect(matrix, 1 + index, Source::node(lfo, 0))?;
             }
         }
-        if let Some(filter_envelope) = filter_envelope {
-            builder.connect(matrix, 1 + lfo_count, Source::node(filter_envelope, 0))?;
+        if let (Some(node), Some(source)) = (poly_lfo, poly_source) {
+            builder.connect(matrix, source, Source::node(node, 0))?;
         }
+        if let (Some(node), Some(source)) = (filter_envelope, filter_source) {
+            builder.connect(matrix, source, Source::node(node, 0))?;
+        }
+        if let (Some(node), Some(source)) = (mod_envelope, mod_source) {
+            builder.connect(matrix, source, Source::node(node, 0))?;
+        }
+
+        // Audio path: oscillator -> amplitude envelope -> filter -> velocity gain -> strip.
         for channel in 0..2 {
             builder.connect(envelope, channel, Source::node(oscillator, channel))?;
             builder.connect(filter, channel, Source::node(envelope, channel))?;
             builder.connect(gain, channel, Source::node(filter, channel))?;
             builder.connect(strip, channel, Source::node(gain, channel))?;
         }
-        builder.connect(gain, 2, Source::node(matrix, 0))?;
+        builder.connect(gain, 2, Source::node(matrix, MATRIX_TARGET_GAIN))?;
         if modulates_cutoff {
-            builder.connect(filter, 2, Source::node(matrix, 1))?;
+            builder.connect(filter, 2, Source::node(matrix, MATRIX_TARGET_CUTOFF))?;
         }
         // The keytrack input follows the cutoff modulation input when one is present.
-        builder.connect(filter, 2 + usize::from(modulates_cutoff), Source::node(signal, 1))?;
+        let keytrack_input = 2 + usize::from(modulates_cutoff);
+        builder.connect(filter, keytrack_input, Source::node(signal, 1))?;
+        if let Some(filter_envelope) = filter_envelope {
+            builder.connect(filter, keytrack_input + 1, Source::node(filter_envelope, 0))?;
+        }
+        if time_modulation {
+            for index in 0..ENVELOPE_MODULATION_INPUT_COUNT {
+                builder.connect(
+                    envelope,
+                    2 + index,
+                    Source::node(matrix, MATRIX_TARGET_AMP_ATTACK + index),
+                )?;
+            }
+        }
         Ok(VoiceNodes {
             oscillator: keys.key(2),
             envelope: keys.key(3),
             filter_envelope: filter_envelope.map(|_| keys.key(8)),
+            mod_envelope: mod_envelope.map(|_| keys.key(9)),
+            poly_lfo: poly_lfo.map(|_| keys.key(10)),
             signal: Some(keys.key(0)),
             matrix: Some(keys.key(1)),
             filter: Some(keys.key(4)),
@@ -276,6 +444,9 @@ pub struct VoiceBuilder {
     shared_lfos: usize,
     master_filter: bool,
     filter_envelope: bool,
+    mod_envelope: bool,
+    poly_lfo: bool,
+    envelope_time_modulation: bool,
 }
 
 impl VoiceBuilder {
@@ -291,6 +462,9 @@ impl VoiceBuilder {
             shared_lfos: 1,
             master_filter: false,
             filter_envelope: false,
+            mod_envelope: false,
+            poly_lfo: false,
+            envelope_time_modulation: false,
         }
     }
 
@@ -365,6 +539,40 @@ impl VoiceBuilder {
         self
     }
 
+    /// Add a per-voice modulation envelope and its cutoff matrix row.
+    ///
+    /// The envelope is driven by the same constant source as the filter envelope when present
+    /// and otherwise gets its own; its state is gated with the note and its value feeds the
+    /// matrix as the source after the filter envelope.
+    #[must_use]
+    pub const fn with_mod_envelope(mut self, enabled: bool) -> Self {
+        self.mod_envelope = enabled;
+        self
+    }
+
+    /// Add a per-voice (polyphonic) LFO that restarts on each note-on.
+    ///
+    /// The LFO is a stable node inside each voice and feeds the matrix after the shared LFOs.
+    /// Its seed differs by voice, so the random waveforms are independent per voice.
+    #[must_use]
+    pub const fn with_poly_lfo(mut self, enabled: bool) -> Self {
+        self.poly_lfo = enabled;
+        self
+    }
+
+    /// Add matrix targets for the amplitude envelope's times.
+    ///
+    /// The default template adds velocity→amplitude-attack (and, when the modulation envelope
+    /// exists, modulation-envelope→amplitude-decay) rows at depth `0`. The amplitude envelope
+    /// receives the seven time inputs; the filter and modulation envelopes remain matrix
+    /// sources, and a graph cannot both read and write them without a cycle, so their times
+    /// stay unmodulated in this template.
+    #[must_use]
+    pub const fn with_envelope_time_modulation(mut self, enabled: bool) -> Self {
+        self.envelope_time_modulation = enabled;
+        self
+    }
+
     /// Build the default [`SimpleVoice`] template.
     ///
     /// # Errors
@@ -413,6 +621,9 @@ impl VoiceBuilder {
                 shared_lfo_nodes,
                 shared_lfo_count,
                 filter_envelope: self.filter_envelope,
+                mod_envelope: self.mod_envelope,
+                poly_lfo: self.poly_lfo,
+                envelope_time_modulation: self.envelope_time_modulation,
             };
             nodes.push(template.add(voice, keys, &mut builder)?);
         }
@@ -556,6 +767,15 @@ impl VoiceAtlas {
             }
             events.push(ScheduledEvent::new(filter_envelope, ENVELOPE_GATE, frame, 1.0));
         }
+        if let Some(mod_envelope) = voice.mod_envelope {
+            if assignment.retrigger {
+                events.push(ScheduledEvent::new(mod_envelope, ENVELOPE_GATE, frame, 0.0));
+            }
+            events.push(ScheduledEvent::new(mod_envelope, ENVELOPE_GATE, frame, 1.0));
+        }
+        if let Some(poly_lfo) = voice.poly_lfo {
+            events.push(ScheduledEvent::new(poly_lfo, LFO_RESET, frame, 1.0));
+        }
         if let Some(signal) = voice.signal {
             events.push(ScheduledEvent::new(
                 signal,
@@ -625,6 +845,9 @@ impl VoiceAtlas {
         events.push(ScheduledEvent::new(node.envelope, ENVELOPE_GATE, frame, 0.0));
         if let Some(filter_envelope) = node.filter_envelope {
             events.push(ScheduledEvent::new(filter_envelope, ENVELOPE_GATE, frame, 0.0));
+        }
+        if let Some(mod_envelope) = node.mod_envelope {
+            events.push(ScheduledEvent::new(mod_envelope, ENVELOPE_GATE, frame, 0.0));
         }
         if let Some(signal) = node.signal {
             events.push(ScheduledEvent::new(signal, SIGNAL_GATE, frame, 0.0));
@@ -874,6 +1097,94 @@ mod tests {
                 "LFO {index} did not reach the filter cutoff"
             );
         }
+    }
+
+    #[test]
+    fn the_mod_envelope_and_poly_lfo_are_gated_and_routed() {
+        let graph = VoiceBuilder::new(1, 48_000.0, 256)
+            .with_shared_lfo_count(0)
+            .with_filter_envelope(true)
+            .with_mod_envelope(true)
+            .with_poly_lfo(true)
+            .build()
+            .expect("the extended voice");
+        let atlas = graph.atlas.clone();
+        let nodes = atlas.voice(0).expect("the voice");
+        let mod_envelope = nodes.mod_envelope.expect("the mod envelope");
+        let poly_lfo = nodes.poly_lfo.expect("the poly LFO");
+        let filter_envelope = nodes.filter_envelope.expect("the filter envelope");
+        let matrix = nodes.matrix.expect("the matrix");
+        assert!(graph.plan.node_id(mod_envelope).is_some());
+        assert!(graph.plan.node_id(poly_lfo).is_some());
+        // Rows: velocity→gain, poly LFO→cutoff, filter env→cutoff, mod env→cutoff.
+        assert_eq!(graph.plan.parameter_value(matrix, ParameterId::new(0)), Some(1.0));
+        for row in 1..4 {
+            assert_eq!(
+                graph.plan.parameter_value(matrix, ParameterId::new(row)),
+                Some(0.0),
+                "row {row}"
+            );
+        }
+        let mut allocator = VoiceAllocator::new(1);
+        let assignment = allocator.note_on(60, 0.8);
+        let events = atlas.note_on(assignment, 0);
+        let slice = events.as_slice();
+        assert!(slice.len() <= MAX_VOICE_EVENTS);
+        assert!(
+            slice
+                .iter()
+                .any(|event| event.node() == mod_envelope && event.parameter() == ENVELOPE_GATE)
+        );
+        assert!(
+            slice
+                .iter()
+                .any(|event| event.node() == poly_lfo && event.parameter() == LFO_RESET)
+        );
+        assert!(
+            slice
+                .iter()
+                .any(|event| event.node() == filter_envelope && event.parameter() == ENVELOPE_GATE)
+        );
+        let release = allocator.note_off(60).expect("a release");
+        assert!(
+            atlas
+                .note_off(release, 0)
+                .as_slice()
+                .iter()
+                .any(|event| event.node() == mod_envelope && event.parameter() == ENVELOPE_GATE)
+        );
+    }
+
+    #[test]
+    fn envelope_time_targets_can_stretch_the_amplitude_attack() {
+        let render = |depth: f64| {
+            let graph = VoiceBuilder::new(1, 48_000.0, 512)
+                .with_shared_lfo_count(0)
+                .with_envelope_time_modulation(true)
+                .build()
+                .expect("the time-modulated voice");
+            let atlas = graph.atlas.clone();
+            let nodes = atlas.voice(0).expect("the voice");
+            let matrix = nodes.matrix.expect("the matrix");
+            assert_eq!(graph.plan.parameter_value(matrix, ParameterId::new(1)), Some(0.0));
+            let mut engine = engine_of(graph);
+            let mut allocator = VoiceAllocator::new(1);
+            let assignment = allocator.note_on(60, 0.8);
+            let mut events = atlas.note_on(assignment, 0).as_slice().to_vec();
+            events.push(ScheduledEvent::new(matrix, ParameterId::new(1), 0, depth));
+            process(&mut engine, 512, &events)
+        };
+        let dry = render(0.0);
+        let stretched = render(0.5);
+        let dry_peak = dry.iter().fold(0.0_f64, |peak, sample| peak.max(sample.abs()));
+        let stretched_peak = stretched
+            .iter()
+            .fold(0.0_f64, |peak, sample| peak.max(sample.abs()));
+        assert!(dry_peak > 0.1, "the dry attack was silent: {dry_peak}");
+        assert!(
+            stretched_peak < dry_peak * 0.2,
+            "the attack modulation did not stretch: {stretched_peak} vs {dry_peak}"
+        );
     }
 
     #[test]
@@ -1157,6 +1468,8 @@ mod tests {
                         oscillator: keys.key(1),
                         envelope: keys.key(2),
                         filter_envelope: None,
+                        mod_envelope: None,
+                        poly_lfo: None,
                         signal: Some(keys.key(0)),
                         matrix: None,
                         filter: Some(keys.key(3)),

@@ -7,12 +7,13 @@ synthesizer engine. A7.1 (voice allocation with sustain, mono/legato and `Portam
 A7.6 (the voice builder and note-event atlas) are delivered, together with the A7.4 oscillator
 stack (`OscStack`), which now carries twelve periodic waveforms and a sub-oscillator shuffle.
 The matrix has live signed row depths, and the default voice template carries shared LFOs, a
-per-voice filter and velocity gain. The first H2 voice-parity slices are delivered: three
-shared LFOs, an optional per-voice filter envelope, envelope delay/hold/curve, a seeded noise
-source, a two-choice sub octave, 24 dB filter answers, filter drive and keytrack, the second
-oscillator's own unison bank, Helm-style per-oscillator transpose/tune/harmonize, bidirectional
-cross modulation, an explicit primary level and measured harmonic/alias profiles at 44.1, 48
-and 96 kHz. Filter shelves and slope blending, per-voice readback, effects, presets and the
+per-voice filter and velocity gain. The first H2 voice-parity slices are delivered: two shared
+mono LFOs plus one per-voice LFO, amplitude, filter and modulation envelopes with
+delay/hold/curve and envelope-time inputs, a seeded noise source, a two-choice sub octave,
+12/24 dB low/high/band and blended pass filters, low/band/high shelves with drive and
+invertible keytrack, the second oscillator's own unison bank, Helm-style per-oscillator
+transpose/tune/harmonize, bidirectional cross modulation, an explicit primary level and measured
+harmonic/alias profiles at 44.1, 48 and 96 kHz. Per-voice readback, effects, presets and the
 MIDI/host path remain planned, and the gaps inside A7.3/A7.4/A7.5/A7.6 are listed below. This
 note
 records
@@ -25,10 +26,12 @@ that A5 and a plugin host can feed. The front-end study, visualisation inventory
 Helm-shaped Audio page plan are in [`AUDIO-HELM.md`](AUDIO-HELM.md), with the design reference
 at [`mockups/audio-helm.html`](mockups/audio-helm.html). On the development line after 0.5.1,
 the H1 Synth tab and the pure `vn-ui::audio` view widgets are delivered: the page's keyboard
-drives a real 16-voice allocator over a `VoiceBuilder` plan with three shared LFOs and a
-four-row matrix, while the sequencer and effects cards remain labelled previews.
-`VoiceBuilder` now adds up to `MAX_SHARED_LFOS` (three) shared LFOs and an optional master
-filter after the DC blocker; the default voice template gives each LFO its own live cutoff row.
+drives a real 16-voice allocator over a `VoiceBuilder` plan with two shared LFOs, one
+per-voice LFO, three envelopes and an eight-row matrix, while the sequencer and effects cards
+remain labelled previews. `VoiceBuilder` still permits up to `MAX_SHARED_LFOS` (three) shared
+LFOs, adds an optional per-voice LFO and optional filter/modulation envelopes, and adds an
+optional master filter after the DC blocker; the default template gives each LFO its own live
+cutoff row.
 
 ## 1. The comparison
 
@@ -42,12 +45,12 @@ of those primitives.
 
 | Helm capability | What `vn-audio` has now | What is missing here |
 | --- | --- | --- |
-| 32-voice polyphony and note stealing | `VoiceAllocator` drives a `VoiceBuilder`/`VoiceAtlas` graph: fixed-capacity notes, retrigger, stealing, sustain, mono/legato, `Portamento` and sample-accurate gate/frequency events. The default template carries a per-voice filter, velocity gain and a shared LFO. The demo still builds two fixed voices. | A master filter/effects chain, a second shared/per-voice LFO, and the A5 MIDI/MPE input path. |
+| 32-voice polyphony and note stealing | `VoiceAllocator` drives a `VoiceBuilder`/`VoiceAtlas` graph: fixed-capacity notes, retrigger, stealing, sustain, mono/legato, `Portamento` and sample-accurate gate/frequency events. The default template carries a per-voice filter, velocity gain, shared and per-voice LFOs and optional envelopes; the Synth page builds a 16-voice instance. | A master filter/effects chain, more of Helm's voice-policy details, and the A5 MIDI/MPE input path. |
 | Note input, velocity, aftertouch | No note event type; parameters and scheduled parameter events only. MIDI is A5. | Note events with velocity, per-note frequency and release, polyphonic aftertouch and MPE routing. |
 | Dual oscillators, sub oscillator with shuffle waveshaping, unison, detune | `Signal` supplies ten calibration waveforms; `OscStack` has two full oscillators, each with its own waveform, transpose, fine tune, unison/detune/spread bank, harmonize switch and level, bidirectional sine cross modulation and hard sync; it also has a seeded white-noise source, a sub oscillator with a one/two-octave choice and phase-shuffle, feedback, saturation, pulse width and twelve periodic waveforms, including Helm's step and pyramid families. | Per-voice phase reset/spread, exact fixed-point waveform tables and Helm's unison `sqrt(1/n)` scaling (the engine keeps its `1/n` normalisation). |
-| 12/24 dB low/band/high filters and shelves | `Filter` with off/low-pass/high-pass/band-pass/notch plus 24 dB low/high/band answers, one-pole and topology-preserving biquad forms; cutoff/Q/drive/keytrack smoothing, optional audio-rate cutoff/Q modulation and keytrack inputs, and a per-voice filter in the default template. | Low/high shelves, a slope-blended 12/24 dB form, a separate filter envelope depth control and a control-side response readout including drive/keytrack. |
-| Several ADSR envelopes | One amplitude envelope and an optional filter envelope per voice; delay, hold, attack, decay, sustain and release with a curve; the filter envelope feeds the matrix through a DC source. | A third modulation envelope, velocity-dependent envelope times and envelope-time modulation targets. |
-| 2 mono + 1 poly LFO, mod matrix, aftertouch sources | `Lfo` (up to three shared in the default voice graph from `VoiceBuilder::with_shared_lfo_count`), `VoiceSignal` (velocity/key/aftertouch/gate) and a bounded audio-rate `ModulationMatrix` node with live signed depth parameters; audio-rate cutoff/Q, oscillator frequency, gain and pan inputs exist on their processors. | A per-voice LFO, matrix source/target live editing (they are fixed at build), envelope-time targets and aftertouch input from MIDI/MPE. |
+| 12/24 dB low/band/high filters and shelves | `Filter` with off/low-pass/high-pass/band-pass/notch, 24 dB low/high/band answers, 12/24 dB low-band-high pass blends, low/band/high shelves, one-pole and topology-preserving biquad forms; cutoff/Q/drive/keytrack smoothing (keytrack can invert), optional audio-rate cutoff/Q/keytrack/envelope inputs, a dedicated -128..+128 semitone envelope depth and a per-voice filter in the default template. | A control-side response readout including drive, keytrack and envelope depth; Helm's filter style/shelf selection is encoded in the response code, and shelf gain is an explicit decibel parameter rather than Helm's resonance-derived value. |
+| Several ADSR envelopes | Per-voice amplitude, filter and modulation envelopes; delay, hold, attack, decay, sustain and release with a curve; a draggable ADSR editor; the filter envelope has a dedicated depth input and the modulation envelope feeds the matrix; amplitude envelope-time targets work from velocity and the modulation envelope. | Helm's full per-envelope time-target routing (the default acyclic template wires only the amplitude envelope because the filter and modulation envelopes are matrix sources), and envelope-time modulation in custom templates where the envelope is not a source. |
+| 2 mono + 1 poly LFO, mod matrix, aftertouch sources | `Lfo` with Helm's thirteen waveform codes, phase, reset and up to three shared nodes; `VoiceBuilder` adds an optional per-voice LFO that resets on note-on. `VoiceSignal` (velocity/key/aftertouch/gate) and a bounded audio-rate `ModulationMatrix` with live signed depth parameters; audio-rate cutoff/Q, oscillator frequency, gain and pan inputs exist on their processors. | Helm's LFO tempo-sync and retrigger modes, matrix source/target live editing (they are fixed at build), and aftertouch input from MIDI/MPE. |
 | Effects: formant, stutter, delay, distortion, reverb | The engine is dry; the device tap and the spectrum are the only analysis. | Effect nodes or a separate effects crate, wet/dry and lookahead where required. |
 | Step sequencer and arpeggiator | No transport or sequence clock. | Sequence/clock primitives (A5) and an arpeggiator policy on the control side. |
 | Presets and a plugin-hostable state | `GraphPlan`, parameter targets and readback exist; there is no patch document. | A versioned preset/state schema and mapping between stable node keys and voice parameters. |
@@ -121,19 +124,23 @@ module allocates nothing after construction and does not appear in the pure-crat
 
 Add an `Lfo` generator node to `vn-audio`:
 
-- Sine, triangle, square, sawtooth and deterministic sample-and-hold waveforms.
+- Thirteen waveform codes in Helm's order: sine, triangle, square, saw down, sawtooth, three/
+  four/eight step, three/five/nine pyramid, sample-and-hold and smooth random.
 - Rate in hertz with smoothing, depth in percent and an initial phase; the output is bipolar
-  `-1..=1` scaled by depth and copied to every output channel.
+  `-1..=1` scaled by depth and copied to every output channel. A reset event restarts phase
+  and random state for the per-voice LFO's note-on.
 - Fixed sample rate from `PrepareContext`, no allocation in `process`, sample-accurate
   parameter events and a reset that restores the starting phase.
-- A deterministic seed for sample-and-hold; no clock, no global state and no random device.
+- A deterministic seed for the random waveforms; no clock, no global state and no random
+  device.
 
 This is the first modulation source the A7.3 matrix routes. It is a node, so it can be placed
 in a graph and analyzed with the existing output tap; `ModulationMatrix` consumes its channels
 and a `VoiceTemplate` can give each voice its own matrix instance. `VoiceBuilder` adds up to
 `MAX_SHARED_LFOS` (three) shared LFOs before the voices, each with its own live cutoff row in
-the default template, and the Synth page wires all three into its four-row-plus-filter-envelope
-matrix.
+the default template, and can add an optional per-voice LFO that resets on note-on. The Synth
+page uses two shared LFOs plus that per-voice LFO and wires them into its eight-row matrix.
+Helm's tempo-sync and retrigger-mode controls are not implemented.
 
 **Exit.** Tests cover waveform shapes, rate accuracy, depth scaling, phase offset, event
 changes, reset and the no-allocation path. The node declares its parameters for generic
@@ -168,9 +175,10 @@ velocity→pitch/cutoff routing template. The allocation guard runs the whole mo
 graph.
 
 **Still open in A7.3:** each row's source and target are still fixed at build time, and a matrix
-UI is not drawn; depth and inversion are live and have descriptors. Envelope-time targets
-remain, as does aftertouch input from MIDI/MPE. Source signals are used in their own units, so
-a unipolar source such as velocity only pushes a target upward unless it is inverted or
+UI is not drawn; depth and inversion are live and have descriptors. Envelope-time targets now
+exist for the amplitude envelope and as target constants and modulation inputs for all three
+envelopes; aftertouch input from MIDI/MPE remains. Source signals are used in their own units,
+so a unipolar source such as velocity only pushes a target upward unless it is inverted or
 combined with another row; the default `Gain` linear law is the one place a 0..1 source has a
 built-in meaning.
 
@@ -211,51 +219,65 @@ scaling and a full alias table for the step and pyramid families. The exit crite
 **Exit.** Measurements show the expected harmonic/alias behaviour at 44.1, 48 and 96 kHz;
 unison phase/level tests are deterministic; no allocation in the render path.
 
-### A7.5 — filter expansions and envelopes (first slices delivered)
+### A7.5 — filter expansions and envelopes (delivered)
 
-`Filter` now has 24 dB low/high/band answers (codes 5/6/7), input drive, keyboard tracking and
-a keytrack input; the 12 dB one-pole/biquad forms and their crossfade are unchanged. `Envelope`
-gains delay, hold and a curve parameter while keeping the linear ADSR as the default. The
-default voice can add a second (filter) envelope per voice, driven by a constant source and
-gated with the note; its output is the last matrix source and row, starting at depth `0`.
+`Filter` now has the Helm response surface: 12/24 dB low/high/band answers (codes 1..7),
+12/24 dB low-band-high pass blends (8/9), low/band/high shelves (10/11/12), input drive,
+invertible keyboard tracking, a dedicated filter-envelope depth in semitones (codes and
+semitones as exported constants), and optional audio-rate cutoff/Q/keytrack/envelope inputs.
+The 12 dB one-pole/biquad forms and their crossfade are unchanged; the blended 24 dB path
+applies `tanh` between its two state-variable stages.
 
-**Still open in A7.5:** low/high shelf responses, a slope-blended 12/24 dB form, a separate
-velocity-dependent envelope stage and envelope-time modulation targets. The frequency-response
-helper still reports the pre-drive, zero-keytrack response.
+`Envelope` has delay, hold, attack, decay, sustain, release and curve on every voice's
+amplitude, filter and modulation envelope, with seven audio-rate modulation inputs. The
+filter envelope also feeds the filter's dedicated depth input, and the modulation envelope
+feeds the matrix. Matrix targets cover the seven time parameters of all three envelopes;
+the default acyclic template wires the amplitude envelope's inputs from velocity and the
+modulation envelope and leaves the filter/modulation envelope times as sources-only because
+they already feed the same matrix.
 
-**Exit.** Frequency response tests cover each response and slope; a per-voice filter sweep is
-sample-accurate; the cutoff/Q smoothing and state transfer still hold.
+**Still open in A7.5:** the frequency-response helper reports the small-signal linear curve and
+does not include drive, keytrack, envelope depth or the inter-stage tanh; shelf gain is an
+explicit decibel parameter, not Helm's resonance-derived value; and Helm's drive is a
+decibel-magnitude law while this engine keeps its percentage input soft clip.
+
+**Exit.** Frequency-response tests cover each response, blend and shelf; the envelope
+modulation inputs and per-voice filter sweep are sample-accurate; cutoff/Q smoothing and state
+transfer still hold.
 
 ### A7.6 — voice builder and polyphonic graph policy (delivered)
 
 `VoiceBuilder` builds N voice chains from one `VoiceTemplate` with stable keys, sums them
 through one stereo `Mixer`, and adds the shared `DcBlocker` (and an optional master filter).
-The builder adds up to `MAX_SHARED_LFOS` three shared LFOs before the voices. The default
-`SimpleVoice` template is a per-voice `VoiceSignal` + `ModulationMatrix` + `OscStack` +
-`Envelope` (+ optional filter `Envelope`) + low-pass `Filter` + linear velocity `Gain` +
-`ChannelStrip`; the matrix's row 0 maps velocity to gain and each shared LFO gets its own
-cutoff row at depth `0`, so the depth parameters can bring them in without changing the
-default sound. With the filter envelope enabled, its cutoff row follows the LFO rows and also
-starts at depth `0`. A custom template can still add anything else. Each voice gets a
-`VoiceKeySpace` of 1,024 local keys, so adding voices does not move the keys of existing
-voices.
+The builder adds up to `MAX_SHARED_LFOS` three shared LFOs before the voices and can add a
+per-voice LFO, a modulation envelope and amplitude envelope-time targets. The default
+`SimpleVoice` template is a per-voice `VoiceSignal` + shared/per-voice LFOs + optional
+envelopes + `ModulationMatrix` + `OscStack` + amplitude `Envelope` + `Filter` + linear velocity
+`Gain` + `ChannelStrip`; row 0 maps velocity to gain and each shared LFO gets its own cutoff
+row at depth `0`, so the depth parameters can bring them in without changing the default
+sound. With the filter and modulation envelopes enabled, their cutoff rows follow the LFO
+rows and also start at depth `0`; the amplitude envelope-time rows follow after those. A
+custom template can still add anything else. Each voice gets a `VoiceKeySpace` of 1,024 local
+keys, so adding voices does not move the keys of existing voices.
 
-`VoiceAtlas` exposes each voice's oscillator, envelope, optional signal, matrix, filter, gain,
-strip and output, plus the shared mixer and DC keys. `note_on` produces the frequency,
-envelope-gate and
-velocity/note/gate events; a retrigger emits a same-frame gate-off/gate-on pair, which the
-engine applies in arrival order. `note_off` respects a sustain deferral, `gate_off` is the
-explicit release for a pedal release or panic, and `aftertouch` writes the voice signal's
-aftertouch channel for a future MIDI/MPE source.
+`VoiceAtlas` exposes each voice's oscillator, amplitude envelope, optional filter/modulation
+envelopes, optional per-voice LFO, optional signal, matrix, filter, gain, strip and output,
+plus the shared mixer, DC and LFO keys. `note_on` produces the frequency, envelope gates,
+per-voice LFO reset and velocity/note/gate events; a retrigger emits a same-frame
+gate-off/gate-on pair for every envelope, which the engine applies in arrival order.
+`note_off` respects a sustain deferral, `gate_off` is the explicit release for a pedal release
+or panic, and `aftertouch` writes the voice signal's aftertouch channel for a future MIDI/MPE
+source.
 
 The tests cover stable keys, a 16-voice overlapping-note render, one voice matching the same
 voice in a two-voice graph (no state leak), default velocity amplitude, each of the three
-shared LFOs reaching the default filter cutoff, the optional filter envelope gating with the
-voice and reaching the cutoff, retrigger event order, sustain deferral, a custom filter
-template and the existing plan-install retirement path.
+shared LFOs reaching the default filter cutoff, the per-voice LFO and modulation envelope
+gating, envelope-time targets stretching the amplitude attack, the optional filter envelope
+gating with the voice and reaching the cutoff, retrigger event order, sustain deferral, a
+custom filter template and the existing plan-install retirement path.
 
 **Still open in A7.6:** a master filter/effects chain, note-priority policy beyond the simple
-mono/legato modes, and the A5 MIDI/MPE input path.
+mono/legato modes, Helm's LFO tempo-sync/retrigger controls, and the A5 MIDI/MPE input path.
 
 ### A7.7 — effects and presets
 

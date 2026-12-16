@@ -29,10 +29,13 @@ FLAC, `vn-audio-session`, the two-tab Audio page, a bounded control-side spectru
 sustain/mono/legato/portamento, an LFO node, the first oscillator stack, a bounded modulation
 matrix and a voice builder/atlas) are added.** On the development line after 0.5.1 the Audio
 page has a third Helm-shaped Synth tab over a 16-voice plan, with the playable keyboard and
-allocator, three shared LFOs, envelope delay/hold/curve, an optional filter envelope,
-oscillator/sub/noise levels, per-oscillator transpose/tune/unison/harmonize, bidirectional
-cross modulation, 24 dB filter answers, drive and keytrack; the first H2 parity rows are
-recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md). This
+allocator, two shared mono LFOs plus one per-voice LFO, amplitude, filter and modulation
+envelopes with delay/hold/curve and draggable ADSR editing, envelope-time targets, a filter
+with 12/24 dB low/high/band, blended-pass and low/band/high shelf responses, drive, invertible
+keytrack and envelope depth, oscillator/sub/noise levels, per-oscillator
+transpose/tune/unison/harmonize and bidirectional cross modulation. The Oscillators, Sub,
+Mixer, Filter, Envelopes and LFOs comparison rows are recorded as done in
+[`AUDIO-HELM.md`](AUDIO-HELM.md). This
 page is the contract for
 the audio crates, the record of what has been measured, and the plan for what comes next. The
 reference application's Audio screen is a consumer and a test of the engine, not the engine's
@@ -238,7 +241,8 @@ prepared-graph transition. The page is implemented since 0.4.8 for A2. 0.5.0 add
 **Signal & mixer** page and a compact **Analysis** page with a live L/R spectrum, selectable
 512–4096-frame Hann windows and 0/50/75/90% power smoothing; the development line after 0.5.1
 adds the **Synth** tab first, over a separate 16-voice prepared graph (keyboard/allocator,
-three shared LFOs, matrix, envelopes, oscillator stack and per-voice filter). The design record
+two shared LFOs plus one per-voice LFO, three envelopes, an eight-row matrix, oscillator stack
+and per-voice filter). The design record
 is [`AUDIO-UI.md`](AUDIO-UI.md) with [`mockups/audio-studio.html`](mockups/audio-studio.html).
 The spectrum is computed by the separate [`vn-audio-analysis`](../crates/vn-audio-analysis)
 crate from a bounded `vn-audio-io` output tap; `vn-audio` itself still has no FFT API or
@@ -596,11 +600,13 @@ template carries a shared LFO, a per-voice filter and velocity gain) and the fir
 (`OscStack`) are in 0.5.0. 0.5.1 adds twelve periodic waveforms (including Helm's step and pyramid
 families) and a sub-oscillator shuffle; the Helm-shaped Audio page proposal is in
 [`AUDIO-HELM.md`](AUDIO-HELM.md). The development line after 0.5.1 delivers the H1 Synth tab and
-the first H2 voice-parity slices: three shared LFOs, filter envelope, envelope
-delay/hold/curve, seeded noise, sub octave, two full oscillators with
-transpose/tune/unison/detune/harmonize, bidirectional cross modulation, integrated mixer
-levels, 24 dB filter answers, drive, keytrack and a measured harmonic/alias profile. The
-Oscillators, Sub and Mixer comparison rows are marked done in [`AUDIO-HELM.md`](AUDIO-HELM.md).
+the first H2 voice-parity slices: two shared LFOs plus one per-voice LFO, three envelopes
+with envelope-time targets and graphical editing, seeded noise, sub octave, two full
+oscillators with transpose/tune/unison/detune/harmonize, bidirectional cross modulation,
+integrated mixer levels, 12/24 dB low/high/band, blended-pass and low/band/high shelf
+filters, drive, invertible keytrack, envelope depth, and a measured harmonic/alias profile.
+The Oscillators, Sub, Mixer, Filter, Envelopes and LFOs comparison rows are marked done in
+[`AUDIO-HELM.md`](AUDIO-HELM.md).
 
 **Exit.** A fixed-capacity allocator compiles note on/off into voice assignments without
 allocating after construction; an LFO renders each declared waveform allocation-free and

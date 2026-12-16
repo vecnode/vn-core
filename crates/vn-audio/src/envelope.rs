@@ -25,6 +25,13 @@ pub const HOLD: ParameterId = ParameterId::new(6);
 /// The curve amount, in percent: zero is linear and one hundred is the strongest curve.
 pub const CURVE: ParameterId = ParameterId::new(7);
 
+/// The number of modulation inputs an envelope with [`Envelope::with_modulation`] adds after
+/// its audio channels.
+pub const MODULATION_INPUT_COUNT: usize = 7;
+/// The modulation input order: attack, decay, sustain, release, delay, hold, curve.
+pub const MODULATION_PARAMETERS: [ParameterId; MODULATION_INPUT_COUNT] =
+    [ATTACK, DECAY, SUSTAIN, RELEASE, DELAY, HOLD, CURVE];
+
 const DEFAULT_ATTACK_MS: f64 = 5.0;
 const DEFAULT_DECAY_MS: f64 = 200.0;
 const DEFAULT_SUSTAIN_PERCENT: f64 = 100.0;
@@ -32,6 +39,8 @@ const DEFAULT_RELEASE_MS: f64 = 100.0;
 const DEFAULT_DELAY_MS: f64 = 0.0;
 const DEFAULT_HOLD_MS: f64 = 0.0;
 const DEFAULT_CURVE_PERCENT: f64 = 0.0;
+const TIME_MODULATION_MS: f64 = 5_000.0;
+const MAX_TIME_MS: f64 = 60_000.0;
 
 const GATE_CHOICES: &[ParameterChoice] = &[
     ParameterChoice {
@@ -199,6 +208,7 @@ pub struct Envelope {
     stage_elapsed_ms: f64,
     level: f64,
     gate: bool,
+    modulation_inputs: bool,
 }
 
 impl Envelope {
@@ -224,7 +234,22 @@ impl Envelope {
             stage_elapsed_ms: 0.0,
             level: 0.0,
             gate: false,
+            modulation_inputs: false,
         }
+    }
+
+    /// Add seven audio-rate modulation inputs after the audio channels.
+    ///
+    /// The inputs follow [`MODULATION_PARAMETERS`]: attack, decay, sustain, release, delay,
+    /// hold and curve. A value is clamped to `-1..=1` and added as a fraction of the
+    /// parameter's declared range (5000 ms for the time controls, 100 percentage points for
+    /// sustain and curve), then the effective values are clamped to their normal ranges. The
+    /// inputs are read per sample, so the envelope can follow the modulation matrix without a
+    /// control-rate block delay.
+    #[must_use]
+    pub fn with_modulation(mut self) -> Self {
+        self.modulation_inputs = true;
+        self
     }
 
     /// Start with an attack time in milliseconds.
@@ -300,6 +325,11 @@ impl Envelope {
 impl Processor for Envelope {
     fn input_channels(&self) -> usize {
         self.channels
+            + if self.modulation_inputs {
+                MODULATION_INPUT_COUNT
+            } else {
+                0
+            }
     }
 
     fn output_channels(&self) -> usize {
@@ -391,6 +421,13 @@ impl Processor for Envelope {
         } else {
             0.0
         };
+        let modulation_attack = modulation_channel(inputs, self.channels, 0, self.modulation_inputs);
+        let modulation_decay = modulation_channel(inputs, self.channels, 1, self.modulation_inputs);
+        let modulation_sustain = modulation_channel(inputs, self.channels, 2, self.modulation_inputs);
+        let modulation_release = modulation_channel(inputs, self.channels, 3, self.modulation_inputs);
+        let modulation_delay = modulation_channel(inputs, self.channels, 4, self.modulation_inputs);
+        let modulation_hold = modulation_channel(inputs, self.channels, 5, self.modulation_inputs);
+        let modulation_curve = modulation_channel(inputs, self.channels, 6, self.modulation_inputs);
 
         for channel in 0..channels {
             let Some(input) = inputs.channel(channel) else {
@@ -411,6 +448,13 @@ impl Processor for Envelope {
             let mut hold_ms = starting_hold_ms;
             let mut curve_percent = starting_curve;
             let mut rates = starting_rates;
+            let mut last_attack_ms = starting_attack_ms;
+            let mut last_decay_ms = starting_decay_ms;
+            let mut last_sustain = starting_sustain;
+            let mut last_release_ms = starting_release_ms;
+            let mut last_delay_ms = starting_delay_ms;
+            let mut last_hold_ms = starting_hold_ms;
+            let mut last_curve = starting_curve;
             let mut event_index = 0_usize;
             for (frame, slot) in output.iter_mut().enumerate() {
                 while let Some(event) = events.get(event_index) {
@@ -454,22 +498,56 @@ impl Processor for Envelope {
                             } else if parameter == CURVE {
                                 curve_percent = value.clamp(0.0, 100.0);
                             }
-                            if parameter != GATE {
-                                rates = envelope_rates(
-                                    attack_ms,
-                                    decay_ms,
-                                    sustain_percent,
-                                    release_ms,
-                                    delay_ms,
-                                    hold_ms,
-                                    curve_percent,
-                                    self.sample_rate,
-                                );
-                            }
                         }
                         _ => {}
                     }
                     event_index += 1;
+                }
+
+                let effective_attack_ms = (attack_ms
+                    + modulation_value(modulation_attack, frame) * TIME_MODULATION_MS)
+                    .clamp(0.0, MAX_TIME_MS);
+                let effective_decay_ms = (decay_ms
+                    + modulation_value(modulation_decay, frame) * TIME_MODULATION_MS)
+                    .clamp(0.0, MAX_TIME_MS);
+                let effective_sustain =
+                    (sustain_percent + modulation_value(modulation_sustain, frame) * 100.0).clamp(0.0, 100.0);
+                let effective_release_ms = (release_ms
+                    + modulation_value(modulation_release, frame) * TIME_MODULATION_MS)
+                    .clamp(0.0, MAX_TIME_MS);
+                let effective_delay_ms = (delay_ms
+                    + modulation_value(modulation_delay, frame) * TIME_MODULATION_MS)
+                    .clamp(0.0, MAX_TIME_MS);
+                let effective_hold_ms = (hold_ms
+                    + modulation_value(modulation_hold, frame) * TIME_MODULATION_MS)
+                    .clamp(0.0, MAX_TIME_MS);
+                let effective_curve =
+                    (curve_percent + modulation_value(modulation_curve, frame) * 100.0).clamp(0.0, 100.0);
+                let changed = (effective_attack_ms - last_attack_ms).abs() > 1e-12
+                    || (effective_decay_ms - last_decay_ms).abs() > 1e-12
+                    || (effective_sustain - last_sustain).abs() > 1e-12
+                    || (effective_release_ms - last_release_ms).abs() > 1e-12
+                    || (effective_delay_ms - last_delay_ms).abs() > 1e-12
+                    || (effective_hold_ms - last_hold_ms).abs() > 1e-12
+                    || (effective_curve - last_curve).abs() > 1e-12;
+                if changed {
+                    rates = envelope_rates(
+                        effective_attack_ms,
+                        effective_decay_ms,
+                        effective_sustain,
+                        effective_release_ms,
+                        effective_delay_ms,
+                        effective_hold_ms,
+                        effective_curve,
+                        self.sample_rate,
+                    );
+                    last_attack_ms = effective_attack_ms;
+                    last_decay_ms = effective_decay_ms;
+                    last_sustain = effective_sustain;
+                    last_release_ms = effective_release_ms;
+                    last_delay_ms = effective_delay_ms;
+                    last_hold_ms = effective_hold_ms;
+                    last_curve = effective_curve;
                 }
 
                 (stage, level, elapsed_ms) = advance(
@@ -500,10 +578,26 @@ impl Processor for Envelope {
 
 fn clamp_time(milliseconds: f64, fallback: f64) -> f64 {
     if milliseconds.is_finite() {
-        milliseconds.clamp(0.0, 60_000.0)
+        milliseconds.clamp(0.0, MAX_TIME_MS)
     } else {
         fallback
     }
+}
+
+fn modulation_channel(inputs: InputBlock<'_>, base: usize, index: usize, enabled: bool) -> Option<&[f64]> {
+    if enabled {
+        inputs.channel(base + index)
+    } else {
+        None
+    }
+}
+
+fn modulation_value(signal: Option<&[f64]>, frame: usize) -> f64 {
+    signal
+        .and_then(|channel| channel.get(frame).copied())
+        .filter(|value| value.is_finite())
+        .unwrap_or(0.0)
+        .clamp(-1.0, 1.0)
 }
 
 fn envelope_rates(
@@ -709,6 +803,35 @@ mod tests {
         let midpoint = output[480 + 240];
         assert!((0.3..0.7).contains(&midpoint), "decay midpoint {midpoint}");
         assert!(output[1_199].abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_modulation_input_adds_the_declared_parameter_range() {
+        let mut envelope = prepared(Envelope::new(1).with_attack_ms(100.0).with_modulation());
+        let frames = 4_096;
+        let mut data = vec![1.0; frames];
+        data.extend(std::iter::repeat_n(0.5, frames));
+        for _ in 0..6 {
+            data.extend(std::iter::repeat_n(0.0, frames));
+        }
+        let mut output = vec![0.0; frames];
+        envelope.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::new(&data, 8, frames, frames),
+            OutputBlock::new(&mut output, 1, frames, frames),
+            &[Event::parameter(NodeId::new(0), GATE, 0, 1.0)],
+        );
+        // A +0.5 attack input adds 2500 ms to the base 100 ms; at 85 ms the linear ramp is low.
+        assert!(
+            output[frames - 1] < 0.1,
+            "modulated attack: {}",
+            output[frames - 1]
+        );
+        assert!(output.iter().all(|sample| sample.is_finite()));
     }
 
     #[test]

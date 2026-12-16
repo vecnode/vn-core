@@ -9,7 +9,8 @@ use crate::processor::{PrepareContext, ProcessContext, Processor};
 use crate::smooth;
 
 /// The filter response parameter: 0 off, 1 low-pass, 2 high-pass, 3 band-pass, 4 notch, 5
-/// low-pass 24 dB, 6 high-pass 24 dB, 7 band-pass 24 dB.
+/// low-pass 24 dB, 6 high-pass 24 dB, 7 band-pass 24 dB, 8 12 dB pass blend, 9 24 dB pass
+/// blend, 10 low shelf, 11 band shelf, 12 high shelf.
 pub const FILTER_TYPE: ParameterId = ParameterId::new(0);
 /// The filter form parameter: `0` is one pole and `1` is biquad.
 pub const FILTER_FORM: ParameterId = ParameterId::new(1);
@@ -21,6 +22,12 @@ pub const Q: ParameterId = ParameterId::new(3);
 pub const DRIVE: ParameterId = ParameterId::new(4);
 /// Keyboard tracking in percent: one hundred tracks one octave of cutoff per octave of note.
 pub const KEYTRACK: ParameterId = ParameterId::new(5);
+/// The pass blend for response codes 8 and 9: 0 low-pass, 1 band-pass, 2 high-pass.
+pub const BLEND: ParameterId = ParameterId::new(6);
+/// The shelf gain in decibels for response codes 10, 11 and 12.
+pub const SHELF_GAIN: ParameterId = ParameterId::new(7);
+/// The filter-envelope depth in semitones: the envelope input adds this many semitones at its peak.
+pub const ENV_DEPTH: ParameterId = ParameterId::new(8);
 
 const DEFAULT_TYPE: usize = 1;
 const DEFAULT_FORM: f64 = 1.0;
@@ -28,13 +35,16 @@ const DEFAULT_CUTOFF: f64 = 800.0;
 const DEFAULT_Q: f64 = 0.71;
 const DEFAULT_DRIVE: f64 = 0.0;
 const DEFAULT_KEYTRACK: f64 = 0.0;
+const DEFAULT_BLEND: f64 = 0.0;
+const DEFAULT_SHELF_GAIN: f64 = 0.0;
+const DEFAULT_ENV_DEPTH: f64 = 0.0;
 const MIN_Q: f64 = 0.1;
 const MAX_Q: f64 = 100.0;
 /// The cutoff modulation input's range, in octaves around the base cutoff.
 pub const CUTOFF_MODULATION_OCTAVES: f64 = 5.0;
 /// The Q modulation input's range, in octaves around the base Q.
 pub const Q_MODULATION_OCTAVES: f64 = 2.0;
-const TYPE_COUNT: usize = 8;
+const TYPE_COUNT: usize = 13;
 
 const TYPE_CHOICES: &[ParameterChoice] = &[
     ParameterChoice {
@@ -69,6 +79,26 @@ const TYPE_CHOICES: &[ParameterChoice] = &[
         value: 7.0,
         label: "Band-pass 24 dB",
     },
+    ParameterChoice {
+        value: 8.0,
+        label: "Low-band-high blend 12 dB",
+    },
+    ParameterChoice {
+        value: 9.0,
+        label: "Low-band-high blend 24 dB",
+    },
+    ParameterChoice {
+        value: 10.0,
+        label: "Low shelf",
+    },
+    ParameterChoice {
+        value: 11.0,
+        label: "Band shelf",
+    },
+    ParameterChoice {
+        value: 12.0,
+        label: "High shelf",
+    },
 ];
 
 const FORM_CHOICES: &[ParameterChoice] = &[
@@ -90,7 +120,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         unit: "",
         default: 1.0,
         min: 0.0,
-        max: 7.0,
+        max: 12.0,
         kind: ParameterKind::Choice,
         scale: ParameterScale::Linear,
         precision: 0,
@@ -154,8 +184,47 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         name: "Keytrack",
         unit: "%",
         default: DEFAULT_KEYTRACK,
-        min: 0.0,
+        min: -100.0,
         max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: BLEND,
+        name: "Blend",
+        unit: "",
+        default: DEFAULT_BLEND,
+        min: 0.0,
+        max: 2.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: SHELF_GAIN,
+        name: "Shelf gain",
+        unit: "dB",
+        default: DEFAULT_SHELF_GAIN,
+        min: -24.0,
+        max: 24.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 1,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: ENV_DEPTH,
+        name: "Env depth",
+        unit: "semitones",
+        default: DEFAULT_ENV_DEPTH,
+        min: -128.0,
+        max: 128.0,
         kind: ParameterKind::Number,
         scale: ParameterScale::Linear,
         precision: 0,
@@ -185,6 +254,12 @@ pub struct Filter {
     current_drive: f64,
     keytrack_target: f64,
     current_keytrack: f64,
+    blend_target: f64,
+    current_blend: f64,
+    shelf_gain_target: f64,
+    current_shelf_gain: f64,
+    env_depth_target: f64,
+    current_env_depth: f64,
     type_target: usize,
     type_weights: [f64; TYPE_COUNT],
     form_parameter: f64,
@@ -193,6 +268,7 @@ pub struct Filter {
     cutoff_modulation: bool,
     q_modulation: bool,
     keytrack_modulation: bool,
+    envelope_modulation: bool,
     smoothing_seconds: f64,
     coefficient: f64,
     one_pole_state: Vec<f64>,
@@ -200,6 +276,16 @@ pub struct Filter {
     biquad_ic2: Vec<f64>,
     biquad2_ic1: Vec<f64>,
     biquad2_ic2: Vec<f64>,
+    helm24_ic1: Vec<f64>,
+    helm24_ic2: Vec<f64>,
+    helm24_ic1_b: Vec<f64>,
+    helm24_ic2_b: Vec<f64>,
+    low_shelf_ic1: Vec<f64>,
+    low_shelf_ic2: Vec<f64>,
+    band_shelf_ic1: Vec<f64>,
+    band_shelf_ic2: Vec<f64>,
+    high_shelf_ic1: Vec<f64>,
+    high_shelf_ic2: Vec<f64>,
 }
 
 impl Filter {
@@ -221,6 +307,12 @@ impl Filter {
             current_drive: DEFAULT_DRIVE,
             keytrack_target: DEFAULT_KEYTRACK,
             current_keytrack: DEFAULT_KEYTRACK,
+            blend_target: DEFAULT_BLEND,
+            current_blend: DEFAULT_BLEND,
+            shelf_gain_target: DEFAULT_SHELF_GAIN,
+            current_shelf_gain: DEFAULT_SHELF_GAIN,
+            env_depth_target: DEFAULT_ENV_DEPTH,
+            current_env_depth: DEFAULT_ENV_DEPTH,
             type_target: DEFAULT_TYPE,
             type_weights: type_weights(DEFAULT_TYPE),
             form_parameter: DEFAULT_FORM,
@@ -229,6 +321,7 @@ impl Filter {
             cutoff_modulation: false,
             q_modulation: false,
             keytrack_modulation: false,
+            envelope_modulation: false,
             smoothing_seconds: 0.010,
             coefficient: 1.0,
             one_pole_state: vec![0.0; channels],
@@ -236,6 +329,16 @@ impl Filter {
             biquad_ic2: vec![0.0; channels],
             biquad2_ic1: vec![0.0; channels],
             biquad2_ic2: vec![0.0; channels],
+            helm24_ic1: vec![0.0; channels],
+            helm24_ic2: vec![0.0; channels],
+            helm24_ic1_b: vec![0.0; channels],
+            helm24_ic2_b: vec![0.0; channels],
+            low_shelf_ic1: vec![0.0; channels],
+            low_shelf_ic2: vec![0.0; channels],
+            band_shelf_ic1: vec![0.0; channels],
+            band_shelf_ic2: vec![0.0; channels],
+            high_shelf_ic1: vec![0.0; channels],
+            high_shelf_ic2: vec![0.0; channels],
         }
     }
 
@@ -246,8 +349,9 @@ impl Filter {
         self
     }
 
-    /// Start with a response code: 0 off, 1 low-pass, 2 high-pass, 3 band-pass, 4 notch, and
-    /// 5/6/7 the 24 dB low-pass, high-pass and band-pass responses.
+    /// Start with a response code: 0 off, 1 low-pass, 2 high-pass, 3 band-pass, 4 notch,
+    /// 5/6/7 the 24 dB low-pass, high-pass and band-pass responses, 8/9 the blended 12/24 dB
+    /// pass responses and 10/11/12 the low, band and high shelves.
     #[must_use]
     pub fn with_type(mut self, code: f64) -> Self {
         if let Some(target) = type_code(code) {
@@ -304,10 +408,54 @@ impl Filter {
     #[must_use]
     pub fn with_keytrack(mut self, percent: f64) -> Self {
         if percent.is_finite() {
-            let keytrack = percent.clamp(0.0, 100.0);
+            let keytrack = percent.clamp(-100.0, 100.0);
             self.keytrack_target = keytrack;
             self.current_keytrack = keytrack;
         }
+        self
+    }
+
+    /// Start with the pass blend: 0 low-pass, 1 band-pass, 2 high-pass.
+    #[must_use]
+    pub fn with_blend(mut self, blend: f64) -> Self {
+        if blend.is_finite() {
+            let blend = blend.clamp(0.0, 2.0);
+            self.blend_target = blend;
+            self.current_blend = blend;
+        }
+        self
+    }
+
+    /// Start with the shelf gain in decibels.
+    #[must_use]
+    pub fn with_shelf_gain(mut self, decibels: f64) -> Self {
+        if decibels.is_finite() {
+            let gain = decibels.clamp(-24.0, 24.0);
+            self.shelf_gain_target = gain;
+            self.current_shelf_gain = gain;
+        }
+        self
+    }
+
+    /// Start with the filter-envelope depth in semitones.
+    #[must_use]
+    pub fn with_env_depth(mut self, semitones: f64) -> Self {
+        if semitones.is_finite() {
+            let depth = semitones.clamp(-128.0, 128.0);
+            self.env_depth_target = depth;
+            self.current_env_depth = depth;
+        }
+        self
+    }
+
+    /// Add an audio-rate filter-envelope input after the other modulation inputs.
+    ///
+    /// The input is expected to be `0..=1`; at its peak it shifts the cutoff by the
+    /// [`ENV_DEPTH`] semitones, exactly as Helm's filter envelope depth does. Negative depths
+    /// lower the cutoff.
+    #[must_use]
+    pub fn with_envelope_modulation(mut self) -> Self {
+        self.envelope_modulation = true;
         self
     }
 
@@ -345,12 +493,13 @@ impl Filter {
         self
     }
 
-    /// How many modulation inputs follow the audio channels: cutoff, Q, then keytrack.
+    /// How many modulation inputs follow the audio channels: cutoff, Q, keytrack, envelope.
     #[must_use]
     pub fn modulation_channel_count(&self) -> usize {
         usize::from(self.cutoff_modulation)
             + usize::from(self.q_modulation)
             + usize::from(self.keytrack_modulation)
+            + usize::from(self.envelope_modulation)
     }
 }
 
@@ -379,6 +528,9 @@ impl Processor for Filter {
             Q => Some(self.q_target),
             DRIVE => Some(self.drive_target),
             KEYTRACK => Some(self.keytrack_target),
+            BLEND => Some(self.blend_target),
+            SHELF_GAIN => Some(self.shelf_gain_target),
+            ENV_DEPTH => Some(self.env_depth_target),
             _ => None,
         }
     }
@@ -396,8 +548,14 @@ impl Processor for Filter {
         self.current_q = self.q_target;
         self.drive_target = self.drive_target.clamp(0.0, 100.0);
         self.current_drive = self.drive_target;
-        self.keytrack_target = self.keytrack_target.clamp(0.0, 100.0);
+        self.keytrack_target = self.keytrack_target.clamp(-100.0, 100.0);
         self.current_keytrack = self.keytrack_target;
+        self.blend_target = self.blend_target.clamp(0.0, 2.0);
+        self.current_blend = self.blend_target;
+        self.shelf_gain_target = self.shelf_gain_target.clamp(-24.0, 24.0);
+        self.current_shelf_gain = self.shelf_gain_target;
+        self.env_depth_target = self.env_depth_target.clamp(-128.0, 128.0);
+        self.current_env_depth = self.env_depth_target;
         self.type_weights = type_weights(self.type_target);
         self.current_form = self.form_target();
         self.one_pole_state.resize(self.channels, 0.0);
@@ -410,6 +568,26 @@ impl Processor for Filter {
         self.biquad2_ic1.fill(0.0);
         self.biquad2_ic2.resize(self.channels, 0.0);
         self.biquad2_ic2.fill(0.0);
+        self.helm24_ic1.resize(self.channels, 0.0);
+        self.helm24_ic1.fill(0.0);
+        self.helm24_ic2.resize(self.channels, 0.0);
+        self.helm24_ic2.fill(0.0);
+        self.helm24_ic1_b.resize(self.channels, 0.0);
+        self.helm24_ic1_b.fill(0.0);
+        self.helm24_ic2_b.resize(self.channels, 0.0);
+        self.helm24_ic2_b.fill(0.0);
+        self.low_shelf_ic1.resize(self.channels, 0.0);
+        self.low_shelf_ic1.fill(0.0);
+        self.low_shelf_ic2.resize(self.channels, 0.0);
+        self.low_shelf_ic2.fill(0.0);
+        self.band_shelf_ic1.resize(self.channels, 0.0);
+        self.band_shelf_ic1.fill(0.0);
+        self.band_shelf_ic2.resize(self.channels, 0.0);
+        self.band_shelf_ic2.fill(0.0);
+        self.high_shelf_ic1.resize(self.channels, 0.0);
+        self.high_shelf_ic1.fill(0.0);
+        self.high_shelf_ic2.resize(self.channels, 0.0);
+        self.high_shelf_ic2.fill(0.0);
     }
 
     fn reset(&mut self) {
@@ -417,6 +595,9 @@ impl Processor for Filter {
         self.current_q = self.q_target;
         self.current_drive = self.drive_target;
         self.current_keytrack = self.keytrack_target;
+        self.current_blend = self.blend_target;
+        self.current_shelf_gain = self.shelf_gain_target;
+        self.current_env_depth = self.env_depth_target;
         self.type_weights = type_weights(self.type_target);
         self.current_form = self.form_target();
         self.one_pole_state.fill(0.0);
@@ -424,6 +605,16 @@ impl Processor for Filter {
         self.biquad_ic2.fill(0.0);
         self.biquad2_ic1.fill(0.0);
         self.biquad2_ic2.fill(0.0);
+        self.helm24_ic1.fill(0.0);
+        self.helm24_ic2.fill(0.0);
+        self.helm24_ic1_b.fill(0.0);
+        self.helm24_ic2_b.fill(0.0);
+        self.low_shelf_ic1.fill(0.0);
+        self.low_shelf_ic2.fill(0.0);
+        self.band_shelf_ic1.fill(0.0);
+        self.band_shelf_ic2.fill(0.0);
+        self.high_shelf_ic1.fill(0.0);
+        self.high_shelf_ic2.fill(0.0);
     }
 
     fn process(
@@ -454,6 +645,12 @@ impl Processor for Filter {
         } else {
             None
         };
+        let envelope_channel = keytrack_channel + usize::from(self.keytrack_modulation);
+        let envelope_mod = if self.envelope_modulation {
+            inputs.channel(envelope_channel)
+        } else {
+            None
+        };
         let starting_cutoff = self.current_cutoff;
         let starting_cutoff_target = self.cutoff_target;
         let starting_q = self.current_q;
@@ -462,6 +659,12 @@ impl Processor for Filter {
         let starting_drive_target = self.drive_target;
         let starting_keytrack = self.current_keytrack;
         let starting_keytrack_target = self.keytrack_target;
+        let starting_blend = self.current_blend;
+        let starting_blend_target = self.blend_target;
+        let starting_shelf_gain = self.current_shelf_gain;
+        let starting_shelf_gain_target = self.shelf_gain_target;
+        let starting_env_depth = self.current_env_depth;
+        let starting_env_depth_target = self.env_depth_target;
         let starting_type_target = self.type_target;
         let starting_weights = self.type_weights;
         let starting_form_parameter = self.form_parameter;
@@ -479,6 +682,16 @@ impl Processor for Filter {
             let mut ic2 = self.biquad_ic2.get(channel).copied().unwrap_or(0.0);
             let mut ic3 = self.biquad2_ic1.get(channel).copied().unwrap_or(0.0);
             let mut ic4 = self.biquad2_ic2.get(channel).copied().unwrap_or(0.0);
+            let mut helm24_a1 = self.helm24_ic1.get(channel).copied().unwrap_or(0.0);
+            let mut helm24_a2 = self.helm24_ic2.get(channel).copied().unwrap_or(0.0);
+            let mut helm24_b1 = self.helm24_ic1_b.get(channel).copied().unwrap_or(0.0);
+            let mut helm24_b2 = self.helm24_ic2_b.get(channel).copied().unwrap_or(0.0);
+            let mut low_shelf_1 = self.low_shelf_ic1.get(channel).copied().unwrap_or(0.0);
+            let mut low_shelf_2 = self.low_shelf_ic2.get(channel).copied().unwrap_or(0.0);
+            let mut band_shelf_1 = self.band_shelf_ic1.get(channel).copied().unwrap_or(0.0);
+            let mut band_shelf_2 = self.band_shelf_ic2.get(channel).copied().unwrap_or(0.0);
+            let mut high_shelf_1 = self.high_shelf_ic1.get(channel).copied().unwrap_or(0.0);
+            let mut high_shelf_2 = self.high_shelf_ic2.get(channel).copied().unwrap_or(0.0);
             let mut current_cutoff = starting_cutoff;
             let mut cutoff_target = starting_cutoff_target;
             let mut current_q = starting_q;
@@ -487,6 +700,12 @@ impl Processor for Filter {
             let mut drive_target = starting_drive_target;
             let mut current_keytrack = starting_keytrack;
             let mut keytrack_target = starting_keytrack_target;
+            let mut current_blend = starting_blend;
+            let mut blend_target = starting_blend_target;
+            let mut current_shelf_gain = starting_shelf_gain;
+            let mut shelf_gain_target = starting_shelf_gain_target;
+            let mut current_env_depth = starting_env_depth;
+            let mut env_depth_target = starting_env_depth_target;
             let mut type_target = starting_type_target;
             let mut weights = starting_weights;
             let mut form_parameter = starting_form_parameter;
@@ -522,9 +741,24 @@ impl Processor for Filter {
                                     current_drive = drive_target;
                                 }
                             } else if parameter == KEYTRACK && value.is_finite() {
-                                keytrack_target = value.clamp(0.0, 100.0);
+                                keytrack_target = value.clamp(-100.0, 100.0);
                                 if self.coefficient >= 1.0 {
                                     current_keytrack = keytrack_target;
+                                }
+                            } else if parameter == BLEND && value.is_finite() {
+                                blend_target = value.clamp(0.0, 2.0);
+                                if self.coefficient >= 1.0 {
+                                    current_blend = blend_target;
+                                }
+                            } else if parameter == SHELF_GAIN && value.is_finite() {
+                                shelf_gain_target = value.clamp(-24.0, 24.0);
+                                if self.coefficient >= 1.0 {
+                                    current_shelf_gain = shelf_gain_target;
+                                }
+                            } else if parameter == ENV_DEPTH && value.is_finite() {
+                                env_depth_target = value.clamp(-128.0, 128.0);
+                                if self.coefficient >= 1.0 {
+                                    current_env_depth = env_depth_target;
                                 }
                             }
                         }
@@ -536,8 +770,11 @@ impl Processor for Filter {
                 let base_cutoff = current_cutoff.clamp(0.0, self.maximum_cutoff);
                 current_keytrack += (keytrack_target - current_keytrack) * self.coefficient;
                 let keytrack = keytrack_octaves(keytrack_mod, frame, current_keytrack);
+                current_env_depth += (env_depth_target - current_env_depth) * self.coefficient;
+                let envelope =
+                    modulation_sample(envelope_mod, frame).clamp(0.0, 1.0) * current_env_depth / 12.0;
                 let cutoff_modulation = modulation_sample(cutoff_mod, frame) * CUTOFF_MODULATION_OCTAVES;
-                let cutoff = (base_cutoff * 2.0_f64.powf(keytrack + cutoff_modulation))
+                let cutoff = (base_cutoff * 2.0_f64.powf(keytrack + cutoff_modulation + envelope))
                     .clamp(0.0, self.maximum_cutoff);
                 current_q += (q_target - current_q) * self.coefficient;
                 let base_q = current_q.clamp(MIN_Q, MAX_Q);
@@ -545,6 +782,10 @@ impl Processor for Filter {
                 let q = (base_q * 2.0_f64.powf(q_modulation)).clamp(MIN_Q, MAX_Q);
                 current_drive += (drive_target - current_drive) * self.coefficient;
                 let drive = current_drive.clamp(0.0, 100.0) / 100.0;
+                current_blend += (blend_target - current_blend) * self.coefficient;
+                let blend = current_blend.clamp(0.0, 2.0);
+                current_shelf_gain += (shelf_gain_target - current_shelf_gain) * self.coefficient;
+                let shelf_gain_db = current_shelf_gain.clamp(-24.0, 24.0);
                 let form_goal = if type_target >= 3 { 1.0 } else { form_parameter };
                 current_form += (form_goal - current_form) * self.coefficient;
                 if (current_form - form_goal).abs() < 1e-12 {
@@ -592,6 +833,77 @@ impl Processor for Filter {
                 let cascade_high = cascade_input - k * cascade_v1 - cascade_v2;
                 let cascade_band = cascade_v1;
 
+                let low_amount = (1.0 - blend).clamp(0.0, 1.0).sqrt();
+                let band_amount = (1.0 - (blend - 1.0).abs()).clamp(0.0, 1.0).sqrt();
+                let high_amount = (blend - 1.0).clamp(0.0, 1.0).sqrt();
+                let blend12 = low_amount * biquad_low + band_amount * biquad_band + high_amount * biquad_high;
+                let k24 = 1.0 / q.sqrt();
+                let a1_24 = 1.0 / (1.0 + g * (g + k24));
+                let a2_24 = g * a1_24;
+                let a3_24 = g * a2_24;
+                let m0 = high_amount;
+                let m1 = band_amount - k24 * high_amount;
+                let m2 = low_amount - high_amount;
+                let helm24_v3 = x - helm24_a2;
+                let helm24_v1 = a1_24 * helm24_a1 + a2_24 * helm24_v3;
+                let helm24_v2 = helm24_a2 + a2_24 * helm24_a1 + a3_24 * helm24_v3;
+                helm24_a1 = 2.0 * helm24_v1 - helm24_a1;
+                helm24_a2 = 2.0 * helm24_v2 - helm24_a2;
+                let first_stage = m0 * x + m1 * helm24_v1 + m2 * helm24_v2;
+                let distorted = first_stage.tanh();
+                let helm24_v3_b = distorted - helm24_b2;
+                let helm24_v1_b = a1_24 * helm24_b1 + a2_24 * helm24_v3_b;
+                let helm24_v2_b = helm24_b2 + a2_24 * helm24_b1 + a3_24 * helm24_v3_b;
+                helm24_b1 = 2.0 * helm24_v1_b - helm24_b1;
+                helm24_b2 = 2.0 * helm24_v2_b - helm24_b2;
+                let helm24 = m0 * distorted + m1 * helm24_v1_b + m2 * helm24_v2_b;
+
+                let low_shelf = {
+                    let (a1_s, a2_s, a3_s, m0, m1, m2) =
+                        shelf_coefficients(0, cutoff, shelf_gain_db, context.sample_rate);
+                    svf_output(
+                        x,
+                        a1_s,
+                        a2_s,
+                        a3_s,
+                        m0,
+                        m1,
+                        m2,
+                        &mut low_shelf_1,
+                        &mut low_shelf_2,
+                    )
+                };
+                let band_shelf = {
+                    let (a1_s, a2_s, a3_s, m0, m1, m2) =
+                        shelf_coefficients(1, cutoff, shelf_gain_db, context.sample_rate);
+                    svf_output(
+                        x,
+                        a1_s,
+                        a2_s,
+                        a3_s,
+                        m0,
+                        m1,
+                        m2,
+                        &mut band_shelf_1,
+                        &mut band_shelf_2,
+                    )
+                };
+                let high_shelf = {
+                    let (a1_s, a2_s, a3_s, m0, m1, m2) =
+                        shelf_coefficients(2, cutoff, shelf_gain_db, context.sample_rate);
+                    svf_output(
+                        x,
+                        a1_s,
+                        a2_s,
+                        a3_s,
+                        m0,
+                        m1,
+                        m2,
+                        &mut high_shelf_1,
+                        &mut high_shelf_2,
+                    )
+                };
+
                 let low = one_pole_low + (biquad_low - one_pole_low) * current_form;
                 let high = one_pole_high + (biquad_high - one_pole_high) * current_form;
                 let mut value = 0.0;
@@ -603,6 +915,11 @@ impl Processor for Filter {
                 value += weights[5] * cascade_low;
                 value += weights[6] * cascade_high;
                 value += weights[7] * cascade_band;
+                value += weights[8] * blend12;
+                value += weights[9] * helm24;
+                value += weights[10] * low_shelf;
+                value += weights[11] * band_shelf;
+                value += weights[12] * high_shelf;
                 *slot = value;
             }
 
@@ -621,6 +938,36 @@ impl Processor for Filter {
             if let Some(state) = self.biquad2_ic2.get_mut(channel) {
                 *state = ic4;
             }
+            if let Some(state) = self.helm24_ic1.get_mut(channel) {
+                *state = helm24_a1;
+            }
+            if let Some(state) = self.helm24_ic2.get_mut(channel) {
+                *state = helm24_a2;
+            }
+            if let Some(state) = self.helm24_ic1_b.get_mut(channel) {
+                *state = helm24_b1;
+            }
+            if let Some(state) = self.helm24_ic2_b.get_mut(channel) {
+                *state = helm24_b2;
+            }
+            if let Some(state) = self.low_shelf_ic1.get_mut(channel) {
+                *state = low_shelf_1;
+            }
+            if let Some(state) = self.low_shelf_ic2.get_mut(channel) {
+                *state = low_shelf_2;
+            }
+            if let Some(state) = self.band_shelf_ic1.get_mut(channel) {
+                *state = band_shelf_1;
+            }
+            if let Some(state) = self.band_shelf_ic2.get_mut(channel) {
+                *state = band_shelf_2;
+            }
+            if let Some(state) = self.high_shelf_ic1.get_mut(channel) {
+                *state = high_shelf_1;
+            }
+            if let Some(state) = self.high_shelf_ic2.get_mut(channel) {
+                *state = high_shelf_2;
+            }
             self.current_cutoff = current_cutoff;
             self.cutoff_target = cutoff_target;
             self.current_q = current_q;
@@ -629,6 +976,12 @@ impl Processor for Filter {
             self.drive_target = drive_target;
             self.current_keytrack = current_keytrack;
             self.keytrack_target = keytrack_target;
+            self.current_blend = current_blend;
+            self.blend_target = blend_target;
+            self.current_shelf_gain = current_shelf_gain;
+            self.shelf_gain_target = shelf_gain_target;
+            self.current_env_depth = current_env_depth;
+            self.env_depth_target = env_depth_target;
             self.type_target = type_target;
             self.type_weights = weights;
             self.form_parameter = form_parameter;
@@ -647,6 +1000,55 @@ impl Filter {
     }
 }
 
+fn svf_output(
+    x: f64,
+    a1: f64,
+    a2: f64,
+    a3: f64,
+    m0: f64,
+    m1: f64,
+    m2: f64,
+    ic1: &mut f64,
+    ic2: &mut f64,
+) -> f64 {
+    let v3 = x - *ic2;
+    let v1 = a1 * *ic1 + a2 * v3;
+    let v2 = *ic2 + a2 * *ic1 + a3 * v3;
+    *ic1 = 2.0 * v1 - *ic1;
+    *ic2 = 2.0 * v2 - *ic2;
+    m0 * x + m1 * v1 + m2 * v2
+}
+
+/// Helm's state-variable shelf coefficients for the low, band and high shelf choices.
+fn shelf_coefficients(
+    choice: usize,
+    cutoff: f64,
+    gain_db: f64,
+    sample_rate: f64,
+) -> (f64, f64, f64, f64, f64, f64) {
+    let linear = 10.0_f64.powf(gain_db.clamp(-24.0, 24.0) / 20.0).max(1e-6);
+    let gain = linear.sqrt();
+    let mut g = smooth::tangent(cutoff, sample_rate);
+    let (k, m0, m1, m2) = match choice {
+        0 => {
+            g /= gain.sqrt();
+            (1.0, 1.0, gain - 1.0, gain * gain - 1.0)
+        }
+        1 => {
+            let k = 1.0 / gain;
+            (k, 1.0, k * (gain * gain - 1.0), 0.0)
+        }
+        _ => {
+            g *= gain.sqrt();
+            (1.0, gain * gain, gain * (1.0 - gain), 1.0 - gain * gain)
+        }
+    };
+    let a1 = 1.0 / (1.0 + g * (g + k));
+    let a2 = g * a1;
+    let a3 = g * a2;
+    (a1, a2, a3, m0, m1, m2)
+}
+
 fn modulation_sample(signal: Option<&[f64]>, frame: usize) -> f64 {
     signal
         .and_then(|channel| channel.get(frame).copied())
@@ -660,7 +1062,7 @@ fn keytrack_octaves(signal: Option<&[f64]>, frame: usize, percent: f64) -> f64 {
         Some(value) if value.is_finite() => value.clamp(0.0, 1.0) * 127.0,
         _ => 60.0,
     };
-    (note - 60.0) / 12.0 * (percent / 100.0).clamp(0.0, 1.0)
+    (note - 60.0) / 12.0 * (percent / 100.0).clamp(-1.0, 1.0)
 }
 
 fn saturate(sample: f64, amount: f64) -> f64 {
@@ -689,6 +1091,34 @@ pub fn filter_response_db(
     cutoff_hz: f64,
     q: f64,
 ) -> f64 {
+    filter_response_db_with(
+        frequency_hz,
+        sample_rate,
+        filter_type,
+        form,
+        cutoff_hz,
+        q,
+        0.0,
+        0.0,
+    )
+}
+
+/// The magnitude response with the pass blend and shelf gain included.
+///
+/// The 24 dB blend is reported as two cascaded linear stages; the render path also applies a
+/// soft clip between them, so this is the small-signal curve. The response does not include
+/// drive, keytrack or envelope depth because those are runtime inputs.
+#[must_use]
+pub fn filter_response_db_with(
+    frequency_hz: f64,
+    sample_rate: f64,
+    filter_type: f64,
+    form: f64,
+    cutoff_hz: f64,
+    q: f64,
+    blend: f64,
+    shelf_gain_db: f64,
+) -> f64 {
     if !frequency_hz.is_finite() || !sample_rate.is_finite() || sample_rate <= 0.0 {
         return 0.0;
     }
@@ -709,6 +1139,16 @@ pub fn filter_response_db(
         DEFAULT_Q
     };
     let form = if form.is_finite() && form >= 0.5 { 1.0 } else { 0.0 };
+    let blend = if blend.is_finite() {
+        blend.clamp(0.0, 2.0)
+    } else {
+        DEFAULT_BLEND
+    };
+    let shelf_gain_db = if shelf_gain_db.is_finite() {
+        shelf_gain_db.clamp(-24.0, 24.0)
+    } else {
+        DEFAULT_SHELF_GAIN
+    };
     let g = smooth::tangent(cutoff, sample_rate);
     let alpha = g / (1.0 + g);
     let angle = std::f64::consts::TAU * frequency / sample_rate;
@@ -718,21 +1158,16 @@ pub fn filter_response_db(
     let one_pole_high = Complex::new(1.0, 0.0) - one_pole_low;
 
     let k = 1.0 / q;
-    let a1 = 1.0 / (1.0 + g * (g + k));
-    let a2 = g * a1;
-    let a3 = g * a2;
+    let (a1, a2, a3) = svf_coefficients(g, k);
     let half_z = (z + Complex::new(1.0, 0.0)) * Complex::new(0.5, 0.0);
-    let b1 = half_z - Complex::new(a1, 0.0);
-    let b2 = half_z - Complex::new(1.0 - a3, 0.0);
-    let determinant = b1 * b2 + Complex::new(a2 * a2, 0.0);
-    let ic1 = Complex::new(a2, 0.0) * (b2 - Complex::new(a3, 0.0)) / determinant;
-    let ic2 = (Complex::new(a3, 0.0) * b1 + Complex::new(a2 * a2, 0.0)) / determinant;
-    let v1 = half_z * ic1;
-    let v2 = half_z * ic2;
+    let (v1, v2) = svf_transfer(a1, a2, a3, half_z);
     let low = v2;
     let high = Complex::new(1.0, 0.0) - Complex::new(k, 0.0) * v1 - v2;
     let band = v1;
     let notch = Complex::new(1.0, 0.0) - Complex::new(k, 0.0) * v1;
+    let low_amount = (1.0 - blend).clamp(0.0, 1.0).sqrt();
+    let band_amount = (1.0 - (blend - 1.0).abs()).clamp(0.0, 1.0).sqrt();
+    let high_amount = (blend - 1.0).clamp(0.0, 1.0).sqrt();
 
     let gain = match response {
         1 => one_pole_low * Complex::new(1.0 - form, 0.0) + low * Complex::new(form, 0.0),
@@ -741,6 +1176,30 @@ pub fn filter_response_db(
         4 => notch,
         5 => low * low,
         6 => high * high,
+        7 => band * band,
+        8 => {
+            low * Complex::new(low_amount, 0.0)
+                + band * Complex::new(band_amount, 0.0)
+                + high * Complex::new(high_amount, 0.0)
+        }
+        9 => {
+            let k24 = 1.0 / q.sqrt();
+            let (a1_24, a2_24, a3_24) = svf_coefficients(g, k24);
+            let (v1_24, v2_24) = svf_transfer(a1_24, a2_24, a3_24, half_z);
+            let low_24 = v2_24;
+            let high_24 = Complex::new(1.0, 0.0) - Complex::new(k24, 0.0) * v1_24 - v2_24;
+            let band_24 = v1_24;
+            let stage = low_24 * Complex::new(low_amount, 0.0)
+                + band_24 * Complex::new(band_amount, 0.0)
+                + high_24 * Complex::new(high_amount, 0.0);
+            stage * stage
+        }
+        10..=12 => {
+            let (a1_s, a2_s, a3_s, m0, m1, m2) =
+                shelf_coefficients(response - 10, cutoff, shelf_gain_db, sample_rate);
+            let (v1_s, v2_s) = svf_transfer(a1_s, a2_s, a3_s, half_z);
+            Complex::new(m0, 0.0) + Complex::new(m1, 0.0) * v1_s + Complex::new(m2, 0.0) * v2_s
+        }
         _ => band * band,
     };
     let magnitude = gain.re.hypot(gain.im);
@@ -749,6 +1208,22 @@ pub fn filter_response_db(
     } else {
         f64::NEG_INFINITY
     }
+}
+
+fn svf_coefficients(g: f64, k: f64) -> (f64, f64, f64) {
+    let a1 = 1.0 / (1.0 + g * (g + k));
+    let a2 = g * a1;
+    let a3 = g * a2;
+    (a1, a2, a3)
+}
+
+fn svf_transfer(a1: f64, a2: f64, a3: f64, half_z: Complex) -> (Complex, Complex) {
+    let b1 = half_z - Complex::new(a1, 0.0);
+    let b2 = half_z - Complex::new(1.0 - a3, 0.0);
+    let determinant = b1 * b2 + Complex::new(a2 * a2, 0.0);
+    let ic1 = Complex::new(a2, 0.0) * (b2 - Complex::new(a3, 0.0)) / determinant;
+    let ic2 = (Complex::new(a3, 0.0) * b1 + Complex::new(a2 * a2, 0.0)) / determinant;
+    (half_z * ic1, half_z * ic2)
 }
 
 #[derive(Clone, Copy)]
@@ -880,6 +1355,78 @@ mod tests {
         let band_12 = filter_response_db(100.0, RATE, 3.0, 1.0, 1_000.0, 0.71);
         let band_24 = filter_response_db(100.0, RATE, 7.0, 1.0, 1_000.0, 0.71);
         assert!(band_24 < band_12 - 10.0, "band-pass: {band_24} vs {band_12}");
+    }
+
+    #[test]
+    fn the_pass_blend_and_24_db_blend_are_steeper_and_move_between_responses() {
+        let low_at_low = filter_response_db_with(100.0, RATE, 8.0, 1.0, 1_000.0, 0.71, 0.0, 0.0);
+        let high_at_low = filter_response_db_with(100.0, RATE, 8.0, 1.0, 1_000.0, 0.71, 2.0, 0.0);
+        assert!(low_at_low > high_at_low + 20.0);
+        let low_at_high = filter_response_db_with(10_000.0, RATE, 8.0, 1.0, 1_000.0, 0.71, 0.0, 0.0);
+        let high_at_high = filter_response_db_with(10_000.0, RATE, 8.0, 1.0, 1_000.0, 0.71, 2.0, 0.0);
+        assert!(high_at_high > low_at_high + 20.0);
+        let band_peak = filter_response_db_with(1_000.0, RATE, 8.0, 1.0, 1_000.0, 0.71, 1.0, 0.0);
+        let band_low = filter_response_db_with(100.0, RATE, 8.0, 1.0, 1_000.0, 0.71, 1.0, 0.0);
+        assert!(
+            band_peak > band_low + 15.0,
+            "band peak {band_peak}, band low {band_low}"
+        );
+        let low_12 = filter_response_db_with(4_000.0, RATE, 8.0, 1.0, 1_000.0, 0.71, 0.0, 0.0);
+        let low_24 = filter_response_db_with(4_000.0, RATE, 9.0, 1.0, 1_000.0, 0.71, 0.0, 0.0);
+        assert!(low_24 < low_12 - 10.0);
+    }
+
+    #[test]
+    fn the_shelves_boost_or_cut_their_band() {
+        let low_boost = filter_response_db_with(100.0, RATE, 10.0, 1.0, 1_000.0, 0.71, 0.0, 12.0);
+        let low_flat = filter_response_db_with(100.0, RATE, 10.0, 1.0, 1_000.0, 0.71, 0.0, 0.0);
+        let low_cut = filter_response_db_with(100.0, RATE, 10.0, 1.0, 1_000.0, 0.71, 0.0, -12.0);
+        assert!(low_boost > low_flat + 8.0);
+        assert!(low_cut < low_flat - 8.0);
+        let low_at_high = filter_response_db_with(10_000.0, RATE, 10.0, 1.0, 1_000.0, 0.71, 0.0, 12.0);
+        assert!(
+            (low_at_high - filter_response_db_with(10_000.0, RATE, 10.0, 1.0, 1_000.0, 0.71, 0.0, 0.0)).abs()
+                < 2.0
+        );
+        let high_boost = filter_response_db_with(10_000.0, RATE, 12.0, 1.0, 1_000.0, 0.71, 0.0, 12.0);
+        let high_flat = filter_response_db_with(10_000.0, RATE, 12.0, 1.0, 1_000.0, 0.71, 0.0, 0.0);
+        assert!(high_boost > high_flat + 8.0);
+        let band_boost = filter_response_db_with(1_000.0, RATE, 11.0, 1.0, 1_000.0, 0.71, 0.0, 12.0);
+        let band_flat = filter_response_db_with(1_000.0, RATE, 11.0, 1.0, 1_000.0, 0.71, 0.0, 0.0);
+        assert!(band_boost > band_flat + 8.0);
+    }
+
+    #[test]
+    fn the_filter_envelope_input_shifts_the_cutoff_by_its_depth() {
+        let frames = 512;
+        let tone: Vec<f64> = (0..frames)
+            .map(|index| (std::f64::consts::TAU * 2_000.0 * index as f64 / RATE).sin())
+            .collect();
+        let render = |envelope: f64| -> f64 {
+            let envelope = vec![envelope; frames];
+            let mut data = tone.clone();
+            data.extend_from_slice(&envelope);
+            let output = render_filter(
+                &mut Filter::new(1)
+                    .with_type(1.0)
+                    .with_cutoff(1_000.0)
+                    .with_q(0.71)
+                    .with_env_depth(12.0)
+                    .with_envelope_modulation()
+                    .with_smoothing_seconds(0.0),
+                &data,
+                2,
+                frames,
+            );
+            let energy = output.iter().map(|sample| sample * sample).sum::<f64>();
+            (energy / frames as f64).sqrt()
+        };
+        let closed = render(0.0);
+        let open = render(1.0);
+        assert!(
+            open > closed * 2.0,
+            "envelope did not open the cutoff: {open} vs {closed}"
+        );
     }
 
     fn render_filter(filter: &mut Filter, data: &[f64], channels: usize, frames: usize) -> Vec<f64> {

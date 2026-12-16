@@ -4,10 +4,12 @@
 recovery, the A3.3 measurement core, the A3.4 guard/stress close and the A3.5 capture recording
 surface, the optional callback guard and the soak harness; **the recorded hardware rows and
 the 24-hour soak remain**. On the development line after 0.5.1 the synth-core tests also cover
-the H1 Synth graph wiring and the first H2 voice-parity slices: three shared LFOs, filter
-envelope, envelope delay/hold/curve, seeded noise, sub octave, two full oscillators with
-transpose/tune/unison/detune/harmonize, bidirectional cross modulation, integrated mixer
-levels, 24 dB filter answers, drive/keytrack and the 44.1/48/96 kHz harmonic profile. This page
+the H1 Synth graph wiring and the H2 voice-parity slices: two shared LFOs plus one per-voice
+LFO, three envelopes with envelope-time targets and graphical editing, seeded noise, sub
+octave, two full oscillators with transpose/tune/unison/detune/harmonize, bidirectional cross
+modulation, integrated mixer levels, 12/24 dB low/high/band, blended-pass and low/band/high
+shelf filters, drive, invertible keytrack, envelope depth and the 44.1/48/96 kHz harmonic
+profile. This page
 defines the terms the audio tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks
 that exist, and records the current measurement baseline. A missing check is named with the
 phase that owns it; it is not quietly treated as covered.

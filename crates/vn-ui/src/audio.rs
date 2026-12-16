@@ -11,7 +11,7 @@
 //! equations a second time.
 
 use egui::{Align2, Color32, CursorIcon, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2};
-use vn_audio::{LfoWaveform, OscWaveform, Waveform, filter_response_db};
+use vn_audio::{LfoWaveform, OscWaveform, Waveform, filter_response_db_with};
 
 use crate::theme::{self, TextRole};
 
@@ -317,6 +317,8 @@ pub struct FilterResponseView {
     form: f64,
     cutoff_hz: f64,
     q: f64,
+    blend: f64,
+    shelf_gain_db: f64,
     sample_rate: f64,
     height: f32,
 }
@@ -329,9 +331,25 @@ impl FilterResponseView {
             form,
             cutoff_hz,
             q,
+            blend: 0.0,
+            shelf_gain_db: 0.0,
             sample_rate,
             height: DEFAULT_VIEW_HEIGHT,
         }
+    }
+
+    /// The pass blend for the blended response types.
+    #[must_use]
+    pub fn blend(mut self, blend: f64) -> Self {
+        self.blend = blend;
+        self
+    }
+
+    /// The shelf gain in decibels for the shelf response types.
+    #[must_use]
+    pub fn shelf_gain_db(mut self, decibels: f64) -> Self {
+        self.shelf_gain_db = decibels;
+        self
     }
 
     /// The height of the plot.
@@ -363,13 +381,15 @@ impl FilterResponseView {
             .map(|index| {
                 let t = index as f64 / (PLOT_POINTS - 1) as f64;
                 let frequency = lower * (upper / lower).powf(t);
-                let db = filter_response_db(
+                let db = filter_response_db_with(
                     frequency,
                     sample_rate,
                     self.filter_type,
                     self.form,
                     self.cutoff_hz,
                     self.q,
+                    self.blend,
+                    self.shelf_gain_db,
                 );
                 if db.is_finite() { db } else { -60.0 }
             })
@@ -459,6 +479,169 @@ impl EnvelopeView {
         ];
         painter.add(Shape::line(points, Stroke::new(1.7, palette.warn)));
         response
+    }
+}
+
+struct EnvelopeShape {
+    total_ms: f64,
+    pad_ms: f64,
+    points: [egui::Pos2; 5],
+    handles: [egui::Pos2; 4],
+}
+
+fn envelope_shape(
+    rect: Rect,
+    attack_ms: f64,
+    decay_ms: f64,
+    sustain_percent: f64,
+    release_ms: f64,
+) -> EnvelopeShape {
+    let attack = finite_time(attack_ms);
+    let decay = finite_time(decay_ms);
+    let release = finite_time(release_ms);
+    let sustain = if sustain_percent.is_finite() {
+        sustain_percent.clamp(0.0, 100.0) / 100.0
+    } else {
+        0.0
+    };
+    let moving = attack + decay + release;
+    let pad = moving.max(1.0) * 0.35;
+    let total = (moving + pad).max(1.0);
+    let top = rect.top() + 4.0;
+    let bottom = rect.bottom() - 4.0;
+    let height = (bottom - top).max(1.0);
+    let x = |time: f64| rect.left() + rect.width() * (time / total) as f32;
+    let level_y = bottom - height * sustain as f32;
+    let points = [
+        pos2(rect.left(), bottom),
+        pos2(x(attack), top),
+        pos2(x(attack + decay), level_y),
+        pos2(x(attack + decay + pad), level_y),
+        pos2(rect.right(), bottom),
+    ];
+    let sustain_y = level_y;
+    let handles = [
+        pos2(x(attack), top),
+        pos2(x(attack + decay), level_y),
+        pos2(x(attack + decay + pad * 0.5), sustain_y),
+        pos2(x(attack + decay + pad + release), bottom),
+    ];
+    EnvelopeShape {
+        total_ms: total,
+        pad_ms: pad,
+        points,
+        handles,
+    }
+}
+
+/// A draggable ADSR envelope: horizontal drags change the three times, a vertical drag changes
+/// sustain.
+///
+/// The four handles are the attack peak, the decay endpoint, the middle of the sustain segment
+/// and the release endpoint. A dragged value is clamped to the node's declared ranges
+/// (`0..=5000 ms`, `0..=100 %`), so the control side can send the result straight to an
+/// [`Envelope`](vn_audio::Envelope) parameter target.
+pub struct EnvelopeEditor<'a> {
+    attack_ms: &'a mut f64,
+    decay_ms: &'a mut f64,
+    sustain_percent: &'a mut f64,
+    release_ms: &'a mut f64,
+    height: f32,
+}
+
+impl<'a> EnvelopeEditor<'a> {
+    /// An editor borrowing the four envelope values it changes.
+    pub fn new(
+        attack_ms: &'a mut f64,
+        decay_ms: &'a mut f64,
+        sustain_percent: &'a mut f64,
+        release_ms: &'a mut f64,
+    ) -> Self {
+        Self {
+            attack_ms,
+            decay_ms,
+            sustain_percent,
+            release_ms,
+            height: 88.0,
+        }
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(48.0, 320.0);
+        self
+    }
+
+    /// Draw the envelope and apply any active handle drag.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), self.height),
+            Sense::click_and_drag(),
+        );
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_grid(&painter, rect, palette.border, palette.border);
+        draw_center_line(&painter, rect, palette.border_2);
+
+        let shape = envelope_shape(
+            rect,
+            *self.attack_ms,
+            *self.decay_ms,
+            *self.sustain_percent,
+            *self.release_ms,
+        );
+        painter.add(Shape::line(shape.points.to_vec(), Stroke::new(1.7, palette.warn)));
+        for handle in shape.handles {
+            painter.circle_filled(handle, 4.0, palette.accent);
+            painter.circle_stroke(handle, 4.0, Stroke::new(1.0, palette.surface));
+        }
+
+        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let active_handle = if response.is_pointer_button_down_on() {
+            let stored = ui
+                .ctx()
+                .memory(|memory| memory.data.get_temp::<usize>(response.id));
+            let handle = stored.or_else(|| {
+                pointer.and_then(|pos| shape.handles.iter().position(|point| point.distance(pos) <= 16.0))
+            });
+            if let Some(handle) = handle {
+                ui.ctx()
+                    .memory_mut(|memory| memory.data.insert_temp(response.id, handle));
+            }
+            handle
+        } else {
+            ui.ctx()
+                .memory_mut(|memory| memory.data.remove::<usize>(response.id));
+            None
+        };
+        let dragged = response.dragged();
+        if dragged && let (Some(handle), Some(pointer)) = (active_handle, pointer) {
+            let x_fraction = ((pointer.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+            if handle == 2 {
+                let y_fraction = ((pointer.y - rect.top()) / rect.height().max(1.0)).clamp(0.0, 1.0);
+                *self.sustain_percent = (1.0 - y_fraction) as f64 * 100.0;
+            } else {
+                let time_ms = x_fraction as f64 * shape.total_ms;
+                match handle {
+                    0 => *self.attack_ms = time_ms.clamp(0.0, 5_000.0),
+                    1 => {
+                        *self.decay_ms = (time_ms - *self.attack_ms).clamp(0.0, 5_000.0);
+                    }
+                    _ => {
+                        *self.release_ms =
+                            (time_ms - *self.attack_ms - *self.decay_ms - shape.pad_ms).clamp(0.0, 5_000.0);
+                    }
+                }
+            }
+            ui.ctx().request_repaint();
+        }
+        response.on_hover_cursor(if dragged {
+            CursorIcon::Grabbing
+        } else {
+            CursorIcon::Grab
+        })
     }
 }
 
@@ -1300,6 +1483,59 @@ mod tests {
             output.shapes.len()
         );
         assert!(filter_response_db(100.0, 48_000.0, 1.0, 1.0, 1_000.0, 0.71) > -1.0);
+    }
+
+    #[test]
+    fn the_envelope_editor_drags_a_handle_and_keeps_the_value_in_range() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        theme::apply(&ctx, true);
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 160.0));
+        let editor_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 88.0));
+        let mut attack = 100.0_f64;
+        let mut decay = 200.0_f64;
+        let mut sustain = 50.0_f64;
+        let mut release = 300.0_f64;
+        let mut frame = |events: Vec<egui::Event>| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(editor_rect)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    let _ = EnvelopeEditor::new(&mut attack, &mut decay, &mut sustain, &mut release)
+                        .height(88.0)
+                        .show(&mut child);
+                },
+            );
+            output.textures_delta.clear();
+            output.shapes.len()
+        };
+        // With attack 100, decay 200 and release 300 ms the sustain handle sits near x = 320
+        // and the sustain level at half height.
+        let press = pos2(320.0, 44.0);
+        // The widget must exist for one frame before egui can hit-test the press against it.
+        assert!(frame(Vec::new()) > 8);
+        assert!(
+            frame(vec![egui::Event::PointerButton {
+                pos: press,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }]) > 8
+        );
+        assert!(frame(vec![egui::Event::PointerMoved(pos2(320.0, 8.0))]) > 8);
+        assert!(sustain > 50.0, "the sustain drag changed it to {sustain}");
+        assert!(sustain <= 100.0);
+        assert_eq!(attack, 100.0);
+        assert_eq!(decay, 200.0);
+        assert_eq!(release, 300.0);
     }
 
     #[test]

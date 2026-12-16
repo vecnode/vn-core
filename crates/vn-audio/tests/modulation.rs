@@ -210,6 +210,8 @@ fn custom_voice_engine(velocity: f64, frames: usize) -> (Engine, Vec<ScheduledEv
                     oscillator: oscillator_key,
                     envelope: envelope_key,
                     filter_envelope: None,
+                    mod_envelope: None,
+                    poly_lfo: None,
                     signal: Some(signal_key),
                     matrix: Some(matrix_key),
                     filter: Some(filter_key),

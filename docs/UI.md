@@ -223,10 +223,11 @@ values for the page's allocator. Generic cards, buttons, dropdowns and sliders s
 The reference application's Audio page has three tabs on the development line after 0.5.1:
 **Synth** (the Helm-shaped surface over a 16-voice voice graph), **Signal & mixer** (the
 existing engine page) and **Analysis** (spectrum, device, latency and diagnostics). The Synth
-tab's keyboard, allocator, three shared LFOs, five-row modulation matrix, filter envelope,
-oscillator (with noise and sub octave), envelopes (with delay/hold/curve), per-voice filter
-(with 24 dB types, drive and keytrack) and output scope are live; the sequencer and effects
-cards are labelled previews. [`AUDIO-UI.md`](AUDIO-UI.md) records the implementation, the design
+tab's keyboard, allocator, two shared LFOs plus one per-voice LFO, three envelopes, eight-row
+modulation matrix, oscillator (with noise and sub octave), envelopes (with delay/hold/curve
+and draggable ADSR), per-voice filter (with 12/24 dB and shelf types, pass blend, shelf gain,
+drive, invertible keytrack and envelope depth) and output scope are live; the sequencer and
+effects cards are labelled previews. [`AUDIO-UI.md`](AUDIO-UI.md) records the implementation, the design
 reference is [`mockups/audio-helm.html`](mockups/audio-helm.html), and the 0.5.0 two-tab
 screenshots remain in [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
 [`screenshots/audio-analysis.png`](screenshots/audio-analysis.png). The page uses compact

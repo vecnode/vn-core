@@ -101,13 +101,13 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,400 tests** — 1,293 unit, 101 integration and 6
-doctests. The default workspace run is 1,396; the feature-gated tests account for the
+The all-features workspace suite is **1,408 tests** — 1,301 unit, 101 integration and 6
+doctests. The default workspace run is 1,404; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
-| Audio engine | 198 |
+| Audio engine | 205 |
 | Audio device | 48 |
 | Audio file, rate and session | 34 |
 | Audio analysis | 14 |
@@ -117,8 +117,8 @@ difference.
 | Network and media | 125 |
 | Platform and system | 110 |
 | Shell and reference app | 169 |
-| UI kit and headless | 173 |
-| **Total** | **1,400** |
+| UI kit and headless | 174 |
+| **Total** | **1,408** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
@@ -152,15 +152,18 @@ The full inventory, per-crate breakdown and improvement targets are in
   band-limited waves including Helm's step and pyramid families), a bounded audio-rate
   `ModulationMatrix` with live signed row-depth parameters and
   `VoiceSignal` sources, and `VoiceBuilder`/`VoiceAtlas` for stable-key voice chains with up to
-  three shared LFOs, a per-voice filter, a velocity→amplitude matrix and gate/frequency events.
+  three shared LFOs, an optional per-voice LFO, optional filter/modulation envelopes, a
+  per-voice filter, velocity→amplitude and envelope-time matrix rows and gate/frequency events.
   The development line after 0.5.1 adds a Helm-shaped **Synth** Audio tab over its own
-  16-voice prepared graph: the playable `KeyboardView` drives the voice allocator, three LFO
-  nodes and the modulation matrix are live, and oscillator, envelope and per-voice filter
-  controls broadcast to every voice. The first H2 slices add envelope delay/hold/curve, a
-  per-voice filter envelope, seeded noise, a sub-octave choice, two full oscillators with
+  16-voice prepared graph: the playable `KeyboardView` drives the voice allocator, two shared
+  LFOs plus one per-voice LFO, three envelopes and the modulation matrix are live, and
+  oscillator, envelope and per-voice filter controls broadcast to every voice. The H2 slices
+  add envelope delay/hold/curve with draggable ADSR editing, a per-voice filter envelope and
+  modulation envelope, seeded noise, a sub-octave choice, two full oscillators with
   transpose/tune/unison/detune/harmonize, bidirectional cross modulation, integrated
-  osc1/osc2/sub/noise levels, 24 dB filter answers, filter drive and keytrack, and a
-  harmonic/alias profile at 44.1/48/96 kHz. The Oscillators, Sub and Mixer comparison rows are
+  osc1/osc2/sub/noise levels, 12/24 dB low/high/band, blended-pass and low/band/high shelf
+  filters with drive, invertible keytrack and envelope depth, and a harmonic/alias profile at
+  44.1/48/96 kHz. The Oscillators, Sub, Mixer, Filter, Envelopes and LFOs comparison rows are
   marked done in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md). The step sequencer and effects
   rack remain visibly previewed. The remaining synthesizer plan is in
   [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the Helm front-end study is in

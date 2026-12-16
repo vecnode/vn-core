@@ -6,6 +6,19 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Added
 
+- **H2 Filter, Envelopes and LFOs parity** — `Filter` gains a 12/24 dB low-band-high pass
+  blend, low/band/high shelves, an explicit shelf gain, a dedicated -128..+128 semitone
+  envelope depth with an audio-rate envelope input, and invertible keytrack; the response
+  helper now takes blend and shelf gain through `filter_response_db_with`. `Envelope` gains
+  seven audio-rate time inputs, and `VoiceBuilder` adds an optional per-voice modulation
+  envelope, per-voice LFO and amplitude envelope-time targets; the default Synth graph uses
+  two shared mono LFOs plus one per-voice LFO, three envelopes and an eight-row matrix. `Lfo`
+  gains Helm's thirteen waveform codes, a reset parameter and deterministic smooth-random
+  state. `vn-ui::audio` gains the draggable `EnvelopeEditor`. `EnvelopeView`, the filter
+  response view and the Synth page show the expanded controls. The **Filter**,
+  **Envelopes** and **LFOs** rows in `docs/AUDIO-HELM.md` are **(DONE)** with parity notes,
+  and the review record, test inventory, README and audio design docs are reconciled with the
+  delivered state.
 - **H2 voice-parity slices** — `OscStack` gains a seeded white-noise source, a one/two-octave
   sub choice, two full oscillators with per-oscillator transpose/tune/unison/detune/harmonize
   and level controls, Helm's paired detune slots, bidirectional sine cross modulation, and an

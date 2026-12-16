@@ -3,22 +3,23 @@
 use egui::{RichText, Ui};
 
 use vn_audio::{
-    ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DcBlocker, ENABLED, Envelope, FILTER_DRIVE,
-    FILTER_FORM, FILTER_KEYTRACK, FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, HOLD, LFO_DEPTH, LFO_PARAMETERS,
-    LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform, MASTER_GAIN_DB, MODULATION_PARAMETERS, Mixer, NodeKey,
-    OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE,
-    OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL,
-    OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD,
-    OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE,
-    OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN, ParameterDescriptor, ParameterFormat, ParameterId,
-    ParameterKind, ParameterScale, Q, RELEASE, SUSTAIN, Signal, Tail, VoiceMode, WAVEFORM, Waveform,
+    ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DcBlocker, ENABLED, Envelope, FILTER_BLEND,
+    FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN, FILTER_TYPE, FREQUENCY,
+    Filter, GAIN_DB, HOLD, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform,
+    MASTER_GAIN_DB, MODULATION_PARAMETERS, Mixer, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL,
+    OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE,
+    OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS,
+    OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE,
+    OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM,
+    OscWaveform, PAN, ParameterDescriptor, ParameterFormat, ParameterId, ParameterKind, ParameterScale, Q,
+    RELEASE, SUSTAIN, Signal, Tail, VoiceMode, WAVEFORM, Waveform,
 };
 
 use crate::action::{Action, Screen};
 use crate::audio::{
-    AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, FADE_MS, GraphTransition, MAX_BLOCK_FRAMES, MeterReading,
-    SAMPLE_RATES, SPECTRUM_SMOOTHING, SPECTRUM_WINDOWS, SYNTH_MATRIX_ROWS, SYNTH_VOICES, SpectrumChannel,
-    SynthUi,
+    AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, EnvelopeControls, FADE_MS, GraphTransition,
+    MAX_BLOCK_FRAMES, MeterReading, SAMPLE_RATES, SPECTRUM_SMOOTHING, SPECTRUM_WINDOWS, SYNTH_MATRIX_ROWS,
+    SYNTH_VOICES, SpectrumChannel, SynthUi,
 };
 use crate::icons::Icon;
 use crate::theme;
@@ -26,7 +27,7 @@ use crate::widgets::{self, ButtonKind, Tone};
 use crate::window::Window;
 use crate::world::World;
 use vn_ui::audio::{
-    EnvelopeView, FilterResponseView, KeyboardEvent, KeyboardView, Knob, LfoView, ModMatrixRow,
+    EnvelopeEditor, FilterResponseView, KeyboardEvent, KeyboardView, Knob, LfoView, ModMatrixRow,
     ModMatrixView, ScopeView, StepSequencerView, VoiceMeter, WaveView,
 };
 use vn_ui::chart::{ChartStyle, SpectrumChart};
@@ -421,9 +422,10 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         Some("polyphonic · live voice graph"),
         Some(
             "Sixteen voices are summed through the Synth graph. The keyboard drives the real \
-             allocator, three shared LFOs and a per-voice filter envelope feed the modulation \
-             matrix, and the filter, envelope and oscillator controls broadcast to every voice. \
-             The Signal & mixer tab keeps the separate test-signal graph and its prepared filter.",
+             allocator; two shared LFOs, one per-voice LFO, and the amplitude, filter and \
+             modulation envelopes feed the matrix. The filter, envelope and oscillator controls \
+             broadcast to every voice. The Signal & mixer tab keeps the separate test-signal \
+             graph and its prepared filter.",
         ),
     );
     engine_actions(ui, audio, actions);
@@ -439,6 +441,7 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         synth_envelope_card(&mut columns[0], &mut audio.synth, &mut changed);
         synth_filter_envelope_card(&mut columns[0], &mut audio.synth, &mut changed);
         synth_filter_card(&mut columns[1], audio, sample_rate, &mut changed);
+        synth_mod_envelope_card(&mut columns[1], &mut audio.synth, &mut changed);
         synth_output_card(&mut columns[1], audio, meter);
         synth_lfo_card(&mut columns[2], &mut audio.synth, &mut changed);
         synth_matrix_card(&mut columns[2], &mut audio.synth, &mut changed);
@@ -453,9 +456,10 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     ui.add_space(12.0);
     widgets::footnote(
         ui,
-        "The voice allocator, three shared LFOs and the four-row matrix are live in this graph. \
-         The step sequencer and effects rack remain previews until their engine slices land; \
-         signal and analysis detail stays in the other two tabs.",
+        "The voice allocator, two shared LFOs plus one per-voice LFO, three envelopes and the \
+         eight-row matrix are live in this graph. The step sequencer and effects rack remain \
+         previews until their engine slices land; signal and analysis detail stays in the other \
+         two tabs.",
     );
 }
 
@@ -592,14 +596,7 @@ fn synth_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
         card_header(ui, "Amplitude envelope", "per voice");
-        EnvelopeView::new(
-            synth.envelope.attack_ms,
-            synth.envelope.decay_ms,
-            synth.envelope.sustain_percent,
-            synth.envelope.release_ms,
-        )
-        .height(52.0)
-        .show(ui);
+        *changed |= envelope_editor(ui, &mut synth.envelope);
         ui.horizontal_wrapped(|ui| {
             *changed |= parameter_knob(ui, Envelope::PARAMETERS, ATTACK, &mut synth.envelope.attack_ms);
             *changed |= parameter_knob(ui, Envelope::PARAMETERS, DECAY, &mut synth.envelope.decay_ms);
@@ -617,7 +614,9 @@ fn synth_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         caption(
             ui,
             "Each voice has its own amplitude envelope; the allocator's gate events open and \
-             release it. Delay, hold and curve are live targets alongside the ADSR times.",
+             release it. Drag the handles for attack, decay, sustain and release; delay, hold \
+             and curve are live targets alongside the ADSR times. Velocity and the modulation \
+             envelope can drive the amplitude-envelope time rows.",
         );
     });
 }
@@ -626,14 +625,7 @@ fn synth_filter_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bo
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
         card_header(ui, "Filter envelope", "per voice");
-        EnvelopeView::new(
-            synth.filter_envelope.attack_ms,
-            synth.filter_envelope.decay_ms,
-            synth.filter_envelope.sustain_percent,
-            synth.filter_envelope.release_ms,
-        )
-        .height(52.0)
-        .show(ui);
+        *changed |= envelope_editor(ui, &mut synth.filter_envelope);
         ui.horizontal_wrapped(|ui| {
             *changed |= parameter_knob(
                 ui,
@@ -675,8 +667,75 @@ fn synth_filter_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bo
         });
         caption(
             ui,
-            "A second gated envelope per voice feeds matrix row 5 into the cutoff; its depth \
-             starts at zero, so turn that row up to hear it.",
+            "A second gated envelope per voice feeds the filter's dedicated envelope input and \
+             matrix row 5 into the cutoff. Set Env depth on the filter card or turn row 5 up to \
+             hear it.",
+        );
+    });
+}
+
+fn envelope_editor(ui: &mut Ui, envelope: &mut EnvelopeControls) -> bool {
+    let before = (
+        envelope.attack_ms,
+        envelope.decay_ms,
+        envelope.sustain_percent,
+        envelope.release_ms,
+    );
+    EnvelopeEditor::new(
+        &mut envelope.attack_ms,
+        &mut envelope.decay_ms,
+        &mut envelope.sustain_percent,
+        &mut envelope.release_ms,
+    )
+    .height(64.0)
+    .show(ui);
+    before
+        != (
+            envelope.attack_ms,
+            envelope.decay_ms,
+            envelope.sustain_percent,
+            envelope.release_ms,
+        )
+}
+
+fn synth_mod_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+    widgets::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "Modulation envelope", "per voice");
+        *changed |= envelope_editor(ui, &mut synth.mod_envelope);
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(
+                ui,
+                Envelope::PARAMETERS,
+                ATTACK,
+                &mut synth.mod_envelope.attack_ms,
+            );
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, DECAY, &mut synth.mod_envelope.decay_ms);
+            *changed |= parameter_knob(
+                ui,
+                Envelope::PARAMETERS,
+                SUSTAIN,
+                &mut synth.mod_envelope.sustain_percent,
+            );
+            *changed |= parameter_knob(
+                ui,
+                Envelope::PARAMETERS,
+                RELEASE,
+                &mut synth.mod_envelope.release_ms,
+            );
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, DELAY, &mut synth.mod_envelope.delay_ms);
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, HOLD, &mut synth.mod_envelope.hold_ms);
+            *changed |= parameter_knob(
+                ui,
+                Envelope::PARAMETERS,
+                CURVE,
+                &mut synth.mod_envelope.curve_percent,
+            );
+        });
+        caption(
+            ui,
+            "The third envelope is a free modulation source: it feeds matrix row 6 into the \
+             cutoff and row 8 into the amplitude decay time.",
         );
     });
 }
@@ -692,6 +751,8 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
             audio.filter_q,
             f64::from(sample_rate),
         )
+        .blend(audio.filter_blend)
+        .shelf_gain_db(audio.filter_shelf_gain)
         .height(84.0)
         .show(ui);
         ui.add_space(2.0);
@@ -713,14 +774,29 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
                 FILTER_KEYTRACK,
                 &mut audio.filter_keytrack,
             );
+            *changed |= parameter_knob(ui, Filter::PARAMETERS, FILTER_BLEND, &mut audio.filter_blend);
+            *changed |= parameter_knob(
+                ui,
+                Filter::PARAMETERS,
+                FILTER_SHELF_GAIN,
+                &mut audio.filter_shelf_gain,
+            );
+            *changed |= parameter_knob(
+                ui,
+                Filter::PARAMETERS,
+                FILTER_ENV_DEPTH,
+                &mut audio.filter_env_depth,
+            );
         });
         ui.add_space(4.0);
         *changed |= parameter_switch(ui, DcBlocker::PARAMETERS, ENABLED, &mut audio.dc_enabled);
         caption(
             ui,
-            "The Synth graph has a filter in every voice; 12/24 dB types, cutoff, Q, form, drive \
-             and keytrack are broadcast to all of them. The prepared node swap belongs to Signal \
-             & mixer's master filter.",
+            "The Synth graph has a filter in every voice. Choose 12/24 dB low, high, band, \
+             notch or shelf responses; the blend moves between low, band and high, Shelf gain \
+             sets the shelf amount and Keytrack may invert. Env depth is the dedicated filter \
+             envelope amount in semitones. The prepared node swap belongs to Signal & mixer's \
+             master filter.",
         );
     });
 }
@@ -755,14 +831,20 @@ fn synth_output_card(ui: &mut Ui, audio: &AudioUi, meter: Option<MeterReading>) 
 fn synth_lfo_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "LFOs", "three shared sources");
+        card_header(ui, "LFOs", "two mono Â· one per voice");
         let palette = theme::palette(ui.ctx());
+        let lfo_count = synth.lfos.len();
         for (index, lfo) in synth.lfos.iter_mut().enumerate() {
             if index > 0 {
                 ui.add_space(4.0);
             }
+            let scope = if index + 1 == lfo_count {
+                "per voice"
+            } else {
+                "mono"
+            };
             ui.label(
-                RichText::new(format!("LFO {}", index + 1))
+                RichText::new(format!("LFO {} ({scope})", index + 1))
                     .size(10.0)
                     .color(palette.text_2),
             );
@@ -788,8 +870,9 @@ fn synth_lfo_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         ui.add_space(4.0);
         caption(
             ui,
-            "Three LFO nodes run before the voices. Their waveform, rate, depth and phase are \
-             live targets; the matrix below decides how much of each reaches the cutoff.",
+            "Two shared mono LFOs run before the voices and the third LFO restarts inside each \
+             voice on note-on. Waveform, rate, depth and phase are live targets; the matrix \
+             below decides how much of each reaches the cutoff.",
         );
     });
 }
@@ -810,13 +893,31 @@ fn synth_step_card(ui: &mut Ui) {
     });
 }
 
-const MATRIX_SOURCES: [&str; SYNTH_MATRIX_ROWS] = ["Velocity", "LFO 1", "LFO 2", "LFO 3", "Filter env"];
-const MATRIX_DESTINATIONS: [&str; SYNTH_MATRIX_ROWS] = ["Amp", "Cutoff", "Cutoff", "Cutoff", "Cutoff"];
+const MATRIX_SOURCES: [&str; SYNTH_MATRIX_ROWS] = [
+    "Velocity",
+    "LFO 1",
+    "LFO 2",
+    "Poly LFO",
+    "Filter env",
+    "Mod env",
+    "Velocity",
+    "Mod env",
+];
+const MATRIX_DESTINATIONS: [&str; SYNTH_MATRIX_ROWS] = [
+    "Amp",
+    "Cutoff",
+    "Cutoff",
+    "Cutoff",
+    "Cutoff",
+    "Cutoff",
+    "Amp attack",
+    "Amp decay",
+];
 
 fn synth_matrix_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "Modulation matrix", "5 rows · live depths");
+        card_header(ui, "Modulation matrix", "8 rows · live depths");
         let rows: [ModMatrixRow<'_>; SYNTH_MATRIX_ROWS] = std::array::from_fn(|index| ModMatrixRow {
             source: MATRIX_SOURCES[index],
             destination: MATRIX_DESTINATIONS[index],
@@ -832,9 +933,11 @@ fn synth_matrix_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         ui.add_space(2.0);
         caption(
             ui,
-            "Row 1 is the velocity-to-amplitude law. Rows 2–4 are LFO 1–3 and row 5 is the \
-             filter envelope into the cutoff; the signed depth is a live target on every voice's \
-             matrix, so a negative value inverts it.",
+            "Row 1 is the velocity-to-amplitude law. Rows 2–4 are LFO 1, LFO 2 and the \
+             per-voice LFO; rows 5 and 6 are the filter and modulation envelopes into the \
+             cutoff. Rows 7 and 8 are envelope-time targets: velocity into the amplitude attack \
+             and the modulation envelope into the amplitude decay. The signed depth is a live \
+             target on every voice's matrix, so a negative value inverts it.",
         );
     });
 }
@@ -2881,6 +2984,7 @@ mod tests {
             "OSCILLATOR",
             "AMPLITUDE ENVELOPE",
             "FILTER ENVELOPE",
+            "MODULATION ENVELOPE",
             "FILTER",
             "OUTPUT",
             "LFOS",
@@ -2892,7 +2996,12 @@ mod tests {
             "Cutoff",
             "Velocity",
             "LFO 1",
+            "Poly LFO",
             "Filter env",
+            "Amp attack",
+            "Amp decay",
+            "Shelf gain",
+            "Env depth",
             "Sustain",
             "Transpose",
             "Harmonize",

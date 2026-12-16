@@ -80,18 +80,23 @@ mod voice;
 pub use block::{InputBlock, OutputBlock};
 pub use channel::{ChannelStrip, GAIN_DB, PAN};
 pub use dc::{DcBlocker, ENABLED};
-pub use envelope::{ATTACK, CURVE, DECAY, DELAY, Envelope, GATE, HOLD, RELEASE, SUSTAIN};
+pub use envelope::{
+    ATTACK, CURVE, DECAY, DELAY, Envelope, GATE, HOLD,
+    MODULATION_INPUT_COUNT as ENVELOPE_MODULATION_INPUT_COUNT,
+    MODULATION_PARAMETERS as ENVELOPE_MODULATION_PARAMETERS, RELEASE, SUSTAIN,
+};
 pub use error::{GraphError, InstallError, OfflineError, RenderError};
 pub use event::{Event, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledEvent};
 pub use filter::{
-    CUTOFF, CUTOFF_MODULATION_OCTAVES, DRIVE as FILTER_DRIVE, FILTER_FORM, FILTER_TYPE, Filter,
-    KEYTRACK as FILTER_KEYTRACK, Q, Q_MODULATION_OCTAVES, filter_response_db,
+    BLEND as FILTER_BLEND, CUTOFF, CUTOFF_MODULATION_OCTAVES, DRIVE as FILTER_DRIVE,
+    ENV_DEPTH as FILTER_ENV_DEPTH, FILTER_FORM, FILTER_TYPE, Filter, KEYTRACK as FILTER_KEYTRACK, Q,
+    Q_MODULATION_OCTAVES, SHELF_GAIN as FILTER_SHELF_GAIN, filter_response_db, filter_response_db_with,
 };
 pub use gain::{GAIN, GAIN_MODULATION_OCTAVES, Gain};
 pub use graph::{Engine, EngineBuilder, GraphPlan, InstallOptions, Source, StateTransfer, Transition};
 pub use lfo::{
     DEPTH as LFO_DEPTH, Lfo, LfoWaveform, PARAMETERS as LFO_PARAMETERS, PHASE as LFO_PHASE, RATE as LFO_RATE,
-    WAVEFORM as LFO_WAVEFORM,
+    RESET as LFO_RESET, WAVEFORM as LFO_WAVEFORM,
 };
 pub use mixer::{MASTER_GAIN_DB, Mixer};
 pub use modulation::{
@@ -122,6 +127,12 @@ pub use processor::{PrepareContext, ProcessContext, Processor, Tail};
 pub use signal::{SWEEP_END_HZ, SWEEP_SECONDS, SWEEP_START_HZ, Signal, WAVEFORM, Waveform};
 pub use sine::{FREQUENCY, Sine};
 pub use voice::{
-    MAX_SHARED_LFOS, MAX_VOICE_EVENTS, SimpleVoice, VOICE_KEY_STRIDE, VoiceAtlas, VoiceBuilder, VoiceEvents,
-    VoiceGraph, VoiceKeySpace, VoiceNodes, VoiceTemplate,
+    MATRIX_TARGET_AMP_ATTACK, MATRIX_TARGET_AMP_CURVE, MATRIX_TARGET_AMP_DECAY, MATRIX_TARGET_AMP_DELAY,
+    MATRIX_TARGET_AMP_HOLD, MATRIX_TARGET_AMP_RELEASE, MATRIX_TARGET_AMP_SUSTAIN, MATRIX_TARGET_CUTOFF,
+    MATRIX_TARGET_FILTER_ATTACK, MATRIX_TARGET_FILTER_CURVE, MATRIX_TARGET_FILTER_DECAY,
+    MATRIX_TARGET_FILTER_DELAY, MATRIX_TARGET_FILTER_HOLD, MATRIX_TARGET_FILTER_RELEASE,
+    MATRIX_TARGET_FILTER_SUSTAIN, MATRIX_TARGET_GAIN, MATRIX_TARGET_MOD_ATTACK, MATRIX_TARGET_MOD_CURVE,
+    MATRIX_TARGET_MOD_DECAY, MATRIX_TARGET_MOD_DELAY, MATRIX_TARGET_MOD_HOLD, MATRIX_TARGET_MOD_RELEASE,
+    MATRIX_TARGET_MOD_SUSTAIN, MAX_SHARED_LFOS, MAX_VOICE_EVENTS, SimpleVoice, VOICE_KEY_STRIDE, VoiceAtlas,
+    VoiceBuilder, VoiceEvents, VoiceGraph, VoiceKeySpace, VoiceNodes, VoiceTemplate,
 };

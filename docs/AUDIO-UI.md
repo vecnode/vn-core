@@ -31,7 +31,7 @@ the screenshot.
 | Piece | Implementation | Status |
 | --- | --- | --- |
 | Three-tab Audio page | `apps/vn-core-demo`: `AudioTab`, three `Role::Tab` buttons with the mockup's two-line kickers and raised active tab, the Synth surface first, the existing Signal & mixer page second and the analysis view third | Implemented on `dev` |
-| Synth surface (H1 + first H2 slices) | `vn_ui::audio` widgets (Knob, WaveView, FilterResponseView, EnvelopeView, LfoView, ScopeView, StepSequencerView, ModMatrixView, VoiceMeter, KeyboardView) with pure previews from `vn-audio`; the keyboard drives a 16-voice allocator over the Synth plan, three shared LFOs and the five-row matrix are live, and oscillator/envelope/per-voice filter controls (including per-oscillator transpose/tune/unison/harmonize/level, bidirectional cross mod, noise, sub octave, delay/hold/curve, filter envelope, 24 dB types, drive and keytrack) broadcast to every voice; the sequencer and effects cards are labelled previews | Implemented on `dev` |
+| Synth surface (H1 + H2 slices) | `vn_ui::audio` widgets (Knob, WaveView, FilterResponseView, EnvelopeView, EnvelopeEditor, LfoView, ScopeView, StepSequencerView, ModMatrixView, VoiceMeter, KeyboardView) with pure previews from `vn-audio`; the keyboard drives a 16-voice allocator over the Synth plan, two shared LFOs plus one per-voice LFO, three envelopes and the eight-row matrix are live, and oscillator/envelope/per-voice filter controls (including per-oscillator transpose/tune/unison/harmonize/level, bidirectional cross mod, noise, sub octave, delay/hold/curve, draggable ADSR, filter envelope, modulation envelope, 12/24 dB and shelf types, pass blend, shelf gain, drive, keytrack and envelope depth) broadcast to every voice; the sequencer and effects cards are labelled previews | Implemented on `dev` |
 | Summary rows and layout | The engine facts are four one-line rows inside one compact card (device, rate/block, declared latency, graph or drops), with the supporting sentence on hover; the header's live rate/channel/buffer/state chips, the signal lane, the voice and level columns, and the filter/prepared-graph/diagnostic cards below | Implemented |
 | Bounded output tap | `vn-audio-io`: `Output::start_with_tap`, `Output::start` remains the no-tap form, `OutputTapHandle` drains planar frames; the callback copies sanitized engine output into an SPSC ring and never runs an FFT | Implemented |
 | Spectrum calculation | `vn-audio-analysis`: `SpectrumAnalyzer`, selectable 512/1024/2048/4096-frame power-of-two window, periodic Hann window, 0/50/75/90% per-window power smoothing, preallocated `rustfft` plan and scratch, dBFS bins, peak, no allocation in `push` | Implemented |
@@ -77,10 +77,10 @@ the analysis adapter is on the control side.
   empty/malformed no-data state; the keyboard's paint and press/release note events.
 - `vn-core-demo`: all three tabs draw without a device, the analysis tab does not duplicate the
   signal controls, the L/R selector switches analyzers and the selected window/smoothing are
-  shown. The Synth tab's live controls and preview cards, the three shared LFOs, the
-  five-row matrix, the 16-voice allocator with sustain/mono/off handling, the prepared synth
-  render, the header chips, the narrow-width fit of the two engine tabs, and the current
-  audio-page cards and controls are covered headlessly.
+  shown. The Synth tab's live controls and preview cards, two shared LFOs plus the per-voice
+  LFO, the eight-row matrix, the three envelope editors, the 16-voice allocator with
+  sustain/mono/off handling, the prepared synth render, the header chips, the narrow-width fit
+  of the two engine tabs, and the current audio-page cards and controls are covered headlessly.
 
 ## Still open
 
@@ -107,12 +107,14 @@ graph. It has an oscillator card (two oscillators with waveform, transpose, tune
 unison/detune/spread, harmonize and level, bidirectional cross mod, sub waveform/octave/shuffle
 and noise level, plus sync, feedback, saturation, pulse width and portamento), an amplitude
 envelope card, a per-voice filter card, an output card with the bounded output-tap scope and
-voice/peak meter, three live shared-LFO cards, the five-row modulation matrix with live signed
-depths, a filter envelope card, a playable four-octave keyboard, and preview-only cards for
-the step sequencer and effects rack. The four mixer levels (osc 1, osc 2, sub, noise) are the
-live level knobs in the oscillator card; the mixer is integrated in `OscStack`, not a separate
-node. The filter card exposes the 24 dB types, drive and keytrack; both envelopes expose delay,
-hold and curve. The keyboard feeds a fixed-capacity `VoiceAllocator`; its assignments become scheduled
+voice/peak meter, two live shared-LFO cards plus a per-voice LFO card, the eight-row
+modulation matrix with live signed depths, filter and modulation envelope cards, a playable
+four-octave keyboard, and preview-only cards for the step sequencer and effects rack. The
+four mixer levels (osc 1, osc 2, sub, noise) are the live level knobs in the oscillator card;
+the mixer is integrated in `OscStack`, not a separate node. The filter card exposes the 12/24
+dB and shelf types, pass blend, shelf gain, drive, keytrack and envelope depth; all three
+envelopes expose delay, hold, curve and draggable ADSR handles. The keyboard feeds a
+fixed-capacity `VoiceAllocator`; its assignments become scheduled
 gate and frequency events through the voice atlas. Selecting Synth or Signal & mixer installs
 that tab's prepared plan at the next block boundary; the Analysis tab keeps whichever graph is
 already running. The preview cards are labelled as such and do not pretend to be in the

@@ -3,9 +3,11 @@
 **Status: H1 complete; H2 in progress.** The mockup is
 [`audio-helm.html`](mockups/audio-helm.html), with a rendered reference at
 [`audio-helm.png`](mockups/audio-helm.png). The Synth tab now runs the real polyphonic voice
-graph: the keyboard feeds the allocator, three shared LFOs feed the modulation matrix, and the
-per-voice filter and envelopes are live. The **Oscillators**, **Sub** and **Mixer** comparison
-rows are closed with their parity notes below. The step sequencer and effects cards remain
+graph: the keyboard feeds the allocator, two shared mono LFOs and one per-voice LFO feed the
+modulation matrix, three envelopes are editable per voice, and the filter has the Helm-style
+responses, pass blend, shelves, drive, keytrack and envelope depth. The **Oscillators**, **Sub**,
+**Mixer**, **Filter**, **Envelopes** and **LFOs** comparison rows are closed with their parity
+notes below. The step sequencer and effects cards remain
 labelled previews until their engine slices land. H2–H5 remain the plan. The engine gaps behind it are
 the same ones tracked in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). This note adds the front-end view:
 what Helm's editor is
@@ -78,15 +80,20 @@ exposes:
 
 - `VoiceAllocator`: fixed-capacity notes, retrigger, stealing, sustain, mono/legato,
   portamento.
-- `VoiceBuilder`/`VoiceAtlas`: stable-key per-voice graphs, note events and a shared LFO in
-  the default template.
+- `VoiceBuilder`/`VoiceAtlas`: stable-key per-voice graphs, note events, up to three shared
+  LFOs, an optional per-voice LFO, optional filter and modulation envelopes and amplitude
+  envelope-time targets, with the default demo template using two shared LFOs plus one
+  per-voice LFO.
 - `OscStack`: a 15-voice primary unison bank, a second oscillator with waveform, ratio,
   level, FM and hard sync, a sub oscillator with phase-shuffle, feedback, saturation, pulse
   width, portamento and twelve periodic waveforms (including Helm's step and pyramid
   families).
-- `Lfo`, `ModulationMatrix` (16 rows, live signed depths, fixed source/target at build),
-  `VoiceSignal` (velocity, key, aftertouch, gate), `Envelope`, `Filter` (off/low/high/band/
-  notch, one-pole and biquad), `Gain` and `ChannelStrip`.
+- `Lfo` (thirteen waveforms in Helm's order, phase and note-reset), `ModulationMatrix`
+  (16 rows, live signed depths, fixed source/target at build), `VoiceSignal` (velocity, key,
+  aftertouch, gate), `Envelope` (three per voice with delay/hold/curve and optional
+  audio-rate time inputs), `Filter` (off/low/high/band/notch, 12/24 dB blended pass
+  responses, low/band/high shelves, one-pole/biquad forms, drive, keytrack, dedicated
+  envelope depth and optional modulation inputs), `Gain` and `ChannelStrip`.
 - The demo's Audio page has three tabs on `dev` (Synth, Signal & mixer and Analysis), builds
   editors from the parameter descriptors, and uses the output tap for the spectrum. The Synth
   tab owns its own polyphonic prepared graph; switching between Synth and Signal & mixer is a
@@ -107,9 +114,9 @@ The engine detail is in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the front-end-facing
 | Oscillators | Two full oscillators with per-oscillator unison/harmonize, cross mod, noise | Two `OscStack` oscillators, each with waveform, transpose, tune, unison/detune/spread, harmonize and level; bidirectional sine cross-modulation and a seeded noise source | (DONE) |
 | Sub | Waveform, shuffle and an octave switch | Waveform, level, shuffle and a one/two octave choice | (DONE) |
 | Mixer | Osc 1/2, sub and noise levels | Osc 1, oscillator 2, sub and noise levels are all live `OscStack` parameters. The mixer is integrated in the stack rather than a separate node; the four level controls are wired on the Synth page and tested | (DONE) |
-| Filter | Several 12/24 dB low/high/band/shelf styles, blend, drive, keytrack, envelope depth | Low/high/band/notch plus 24 dB low/high/band answers, one-pole/biquad forms, cutoff/Q/drive/keytrack and optional audio-rate cutoff/Q/keytrack inputs, and an optional per-voice filter envelope; no shelves or slope blend | Open |
-| Envelopes | Amp, filter and mod envelopes with graphical editing; velocity/delay/hold/curve | Amplitude and optional filter envelope per voice with delay/hold/curve and a linear ADSR; no mod envelope or envelope-time targets | Open |
-| LFOs | Two mono and one poly LFO, with phase | Up to three shared `Lfo` nodes with wave/rate/depth/phase; no per-voice LFO | Open |
+| Filter | Several 12/24 dB low/high/band/shelf styles, blend, drive, keytrack, envelope depth | 12/24 dB low/high/band answers, low/band/high shelves, a 12/24 dB low-band-high pass blend, notch, one-pole/biquad forms, cutoff/Q/drive/keytrack (keytrack can invert), a dedicated filter-envelope depth in semitones with an audio-rate envelope input, and optional cutoff/Q/keytrack inputs | (DONE) |
+| Envelopes | Amp, filter and mod ADSR envelopes with graphical editing; velocity is a modulation source (the pinned Helm source has no per-envelope delay/hold/curve) | Amplitude, filter and modulation envelopes per voice with delay/hold/curve and a linear ADSR; a draggable graphical editor; amplitude envelope-time targets wired to the matrix (velocity→attack and modulation envelope→decay by default), with seven time target constants and modulation inputs for every envelope; velocity is a matrix source | (DONE) |
+| LFOs | Two mono and one poly LFO; retrigger and tempo controls in Helm | Two shared mono `Lfo` nodes plus one per-voice `Lfo` with a note reset; thirteen waveforms in Helm's order, wave/rate/depth/phase; the builder still permits up to three shared LFOs | (DONE) |
 | Modulation | A full matrix, mod buttons/highlights, aftertouch, modulation meters | 16-row matrix with live signed depth; the default voice template uses a velocity row, one cutoff row per shared LFO and a filter-envelope row; source/target fixed at build; `VoiceSignal` includes aftertouch; no modulation UI or live source meters | Open |
 | Feedback | Amount, transpose and tune | An output-feedback amount in `OscStack`; no separate feedback oscillator controls | Open |
 | Effects | Distortion, delay, reverb, formant, stutter | None; the engine is dry | Open |
@@ -124,8 +131,8 @@ The engine detail is in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the front-end-facing
 | View | What it says | Data source | First phase | Custom widget? |
 | --- | --- | --- | --- | --- |
 | Oscillator wave view | The selected waveform, so a selector is not a name in a box | `OscWaveform` and the pulse width, on the UI thread | H1 | Yes (`WaveView`) |
-| Filter response | Cutoff, resonance, slope and drive as a curve | Filter parameters; a pure response helper in the core | H1 | Yes (`FilterResponseView`) |
-| Envelope graph | Attack, decay, sustain, release — and later delay/hold/curve | Envelope parameters | H1 | Yes (`EnvelopeView`) |
+| Filter response | Cutoff, resonance, response style, pass blend and shelf gain as a curve | Filter parameters; a pure response helper in the core | H1 | Yes (`FilterResponseView`) |
+| Envelope graph | Draggable attack, decay, sustain and release handles; delay, hold and curve remain knob targets | Envelope parameters | H1 | Yes (`EnvelopeEditor`; `EnvelopeView` is the read-only graph) |
 | LFO waveform | The selected LFO shape and its rate/phase | LFO parameters | H1 | Yes (`LfoView`) |
 | Top-bar oscilloscope | The current output in the time domain | The existing bounded output tap | H1 | Yes (`ScopeView`) |
 | Output spectrum | What the current Analysis tab already shows | `vn-audio-analysis` on the control side | H1 (reuse) | No; reuse `SpectrumChart` |
@@ -156,7 +163,8 @@ application. The missing pieces are the views that have no generic equivalent:
   not need the engine; only the parameter snapshot and pulse width.
 - `FilterResponseView` — draw the magnitude response from filter parameters. Expose a pure
   response helper from `vn-audio` so the UI does not duplicate the coefficients.
-- `EnvelopeView` — draw the ADSR and the later delay/hold/curve segments from parameters.
+- `EnvelopeView` / `EnvelopeEditor` — draw the ADSR from parameters; `EnvelopeEditor` makes
+  the four ADSR handles draggable, while delay, hold and curve remain parameter knobs.
 - `LfoView` — draw the selected LFO shape and rate.
 - `ScopeView` — draw the output tap in the time domain.
 - `StepSequencerView` — draw a future pattern/step cursor.
@@ -190,11 +198,11 @@ order the page can show them.
 list. No engine change.
 
 **H1 — the surface over today's engine (complete).** Built the Helm-shaped page and the
-parameter-only widgets (`Knob`, `WaveView`, `FilterResponseView`, `EnvelopeView`, `LfoView`),
-plus `ScopeView` on the existing output tap and the existing spectrum on the Analysis tab.
-The Synth tab runs the real polyphonic voice graph: oscillators, sub, filter, amplitude
-envelope, three shared LFOs, the modulation matrix, voice allocation and the playable
-`KeyboardView`. Sections without engine support (effects, sequencer, arpeggiator, presets)
+parameter-only widgets (`Knob`, `WaveView`, `FilterResponseView`, `EnvelopeView`,
+`EnvelopeEditor`, `LfoView`), plus `ScopeView` on the existing output tap and the existing
+spectrum on the Analysis tab. The Synth tab runs the real polyphonic voice graph: oscillators,
+sub, filter, three envelopes, shared and per-voice LFOs, the modulation matrix, voice
+allocation and the playable `KeyboardView`. Sections without engine support (effects, sequencer, arpeggiator, presets)
 remain visible but disabled and labelled. Signal & mixer and Analysis remain available.
 
 **H2 — voice parity.** Second unison bank, per-oscillator unison/harmonize, noise source, sub
@@ -226,23 +234,24 @@ when the node exists.
 
 H1 is complete on `dev` after 0.5.1. The Synth surface is the real voice graph:
 
-- `vn-audio` now exposes pure, allocation-free preview helpers: `Waveform::preview`,
-  `OscWaveform::preview`, `LfoWaveform::preview` and `filter_response_db`. They are
-  control-side drawings; the render path is unchanged. `VoiceBuilder` adds up to
-  `MAX_SHARED_LFOS` (three) shared LFOs and an optional master filter after the DC blocker,
-  keeps the existing mixer/DC/LFO key layout stable, and gives the default voice template one
-  live cutoff row per shared LFO.
+- `vn-audio` exposes pure, allocation-free preview helpers: `Waveform::preview`,
+  `OscWaveform::preview`, `LfoWaveform::preview`, `filter_response_db` and
+  `filter_response_db_with`. They are control-side drawings; the render path is unchanged.
+  `VoiceBuilder` adds up to `MAX_SHARED_LFOS` (three) shared LFOs, an optional per-voice LFO,
+  optional filter and modulation envelopes and optional amplitude envelope-time targets, plus
+  an optional master filter after the DC blocker. It keeps the existing mixer/DC/LFO key
+  layout stable.
 - `vn-ui` has an `audio` feature with pure-Rust custom widgets: `Knob`, `WaveView`,
-  `FilterResponseView`, `EnvelopeView`, `LfoView`, `ScopeView`, `StepSequencerView`,
-  `ModMatrixView`, `VoiceMeter` and the playable `KeyboardView` with its `KeyboardEvent`.
-  They paint with `egui::Painter`/`Shape` and have headless tests; no new dependency, shader
-  or browser path.
+  `FilterResponseView`, `EnvelopeView`, `EnvelopeEditor`, `LfoView`, `ScopeView`,
+  `StepSequencerView`, `ModMatrixView`, `VoiceMeter` and the playable `KeyboardView` with its
+  `KeyboardEvent`. They paint with `egui::Painter`/`Shape` and have headless tests; no new
+  dependency, shader or browser path.
 - The demo's Audio page opens on a **Synth** tab over its own 16-voice prepared graph:
-  the keyboard drives a real `VoiceAllocator` and `VoiceAtlas`, three shared LFO nodes and
-  the four-row matrix are live controls, the oscillator, envelope and per-voice filter
-  controls broadcast to every voice, and the output scope/peak meter reads the bounded tap.
-  Switching tabs installs the matching prepared plan at a block boundary. Signal & mixer and
-  Analysis remain available.
+  the keyboard drives a real `VoiceAllocator` and `VoiceAtlas`, two shared LFOs plus one
+  per-voice LFO, three envelopes and the eight-row matrix are live controls, the oscillator,
+  envelope and per-voice filter controls broadcast to every voice, and the output scope/peak
+  meter reads the bounded tap. Switching tabs installs the matching prepared plan at a block
+  boundary. Signal & mixer and Analysis remain available.
 - The step-sequencer and effects cards are explicitly previews until their engine nodes land.
   The mockup was refined after the first slice: consistent rectangular cards, tighter
   control rows, and a single compact five-cell effects rack instead of the large two-by-two
@@ -250,13 +259,22 @@ H1 is complete on `dev` after 0.5.1. The Synth surface is the real voice graph:
 
 H2 has started on `dev`. The delivered first slices are:
 
-- Three shared LFOs (the builder limit), each with a live cutoff matrix row.
+- Two shared mono LFOs plus one per-voice LFO in the Synth graph; thirteen waveforms in Helm's
+  order, phase offset, deterministic random shapes and a per-voice note reset. The builder
+  still supports up to three shared LFOs.
 - A seeded white-noise source and a two-choice sub octave in `OscStack`.
-- Envelope delay, hold and curve on both the amplitude and filter envelopes.
-- An optional per-voice filter envelope, gated with the note and routed as the last matrix
-  source (row 5 on the Synth page, starting at depth `0`).
-- 24 dB low/high/band filter answers, input drive and keyboard tracking, with a keytrack
-  input fed by the voice's note channel.
+- Envelope delay, hold and curve on the amplitude, filter and modulation envelopes, plus
+  draggable ADSR editing in `EnvelopeEditor`.
+- A per-voice filter envelope with a dedicated filter-envelope depth input, a per-voice
+  modulation envelope, and matrix rows for both; the page exposes three envelopes.
+- Amplitude envelope-time targets in the matrix: velocity→attack and modulation
+  envelope→decay rows are wired in the Synth graph; all seven time parameters have target
+  constants and audio-rate inputs. The filter and modulation envelopes are also matrix
+  sources, so the default acyclic template cannot wire the same matrix back into their time
+  inputs; a custom template can when they are not sources.
+- 24 dB low/high/band filter answers, input drive and keyboard tracking (invertible), a 12/24
+  dB low-band-high pass blend, low/band/high shelves with an explicit shelf gain, and a
+  keytrack input fed by the voice's note channel.
 - The second oscillator's own unison, detune and stereo-spread bank.
 - Per-oscillator transpose (±48 semitones), fine tune (±100 cents) and harmonize, with
   Helm's paired detune distribution and harmonic-series ratios; bidirectional sine cross
@@ -266,10 +284,10 @@ H2 has started on `dev`. The delivered first slices are:
 - A measured harmonic/alias profile for the sine, saw, square and triangle at 44.1, 48 and
   96 kHz.
 
-The remaining H2 work is filter shelves and slope blending, mono note-priority/velocity
-details, the full step/pyramid alias table, feedback transpose/tune and per-voice readback.
-The plan in section 7 is unchanged. Helm was used as a behavioural reference only; no Helm
-source, skin or asset is copied into the MIT audio crates.
+The remaining H2 work is mono note-priority/velocity details, the full step/pyramid alias
+table, feedback transpose/tune, Helm's LFO retrigger/tempo-sync controls and per-voice
+readback. The plan in section 7 is unchanged. Helm was used as a behavioural reference only;
+no Helm source, skin or asset is copied into the MIT audio crates.
 
 ### Parity notes for the DONE rows
 
@@ -286,14 +304,44 @@ source, skin or asset is copied into the MIT audio crates.
 - **Mixer:** all four levels exist as live parameters and are tested. The mixing is inside
   `OscStack`, not a separate node; per-level modulation is through parameter events, not a
   matrix target.
+- **Filter:** Helm selects a style (12 dB, 24 dB or shelf) and a shelf choice as separate
+  parameters; this engine encodes the response in `FILTER_TYPE` (codes 8 and 9 are the 12/24 dB
+  low-band-high blend, 10/11/12 are the low, band and high shelves), with `BLEND` and
+  `SHELF_GAIN` as their live controls. Helm's shelf gain is derived from the resonance knob
+  (mapped to -24..+24 dB); this engine exposes shelf gain directly in decibels and leaves Q to
+  the pass responses. Helm's drive is a -12..+20 dB magnitude with a soft clip, and its 24 dB
+  path applies a quick tanh between stages; this engine keeps its 0..100% input soft clip for
+  the original responses and applies `tanh` between the two stages of the blended 24 dB path.
+  Helm's `filter_on` is represented by the Off response. Keytrack spans -100..+100% like Helm's
+  -1..1; envelope depth is the dedicated -128..+128 semitone input. The response helper reports
+  the small-signal linear curve and deliberately excludes drive, keytrack, envelope depth and
+  the inter-stage tanh. Notch and the one-pole/biquad form choice are vn-core extras.
+- **Envelopes:** the pinned Helm source has attack, decay, sustain and release for the
+  amplitude, filter and modulation envelopes; it does not have per-envelope delay, hold or
+  curve, and velocity is a modulation source rather than an envelope stage. (The earlier
+  wording of this row overstated Helm's envelope.) This engine keeps delay/hold/curve as
+  per-envelope parameters and adds a draggable ADSR view, audio-rate time inputs for all seven
+  parameters, and velocity and modulation-envelope time rows. Helm's envelope times are also
+  poly-modulation targets; this engine exposes target constants and inputs for all three
+  envelopes, but the default template wires only the amplitude envelope's time inputs. The
+  filter and modulation envelopes are themselves matrix sources, and a graph cannot read and
+  write the same node without a cycle; a custom template can wire those time inputs when the
+  envelope is not also a matrix source.
+- **LFOs:** Helm has two mono and one poly LFO with thirteen waveform codes; this engine uses
+  the same order (eleven periodic shapes, sample-and-hold and smooth random), but the periodic
+  shapes are floating-point and the random source is a deterministic xorshift rather than
+  Helm's `rand()`. Helm's LFO has retrigger and tempo-sync controls and no phase-offset
+  parameter; this engine has a phase offset and a reset trigger, and its per-voice LFO resets
+  on note-on, but it does not yet implement tempo sync or Helm's retrigger modes.
 
 ### Audit notes from the Helm components
 
 - Helm's wave viewer draws the selected shape with a grid and a live phase/amplitude marker;
   the current `WaveView` preview is the static shape, and the marker belongs with the
   per-voice readback.
-- Helm's graphical envelope has draggable attack/decay/sustain/release handles. `EnvelopeView`
-  is a read-only graph for H1; handle editing is the next interaction.
+- Helm's graphical envelope has draggable attack/decay/sustain/release handles. `EnvelopeEditor`
+  now provides those handles on the Synth tab; `EnvelopeView` remains the read-only graph used
+  elsewhere. Delay, hold and curve are parameter knobs rather than drawn segments.
 - Helm's filter response fills the area under the curve. The current `FilterResponseView`
   draws the line, cutoff marker and grid; the fill is a visual polish item.
 - Helm's modulation UX is not a table: it selects a modulation source button, overlays a
