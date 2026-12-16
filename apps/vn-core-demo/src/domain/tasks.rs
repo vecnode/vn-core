@@ -30,9 +30,9 @@ impl NativeTask {
     #[must_use]
     pub fn description(self) -> &'static str {
         match self {
-            Self::Dependencies => "Na janela, sem script: consulta os programas que a aplicação usa.",
-            Self::Peripherals => "Na janela, sem script: lê os dispositivos ligados.",
-            Self::OllamaCheck => "Na janela, sem script: pergunta ao Ollama local se está a responder.",
+            Self::Dependencies => "In-window, no script: checks the programs the application uses.",
+            Self::Peripherals => "In-window, no script: reads the connected devices.",
+            Self::OllamaCheck => "In-window, no script: asks the local Ollama whether it is answering.",
         }
     }
 }
@@ -62,23 +62,18 @@ const fn native_task(label: &'static str, group: &'static str, hosts: Hosts, nat
 /// The Tarefas page's catalogue, in drawing order.
 pub const TASKS: &[Task] = &[
     native_task(
-        "Verificar as dependências",
-        "Dependências",
+        "Check dependencies",
+        "Dependencies",
         Hosts::Any,
         NativeTask::Dependencies,
     ),
     native_task(
-        "Verificar os periféricos",
-        "Rede",
+        "Check peripherals",
+        "Network",
         Hosts::Any,
         NativeTask::Peripherals,
     ),
-    native_task(
-        "Verificar o Ollama",
-        "Ollama",
-        Hosts::Any,
-        NativeTask::OllamaCheck,
-    ),
+    native_task("Check Ollama", "Ollama", Hosts::Any, NativeTask::OllamaCheck),
 ];
 
 #[cfg(test)]

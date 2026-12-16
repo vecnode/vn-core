@@ -27,11 +27,11 @@ const DEFAULT_RELEASE_MS: f64 = 100.0;
 const GATE_CHOICES: &[ParameterChoice] = &[
     ParameterChoice {
         value: 0.0,
-        label: "Fechada",
+        label: "Closed",
     },
     ParameterChoice {
         value: 1.0,
-        label: "Aberta",
+        label: "Open",
     },
 ];
 
@@ -39,7 +39,7 @@ const GATE_CHOICES: &[ParameterChoice] = &[
 pub const PARAMETERS: &[ParameterDescriptor] = &[
     ParameterDescriptor {
         id: GATE,
-        name: "Porta",
+        name: "Gate",
         unit: "",
         default: 0.0,
         min: 0.0,
@@ -52,7 +52,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
     },
     ParameterDescriptor {
         id: ATTACK,
-        name: "Ataque",
+        name: "Attack",
         unit: "ms",
         default: DEFAULT_ATTACK_MS,
         min: 0.0,
@@ -65,7 +65,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
     },
     ParameterDescriptor {
         id: DECAY,
-        name: "Decaimento",
+        name: "Decay",
         unit: "ms",
         default: DEFAULT_DECAY_MS,
         min: 0.0,
@@ -78,7 +78,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
     },
     ParameterDescriptor {
         id: SUSTAIN,
-        name: "Sustentação",
+        name: "Sustain",
         unit: "%",
         default: DEFAULT_SUSTAIN_PERCENT,
         min: 0.0,

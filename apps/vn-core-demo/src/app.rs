@@ -565,7 +565,7 @@ impl App {
         }
         if refused > 0 {
             self.pages.docproc_drop_note =
-                Some(format!("{refused} ficheiro(s) ignorado(s): só .md ou pastas."));
+                Some(format!("{refused} file(s) ignored: only .md files or folders."));
         }
     }
 
@@ -586,7 +586,7 @@ impl App {
             Action::CopyText(text) => {
                 context.copy_text(text);
                 self.notice = Some(Notice {
-                    text: "Copiado.".to_owned(),
+                    text: "Copied.".to_owned(),
                     tone: Tone::Ok,
                 });
                 self.worker.send(Action::CopyText("".to_owned()));

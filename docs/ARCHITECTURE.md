@@ -307,9 +307,12 @@ once, submits the first targets and schedule once, and returns `OfflineError` fo
 `Gain`, `Sine` and `Signal` are the reference smooth nodes; `Signal` covers ten source shapes,
 including three noise colors, DC, impulse and a logarithmic sweep, and crossfades between
 shapes. `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` form the reference voice
-and signal chain; each node declares its controls through `Processor::parameters()`. The
-ABI-shaped guarantees are checked by the `assert_no_alloc` test binary, including the full
-two-voice chain, the target path and the scheduled event path, not only by review. `vn-audio`
+and signal chain; each node declares its controls through `Processor::parameters()`. The A7
+synth-core primitives start with `poly::VoiceAllocator` (fixed-capacity note policy and
+`note_to_hz`) and the `Lfo` generator (waveform, rate, depth, phase and deterministic
+sample-and-hold); the allocation test also runs both. The ABI-shaped guarantees are checked by
+the `assert_no_alloc` test binary, including the full two-voice chain, the target path and the
+scheduled event path, not only by review. `vn-audio`
 deliberately does not depend on `vn-graph`: the value graph is an authoring model, not a block
 scheduler.
 

@@ -21,19 +21,19 @@ pub struct Requirement {
 pub const REQUIREMENTS: &[Requirement] = &[
     Requirement {
         program: "git",
-        purpose: "clonar e actualizar os repositórios",
+        purpose: "clone and update the repositories",
         required: true,
         windows_only: false,
     },
     Requirement {
         program: "ollama",
-        purpose: "a conversa local",
+        purpose: "the local conversation",
         required: false,
         windows_only: false,
     },
     Requirement {
         program: "winget",
-        purpose: "instalar o que falta",
+        purpose: "install what is missing",
         required: false,
         windows_only: true,
     },
@@ -61,10 +61,10 @@ impl Dependency {
     #[must_use]
     pub fn line(&self) -> String {
         if !self.present {
-            return format!("[DEP] {} · em falta · {}", self.program, self.purpose);
+            return format!("[DEP] {} · missing · {}", self.program, self.purpose);
         }
         let mut text = if self.version.is_empty() || self.version == "—" {
-            format!("[DEP] {} · instalado", self.program)
+            format!("[DEP] {} · installed", self.program)
         } else {
             format!("[DEP] {} · {}", self.program, self.version)
         };
@@ -108,14 +108,14 @@ mod tests {
     fn a_missing_required_program_reads_as_a_problem_and_a_missing_optional_one_does_not() {
         let missing = Dependency {
             program: "git",
-            purpose: "clonar",
+            purpose: "clone",
             required: true,
             present: false,
             version: "—".to_owned(),
             note: None,
         };
         assert!(missing.is_problem());
-        assert!(missing.line().contains("em falta"));
+        assert!(missing.line().contains("missing"));
 
         let optional = Dependency {
             present: false,
@@ -129,14 +129,14 @@ mod tests {
     fn a_version_and_a_note_share_one_line() {
         let found = Dependency {
             program: "git",
-            purpose: "clonar",
+            purpose: "clone",
             required: true,
             present: true,
             version: "git version 2.50.0".to_owned(),
-            note: Some("a responder".to_owned()),
+            note: Some("responding".to_owned()),
         };
         let line = found.line();
         assert!(line.contains("git version 2.50.0"));
-        assert!(line.contains("a responder"));
+        assert!(line.contains("responding"));
     }
 }

@@ -27,31 +27,31 @@ pub const SWEEP_SECONDS: f64 = 5.0;
 const WAVEFORM_CHOICES: &[ParameterChoice] = &[
     ParameterChoice {
         value: 0.0,
-        label: "Seno",
+        label: "Sine",
     },
     ParameterChoice {
         value: 1.0,
-        label: "Triângulo",
+        label: "Triangle",
     },
     ParameterChoice {
         value: 2.0,
-        label: "Quadrada",
+        label: "Square",
     },
     ParameterChoice {
         value: 3.0,
-        label: "Dente de serra",
+        label: "Sawtooth",
     },
     ParameterChoice {
         value: 4.0,
-        label: "Ruído branco",
+        label: "White noise",
     },
     ParameterChoice {
         value: 5.0,
-        label: "Ruído rosa",
+        label: "Pink noise",
     },
     ParameterChoice {
         value: 6.0,
-        label: "Ruído castanho",
+        label: "Brown noise",
     },
     ParameterChoice {
         value: 7.0,
@@ -59,11 +59,11 @@ const WAVEFORM_CHOICES: &[ParameterChoice] = &[
     },
     ParameterChoice {
         value: 8.0,
-        label: "Impulso",
+        label: "Impulse",
     },
     ParameterChoice {
         value: 9.0,
-        label: "Varrimento",
+        label: "Sweep",
     },
 ];
 
@@ -71,7 +71,7 @@ const WAVEFORM_CHOICES: &[ParameterChoice] = &[
 pub const PARAMETERS: &[ParameterDescriptor] = &[
     ParameterDescriptor {
         id: FREQUENCY,
-        name: "Frequência",
+        name: "Frequency",
         unit: "Hz",
         default: 440.0,
         min: 55.0,
@@ -84,7 +84,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
     },
     ParameterDescriptor {
         id: WAVEFORM,
-        name: "Fonte",
+        name: "Source",
         unit: "",
         default: 0.0,
         min: 0.0,

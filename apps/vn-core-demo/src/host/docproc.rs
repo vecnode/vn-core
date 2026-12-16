@@ -100,7 +100,7 @@ pub fn read_sources(inputs: &[String]) -> anyhow::Result<SourcePreview> {
     }
     if truncated {
         note = Some(format!(
-            "A pré-visualização mostra o início do documento (até {} KiB). A conversão lê-o todo.",
+            "The preview shows the start of the document (up to {} KiB). The conversion reads it whole.",
             PREVIEW_TOTAL / 1024
         ));
     }
@@ -110,7 +110,7 @@ pub fn read_sources(inputs: &[String]) -> anyhow::Result<SourcePreview> {
             .first()
             .and_then(|source| source.file_stem())
             .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Documento".to_owned()),
+            .unwrap_or_else(|| "Document".to_owned()),
         files: sources.len(),
         truncated,
         note,
@@ -207,7 +207,7 @@ pub fn convert(
                 pages: outcome.pages,
             });
             report(LogEntry::Info(format!(
-                "[DOC] {} → {} ({} página(s))",
+                "[DOC] {} → {} ({} page(s))",
                 relative.display(),
                 output.display(),
                 outcome.pages
@@ -234,7 +234,7 @@ pub fn convert(
         if sources.is_empty() {
             bail!("no .md or .markdown file was found in the sequence");
         }
-        let output = folder.join(format!("{}-sequencia.pdf", stem_of(&sources[0])));
+        let output = folder.join(format!("{}-sequence.pdf", stem_of(&sources[0])));
         let outcome = convert_sequence(&sources, &output, options, cancel, report)?;
         warnings += outcome.warnings;
         let listed = sources
@@ -248,7 +248,7 @@ pub fn convert(
             pages: outcome.pages,
         });
         report(LogEntry::Info(format!(
-            "[DOC] {} documento(s) → {} ({} página(s))",
+            "[DOC] {} document(s) → {} ({} page(s))",
             sources.len(),
             output.display(),
             outcome.pages
@@ -368,7 +368,7 @@ fn prepare(
     let fallback = source
         .file_stem()
         .and_then(|stem| stem.to_str())
-        .unwrap_or("Documento")
+        .unwrap_or("Document")
         .to_owned();
     Ok(Prepared {
         part: Part {
@@ -441,7 +441,7 @@ fn convert_sequence(
         if cancel.load(Ordering::Relaxed) {
             bail!("cancelled");
         }
-        report(LogEntry::Info(format!("[DOC] incluído: {}", source.display())));
+        report(LogEntry::Info(format!("[DOC] included: {}", source.display())));
         parts.push(prepare(source, options, parts.is_empty(), report)?);
     }
     let pages = render_parts(parts, output, options)?;
@@ -576,7 +576,7 @@ fn stem_of(path: &Path) -> String {
     path.file_stem()
         .and_then(|stem| stem.to_str())
         .filter(|stem| !stem.trim().is_empty())
-        .unwrap_or("documento")
+        .unwrap_or("document")
         .to_owned()
 }
 
@@ -649,7 +649,7 @@ mod tests {
         let source = directory.path().join("note.md");
         std::fs::write(
             &source,
-            "---\ntitle: Relatório Anual\nauthor: L. Arandas\n---\n\n# Introdução\n\nUm parágrafo.\n",
+            "---\ntitle: Annual Report\nauthor: L. Arandas\n---\n\n# Introduction\n\nA paragraph.\n",
         )
         .expect("a markdown file");
         let paths = Paths::resolve(None, None);
@@ -684,11 +684,10 @@ mod tests {
     fn a_sequence_is_one_pdf_and_the_report_says_so() {
         let options = ConvertOptions::for_template(Template::Report);
         let directory = a_folder();
-        let first = directory.path().join("primeiro.md");
-        let second = directory.path().join("segundo.md");
-        std::fs::write(&first, "---\ntitle: Primeiro Livro\n---\n\n# Primeiro\n\nUm.\n")
-            .expect("the first file");
-        std::fs::write(&second, "# Segundo\n\nOutro.\n").expect("the second file");
+        let first = directory.path().join("first.md");
+        let second = directory.path().join("second.md");
+        std::fs::write(&first, "---\ntitle: First Book\n---\n\n# First\n\nOne.\n").expect("the first file");
+        std::fs::write(&second, "# Second\n\nOther.\n").expect("the second file");
         let paths = Paths::resolve(None, None);
         let cancel = AtomicBool::new(false);
         let mut quiet = |_: LogEntry| {};
@@ -711,10 +710,10 @@ mod tests {
     fn a_cancel_before_the_second_document_stops_the_sequence() {
         let options = ConvertOptions::for_template(Template::Folio);
         let directory = a_folder();
-        let first = directory.path().join("um.md");
-        let second = directory.path().join("dois.md");
-        std::fs::write(&first, "# Um\n\nTexto.\n").expect("the first file");
-        std::fs::write(&second, "# Dois\n\nTexto.\n").expect("the second file");
+        let first = directory.path().join("one.md");
+        let second = directory.path().join("two.md");
+        std::fs::write(&first, "# One\n\nText.\n").expect("the first file");
+        std::fs::write(&second, "# Two\n\nText.\n").expect("the second file");
         let paths = Paths::resolve(None, None);
         let cancel = AtomicBool::new(true);
         let mut quiet = |_: LogEntry| {};
@@ -733,16 +732,16 @@ mod tests {
     #[test]
     fn the_preview_reads_the_sequence_in_the_order_it_was_given() {
         let directory = a_folder();
-        let first = directory.path().join("um.md");
-        let second = directory.path().join("dois.md");
-        std::fs::write(&first, "# Primeiro\n").expect("the first file");
-        std::fs::write(&second, "# Segundo\n").expect("the second file");
+        let first = directory.path().join("one.md");
+        let second = directory.path().join("two.md");
+        std::fs::write(&first, "# First\n").expect("the first file");
+        std::fs::write(&second, "# Second\n").expect("the second file");
         let preview = read_sources(&[first.display().to_string(), second.display().to_string()])
             .expect("a readable sequence");
         assert_eq!(preview.files, 2);
         assert!(!preview.truncated);
-        let first_at = preview.text.find("Primeiro").expect("the first document");
-        let second_at = preview.text.find("Segundo").expect("the second document");
+        let first_at = preview.text.find("First").expect("the first document");
+        let second_at = preview.text.find("Second").expect("the second document");
         assert!(first_at < second_at, "the order is the person's");
     }
 
@@ -761,7 +760,7 @@ mod tests {
     #[test]
     fn a_preview_this_large_is_cut_and_says_so() {
         let directory = a_folder();
-        let big = directory.path().join("grande.md");
+        let big = directory.path().join("big.md");
         let body = "a".repeat(PREVIEW_PER_FILE + 1024);
         std::fs::write(&big, body).expect("the big file");
         let preview = read_sources(&[big.display().to_string()]).expect("a readable file");
@@ -773,8 +772,8 @@ mod tests {
     #[test]
     fn something_that_is_not_markdown_is_refused_by_the_preview() {
         let directory = a_folder();
-        let other = directory.path().join("nota.txt");
-        std::fs::write(&other, "texto").expect("the file");
+        let other = directory.path().join("note.txt");
+        std::fs::write(&other, "text").expect("the file");
         assert!(read_sources(&[other.display().to_string()]).is_err());
     }
 }

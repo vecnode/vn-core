@@ -76,7 +76,7 @@ impl Language {
             Self::Json => "JSON",
             Self::Toml => "TOML",
             Self::Markdown => "Markdown",
-            Self::Plain => "código",
+            Self::Plain => "code",
         }
     }
 

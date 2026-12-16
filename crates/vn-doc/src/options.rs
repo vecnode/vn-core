@@ -60,8 +60,8 @@ impl Orientation {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Portrait => "Retrato",
-            Self::Landscape => "Paisagem",
+            Self::Portrait => "Portrait",
+            Self::Landscape => "Landscape",
         }
     }
 
@@ -115,10 +115,10 @@ impl TextAlign {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Left => "Esquerda",
-            Self::Justified => "Justificado",
-            Self::Center => "Centro",
-            Self::Right => "Direita",
+            Self::Left => "Left",
+            Self::Justified => "Justified",
+            Self::Center => "Center",
+            Self::Right => "Right",
         }
     }
 }

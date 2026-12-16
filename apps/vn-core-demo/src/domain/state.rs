@@ -264,7 +264,7 @@ impl BibManager {
             Self::Mendeley => "Mendeley",
             Self::EndNote => "EndNote",
             Self::JabRef => "JabRef",
-            Self::Loose => "Ficheiro",
+            Self::Loose => "File",
         }
     }
 }
@@ -287,7 +287,7 @@ impl BibLibraryKind {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Database => "base de dados",
+            Self::Database => "database",
             Self::Bib => ".bib",
             Self::Ris => ".ris",
             Self::EndNote => ".enl",

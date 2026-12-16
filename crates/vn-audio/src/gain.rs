@@ -14,7 +14,7 @@ const MAX_GAIN: f64 = 16.0;
 /// The parameters this node declares.
 pub const PARAMETERS: &[ParameterDescriptor] = &[ParameterDescriptor {
     id: GAIN,
-    name: "Ganho",
+    name: "Gain",
     unit: "",
     default: 1.0,
     min: 0.0,

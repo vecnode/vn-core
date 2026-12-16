@@ -10,8 +10,9 @@ mod common;
 use assert_no_alloc::assert_no_alloc;
 use vn_audio::{
     ATTACK, CUTOFF, ENABLED, Engine, EngineBuilder, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN, GAIN_DB, GATE,
-    Gain, GraphPlan, InputBlock, InstallOptions, MASTER_GAIN_DB, NodeKey, OutputBlock, PAN, ParameterTarget,
-    Q, SUSTAIN, ScheduledEvent, Signal, Sine, Source, WAVEFORM, Waveform,
+    Gain, GraphPlan, InputBlock, InstallOptions, Lfo, LfoWaveform, MASTER_GAIN_DB, NodeKey, OutputBlock, PAN,
+    ParameterTarget, PrepareContext, ProcessContext, Processor, Q, SUSTAIN, ScheduledEvent, Signal, Sine,
+    Source, VoiceAllocator, WAVEFORM, Waveform,
 };
 
 #[global_allocator]
@@ -285,4 +286,40 @@ fn rendering_with_parameter_targets_allocates_nothing() {
     });
     assert_eq!(engine.dropped_targets(), 0);
     assert!(output.iter().all(|sample| sample.is_finite()));
+}
+
+#[test]
+fn the_lfo_and_voice_allocator_allocate_nothing_after_preparation() {
+    let mut lfo = Lfo::new(2, LfoWaveform::SampleAndHold)
+        .with_smoothing_seconds(0.0)
+        .with_waveform_fade_seconds(0.0);
+    lfo.prepare(&PrepareContext {
+        sample_rate: 48_000.0,
+        max_block_frames: 64,
+    });
+    let mut allocator = VoiceAllocator::new(32);
+    let mut output = vec![0.0; 2 * 64];
+    assert_no_alloc(|| {
+        for _ in 0..64 {
+            lfo.process(
+                &ProcessContext {
+                    sample_rate: 48_000.0,
+                    frame: 0,
+                    block_frames: 64,
+                },
+                InputBlock::empty(64),
+                OutputBlock::new(&mut output, 2, 64, 64),
+                &[],
+            );
+        }
+        for note in 0..128_u8 {
+            let _ = allocator.note_on(note, 0.5);
+            if note % 2 == 0 {
+                let _ = allocator.note_off(note / 2);
+            }
+        }
+        let _ = allocator.all_off();
+    });
+    assert!(output.iter().all(|sample| sample.is_finite()));
+    assert_eq!(allocator.active_voices(), 32);
 }

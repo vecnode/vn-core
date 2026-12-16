@@ -749,13 +749,13 @@ impl AudioUi {
     /// refuses the publication. A refused plan is dropped on this control thread.
     pub fn apply_prepared_graph(&mut self) -> Result<(), String> {
         let Some(handle) = self.handle.clone() else {
-            return Err("não há uma saída aberta para receber o grafo".to_owned());
+            return Err("there is no open output to receive the graph".to_owned());
         };
         if !self.prepared_changed() {
             return Ok(());
         }
         let Some(node) = self.filter_key.get().checked_add(1) else {
-            return Err("a chave estável do filtro esgotou o contador".to_owned());
+            return Err("the filter's stable key ran out of counter space".to_owned());
         };
         let settings = FilterSettings {
             node: NodeKey::new(node),

@@ -32,19 +32,19 @@ pub fn scan(
     cancel: &AtomicBool,
 ) -> anyhow::Result<(Vec<Found>, JobOutcome)> {
     let plan = scan::plan(target.as_deref()).map_err(|error| anyhow::anyhow!("{error}"))?;
-    report(LogEntry::Info("[NET] Digitalização de portos em Rust".to_owned()));
+    report(LogEntry::Info("[NET] Port scan in Rust".to_owned()));
     report(LogEntry::Info(format!(
-        "[NET] Alvo: {} host(s) · {} porta(s)",
+        "[NET] Target: {} host(s) · {} port(s)",
         plan.hosts().len(),
         plan.ports().len()
     )));
     if plan.is_subnet() {
         report(LogEntry::Info(
-            "[NET] Âmbito: os portos comuns, para uma varredura rápida da rede.".to_owned(),
+            "[NET] Scope: the common ports, for a quick network scan.".to_owned(),
         ));
     } else {
         report(LogEntry::Info(
-            "[NET] Âmbito: as 65535 portas deste host.".to_owned(),
+            "[NET] Scope: all 65535 ports of this host.".to_owned(),
         ));
     }
     if cancel.load(Ordering::Relaxed) {

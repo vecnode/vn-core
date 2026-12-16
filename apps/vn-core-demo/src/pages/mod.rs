@@ -81,8 +81,7 @@ fn unavailable(ui: &mut Ui, screen: Screen) -> Vec<Action> {
     widgets::empty(
         ui,
         screen.label(),
-        "Esta compilação não inclui este módulo. Compila com a funcionalidade \
-         correspondente para o abrir.",
+        "This build does not include this module. Compile with the corresponding feature to open it.",
     );
     Vec::new()
 }

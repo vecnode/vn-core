@@ -1,23 +1,23 @@
 # Audio page — two-tab design and implemented analysis
 
 The Audio page now has two tabs on the development line after 0.4.9: the existing
-**Sinal & mixer** page and a compact **Análise** page with a live spectrum. The mockup remains
+**Signal & mixer** page and a compact **Analysis** page with a live spectrum. The mockup remains
 the design reference; this note records what is actually implemented and what is still open.
 
 The mockup is [`mockups/audio-studio.html`](mockups/audio-studio.html) (interactive tabs, no
 network requests). Values in the sheet are illustrative; no hardware row is claimed.
 
-![Audio page, Sinal tab, dark](mockups/audio-studio.png)
+![Audio page, Signal tab, dark](mockups/audio-studio.png)
 
-![Audio page, Análise tab](mockups/audio-studio-analysis.png)
+![Audio page, Analysis tab](mockups/audio-studio-analysis.png)
 
 Light render: [`mockups/audio-studio-light.png`](mockups/audio-studio-light.png).
 
 The shipped window, captured from the reference application on Windows at the default size:
 
-![Audio page, Sinal tab, shipped window](screenshots/audio-signal.png)
+![Audio page, Signal tab, shipped window](screenshots/audio-signal.png)
 
-![Audio page, Análise tab with a live spectrum, shipped window](screenshots/audio-analysis.png)
+![Audio page, Analysis tab with a live spectrum, shipped window](screenshots/audio-analysis.png)
 
 The second capture was made while the output was open and the test signal was sounding. The
 dropped-frame count is the page's honest measurement of the tap; it is not hidden or reset for
@@ -28,7 +28,7 @@ the screenshot.
 | Piece | Implementation | Status |
 | --- | --- | --- |
 | Two-tab Audio page | `apps/vn-core-demo`: `AudioTab`, two `Role::Tab` buttons with the mockup's two-line kickers and raised active tab, the existing signal page as the first tab and the analysis view as the second | Implemented |
-| Summary cards and layout | Four engine cards with a responsive 4 → 2 → 1 column grid, the header's live rate/channel/buffer/state chips, the signal lane, the voice and level columns, and the filter/prepared-graph/diagnostic cards below | Implemented |
+| Summary rows and layout | The engine facts are four compact rows inside one card (device, rate/block, declared latency, graph or drops), the header's live rate/channel/buffer/state chips, the signal lane, the voice and level columns, and the filter/prepared-graph/diagnostic cards below | Implemented |
 | Bounded output tap | `vn-audio-io`: `Output::start_with_tap`, `Output::start` remains the no-tap form, `OutputTapHandle` drains planar frames; the callback copies sanitized engine output into an SPSC ring and never runs an FFT | Implemented |
 | Spectrum calculation | `vn-audio-analysis`: `SpectrumAnalyzer`, selectable 512/1024/2048/4096-frame power-of-two window, periodic Hann window, 0/50/75/90% per-window power smoothing, preallocated `rustfft` plan and scratch, dBFS bins, peak, no allocation in `push` | Implemented |
 | Spectrum graphic | `vn-ui::chart::SpectrumChart` (and the `spectrum` helper): log-frequency axis, dBFS grid, bucket-maximum sampling, optional peak marker and label, edge-safe axis labels, bounded points and a no-data state | Implemented |

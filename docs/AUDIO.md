@@ -23,18 +23,20 @@ callback run, and deliver the A3.5 capture-only recording surface (`Capture`, `i
 the loopback example, the optional `alloc-guard` feature and the `soak` harness). A 3-second
 guarded real output smoke passed with 302 callbacks and no allocation abort. **The recorded
 hardware rows and the 24-hour soak remain. A4 file and rate adapters are delivered in 0.4.9;
-A5 musical time and host adapters are next. On the development line after 0.4.9, optional
-FLAC, `vn-audio-session`, the two-tab Audio page and a bounded control-side spectrum adapter
-(`vn-audio-analysis`) are added.** This page is the contract for
+A5 musical time and host adapters remain next. On the development line after 0.4.9, optional
+FLAC, `vn-audio-session`, the two-tab Audio page, a bounded control-side spectrum adapter
+(`vn-audio-analysis`) and the first A7 synthesizer-core primitives (a voice allocator and an
+LFO node) are added.** This page is the contract for
 the audio crates, the record of what has been measured, and the plan for what comes next. The
 reference application's Audio screen is a consumer and a test of the engine, not the engine's
-design target.
+design target. The A7 synthesizer-core plan is in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
 
 **Contract map.** The standing timing and control contract is in
 [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md); the graph lifecycle and latency contract is in
 [`AUDIO-A2.md`](AUDIO-A2.md); the device-truth contract, decisions and slices are in
 [`AUDIO-A3.md`](AUDIO-A3.md); the A4 delivery record and remaining composition work are in
-[`AUDIO-A4.md`](AUDIO-A4.md); the platform order and cpal audit are in
+[`AUDIO-A4.md`](AUDIO-A4.md); the synthesizer-core plan and Helm comparison are in
+[`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the platform order and cpal audit are in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md); the device procedure is in
 [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md); and the checks, gaps and measurement
 baseline are in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). The sections below state the
@@ -211,7 +213,7 @@ real-time priority promotion is reported by the host, not guaranteed.
 ### 2.4 Reference consumer
 
 The Audio screen opens a stream **silent**: both voice envelopes are prepared with their gates
-closed, and `Tocar sinal` is the only thing that opens them. `Parar sinal` closes both gates and
+closed, and `Play signal` is the only thing that opens them. `Stop signal` closes both gates and
 lets the envelopes release without closing the stream. Each voice is `Signal → Envelope →
 ChannelStrip`; the two enter a `Mixer` whose master gain sits on the master row, then a
 `DcBlocker` and a `Filter`. The page has source, frequency, ADSR, gain, pan, master gain, DC
@@ -226,7 +228,7 @@ design reference for the mixer page. The A2 page proposal is
 [`mockups/audio-a2.html`](mockups/audio-a2.html); it keeps that composition and adds the
 engine strip, per-node stable keys with latency and tail, the ADSR curve and the
 prepared-graph transition. The page is implemented since 0.4.8 for A2. On the development line
-after 0.4.9 it has two tabs: the existing **Sinal & mixer** page and a compact **Análise** page
+after 0.4.9 it has two tabs: the existing **Signal & mixer** page and a compact **Analysis** page
 with a live L/R spectrum, selectable 512–4096-frame Hann windows and 0/50/75/90% power
 smoothing. The design record is [`AUDIO-UI.md`](AUDIO-UI.md) with
 [`mockups/audio-studio.html`](mockups/audio-studio.html). The spectrum is computed by the
@@ -359,9 +361,10 @@ Some limits are deliberate, not gaps:
   adapter's registry unless a second consumer justifies changing the core interface.
 - Flat channel counts are the engine's contract. Speaker layout, channel naming and an
   N-channel meter are adapter or consumer concerns until a format needs mapping.
-- The reference voice is a set of node demonstrations, not a synth. Voice allocation,
-  modulation matrices, presets and a larger node catalogue are consumer work, not engine
-  milestones.
+- The reference voice is a set of node demonstrations, not a synth. The engine's own voice
+  policy and modulation primitives are in scope under A7 ([`AUDIO-SYNTH.md`](AUDIO-SYNTH.md));
+  presets, a sequencer UI, a modulation editor and a full instrument product remain application
+  or adapter work.
 
 ## 4. Where the foundation needs revision
 
@@ -570,6 +573,22 @@ limitations of each are printed in the device information; dither has a test at 
 formats; a denied priority request is visible; no claim of exclusive mode, bit-perfect output
 or hard real-time is made beyond what the record shows.
 
+### A7 — Polyphonic synthesizer core
+
+The engine gains the policy and audio-rate primitives a synthesizer needs while staying a pure,
+bounded, real-time library: a fixed voice allocator, note-to-frequency mapping, modulation
+sources such as an LFO, a bounded modulation matrix, oscillator/filter/envelope expansions and
+a control-side voice builder. The full comparison, slices and exit conditions are in
+[`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). A7.1 (voice allocation and note mapping) and A7.2 (the LFO
+generator) are the first slices on the development line after 0.4.9.
+
+**Exit.** A fixed-capacity allocator compiles note on/off into voice assignments without
+allocating after construction; an LFO renders each declared waveform allocation-free and
+sample-accurately; later slices add a bounded modulation matrix, a voice builder, oscillator and
+filter expansions, effects/presets and the MIDI/host path through A5. The existing allocation
+guards, graph install tests and pure-crate audits still pass, and no synth node gains I/O,
+`unsafe` or a device dependency.
+
 ## 7. Risks and decisions
 
 | Risk | Why it matters | Mitigation |
@@ -611,10 +630,10 @@ stable-key addressing) are delivered.
 | `assert_no_alloc` 1.1 (tests only) | BSD-1-Clause | Fails a test if the render path calls the allocator. It is not linked into a playing build. |
 
 The current DSP is deliberately small: one signal generator, one ADSR, one stereo channel
-strip, one stereo mixer, one DC blocker and one stereo filter. There is no oscillator bank,
-modulation matrix, resampler or plugin host behind them. The resampler lives in
-`vn-audio-rate` and is used only at an explicit adapter edge; codecs and file I/O live in
-`vn-audio-file`.
+strip, one stereo mixer, one DC blocker and one stereo filter, plus the A7.1 voice allocator
+and A7.2 LFO on the development line. There is still no oscillator bank, modulation matrix,
+effect chain, resampler or plugin host behind them. The resampler lives in `vn-audio-rate` and
+is used only at an explicit adapter edge; codecs and file I/O live in `vn-audio-file`.
 
 `fundsp`, `symphonia`, `midir`, other compressed-codec adapters and the plugin adapters are
 **candidate** dependencies of later phases, not commitments. The A4 WAV container and sample
@@ -635,8 +654,9 @@ recorded licence decision before it is scheduled. CLAP is the first host adapter
   does not own that product UI.
 - A plugin GUI host, plugin sandboxing or a plugin marketplace in this foundation. In-process
   plugin processing is trusted code.
-- A synth or sampler product. Voice allocation, a modulation matrix, presets and a broad node
-  catalogue are consumer features; the reference nodes demonstrate the engine.
+- A full synth or sampler product. The engine-level voice allocation and modulation primitives
+  are in scope under A7; a preset browser, sequencer/arpeggiator UI, modulation editor, plugin
+  GUI and a broad sampler product remain application or adapter work.
 - Network audio, streaming services and telemetry.
 - VST2, DSD playback, mobile targets and a browser build.
 - A hidden sample-rate converter, channel-layout/downmix policy or N-channel meter in the

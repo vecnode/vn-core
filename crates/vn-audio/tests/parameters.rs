@@ -125,7 +125,7 @@ fn the_page_labels_ranges_and_choices_come_from_the_descriptors() {
         .iter()
         .find(|parameter| parameter.id == FREQUENCY)
         .unwrap();
-    assert_eq!(frequency.name, "Frequência");
+    assert_eq!(frequency.name, "Frequency");
     assert_eq!(frequency.unit, "Hz");
     assert_eq!(frequency.min, 55.0);
     assert_eq!(frequency.max, 2_000.0);
@@ -135,15 +135,15 @@ fn the_page_labels_ranges_and_choices_come_from_the_descriptors() {
         .iter()
         .find(|parameter| parameter.id == WAVEFORM)
         .unwrap();
-    assert_eq!(source.name, "Fonte");
+    assert_eq!(source.name, "Source");
     assert_eq!(source.choices.len(), 10);
-    assert_eq!(source.choices[0].label, "Seno");
-    assert_eq!(source.choices[4].label, "Ruído branco");
-    assert_eq!(source.choices[5].label, "Ruído rosa");
-    assert_eq!(source.choices[6].label, "Ruído castanho");
-    assert_eq!(source.choices[9].label, "Varrimento");
-    assert_eq!(source.choice_label(0.0), Some("Seno"));
-    assert_eq!(source.choice_label(3.2), Some("Dente de serra"));
+    assert_eq!(source.choices[0].label, "Sine");
+    assert_eq!(source.choices[4].label, "White noise");
+    assert_eq!(source.choices[5].label, "Pink noise");
+    assert_eq!(source.choices[6].label, "Brown noise");
+    assert_eq!(source.choices[9].label, "Sweep");
+    assert_eq!(source.choice_label(0.0), Some("Sine"));
+    assert_eq!(source.choice_label(3.2), Some("Sawtooth"));
     assert_eq!(source.choice_label(99.0), None);
 
     let gain = ChannelStrip::PARAMETERS
@@ -171,23 +171,23 @@ fn the_page_labels_ranges_and_choices_come_from_the_descriptors() {
         .iter()
         .find(|parameter| parameter.id == FILTER_TYPE)
         .unwrap();
-    assert_eq!(response.choices[0].label, "Desligado");
-    assert_eq!(response.choices[1].label, "Passa-baixo");
-    assert_eq!(response.choices[4].label, "Rejeita-banda");
+    assert_eq!(response.choices[0].label, "Off");
+    assert_eq!(response.choices[1].label, "Low-pass");
+    assert_eq!(response.choices[4].label, "Notch");
     let form = Filter::PARAMETERS
         .iter()
         .find(|parameter| parameter.id == FILTER_FORM)
         .unwrap();
-    assert_eq!(form.choices[0].label, "1 polo");
+    assert_eq!(form.choices[0].label, "1-pole");
     assert_eq!(form.choices[1].label, "Biquad");
 }
 
 #[test]
 fn the_adsr_and_switches_have_their_declared_display_units() {
     for (id, name, unit) in [
-        (ATTACK, "Ataque", "ms"),
-        (DECAY, "Decaimento", "ms"),
-        (SUSTAIN, "Sustentação", "%"),
+        (ATTACK, "Attack", "ms"),
+        (DECAY, "Decay", "ms"),
+        (SUSTAIN, "Sustain", "%"),
         (RELEASE, "Release", "ms"),
     ] {
         let parameter = Envelope::PARAMETERS
@@ -207,6 +207,6 @@ fn the_adsr_and_switches_have_their_declared_display_units() {
         .unwrap();
     assert_eq!(gate.kind, ParameterKind::Switch);
     assert_eq!(enabled.kind, ParameterKind::Switch);
-    assert_eq!(enabled.choice_label(0.0), Some("Desligado"));
-    assert_eq!(enabled.choice_label(1.0), Some("Ligado"));
+    assert_eq!(enabled.choice_label(0.0), Some("Off"));
+    assert_eq!(enabled.choice_label(1.0), Some("On"));
 }

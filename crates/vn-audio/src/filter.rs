@@ -27,30 +27,30 @@ const MAX_Q: f64 = 100.0;
 const TYPE_CHOICES: &[ParameterChoice] = &[
     ParameterChoice {
         value: 0.0,
-        label: "Desligado",
+        label: "Off",
     },
     ParameterChoice {
         value: 1.0,
-        label: "Passa-baixo",
+        label: "Low-pass",
     },
     ParameterChoice {
         value: 2.0,
-        label: "Passa-alto",
+        label: "High-pass",
     },
     ParameterChoice {
         value: 3.0,
-        label: "Passa-banda",
+        label: "Band-pass",
     },
     ParameterChoice {
         value: 4.0,
-        label: "Rejeita-banda",
+        label: "Notch",
     },
 ];
 
 const FORM_CHOICES: &[ParameterChoice] = &[
     ParameterChoice {
         value: 0.0,
-        label: "1 polo",
+        label: "1-pole",
     },
     ParameterChoice {
         value: 1.0,
@@ -62,7 +62,7 @@ const FORM_CHOICES: &[ParameterChoice] = &[
 pub const PARAMETERS: &[ParameterDescriptor] = &[
     ParameterDescriptor {
         id: FILTER_TYPE,
-        name: "Tipo",
+        name: "Type",
         unit: "",
         default: 1.0,
         min: 0.0,
@@ -75,7 +75,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
     },
     ParameterDescriptor {
         id: FILTER_FORM,
-        name: "Forma",
+        name: "Form",
         unit: "",
         default: 1.0,
         min: 0.0,
@@ -88,7 +88,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
     },
     ParameterDescriptor {
         id: CUTOFF,
-        name: "Frequência de corte",
+        name: "Cutoff",
         unit: "Hz",
         default: 800.0,
         min: 20.0,

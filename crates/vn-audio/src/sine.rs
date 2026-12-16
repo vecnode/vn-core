@@ -14,7 +14,7 @@ pub const FREQUENCY: ParameterId = ParameterId::new(0);
 /// The parameters this node declares.
 pub const PARAMETERS: &[ParameterDescriptor] = &[ParameterDescriptor {
     id: FREQUENCY,
-    name: "Frequência",
+    name: "Frequency",
     unit: "Hz",
     default: 440.0,
     min: 55.0,

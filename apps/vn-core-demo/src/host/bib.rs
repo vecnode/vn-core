@@ -101,7 +101,7 @@ pub fn status(config: &AppConfig, paths: &Paths) -> BibState {
                 citekeys,
                 path: Some(shown),
                 note: format!(
-                    "O Zotero está presente; não encontrei um .bib com entradas em {}.",
+                    "Zotero is present; could not find a .bib with entries in {}.",
                     path.display()
                 ),
                 has_library,
@@ -109,8 +109,8 @@ pub fn status(config: &AppConfig, paths: &Paths) -> BibState {
             });
         }
         return BibState::NoLibrary(format!(
-            "Não encontrei um .bib com entradas em {}, nem a biblioteca do Zotero em {}. \
-             Aponte [zotero] bib_path ou data_dir para os caminhos certos, ou instale o Zotero.",
+            "Could not find a .bib with entries in {}, nor the Zotero library in {}. \
+             Set [zotero] bib_path or data_dir to the right paths, or install Zotero.",
             path.display(),
             data.display()
         ));
@@ -128,9 +128,9 @@ pub fn status(config: &AppConfig, paths: &Paths) -> BibState {
         })
         .collect();
     let note = if has_library {
-        "O ficheiro .bib foi lido; o Zotero está presente.".to_owned()
+        "The .bib file was read; Zotero is present.".to_owned()
     } else {
-        "O ficheiro .bib foi lido; a biblioteca do Zotero não está instalada nesta máquina.".to_owned()
+        "The .bib file was read; the Zotero library is not installed on this machine.".to_owned()
     };
     BibState::Ready(BibReport {
         items: 0,
@@ -174,7 +174,7 @@ mod tests {
     #[test]
     fn a_bib_is_ready_even_when_zotero_is_not_installed() {
         let directory = fixture(
-            "@article{a, title = {Notas sobre o protocolo}, author = {Arandas, Luís}, \
+            "@article{a, title = {Notes on the protocol}, author = {Arandas, Luís}, \
              year = {2026}}",
         );
         let state = status(&config(directory.path()), &Paths::resolve(None, None));
@@ -185,7 +185,7 @@ mod tests {
                 assert_eq!(report.citations.len(), 1);
                 assert_eq!(report.citations[0].key, "a");
                 assert_eq!(report.citations[0].authors, "Arandas, Luís");
-                assert!(report.note.contains("não está instalada"));
+                assert!(report.note.contains("not installed"));
                 assert!(report.source.contains("@article"));
             }
             other => panic!("expected a ready report, got {other:?}"),
@@ -215,7 +215,7 @@ mod tests {
             BibState::Ready(report) => {
                 assert!(report.has_library);
                 assert_eq!(report.entries, 0);
-                assert!(report.note.contains("Zotero está presente"));
+                assert!(report.note.contains("Zotero is present"));
             }
             other => panic!("expected a ready report, got {other:?}"),
         }

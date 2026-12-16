@@ -92,23 +92,23 @@ impl Screen {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Overview => "Resumo",
-            Self::Activity => "Atividade",
-            Self::Documents => "Documentos",
-            Self::Downloads => "Transferências",
-            Self::Process => "Processar",
-            Self::Ai => "IA",
-            Self::Bibliography => "Bibliografia",
-            Self::Network => "Rede",
-            Self::System => "Sistema",
-            Self::Tasks => "Tarefas",
-            Self::Graph => "Grafo",
-            Self::Canvas => "Tela",
+            Self::Overview => "Overview",
+            Self::Activity => "Activity",
+            Self::Documents => "Documents",
+            Self::Downloads => "Downloads",
+            Self::Process => "Process",
+            Self::Ai => "AI",
+            Self::Bibliography => "Bibliography",
+            Self::Network => "Network",
+            Self::System => "System",
+            Self::Tasks => "Tasks",
+            Self::Graph => "Graph",
+            Self::Canvas => "Canvas",
             #[cfg(feature = "audio")]
-            Self::Audio => "Áudio",
-            Self::Log => "Registo",
-            Self::Settings => "Definições",
-            Self::About => "Sobre",
+            Self::Audio => "Audio",
+            Self::Log => "Log",
+            Self::Settings => "Settings",
+            Self::About => "About",
         }
     }
 
@@ -116,23 +116,23 @@ impl Screen {
     #[must_use]
     pub fn subtitle(self) -> &'static str {
         match self {
-            Self::Overview => "O que está a correr, o que abriu e o que precisa de atenção.",
-            Self::Activity => "Tudo o que a aplicação fez, linha a linha.",
-            Self::Documents => "Os PDFs na tua biblioteca, com os seus metadados.",
-            Self::Downloads => "O que o descarregador guardou em downloads/, ao lado do executável.",
-            Self::Process => "Ficheiros Markdown transformados em PDF, dentro desta janela.",
-            Self::Ai => "O Ollama local, os modelos e a conversa.",
-            Self::Bibliography => "O Zotero e o ficheiro de referências do repositório.",
-            Self::Network => "A ligação à internet e as portas abertas na rede local, em Rust.",
-            Self::System => "A máquina e os repositórios git que lhe pertencem.",
-            Self::Tasks => "As verificações nativas e os trabalhos em curso.",
-            Self::Graph => "Um grafo de dados tipado: uma ponta, uma ligação, uma avaliação.",
-            Self::Canvas => "O mesmo grafo, desenhado: arrastar, ligar, desfazer, avaliar.",
+            Self::Overview => "What is running, what it opened and what needs attention.",
+            Self::Activity => "Everything the application did, line by line.",
+            Self::Documents => "The PDFs in your library, with their metadata.",
+            Self::Downloads => "What the downloader saved to downloads/, beside the executable.",
+            Self::Process => "Markdown files turned into PDFs, inside this window.",
+            Self::Ai => "The local Ollama, the models and the conversation.",
+            Self::Bibliography => "Zotero and the repository's reference file.",
+            Self::Network => "The internet connection and the ports open on the local network, in Rust.",
+            Self::System => "The machine and the git repositories that belong to it.",
+            Self::Tasks => "The native checks and the jobs in progress.",
+            Self::Graph => "A typed data graph: a pin, a link, an evaluation.",
+            Self::Canvas => "The same graph, drawn: drag, link, undo, evaluate.",
             #[cfg(feature = "audio")]
-            Self::Audio => "Um motor, um grafo preparado e um caminho de dispositivo honesto.",
-            Self::Log => "O que a aplicação escreveu, ao vivo e filtrado pelo módulo.",
-            Self::Settings => "A aparência, o Ollama e os caminhos.",
-            Self::About => "O que esta aplicação faz, e o que nunca fará.",
+            Self::Audio => "An engine, a prepared graph and an honest device path.",
+            Self::Log => "What the application wrote, live and filtered by module.",
+            Self::Settings => "The appearance, Ollama and the paths.",
+            Self::About => "What this application does, and what it never will.",
         }
     }
 
@@ -140,13 +140,13 @@ impl Screen {
     #[must_use]
     pub fn group(self) -> &'static str {
         match self {
-            Self::Overview | Self::Activity => "Geral",
-            Self::Documents | Self::Downloads | Self::Process => "Aplicações",
-            Self::Ai | Self::Bibliography | Self::Network | Self::System | Self::Tasks => "Ferramentas",
+            Self::Overview | Self::Activity => "General",
+            Self::Documents | Self::Downloads | Self::Process => "Applications",
+            Self::Ai | Self::Bibliography | Self::Network | Self::System | Self::Tasks => "Tools",
             Self::Graph | Self::Canvas => "Suite",
             #[cfg(feature = "audio")]
             Self::Audio => "Suite",
-            Self::Log | Self::Settings | Self::About => "Apoio",
+            Self::Log | Self::Settings | Self::About => "Support",
         }
     }
 

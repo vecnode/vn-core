@@ -91,9 +91,9 @@ impl TrackKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Video => "video",
-            Self::Audio => "áudio",
-            Self::Subtitle => "legendas",
-            Self::Other => "outra",
+            Self::Audio => "audio",
+            Self::Subtitle => "subtitles",
+            Self::Other => "other",
         }
     }
 }

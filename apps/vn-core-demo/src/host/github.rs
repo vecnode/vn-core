@@ -39,10 +39,10 @@ pub fn sync(
     report: &mut dyn FnMut(LogEntry),
 ) -> anyhow::Result<Summary> {
     if owners.is_empty() {
-        anyhow::bail!("nenhuma conta ou organização foi indicada");
+        anyhow::bail!("no account or organization was given");
     }
     std::fs::create_dir_all(target)
-        .map_err(|error| anyhow::anyhow!("não consegui criar {}: {error}", target.display()))?;
+        .map_err(|error| anyhow::anyhow!("could not create {}: {error}", target.display()))?;
     let mut summary = Summary::default();
     for owner in owners {
         if cancel.load(Ordering::Relaxed) {
@@ -51,7 +51,7 @@ pub fn sync(
         let kind = resolve(owner, cancel)?;
         let repositories = list(owner, kind, cancel)?;
         report(LogEntry::Info(format!(
-            "[GIT] {owner} · {} repositório(s) público(s)",
+            "[GIT] {owner} · {} public repository(ies)",
             repositories.len()
         )));
         for repository in repositories {
@@ -91,7 +91,7 @@ fn list(owner: &str, kind: OwnerKind, cancel: &AtomicBool) -> anyhow::Result<Vec
         }
         let text = fetch(&kind.repositories_url(owner, page), cancel)?;
         let parsed = parse_repositories(&text)
-            .map_err(|error| anyhow::anyhow!("GitHub respondeu com algo ilegível: {error}"))?;
+            .map_err(|error| anyhow::anyhow!("GitHub answered with something unreadable: {error}"))?;
         if parsed.is_empty() {
             break;
         }
@@ -119,22 +119,22 @@ fn sync_one(
         let args = vn_platform::git::pull_argv(&folder);
         let outcome = runner::run_streaming("git", &args, None, &[], cancel, report);
         if outcome != JobOutcome::Ok {
-            anyhow::bail!("o pull não terminou ({outcome:?})");
+            anyhow::bail!("the pull did not finish ({outcome:?})");
         }
         return Ok(false);
     }
     if folder.exists() {
-        anyhow::bail!("{} existe e não é um repositório git", folder.display());
+        anyhow::bail!("{} exists and is not a git repository", folder.display());
     }
     if let Some(parent) = folder.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|error| anyhow::anyhow!("não consegui criar {}: {error}", parent.display()))?;
+            .map_err(|error| anyhow::anyhow!("could not create {}: {error}", parent.display()))?;
     }
     let args = vn_platform::git::clone_argv(&repository.clone_url, &folder)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let outcome = runner::run_streaming("git", &args, None, &[], cancel, report);
     if outcome != JobOutcome::Ok {
-        anyhow::bail!("o clone não terminou ({outcome:?})");
+        anyhow::bail!("the clone did not finish ({outcome:?})");
     }
     Ok(true)
 }
@@ -154,7 +154,7 @@ fn fetch(url: &str, cancel: &AtomicBool) -> anyhow::Result<String> {
         headers.push(("Authorization", value.as_str()));
     }
     media::get_text(url, &headers, cancel)
-        .map_err(|error| anyhow::anyhow!("não consegui falar com o GitHub: {error}"))
+        .map_err(|error| anyhow::anyhow!("could not talk to GitHub: {error}"))
 }
 
 #[cfg(test)]

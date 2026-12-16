@@ -64,9 +64,11 @@ mod event;
 mod filter;
 mod gain;
 mod graph;
+mod lfo;
 mod mixer;
 mod offline;
 mod parameter;
+mod poly;
 mod processor;
 mod signal;
 mod sine;
@@ -81,9 +83,17 @@ pub use event::{Event, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledE
 pub use filter::{CUTOFF, FILTER_FORM, FILTER_TYPE, Filter, Q};
 pub use gain::{GAIN, Gain};
 pub use graph::{Engine, EngineBuilder, GraphPlan, InstallOptions, Source, StateTransfer, Transition};
+pub use lfo::{
+    DEPTH as LFO_DEPTH, Lfo, LfoWaveform, PARAMETERS as LFO_PARAMETERS, PHASE as LFO_PHASE, RATE as LFO_RATE,
+    WAVEFORM as LFO_WAVEFORM,
+};
 pub use mixer::{MASTER_GAIN_DB, Mixer};
 pub use parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterInfo, ParameterKind, ParameterScale,
+};
+pub use poly::{
+    A4_HZ, A4_NOTE, MAX_NOTE, MAX_VOICES, VoiceAllocator, VoiceAssignment, VoicePhase, VoiceRelease,
+    VoiceState, note_to_hz,
 };
 pub use processor::{PrepareContext, ProcessContext, Processor, Tail};
 pub use signal::{SWEEP_END_HZ, SWEEP_SECONDS, SWEEP_START_HZ, Signal, WAVEFORM, Waveform};

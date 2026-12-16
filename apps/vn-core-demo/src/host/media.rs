@@ -74,12 +74,18 @@ pub fn probe(url: &str, cancel: &AtomicBool) -> anyhow::Result<MediaReport> {
             .tracks
             .iter()
             .map(|track| {
-                let mut line = format!("{} · {}", track.kind.label(), track.codec);
+                let kind = match track.kind {
+                    vn_media::TrackKind::Video => "video",
+                    vn_media::TrackKind::Audio => "audio",
+                    vn_media::TrackKind::Subtitle => "subtitles",
+                    vn_media::TrackKind::Other => "other",
+                };
+                let mut line = format!("{kind} · {}", track.codec);
                 if let (Some(width), Some(height)) = (track.width, track.height) {
                     line.push_str(&format!(" · {width}×{height}"));
                 }
                 if track.encrypted {
-                    line.push_str(" · cifrado");
+                    line.push_str(" · encrypted");
                 }
                 line
             })

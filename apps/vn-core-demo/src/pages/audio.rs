@@ -26,9 +26,6 @@ const METER_FLOOR_DB: f64 = -60.0;
 /// The height of one tab, including its kicker and label.
 const AUDIO_TAB_HEIGHT: f32 = 44.0;
 
-/// The inner height of one summary card, so a row of them ends on one line.
-const STAT_CARD_HEIGHT: f32 = 92.0;
-
 /// The page header's chips: the live rate, channel layout, buffer and stream state.
 pub(crate) fn header_chips(
     ui: &mut Ui,
@@ -40,21 +37,18 @@ pub(crate) fn header_chips(
     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         chip(ui, &format!("{sample_rate} Hz"), Tone::Na);
-        chip(ui, "estéreo", Tone::Na);
+        chip(ui, "stereo", Tone::Na);
         chip(
             ui,
-            &buffer_frames.map_or_else(
-                || "bloco do sistema".to_owned(),
-                |frames| format!("{frames} frames"),
-            ),
+            &buffer_frames.map_or_else(|| "system block".to_owned(), |frames| format!("{frames} frames")),
             Tone::Na,
         );
         let (label, tone) = if !open {
-            ("saída fechada", Tone::Slate)
+            ("output closed", Tone::Slate)
         } else if sounding {
-            ("a soar", Tone::Ok)
+            ("sounding", Tone::Ok)
         } else {
-            ("em silêncio", Tone::Slate)
+            ("silent", Tone::Slate)
         };
         chip(ui, label, tone);
     });
@@ -171,31 +165,7 @@ where
     changed
 }
 
-/// A bordered summary card with an uppercase label, a right-hand meta line and its body.
-fn stat_card<R>(ui: &mut Ui, title: &str, meta: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let palette = theme::palette(ui.ctx());
-    egui::Frame::new()
-        .fill(palette.surface)
-        .stroke(egui::Stroke::new(1.0, palette.border))
-        .corner_radius(theme::radius())
-        .inner_margin(egui::Margin::symmetric(16, 14))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.set_min_height(STAT_CARD_HEIGHT);
-            ui.set_max_height(STAT_CARD_HEIGHT);
-            ui.spacing_mut().item_spacing.y = 4.0;
-            ui.horizontal(|ui| {
-                micro_label(ui, title, palette.text_2);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    mono_caption(ui, meta, palette.text_4);
-                });
-            });
-            add(ui)
-        })
-        .inner
-}
-
-/// The value line of a summary card.
+/// The value line of a summary row.
 fn stat_value(ui: &mut Ui, text: &str) {
     let palette = theme::palette(ui.ctx());
     ui.add(
@@ -210,10 +180,76 @@ fn stat_value(ui: &mut Ui, text: &str) {
     .on_hover_text(text);
 }
 
-/// The quiet sentence under a summary value.
-fn stat_support(ui: &mut Ui, text: &str) {
+/// A hairline between two summary rows.
+fn row_rule(ui: &mut Ui) {
     let palette = theme::palette(ui.ctx());
-    ui.label(RichText::new(text).size(11.0).color(palette.text_3));
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter().hline(
+        rect.x_range(),
+        rect.center().y,
+        egui::Stroke::new(1.0, palette.border),
+    );
+}
+
+/// One readable summary row: the name, its meta and support on the left, the control or value
+/// on the right. Rows replace the earlier four large cards so the facts read top to bottom.
+fn engine_row(ui: &mut Ui, title: &str, meta: &str, support: &str, add: impl FnOnce(&mut Ui)) {
+    let palette = theme::palette(ui.ctx());
+    let total = ui.available_width();
+    let right_width = (total * 0.4).clamp(170.0, 330.0);
+    let left_width = (total - right_width - 18.0).max(120.0);
+    ui.add_space(9.0);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.allocate_ui_with_layout(
+            egui::Vec2::new(left_width, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(left_width);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.horizontal(|ui| {
+                    micro_label(ui, title, palette.text_2);
+                    ui.add_space(4.0);
+                    mono_caption(ui, meta, palette.text_4);
+                });
+                caption(ui, support);
+            },
+        );
+        ui.add_space(18.0);
+        ui.allocate_ui_with_layout(
+            egui::Vec2::new(right_width, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(right_width);
+                add(ui);
+            },
+        );
+    });
+    ui.add_space(9.0);
+}
+
+/// Which fourth summary row the engine section ends with: the live graph on the signal tab,
+/// or the tap's drops on the analysis tab.
+#[derive(Clone, Copy)]
+enum EngineRowsLast {
+    Graph,
+    Drops,
+}
+
+fn engine_rows(ui: &mut Ui, audio: &mut AudioUi, last: EngineRowsLast) {
+    widgets::card(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        engine_device_row(ui, audio);
+        row_rule(ui);
+        engine_rate_row(ui, audio);
+        row_rule(ui);
+        engine_latency_row(ui, audio);
+        row_rule(ui);
+        match last {
+            EngineRowsLast::Graph => engine_graph_row(ui, audio),
+            EngineRowsLast::Drops => drops_row(ui, audio),
+        }
+    });
 }
 
 /// Draw the Audio page and return the control changes the shell must carry out.
@@ -248,13 +284,13 @@ fn audio_tabs(ui: &mut Ui, audio: &mut AudioUi) {
         let signal = audio_tab_button(
             ui,
             audio.tab == AudioTab::Signal,
-            "01 · o que temos",
-            "Sinal & mixer",
+            "01 · what we have",
+            "Signal & mixer",
         );
         if signal.clicked() {
             audio.tab = AudioTab::Signal;
         }
-        let analysis = audio_tab_button(ui, audio.tab == AudioTab::Analysis, "02 · essencial", "Análise");
+        let analysis = audio_tab_button(ui, audio.tab == AudioTab::Analysis, "02 · essentials", "Analysis");
         if analysis.clicked() {
             audio.tab = AudioTab::Analysis;
         }
@@ -358,15 +394,15 @@ fn signal_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         .map_or(audio.sample_rate, |handle| handle.info().sample_rate);
     audio_section(
         ui,
-        "Motor de áudio",
+        "Audio engine",
         Some("vn-audio · vn-audio-io · vn-audio-session"),
         Some(
-            "Duas vozes, envelope ADSR, canal, mixer, DC blocker e filtro. O topo mostra o \
-             dispositivo, a taxa, o bloco e o estado do grafo; a saída fica no cartão de nível.",
+            "Two voices, ADSR envelope, channel strip, mixer, DC blocker and filter. The top \
+             shows the device, rate, block and graph state; the output lives in the level card.",
         ),
     );
 
-    signal_engine_cards(ui, audio);
+    signal_engine_rows(ui, audio);
     ui.add_space(10.0);
     engine_actions(ui, audio, actions);
     ui.add_space(14.0);
@@ -383,9 +419,9 @@ fn signal_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     ui.add_space(12.0);
     widgets::footnote(
         ui,
-        "Saída apenas, taxa exata sem reamostragem, sem ASIO nem modo exclusivo e sem dither em \
-         PCM inteiro. A latência e a cauda mostradas são as que o grafo declara; a latência \
-         medida do dispositivo pertence à fase seguinte.",
+        "Output only, exact rate without resampling, no ASIO or exclusive mode and no dither in \
+         integer PCM. The latency and tail shown are the ones the graph declares; measured device \
+         latency belongs to the next stage.",
     );
 }
 
@@ -398,18 +434,18 @@ fn analysis_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         .map_or(audio.sample_rate, |handle| handle.info().sample_rate);
     audio_section(
         ui,
-        "Análise",
-        Some("espectro · dispositivo · latência"),
+        "Analysis",
+        Some("spectrum · device · latency"),
         Some(
-            "A segunda aba é curta de propósito. Reúne o espectro do sinal e as condições em que \
-             está a ser tocado. O FFT acontece no controlo, a partir de um tap limitado da saída; \
-             o motor não recebe FFT.",
+            "The second tab is short on purpose. It gathers the signal spectrum and the \
+             conditions under which it is playing. The FFT happens on the control side, from a \
+             bounded output tap; the engine never receives FFT work.",
         ),
     );
 
     spectrum_card(ui, audio);
     ui.add_space(10.0);
-    analysis_engine_cards(ui, audio);
+    engine_rows(ui, audio, EngineRowsLast::Drops);
     ui.add_space(10.0);
     engine_actions(ui, audio, actions);
     ui.add_space(14.0);
@@ -423,9 +459,9 @@ fn analysis_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     ui.add_space(12.0);
     widgets::footnote(
         ui,
-        "Espectro da saída do motor: a janela é Hann, o FFT acontece fora do callback e o tap é \
-         limitado. A latência e a cauda continuam sendo as declaradas pelo grafo; a latência \
-         medida do dispositivo pertence à fase de hardware.",
+        "Spectrum of the engine output: the window is Hann, the FFT happens outside the callback \
+         and the tap is bounded. The latency and tail remain the ones declared by the graph; \
+         measured device latency belongs to the hardware stage.",
     );
 }
 
@@ -447,13 +483,13 @@ fn spectrum_card(ui: &mut Ui, audio: &mut AudioUi) {
             audio.spectrum_channel = SpectrumChannel::Left;
         }
         let (state, tone) = if audio.spectrum_windows() > 0 {
-            ("janela atual", Tone::Ok)
+            ("current window", Tone::Ok)
         } else if audio.is_running() {
-            ("à espera", Tone::Slate)
+            ("waiting", Tone::Slate)
         } else {
-            ("sem saída", Tone::Slate)
+            ("no output", Tone::Slate)
         };
-        card_header(ui, "Espectro", "SpectrumAnalyzer · vn-audio-analysis");
+        card_header(ui, "Spectrum", "SpectrumAnalyzer · vn-audio-analysis");
         ui.add_space(4.0);
         let channel_options = [
             (SpectrumChannel::Left, "L".to_owned()),
@@ -469,7 +505,7 @@ fn spectrum_card(ui: &mut Ui, audio: &mut AudioUi) {
                 (
                     *percent,
                     if *percent == 0 {
-                        "desligada".to_owned()
+                        "off".to_owned()
                     } else {
                         format!("{percent}%")
                     },
@@ -477,7 +513,7 @@ fn spectrum_card(ui: &mut Ui, audio: &mut AudioUi) {
             })
             .collect();
         ui.horizontal_wrapped(|ui| {
-            caption(ui, "canal");
+            caption(ui, "channel");
             compact_dropdown(
                 ui,
                 "analysis-channel",
@@ -485,7 +521,7 @@ fn spectrum_card(ui: &mut Ui, audio: &mut AudioUi) {
                 &channel_options,
                 72.0,
             );
-            caption(ui, "janela");
+            caption(ui, "window");
             compact_dropdown(
                 ui,
                 "analysis-window",
@@ -493,7 +529,7 @@ fn spectrum_card(ui: &mut Ui, audio: &mut AudioUi) {
                 &window_options,
                 100.0,
             );
-            caption(ui, "suavização");
+            caption(ui, "smoothing");
             compact_dropdown(
                 ui,
                 "analysis-smoothing",
@@ -525,7 +561,7 @@ fn spectrum_card(ui: &mut Ui, audio: &mut AudioUi) {
                 .height(230.0)
                 .frequency_range(20.0, 20_000.0)
                 .db_range(-120.0, 0.0);
-            let marker_label = peak.map(|peak| format!("pico {:.1} dBFS", peak.db));
+            let marker_label = peak.map(|peak| format!("peak {:.1} dBFS", peak.db));
             if let Some(peak) = peak {
                 chart = chart.marker(peak.frequency_hz, peak.db);
                 if let Some(label) = &marker_label {
@@ -537,25 +573,25 @@ fn spectrum_card(ui: &mut Ui, audio: &mut AudioUi) {
                 caption(
                     ui,
                     &format!(
-                        "pico {:.1} Hz · {:.1} dBFS · {:.1} Hz/bin · {} bins · {} janelas",
+                        "peak {:.1} Hz · {:.1} dBFS · {:.1} Hz/bin · {} bins · {} windows",
                         peak.frequency_hz, peak.db, bin_hz, response.points, windows
                     ),
                 );
             } else {
                 caption(
                     ui,
-                    &format!("silêncio abaixo de -160 dBFS · {bin_hz:.1} Hz/bin · {windows} janelas"),
+                    &format!("silence below -160 dBFS · {bin_hz:.1} Hz/bin · {windows} windows"),
                 );
             }
         } else {
             let _ = SpectrumChart::new(&[], 0.0).height(230.0).show(ui);
             let message = if audio.is_running() {
                 format!(
-                    "A aguardar a primeira janela de {} frames.",
+                    "Waiting for the first {}-frame window.",
                     audio.spectrum_window_frames
                 )
             } else {
-                "Abre a saída e toca sinal para ver o espectro.".to_owned()
+                "Open the output and play the signal to see the spectrum.".to_owned()
             };
             caption(ui, &message);
         }
@@ -563,71 +599,55 @@ fn spectrum_card(ui: &mut Ui, audio: &mut AudioUi) {
             caption(
                 ui,
                 &format!(
-                    "{} frames ficaram fora do tap porque o anel estava cheio.",
+                    "{} frames were dropped from the tap because the ring was full.",
                     audio.spectrum_dropped_frames()
                 ),
             );
         }
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            chip(ui, "FFT no controlo, fora do callback", Tone::Ok);
+            chip(ui, "FFT on the control side, outside the callback", Tone::Ok);
             chip(
                 ui,
-                &format!("janela {} f · Hann", audio.spectrum_window_frames),
+                &format!("window {} f · Hann", audio.spectrum_window_frames),
                 Tone::Na,
             );
-            chip(ui, "L/R · suavização 0–90%", Tone::Na);
-            chip(ui, "bins em dB", Tone::Na);
-            chip(ui, "sem alocação no callback", Tone::Ok);
+            chip(ui, "L/R · smoothing 0–90%", Tone::Na);
+            chip(ui, "bins in dB", Tone::Na);
+            chip(ui, "no allocation in the callback", Tone::Ok);
         });
     });
 }
 
-fn analysis_engine_cards(ui: &mut Ui, audio: &mut AudioUi) {
-    card_grid(
-        ui,
-        audio,
-        &[
-            engine_device_card,
-            engine_rate_card,
-            engine_latency_card,
-            drops_card,
-        ],
-    );
-}
-
-fn drops_card(ui: &mut Ui, audio: &mut AudioUi) {
+fn drops_row(ui: &mut Ui, audio: &mut AudioUi) {
     let dropped = audio.spectrum_dropped_frames();
     let (errors, events) = audio.handle.as_ref().map_or((0, 0), |handle| {
         let status = handle.status();
         (status.errors(), status.dropped_events())
     });
     let (state, tone) = if errors > 0 {
-        (format!("{errors} erros"), Tone::Danger)
+        (format!("{errors} errors"), Tone::Danger)
     } else if events > 0 {
-        ("eventos perdidos".to_owned(), Tone::Warn)
+        ("lost events".to_owned(), Tone::Warn)
     } else if dropped > 0 {
-        ("tap com quedas".to_owned(), Tone::Warn)
+        ("tap dropping".to_owned(), Tone::Warn)
     } else {
-        ("limpo".to_owned(), Tone::Ok)
+        ("clean".to_owned(), Tone::Ok)
     };
-    stat_card(ui, "Quedas", "tap", |ui| {
+    let support = format!("{events} lost events · {errors} errors · frames outside the tap");
+    engine_row(ui, "Drops", "tap", &support, |ui| {
         ui.horizontal(|ui| {
             stat_value(ui, &format!("{dropped} frames"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 state_pill(ui, &state, tone);
             });
         });
-        stat_support(
-            ui,
-            &format!("{events} eventos perdidos · {errors} erros · frames fora do tap"),
-        );
     });
 }
 
 fn session_card(ui: &mut Ui, audio: &AudioUi, sample_rate: u32) {
     widgets::card(ui, |ui| {
-        card_header(ui, "Sessão em uma linha", "sinal → motor → dispositivo");
+        card_header(ui, "Session in one line", "signal → engine → device");
         ui.add_space(8.0);
         let latency = audio
             .handle
@@ -637,34 +657,34 @@ fn session_card(ui: &mut Ui, audio: &AudioUi, sample_rate: u32) {
             });
         let stages = [
             (
-                "01 · sinal",
-                "Sinal de teste",
-                "2 vozes · ADSR".to_owned(),
+                "01 · signal",
+                "Test signal",
+                "2 voices · ADSR".to_owned(),
                 !audio.is_running(),
             ),
             (
-                "02 · motor",
-                "Grafo preparado",
-                format!("{} nós · {latency} f", audio.graph.nodes.len()),
+                "02 · engine",
+                "Prepared graph",
+                format!("{} nodes · {latency} f", audio.graph.nodes.len()),
                 false,
             ),
             (
-                "03 · análise",
-                "Tap SPSC",
+                "03 · analysis",
+                "SPSC tap",
                 format!(
-                    "{} f · janela {} f",
+                    "{} f · window {} f",
                     crate::audio::SPECTRUM_TAP_FRAMES,
                     audio.spectrum_window_frames
                 ),
                 false,
             ),
             (
-                "04 · dispositivo",
-                "Saída",
+                "04 · device",
+                "Output",
                 if audio.is_running() {
-                    format!("aberto · {sample_rate} Hz")
+                    format!("open · {sample_rate} Hz")
                 } else {
-                    format!("fechado · {sample_rate} Hz")
+                    format!("closed · {sample_rate} Hz")
                 },
                 audio.is_running(),
             ),
@@ -677,9 +697,9 @@ fn session_card(ui: &mut Ui, audio: &AudioUi, sample_rate: u32) {
         ui.add_space(6.0);
         caption(
             ui,
-            "A demonstração toca o sinal de teste; não há arquivo nem reamostragem nesta sessão. \
-             O adaptador de taxa e a sessão de arquivo existem no workspace e ainda não estão \
-             ligados a esta página.",
+            "The demo plays the test signal; there is no file or resampling in this session. \
+             The rate adapter and the file session exist in the workspace and are not wired to \
+             this page yet.",
         );
     });
 }
@@ -778,62 +798,62 @@ fn latency_clock_card(ui: &mut Ui, audio: &AudioUi, sample_rate: u32) {
                 (status.latency_frames() as usize, status.tail())
             });
     widgets::card(ui, |ui| {
-        card_header(ui, "Latência & relógio", "declarado vs medido");
+        card_header(ui, "Latency & clock", "declared vs measured");
         ui.add_space(4.0);
         value_line(
             ui,
-            "Grafo · declarado",
+            "Graph · declared",
             &format!("{latency} f · {:.1} ms", frames_to_ms(latency, sample_rate)),
         );
-        value_line(ui, "Cauda do grafo", &tail_text(tail, sample_rate));
-        value_line(ui, "Taxa · adaptador", "não usado nesta sessão");
-        value_line(ui, "Dispositivo · medido", "—");
+        value_line(ui, "Graph tail", &tail_text(tail, sample_rate));
+        value_line(ui, "Rate · adapter", "not used in this session");
+        value_line(ui, "Device · measured", "—");
         value_line(ui, "ClockRelation", "Unmeasured");
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
-            chip(ui, "medido só com loopback", Tone::Warn);
-            chip(ui, "externo registrado", Tone::Na);
-            chip(ui, "spread separado", Tone::Na);
+            chip(ui, "measured only with loopback", Tone::Warn);
+            chip(ui, "external path recorded", Tone::Na);
+            chip(ui, "spread kept separate", Tone::Na);
         });
     });
 }
 
 fn spectrum_path_card(ui: &mut Ui) {
     widgets::card(ui, |ui| {
-        card_header(ui, "Como o espectro entra", "implementado");
+        card_header(ui, "How the spectrum enters", "implemented");
         ui.add_space(4.0);
         value_line(
             ui,
             "Tap",
-            &format!("anel SPSC de {} frames", crate::audio::SPECTRUM_TAP_FRAMES),
+            &format!("SPSC ring of {} frames", crate::audio::SPECTRUM_TAP_FRAMES),
         );
-        value_line(ui, "FFT + janela", "no controlo, fora do callback");
-        value_line(ui, "Buffers", "pré-alocados");
-        value_line(ui, "Saída", "magnitude em dB por bin");
+        value_line(ui, "FFT + window", "control side, outside the callback");
+        value_line(ui, "Buffers", "preallocated");
+        value_line(ui, "Output", "magnitude in dB per bin");
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
-            chip(ui, "implementado", Tone::Ok);
-            chip(ui, "sem FFT em Engine::process", Tone::Ok);
-            chip(ui, "trabalho limitado", Tone::Na);
+            chip(ui, "implemented", Tone::Ok);
+            chip(ui, "no FFT in Engine::process", Tone::Ok);
+            chip(ui, "bounded work", Tone::Na);
         });
     });
 }
 
 fn claims_card(ui: &mut Ui, audio: &AudioUi) {
     widgets::card(ui, |ui| {
-        card_header(ui, "O que esta aba pode afirmar", "regra de honestidade");
+        card_header(ui, "What this tab can claim", "honesty rule");
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
             if audio.is_running() {
-                chip(ui, "formato negociado", Tone::Ok);
+                chip(ui, "format negotiated", Tone::Ok);
             } else {
-                chip(ui, "formato ainda não negociado", Tone::Warn);
+                chip(ui, "format not negotiated yet", Tone::Warn);
             }
-            chip(ui, "contadores do callback", Tone::Ok);
-            chip(ui, "latência declarada", Tone::Ok);
-            chip(ui, "espectro calculado no controlo", Tone::Ok);
-            chip(ui, "latência medida só com loopback", Tone::Warn);
-            chip(ui, "«—» quando não há medição", Tone::Warn);
+            chip(ui, "callback counters", Tone::Ok);
+            chip(ui, "declared latency", Tone::Ok);
+            chip(ui, "spectrum computed on the control side", Tone::Ok);
+            chip(ui, "measured latency only with loopback", Tone::Warn);
+            chip(ui, "“—” when there is no measurement", Tone::Warn);
         });
     });
 }
@@ -930,43 +950,8 @@ fn detail_columns(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, actions:
     });
 }
 
-type AudioCard = fn(&mut Ui, &mut AudioUi);
-
-/// A row of cards that drops from four columns to two, then one, before the cards squeeze
-/// their labels into each other. The mockup makes the same 4 → 2 move at its narrow width.
-fn card_grid(ui: &mut Ui, audio: &mut AudioUi, cards: &[AudioCard]) {
-    let width = ui.available_width();
-    let columns = if width >= 1_060.0 {
-        4
-    } else if width >= 560.0 {
-        2
-    } else {
-        1
-    };
-    let rows = cards.len().div_ceil(columns);
-    for (index, row) in cards.chunks(columns).enumerate() {
-        ui.columns(row.len(), |columns| {
-            for (column, card) in columns.iter_mut().zip(row.iter()) {
-                card(column, audio);
-            }
-        });
-        if index + 1 < rows {
-            ui.add_space(10.0);
-        }
-    }
-}
-
-fn signal_engine_cards(ui: &mut Ui, audio: &mut AudioUi) {
-    card_grid(
-        ui,
-        audio,
-        &[
-            engine_device_card,
-            engine_rate_card,
-            engine_latency_card,
-            engine_graph_card,
-        ],
-    );
+fn signal_engine_rows(ui: &mut Ui, audio: &mut AudioUi) {
+    engine_rows(ui, audio, EngineRowsLast::Graph);
 }
 
 fn engine_actions(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
@@ -976,7 +961,7 @@ fn engine_actions(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
                 ui,
                 ButtonKind::Ghost,
                 Some(Icon::Refresh),
-                "Atualizar",
+                "Refresh",
                 !audio.refreshing,
             )
             .clicked()
@@ -988,7 +973,7 @@ fn engine_actions(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
                 ui,
                 ButtonKind::Secondary,
                 Some(Icon::Stop),
-                "Fechar saída",
+                "Close output",
                 audio.is_active(),
             )
             .clicked()
@@ -996,11 +981,11 @@ fn engine_actions(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
                 actions.push(Action::AudioStop);
             }
             let start_label = if audio.starting {
-                "A abrir…"
+                "Opening…"
             } else if audio.is_running() {
-                "Reiniciar saída"
+                "Restart output"
             } else {
-                "Abrir saída"
+                "Open output"
             };
             let start_kind = if audio.is_running() {
                 ButtonKind::Secondary
@@ -1021,23 +1006,27 @@ fn engine_actions(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     ui.add_space(2.0);
     caption(
         ui,
-        "Alterar dispositivo, taxa ou buffer aplica-se ao reiniciar. A saída abre \
-         silenciosa; o callback nunca abre nem fecha o dispositivo.",
+        "Changing the device, rate or buffer applies on restart. The output opens silent; the \
+         callback never opens or closes the device.",
     );
 }
 
-fn engine_device_card(ui: &mut Ui, audio: &mut AudioUi) {
-    let meta = if audio.handle.is_some() {
-        "aberto"
+fn engine_device_row(ui: &mut Ui, audio: &mut AudioUi) {
+    let meta = if audio.handle.is_some() { "open" } else { "default" };
+    let support = if audio.devices.is_empty() {
+        "The list is still empty. Refresh asks the system again.".to_owned()
+    } else if let Some(handle) = &audio.handle {
+        let info = handle.info();
+        format!("{} channels · {}", info.channels, info.sample_format)
     } else {
-        "predefinição"
+        "output only · the system chooses the format".to_owned()
     };
-    stat_card(ui, "Dispositivo", meta, |ui| {
+    engine_row(ui, "Device", meta, &support, |ui| {
         let device_options: Vec<(Option<String>, String)> =
-            std::iter::once((None, "Predefinição do sistema".to_owned()))
+            std::iter::once((None, "System default".to_owned()))
                 .chain(audio.devices.iter().map(|device| {
                     let label = if device.is_default {
-                        format!("{} (predefinição)", device.name)
+                        format!("{} (default)", device.name)
                     } else {
                         device.name.clone()
                     };
@@ -1045,52 +1034,35 @@ fn engine_device_card(ui: &mut Ui, audio: &mut AudioUi) {
                 }))
                 .collect();
         widgets::dropdown(ui, "audio-device", &mut audio.device, &device_options);
-        ui.add_space(2.0);
-        let support = if audio.devices.is_empty() {
-            "A lista ainda está vazia. «Atualizar» volta a perguntar ao sistema.".to_owned()
-        } else if let Some(handle) = &audio.handle {
-            let info = handle.info();
-            format!("{} canais · {}", info.channels, info.sample_format)
-        } else {
-            "saída apenas · o sistema escolhe o formato".to_owned()
-        };
-        stat_support(ui, &support);
     });
 }
 
-fn engine_rate_card(ui: &mut Ui, audio: &mut AudioUi) {
-    stat_card(ui, "Taxa e bloco", "exato", |ui| {
-        let palette = theme::palette(ui.ctx());
-        ui.columns(2, |columns| {
-            micro_label(&mut columns[0], "taxa", palette.text_4);
-            let rate_options: Vec<(u32, String)> = SAMPLE_RATES
-                .iter()
-                .map(|rate| (*rate, format!("{rate} Hz")))
-                .collect();
-            widgets::dropdown(
-                &mut columns[0],
-                "audio-rate",
-                &mut audio.sample_rate,
-                &rate_options,
-            );
-            micro_label(&mut columns[1], "bloco", palette.text_4);
-            let buffer_options: Vec<(Option<u32>, String)> = BUFFER_FRAMES
-                .iter()
-                .map(|frames| (*frames, buffer_label(*frames)))
-                .collect();
-            widgets::dropdown(
-                &mut columns[1],
+fn engine_rate_row(ui: &mut Ui, audio: &mut AudioUi) {
+    let support = format!("no implicit resampling · engine {MAX_BLOCK_FRAMES} f");
+    engine_row(ui, "Rate & block", "exact", &support, |ui| {
+        let width = ((ui.available_width() - 8.0) / 2.0).max(80.0);
+        let rate_options: Vec<(u32, String)> = SAMPLE_RATES
+            .iter()
+            .map(|rate| (*rate, format!("{rate} Hz")))
+            .collect();
+        let buffer_options: Vec<(Option<u32>, String)> = BUFFER_FRAMES
+            .iter()
+            .map(|frames| (*frames, buffer_label(*frames)))
+            .collect();
+        ui.horizontal(|ui| {
+            compact_dropdown(ui, "audio-rate", &mut audio.sample_rate, &rate_options, width);
+            compact_dropdown(
+                ui,
                 "audio-buffer",
                 &mut audio.buffer_frames,
                 &buffer_options,
+                width,
             );
         });
-        ui.add_space(2.0);
-        stat_support(ui, &format!("sem reamostragem · motor {MAX_BLOCK_FRAMES} f"));
     });
 }
 
-fn engine_latency_card(ui: &mut Ui, audio: &mut AudioUi) {
+fn engine_latency_row(ui: &mut Ui, audio: &mut AudioUi) {
     let sample_rate = audio
         .handle
         .as_ref()
@@ -1103,53 +1075,49 @@ fn engine_latency_card(ui: &mut Ui, audio: &mut AudioUi) {
                 let status = handle.status();
                 (status.latency_frames() as usize, status.tail())
             });
-    stat_card(ui, "Latência declarada", "não medida", |ui| {
+    let support = format!("graph latency · tail {}", tail_text(tail, sample_rate));
+    engine_row(ui, "Declared latency", "not measured", &support, |ui| {
         stat_value(
             ui,
             &format!("{latency} f · {:.1} ms", frames_to_ms(latency, sample_rate)),
         );
-        stat_support(
-            ui,
-            &format!("latência do grafo · cauda {}", tail_text(tail, sample_rate)),
-        );
     });
 }
 
-fn engine_graph_card(ui: &mut Ui, audio: &mut AudioUi) {
+fn engine_graph_row(ui: &mut Ui, audio: &mut AudioUi) {
     let (state, tone) = if audio.handle.is_some() {
         if audio.prepared_changed() {
-            ("preparado", Tone::Accent)
+            ("prepared", Tone::Accent)
         } else if audio
             .handle
             .as_ref()
             .is_some_and(|handle| handle.status().rejected_plans() > 0)
         {
-            ("atenção", Tone::Warn)
+            ("attention", Tone::Warn)
         } else {
-            ("estável", Tone::Ok)
+            ("stable", Tone::Ok)
         }
     } else {
-        ("pronto", Tone::Slate)
+        ("ready", Tone::Slate)
     };
     let rejected = audio
         .handle
         .as_ref()
         .map_or(0, |handle| handle.status().rejected_plans());
-    stat_card(ui, "Grafo", "em uso", |ui| {
+    let support = if audio.prepared_changed() {
+        "1 change prepared; the current graph keeps playing".to_owned()
+    } else if rejected > 0 {
+        format!("{rejected} plans rejected")
+    } else {
+        "stable keys · the graph never blocks the callback".to_owned()
+    };
+    engine_row(ui, "Graph", "in use", &support, |ui| {
         ui.horizontal(|ui| {
-            stat_value(ui, &format!("{} nós", audio.graph.nodes.len()));
+            stat_value(ui, &format!("{} nodes", audio.graph.nodes.len()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 state_pill(ui, state, tone);
             });
         });
-        let support = if audio.prepared_changed() {
-            "1 alteração preparada; o grafo atual continua a tocar".to_owned()
-        } else if rejected > 0 {
-            format!("{rejected} planos recusados")
-        } else {
-            "chaves estáveis · o grafo não trava o callback".to_owned()
-        };
-        stat_support(ui, &support);
     });
 }
 
@@ -1164,7 +1132,7 @@ fn reference_flow(filter_key: NodeKey) -> [FlowNode; 10] {
     [
         FlowNode {
             key: Some(crate::audio::SIGNAL_A_KEY),
-            name: "Sinal A",
+            name: "Signal A",
             code: "voice.a",
         },
         FlowNode {
@@ -1174,12 +1142,12 @@ fn reference_flow(filter_key: NodeKey) -> [FlowNode; 10] {
         },
         FlowNode {
             key: Some(crate::audio::STRIP_A_KEY),
-            name: "Canal A",
+            name: "Channel A",
             code: "chan.a",
         },
         FlowNode {
             key: Some(crate::audio::SIGNAL_B_KEY),
-            name: "Sinal B",
+            name: "Signal B",
             code: "voice.b",
         },
         FlowNode {
@@ -1189,7 +1157,7 @@ fn reference_flow(filter_key: NodeKey) -> [FlowNode; 10] {
         },
         FlowNode {
             key: Some(crate::audio::STRIP_B_KEY),
-            name: "Canal B",
+            name: "Channel B",
             code: "chan.b",
         },
         FlowNode {
@@ -1204,12 +1172,12 @@ fn reference_flow(filter_key: NodeKey) -> [FlowNode; 10] {
         },
         FlowNode {
             key: Some(filter_key),
-            name: "Filtro",
+            name: "Filter",
             code: "filter",
         },
         FlowNode {
             key: None,
-            name: "Saída",
+            name: "Output",
             code: "out",
         },
     ]
@@ -1226,14 +1194,14 @@ fn signal_flow(ui: &mut Ui, audio: &AudioUi) {
         .map_or(audio.graph.latency_frames, |handle| {
             handle.status().latency_frames() as usize
         });
-    let hint = format!("{} nós · caminho mestre {latency} f", audio.graph.nodes.len());
-    audio_section(ui, "Fluxo de sinal", Some(&hint), None);
+    let hint = format!("{} nodes · master path {latency} f", audio.graph.nodes.len());
+    audio_section(ui, "Signal flow", Some(&hint), None);
     let nodes = reference_flow(audio.filter_key);
-    flow_row(ui, "Voz A", &nodes[0..3], false, audio, sample_rate);
+    flow_row(ui, "Voice A", &nodes[0..3], false, audio, sample_rate);
     ui.add_space(8.0);
-    flow_row(ui, "Voz B", &nodes[3..6], false, audio, sample_rate);
+    flow_row(ui, "Voice B", &nodes[3..6], false, audio, sample_rate);
     ui.add_space(8.0);
-    flow_row(ui, "Mestre", &nodes[6..], true, audio, sample_rate);
+    flow_row(ui, "Master", &nodes[6..], true, audio, sample_rate);
 }
 
 fn flow_row(ui: &mut Ui, label: &str, nodes: &[FlowNode], master: bool, audio: &AudioUi, sample_rate: u32) {
@@ -1288,7 +1256,7 @@ fn flow_node(ui: &mut Ui, node: &FlowNode, master: bool, width: f32, audio: &Aud
                 ui.spacing_mut().item_spacing.y = 3.0;
                 mono_caption(ui, &format!("{} · NodeKey", node.code), palette.text_4);
                 ui.label(RichText::new(node.name).size(11.5).strong().color(palette.text));
-                mono_caption(ui, &format!("{latency} · cauda {tail}"), palette.text_3);
+                mono_caption(ui, &format!("{latency} · tail {tail}"), palette.text_3);
             });
         });
     let rect = response.response.rect;
@@ -1302,9 +1270,9 @@ fn mixer_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         let palette = theme::palette(ui.ctx());
         ui.horizontal(|ui| {
-            micro_label(ui, "vozes e envelope", palette.text_2);
+            micro_label(ui, "voices & envelope", palette.text_2);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                mono_caption(ui, "ADSR · tempo em ms", palette.text_4);
+                mono_caption(ui, "ADSR · time in ms", palette.text_4);
             });
         });
         ui.add_space(6.0);
@@ -1312,14 +1280,14 @@ fn mixer_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
             let a = channel_controls(
                 &mut columns[0],
                 &mut audio.channel_a,
-                "voz a",
+                "voice a",
                 "voice.a",
                 "audio-a-source",
             );
             let b = channel_controls(
                 &mut columns[1],
                 &mut audio.channel_b,
-                "voz b",
+                "voice b",
                 "voice.b",
                 "audio-b-source",
             );
@@ -1334,9 +1302,9 @@ fn mixer_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
             chip(
                 ui,
                 &format!(
-                    "filtro {} · DC {}",
+                    "filter {} · DC {}",
                     choice_label(Filter::PARAMETERS, FILTER_TYPE, audio.filter_type),
-                    if audio.dc_enabled { "ligado" } else { "desligado" }
+                    if audio.dc_enabled { "on" } else { "off" }
                 ),
                 Tone::Na,
             );
@@ -1355,7 +1323,7 @@ fn master_row(ui: &mut Ui, audio: &mut AudioUi) -> bool {
     let palette = theme::palette(ui.ctx());
     let mut changed = false;
     ui.horizontal(|ui| {
-        micro_label(ui, "mestre", palette.text_4);
+        micro_label(ui, "master", palette.text_4);
         ui.add_space(8.0);
         let right_width = 240.0;
         let slider_width = (ui.available_width() - right_width - 8.0).max(160.0);
@@ -1370,18 +1338,18 @@ fn master_row(ui: &mut Ui, audio: &mut AudioUi) -> bool {
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let state = if audio.signal_on {
-                "a soar"
+                "sounding"
             } else if audio.is_running() {
-                "em silêncio"
+                "silent"
             } else {
-                "saída fechada"
+                "output closed"
             };
             caption(ui, state);
             ui.add_space(6.0);
             let (kind, icon, label) = if audio.signal_on {
-                (ButtonKind::Secondary, Icon::Stop, "Parar sinal")
+                (ButtonKind::Secondary, Icon::Stop, "Stop signal")
             } else {
-                (ButtonKind::Primary, Icon::Play, "Tocar sinal")
+                (ButtonKind::Primary, Icon::Play, "Play signal")
             };
             if widgets::button_with(ui, kind, Some(icon), label, audio.is_running()).clicked() {
                 let next = !audio.signal_on;
@@ -1417,11 +1385,11 @@ fn channel_controls(ui: &mut Ui, channel: &mut ChannelUi, name: &str, code: &str
     changed |= parameter_slider(ui, Signal::PARAMETERS, FREQUENCY, &mut channel.frequency);
     if let Some(waveform) = Waveform::from_code(channel.waveform) {
         let note = if waveform.is_noise() {
-            "No ruído, a frequência é o corte do filtro."
+            "For noise, frequency is the filter cutoff."
         } else if waveform == Waveform::Impulse {
-            "A frequência é a taxa de impulsos."
+            "Frequency is the impulse rate."
         } else if !waveform.uses_frequency() {
-            "Ignorada nesta fonte."
+            "Ignored for this source."
         } else {
             ""
         };
@@ -1502,9 +1470,9 @@ fn filter_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         ui.set_min_height(240.0);
         let palette = theme::palette(ui.ctx());
         ui.horizontal(|ui| {
-            micro_label(ui, "filtro", palette.text_4);
+            micro_label(ui, "filter", palette.text_2);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                caption(ui, "barramento mestre");
+                caption(ui, "master bus");
             });
         });
         ui.add_space(4.0);
@@ -1513,7 +1481,7 @@ fn filter_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                 *changed = true;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                caption(ui, "remove o offset DC");
+                caption(ui, "removes the DC offset");
             });
         });
         ui.add_space(6.0);
@@ -1538,8 +1506,8 @@ fn filter_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         *changed |= parameter_slider(ui, Filter::PARAMETERS, Q, &mut audio.filter_q);
         caption(
             ui,
-            "No barramento mestre, depois da soma. A forma é preparada e troca o nó do filtro; \
-             tipo, corte e Q continuam vivos.",
+            "On the master bus, after the sum. The form is prepared and swaps the filter node; \
+             type, cutoff and Q stay live.",
         );
     });
 }
@@ -1549,12 +1517,12 @@ fn prepared_graph_card(ui: &mut Ui, audio: &mut AudioUi) {
         let palette = theme::palette(ui.ctx());
         let changed = audio.prepared_changed();
         ui.horizontal(|ui| {
-            micro_label(ui, "grafo preparado", palette.text_4);
+            micro_label(ui, "prepared graph", palette.text_2);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let (label, tone) = if changed {
-                    ("pronto", Tone::Ok)
+                    ("ready", Tone::Ok)
                 } else {
-                    ("em dia", Tone::Slate)
+                    ("up to date", Tone::Slate)
                 };
                 state_pill(ui, label, tone);
             });
@@ -1562,27 +1530,20 @@ fn prepared_graph_card(ui: &mut Ui, audio: &mut AudioUi) {
         ui.add_space(6.0);
         let nodes = audio.graph.nodes.len();
         ui.horizontal(|ui| {
-            caption(ui, &format!("Atual {nodes} nós"));
+            caption(ui, &format!("Current {nodes} nodes"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                caption(ui, &format!("Preparado {nodes} nós"));
+                caption(ui, &format!("Prepared {nodes} nodes"));
             });
         });
         ui.horizontal(|ui| {
-            caption(
-                ui,
-                if changed {
-                    "1 alteração"
-                } else {
-                    "sem alterações"
-                },
-            );
+            caption(ui, if changed { "1 change" } else { "no changes" });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 caption(
                     ui,
                     if changed {
-                        "chaves estáveis preservadas"
+                        "stable keys preserved"
                     } else {
-                        "o grafo está em dia"
+                        "the graph is up to date"
                     },
                 );
             });
@@ -1592,20 +1553,20 @@ fn prepared_graph_card(ui: &mut Ui, audio: &mut AudioUi) {
             let from = choice_label(Filter::PARAMETERS, FILTER_FORM, audio.filter_form);
             let to = choice_label(Filter::PARAMETERS, FILTER_FORM, audio.prepared_filter_form);
             ui.label(
-                RichText::new(format!("Filtro: forma {from} → {to}"))
+                RichText::new(format!("Filter: form {from} → {to}"))
                     .size(theme::BODY)
                     .color(palette.text_2),
             );
             let preserved = audio.prepared_preserved_nodes();
             let state_note = match audio.transition {
                 GraphTransition::CutRetain => {
-                    format!("{preserved} de {nodes} preservam o estado no corte")
+                    format!("{preserved} of {nodes} keep state across the cut")
                 }
                 GraphTransition::CutFresh => {
-                    format!("{preserved} de {nodes} preservam; este corte começa do estado preparado")
+                    format!("{preserved} of {nodes} keep state; this cut starts fresh")
                 }
                 GraphTransition::Fade => {
-                    format!("{preserved} de {nodes} preservam; o fade começa do estado preparado")
+                    format!("{preserved} of {nodes} keep state; this fade starts fresh")
                 }
             };
             ui.label(
@@ -1614,10 +1575,10 @@ fn prepared_graph_card(ui: &mut Ui, audio: &mut AudioUi) {
                     .color(palette.text_3),
             );
             ui.add_space(6.0);
-            micro_label(ui, "transição", palette.text_4);
+            micro_label(ui, "transition", palette.text_4);
             let options = vec![
-                (GraphTransition::CutRetain, "Corte · manter estado".to_owned()),
-                (GraphTransition::CutFresh, "Corte · estado novo".to_owned()),
+                (GraphTransition::CutRetain, "Cut · keep state".to_owned()),
+                (GraphTransition::CutFresh, "Cut · fresh state".to_owned()),
                 (GraphTransition::Fade, format!("Fade · {:.0} ms", FADE_MS)),
             ];
             let mut transition = audio.transition;
@@ -1630,21 +1591,15 @@ fn prepared_graph_card(ui: &mut Ui, audio: &mut AudioUi) {
                     ui,
                     ButtonKind::Primary,
                     None,
-                    "Aplicar grafo",
+                    "Apply graph",
                     audio.handle.is_some(),
                 )
                 .clicked()
                 {
                     let _ = audio.apply_prepared_graph();
                 }
-                if widgets::button_with(
-                    ui,
-                    ButtonKind::Secondary,
-                    None,
-                    "Descartar",
-                    audio.handle.is_some(),
-                )
-                .clicked()
+                if widgets::button_with(ui, ButtonKind::Secondary, None, "Discard", audio.handle.is_some())
+                    .clicked()
                 {
                     audio.prepared_filter_form = audio.filter_form;
                     audio.prepared_error = None;
@@ -1653,14 +1608,14 @@ fn prepared_graph_card(ui: &mut Ui, audio: &mut AudioUi) {
         } else {
             caption(
                 ui,
-                "Muda a forma do filtro para preparar um nó novo. O grafo atual continua a tocar \
-                 até aplicares.",
+                "Change the filter form to prepare a new node. The current graph keeps playing \
+                 until you apply.",
             );
         }
         if let Some(error) = &audio.prepared_error {
             ui.add_space(6.0);
             ui.label(
-                RichText::new(format!("A publicação foi recusada: {error}"))
+                RichText::new(format!("Publication was refused: {error}"))
                     .size(theme::CAPTION)
                     .color(palette.warn),
             );
@@ -1668,8 +1623,8 @@ fn prepared_graph_card(ui: &mut Ui, audio: &mut AudioUi) {
         ui.add_space(6.0);
         caption(
             ui,
-            "O grafo atual continua a tocar durante a transição; o antigo é libertado no fio \
-             de controlo.",
+            "The current graph keeps playing during the transition; the old one is released on \
+             the control thread.",
         );
     });
 }
@@ -1945,7 +1900,7 @@ fn pan_text(value: f64) -> String {
 
 fn buffer_label(frames: Option<u32>) -> String {
     frames.map_or_else(
-        || "Predefinição do sistema".to_owned(),
+        || "System default".to_owned(),
         |frames| format!("{frames} frames"),
     )
 }
@@ -1965,12 +1920,12 @@ fn diagnostic_card(ui: &mut Ui, audio: &AudioUi, actions: &mut Vec<Action>) {
                 )
             });
         ui.horizontal(|ui| {
-            micro_label(ui, "diagnóstico", palette.text_4);
+            micro_label(ui, "diagnostics", palette.text_2);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let (label, tone) = if errors > 0 {
-                    (format!("{errors} erros"), Tone::Danger)
+                    (format!("{errors} errors"), Tone::Danger)
                 } else {
-                    ("0 erros".to_owned(), Tone::Ok)
+                    ("0 errors".to_owned(), Tone::Ok)
                 };
                 state_pill(ui, &label, tone);
             });
@@ -1980,12 +1935,12 @@ fn diagnostic_card(ui: &mut Ui, audio: &AudioUi, actions: &mut Vec<Action>) {
             .num_columns(2)
             .spacing([18.0, 4.0])
             .show(ui, |ui| {
-                info_row(ui, "erros do dispositivo", &errors.to_string());
-                info_row(ui, "eventos perdidos", &dropped.to_string());
-                info_row(ui, "amostras acima de 0 dBFS", &clipped.to_string());
+                info_row(ui, "device errors", &errors.to_string());
+                info_row(ui, "dropped events", &dropped.to_string());
+                info_row(ui, "samples above 0 dBFS", &clipped.to_string());
                 info_row(
                     ui,
-                    "grafos instalados · recusados",
+                    "graphs installed · rejected",
                     &format!("{installed} · {rejected}"),
                 );
             });
@@ -1993,8 +1948,8 @@ fn diagnostic_card(ui: &mut Ui, audio: &AudioUi, actions: &mut Vec<Action>) {
             ui.add_space(6.0);
             ui.label(
                 RichText::new(
-                    "O dispositivo relatou um erro. Fecha a saída e abre de novo; esta camada \
-                     não tenta recuperar dentro do callback.",
+                    "The device reported an error. Close the output and open it again; this \
+                     layer does not try to recover inside the callback.",
                 )
                 .size(theme::CAPTION)
                 .color(palette.warn),
@@ -2002,11 +1957,10 @@ fn diagnostic_card(ui: &mut Ui, audio: &AudioUi, actions: &mut Vec<Action>) {
         }
         if audio.starting {
             ui.add_space(4.0);
-            caption(ui, "A abrir o dispositivo e a preparar o motor…");
+            caption(ui, "Opening the device and preparing the engine…");
         }
         ui.add_space(6.0);
-        if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Rows), "Abrir diagnóstico", true).clicked()
-        {
+        if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Rows), "Open diagnostics", true).clicked() {
             actions.push(Action::SetPage(Screen::Log));
         }
     });
@@ -2050,13 +2004,13 @@ fn output_meter(
         let hold = hold_left.max(hold_right);
         let warm = peak > 0.0 && to_db(peak) > -6.0;
         let (state, tone) = if reading.is_none() {
-            ("fechado", Tone::Slate)
+            ("closed", Tone::Slate)
         } else if clip_latched {
             ("clip", Tone::Danger)
         } else if signal_on {
-            ("a soar", Tone::Ok)
+            ("sounding", Tone::Ok)
         } else {
-            ("em silêncio", Tone::Slate)
+            ("silent", Tone::Slate)
         };
         let level_colour = if clip_latched {
             palette.danger
@@ -2076,7 +2030,7 @@ fn output_meter(
         };
 
         ui.horizontal(|ui| {
-            micro_label(ui, "nível de saída", palette.text_2);
+            micro_label(ui, "output level", palette.text_2);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 state_pill(ui, state, tone);
             });
@@ -2187,17 +2141,17 @@ fn output_meter(
 
         ui.add_space(2.0);
         let clip_text = if clipped == 1 {
-            "1 amostra acima de 0 dBFS".to_owned()
+            "1 sample above 0 dBFS".to_owned()
         } else {
-            format!("{clipped} amostras acima de 0 dBFS")
+            format!("{clipped} samples above 0 dBFS")
         };
         let note = if reading.is_some() {
             format!(
-                "Pico retido {} dBFS · {clip_text} · o latch é da UI.",
+                "Peak held {} dBFS · {clip_text} · the latch is UI-side.",
                 format_db(hold)
             )
         } else {
-            "Sem saída aberta · a saída abre silenciosa.".to_owned()
+            "No output open · the output opens silent.".to_owned()
         };
         ui.horizontal(|ui| {
             let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(6.0), egui::Sense::hover());
@@ -2205,7 +2159,7 @@ fn output_meter(
             caption(ui, &note);
             if clip_latched
                 && ui
-                    .link(RichText::new("limpar").size(theme::MICRO).color(palette.accent))
+                    .link(RichText::new("clear").size(theme::MICRO).color(palette.accent))
                     .clicked()
             {
                 clear = true;
@@ -2213,22 +2167,22 @@ fn output_meter(
         });
         ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
-            chip(ui, &format!("{nodes} nós"), Tone::Na);
+            chip(ui, &format!("{nodes} nodes"), Tone::Na);
             chip(
                 ui,
                 &if rejected == 0 {
-                    "0 recusados".to_owned()
+                    "0 rejected".to_owned()
                 } else {
-                    format!("{rejected} recusados")
+                    format!("{rejected} rejected")
                 },
                 if rejected == 0 { Tone::Ok } else { Tone::Warn },
             );
             chip(
                 ui,
                 if prepared_changed {
-                    "alteração preparada"
+                    "change prepared"
                 } else {
-                    "plano atual estável"
+                    "current plan stable"
                 },
                 if prepared_changed { Tone::Accent } else { Tone::Na },
             );
@@ -2286,7 +2240,7 @@ fn tail_text(tail: Tail, sample_rate: u32) -> String {
             let frames = usize::try_from(frames).unwrap_or(usize::MAX);
             format!("{:.1} ms", frames_to_ms(frames, sample_rate))
         }
-        Tail::Unbounded => "livre".to_owned(),
+        Tail::Unbounded => "free".to_owned(),
     }
 }
 
@@ -2324,19 +2278,19 @@ mod tests {
             let _ = show(&mut window, ui, &world);
         });
         for expected in [
-            "Motor de áudio",
-            "Tocar sinal",
-            "VOZES E ENVELOPE",
-            "VOZ A",
-            "VOZ B",
-            "FONTE",
-            "Seno",
-            "Fluxo de sinal",
-            "GRAFO PREPARADO",
-            "NÍVEL DE SAÍDA",
-            "fechado",
-            "DIAGNÓSTICO",
-            "Abrir diagnóstico",
+            "Audio engine",
+            "Play signal",
+            "VOICES & ENVELOPE",
+            "VOICE A",
+            "VOICE B",
+            "SOURCE",
+            "Sine",
+            "Signal flow",
+            "PREPARED GRAPH",
+            "OUTPUT LEVEL",
+            "closed",
+            "DIAGNOSTICS",
+            "Open diagnostics",
         ] {
             assert!(
                 drawn.contains(expected),
@@ -2355,21 +2309,21 @@ mod tests {
             let _ = show(&mut window, ui, &world);
         });
         for expected in [
-            "Sinal & mixer",
-            "Análise",
-            "ESPECTRO",
+            "Signal & mixer",
+            "Analysis",
+            "SPECTRUM",
             "SpectrumAnalyzer · vn-audio-analysis",
-            "canal",
-            "janela",
-            "suavização",
+            "channel",
+            "window",
+            "smoothing",
             "1024 f",
-            "desligada",
-            "sem saída",
-            "SESSÃO EM UMA LINHA",
-            "LATÊNCIA & RELÓGIO",
-            "COMO O ESPECTRO ENTRA",
-            "O QUE ESTA ABA PODE AFIRMAR",
-            "Abre a saída e toca sinal para ver o espectro.",
+            "off",
+            "no output",
+            "SESSION IN ONE LINE",
+            "LATENCY & CLOCK",
+            "HOW THE SPECTRUM ENTERS",
+            "WHAT THIS TAB CAN CLAIM",
+            "Open the output and play the signal to see the spectrum.",
         ] {
             assert!(
                 drawn.contains(expected),
@@ -2378,7 +2332,7 @@ mod tests {
             );
         }
         assert!(
-            !drawn.contains("Tocar sinal"),
+            !drawn.contains("Play signal"),
             "the analysis tab must not duplicate the signal controls"
         );
     }
@@ -2406,12 +2360,12 @@ mod tests {
             let _ = show(&mut window, ui, &world);
         });
         for expected in [
-            "Filtro: forma",
-            "0 de 9 preservam; o fade começa do estado preparado",
+            "Filter: form",
+            "0 of 9 keep state; this fade starts fresh",
             "Fade · 20 ms",
-            "Aplicar grafo",
-            "Descartar",
-            "pronto",
+            "Apply graph",
+            "Discard",
+            "ready",
         ] {
             assert!(
                 drawn.contains(expected),
@@ -2429,19 +2383,24 @@ mod tests {
             let _ = show(&mut window, ui, &world);
         });
         let rect = drawn
-            .rect_of("Pico retido")
-            .or_else(|| drawn.rect_of("Sem saída aberta"))
+            .rect_of("Peak held")
+            .or_else(|| drawn.rect_of("No output open"))
             .expect("the meter note is painted");
         assert!(
             rect.right() <= 1100.0,
             "the meter note runs past the page: {rect:?}"
         );
         let rect = drawn
-            .rect_of("chaves estáveis · o grafo não trava o callback")
+            .rect_of("stable keys · the graph never blocks the callback")
             .expect("the graph support is painted");
         assert!(
             rect.right() <= 1100.0,
             "the graph support runs past the page: {rect:?}"
+        );
+        let rect = drawn.rect_of("Refresh").expect("the refresh button is painted");
+        assert!(
+            rect.right() <= 1100.0,
+            "the action row runs past the page: {rect:?}"
         );
     }
 
@@ -2455,8 +2414,8 @@ mod tests {
         });
         for needle in [
             "Unmeasured",
-            "não usado nesta sessão",
-            "sem FFT em Engine::process",
+            "not used in this session",
+            "no FFT in Engine::process",
         ] {
             let rect = drawn.rect_of(needle).expect("analysis text is painted");
             assert!(rect.right() <= 1100.0, "{needle:?} runs past the page: {rect:?}");
@@ -2468,7 +2427,7 @@ mod tests {
         let drawn = vn_ui_test::draw(700.0, 120.0, |ui| {
             header_chips(ui, 48_000, Some(64), true, true);
         });
-        for expected in ["48000 Hz", "estéreo", "64 frames", "a soar"] {
+        for expected in ["48000 Hz", "stereo", "64 frames", "sounding"] {
             assert!(
                 drawn.contains(expected),
                 "missing {expected:?}: {}",
@@ -2478,7 +2437,7 @@ mod tests {
         let drawn = vn_ui_test::draw(700.0, 120.0, |ui| {
             header_chips(ui, 44_100, None, false, false);
         });
-        for expected in ["44100 Hz", "bloco do sistema", "saída fechada"] {
+        for expected in ["44100 Hz", "system block", "output closed"] {
             assert!(
                 drawn.contains(expected),
                 "missing {expected:?}: {}",

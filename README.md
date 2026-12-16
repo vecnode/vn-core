@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1300 tests" src="https://img.shields.io/badge/tests-1300-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1319 tests" src="https://img.shields.io/badge/tests-1319-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -101,13 +101,13 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,300 tests** — 1,201 unit, 93 integration and 6
-doctests. The default workspace run is 1,296; the feature-gated tests account for the
+The all-features workspace suite is **1,319 tests** — 1,219 unit, 94 integration and 6
+doctests. The default workspace run is 1,315; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
-| Audio engine | 107 |
+| Audio engine | 126 |
 | Audio device | 48 |
 | Audio file, rate and session | 34 |
 | Audio analysis | 14 |
@@ -118,7 +118,7 @@ difference.
 | Platform and system | 110 |
 | Shell and reference app | 164 |
 | UI kit and headless | 169 |
-| **Total** | **1,300** |
+| **Total** | **1,319** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
@@ -140,13 +140,15 @@ The full inventory, per-crate breakdown and improvement targets are in
   scratch once and is not a callback function; direct, split and offline renders are compared
   sample for sample at 44.1, 48 and 96 kHz.
 - **An audio stream that opens silent, and a two-voice signal chain.** The Audio page opens the
-  device with two voice gates closed; `Tocar sinal` opens both and `Parar sinal` closes them
+  device with two voice gates closed; `Play signal` opens both and `Stop signal` closes them
   without closing the stream. Each voice has a source, an ADSR envelope, gain and pan; a mixer,
   master gain, DC blocker and one-pole/biquad filter follow. A source can change between ten
   shapes — including filtered white, pink and brown noise, DC, impulses and a logarithmic
   sweep — while sounding, through a short crossfade. Its stereo meter shows per-channel peaks,
   a decaying peak hold and a latched clip count; the hold and the latch stay on the control
-  side.
+  side. The A7 synth-core starts with a fixed-capacity `VoiceAllocator` (note on/off,
+  retrigger, stealing and `note_to_hz`) and an allocation-free `Lfo` node; the remaining
+  synthesizer plan is in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md).
 - **The engine describes its own parameters.** Each reference node declares names, units,
   ranges, defaults and choice labels in `vn-audio`, and the Audio page builds its editors from
   those descriptors rather than duplicating them. The compiled parameter map also drives target
@@ -200,6 +202,7 @@ cargo. There is no installer and no signing.
 | [`docs/AUDIO-CONFORMANCE.md`](docs/AUDIO-CONFORMANCE.md) | the audio conformance harness, contract check map and current measurement baseline |
 | [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
 | [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the two-tab Audio page, the spectrum implementation and its limits |
+| [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the Helm comparison, the synthesizer-core gaps and the A7 plan |
 | [`docs/TESTS.md`](docs/TESTS.md) | the categorized test inventory, counts and improvement targets |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |

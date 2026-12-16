@@ -16,11 +16,19 @@ The suite follows a single workspace version: every crate is released together.
   latency separate from a measured device report. Offline tests cover direct and
   44.1→48 kHz feeding; no automation opens a real device.
 - **Test inventory and gate coverage** — [`docs/TESTS.md`](docs/TESTS.md) adds a categorized
-  view of the 1,300-test all-features suite and the improvement targets. The gate's
+  view of the 1,319-test all-features suite and the improvement targets. The gate's
   all-features run now includes `vn-audio-file` and `vn-audio-session`, so the optional FLAC
   tests run in CI.
+- **A7 synthesizer-core start** — `vn-audio` adds `poly::VoiceAllocator` with a fixed voice
+  table, note on/off, same-note retrigger, released-before-held stealing, all-off, reset,
+  clamped velocity and equal-temperament `note_to_hz`; and `Lfo`, an allocation-free generator
+  node with sine, triangle, square, sawtooth and deterministic sample-and-hold waveforms,
+  smoothed rate/depth/phase, waveform crossfading, stable parameters and a reset. The
+  `no_alloc` test runs the LFO render and the allocator under the allocation guard. The Helm
+  comparison, gaps and A7.3–A7.8 plan are in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md); no
+  modulation matrix, voice builder, effect or preset claim is made yet.
 - **Two-tab Audio page and live spectrum** — the Audio page now has the existing
-  **Sinal & mixer** tab and a compact **Análise** tab. `vn-audio-analysis` (MIT) computes a
+  **Signal & mixer** tab and a compact **Analysis** tab. `vn-audio-analysis` (MIT) computes a
   fixed-window Hann spectrum over `rustfft` with preallocated scratch and no allocation in
   `push`; `vn-audio-io` adds the bounded `Output::start_with_tap` / `OutputTapHandle` SPSC tap
   whose callback only copies engine output; `vn-ui` adds `chart::SpectrumChart`; and the demo
@@ -32,15 +40,21 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Changed
 
-- **Audio page matches the mockup** — the Audio page now uses the mockup's four summary cards
-  (with a responsive 4 → 2 → 1 layout), the two-line tab kickers and raised active tab, the
-  voice/level columns, and the analysis session, latency, spectrum-path and honesty cards. The
-  page header carries the live rate, channel layout, buffer and stream state; the spectrum
-  controls are compact inline dropdowns; the chart labels stay inside the plot and the peak
-  marker carries its label; and the type across both tabs is smaller so the cards stay compact.
-  No hardware measurement is claimed. The test inventory is now 1,300 all-features (1,296
-  default), and the shipped window's dark-theme captures are in
-  [`docs/screenshots/`](docs/screenshots/).
+- **Audio page matches the mockup** — the Audio page now uses the mockup's two-line tab
+  kickers and raised active tab, the voice/level columns, and the analysis session, latency,
+  spectrum-path and honesty cards. The engine facts in **Audio engine** are compact rows
+  (device, rate/block, declared latency, graph or drops) instead of four large cards. The page
+  header carries the live rate, channel layout, buffer and stream state; the spectrum controls
+  are compact inline dropdowns; the chart labels stay inside the plot and the peak marker
+  carries its label; and the type across both tabs is smaller. No hardware measurement is
+  claimed. The test inventory is now 1,319 all-features (1,315 default), and the shipped
+  window's dark-theme captures are in [`docs/screenshots/`](docs/screenshots/).
+- **The demo application speaks English** — the reference application's screens, labels,
+  subtitles, notices, help copy, errors, tool descriptions and log lines are English; the
+  shared `vn-audio` parameter labels, `vn-doc` template/alignment/orientation labels and
+  specimen, `vn-sys` device kinds, `vn-media` track kinds and `vn-ui` code labels follow. The
+  generated multi-file PDF suffix and the page-total footer are English too. Screen slugs,
+  serialized keys, paths and commands are unchanged.
 
 ## 0.4.9 — audio A4 file and rate adapters (2026-12-15)
 

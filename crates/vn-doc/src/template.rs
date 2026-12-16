@@ -35,8 +35,8 @@ impl Template {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Folio => "Fólio",
-            Self::Report => "Relatório",
+            Self::Folio => "Folio",
+            Self::Report => "Report",
         }
     }
 
@@ -44,8 +44,8 @@ impl Template {
     #[must_use]
     pub fn blurb(self) -> &'static str {
         match self {
-            Self::Folio => "Ensaio e artigo: uma coluna, sem capa, o título no topo da primeira página.",
-            Self::Report => "Documento de trabalho: capa, índice paginado e secções numeradas.",
+            Self::Folio => "Essay and article: one column, no cover, the title at the top of the first page.",
+            Self::Report => "Working document: cover, paginated contents and numbered sections.",
         }
     }
 

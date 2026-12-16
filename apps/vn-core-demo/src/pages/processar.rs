@@ -139,9 +139,9 @@ fn action_bar(window: &mut Window, ui: &mut Ui, world: &World, inputs: &[String]
     let busy = matches!(world.docproc, Load::Loading);
     let ready = !inputs.is_empty() && !busy;
     let count = inputs.len();
-    let noun = if count == 1 { "ficheiro" } else { "ficheiros" };
+    let noun = if count == 1 { "file" } else { "files" };
     let summary = if count == 0 {
-        "Nenhum ficheiro na sequência".to_owned()
+        "No files in the sequence".to_owned()
     } else {
         format!(
             "{count} {noun} · {} · {}",
@@ -153,7 +153,7 @@ fn action_bar(window: &mut Window, ui: &mut Ui, world: &World, inputs: &[String]
     widgets::card(ui, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                widgets::micro_label(ui, "A converter", palette.text_4);
+                widgets::micro_label(ui, "Converting", palette.text_4);
                 ui.add_space(2.0);
                 ui.label(
                     RichText::new(summary)
@@ -163,19 +163,19 @@ fn action_bar(window: &mut Window, ui: &mut Ui, world: &World, inputs: &[String]
                 );
                 ui.add_space(2.0);
                 let output = if window.docproc_output_dir.trim().is_empty() {
-                    "output/ ao lado do executável"
+                    "output/ beside the executable"
                 } else {
                     window.docproc_output_dir.trim()
                 };
                 ui.label(
-                    RichText::new(format!("Destino: {output}"))
+                    RichText::new(format!("Destination: {output}"))
                         .size(theme::CAPTION)
                         .color(palette.text_3),
                 );
             });
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if widgets::primary_button_enabled(ui, "Converter em PDF", ready).clicked() {
+                if widgets::primary_button_enabled(ui, "Convert to PDF", ready).clicked() {
                     let output = window.docproc_output_dir.trim().to_owned();
                     actions.push(Action::ConvertMarkdown {
                         inputs: inputs.to_vec(),
@@ -184,13 +184,13 @@ fn action_bar(window: &mut Window, ui: &mut Ui, world: &World, inputs: &[String]
                     });
                 }
                 if let Load::Ready(report) = &world.docproc
-                    && widgets::button(ui, "Abrir pasta").clicked()
+                    && widgets::button(ui, "Open folder").clicked()
                 {
                     actions.push(Action::OpenPath(report.folder.clone()));
                 }
                 if busy {
                     ui.spinner();
-                    widgets::caption(ui, "A converter…");
+                    widgets::caption(ui, "Converting…");
                 }
             });
         });
@@ -200,12 +200,12 @@ fn action_bar(window: &mut Window, ui: &mut Ui, world: &World, inputs: &[String]
 /// Step one: the source queue, in reading order.
 fn source_step(window: &mut Window, ui: &mut Ui) {
     let count = window.docproc_dropped.len();
-    let hint = format!("{count} ficheiro{}", if count == 1 { "" } else { "s" });
+    let hint = format!("{count} file{}", if count == 1 { "" } else { "s" });
     widgets::section(
         ui,
-        "1 · Fonte",
+        "1 · Source",
         Some(&hint),
-        Some("A ordem desta lista é a ordem do documento."),
+        Some("The order of this list is the order of the document."),
     );
 
     widgets::card(ui, |ui| {
@@ -225,11 +225,11 @@ fn source_step(window: &mut Window, ui: &mut Ui) {
             let width = (ui.available_width() - 215.0).max(140.0);
             ui.add(
                 egui::TextEdit::singleline(&mut window.docproc_input)
-                    .hint_text("um ficheiro .md ou uma pasta")
+                    .hint_text("a .md file or a folder")
                     .desired_width(width)
                     .margin(egui::Margin::symmetric(9, 5)),
             );
-            if widgets::button(ui, "Adicionar").clicked() {
+            if widgets::button(ui, "Add").clicked() {
                 let text = window.docproc_input.trim().to_owned();
                 if !text.is_empty() && !window.docproc_dropped.contains(&text) {
                     window.docproc_dropped.push(text);
@@ -241,7 +241,7 @@ fn source_step(window: &mut Window, ui: &mut Ui) {
                     ui,
                     widgets::ButtonKind::Ghost,
                     Some(crate::icons::Icon::Trash),
-                    "limpar",
+                    "clear",
                     true,
                 )
                 .clicked()
@@ -329,14 +329,14 @@ fn empty_queue(ui: &mut Ui) {
     ui.painter().text(
         text_at(-9.0),
         Align2::LEFT_CENTER,
-        "Nada na sequência",
+        "Nothing in the sequence",
         FontId::new(theme::BODY_SMALL, crate::fonts::semibold()),
         palette.text_2,
     );
     ui.painter().text(
         text_at(9.0),
         Align2::LEFT_CENTER,
-        "Arrasta um .md para a faixa abaixo, ou escreve o caminho.",
+        "Drag a .md to the strip below, or type the path.",
         FontId::proportional(theme::CAPTION),
         palette.text_3,
     );
@@ -368,7 +368,7 @@ fn drop_strip(ui: &mut Ui) {
         ui.painter().text(
             rect.center(),
             Align2::CENTER_CENTER,
-            "larga para juntar à sequência",
+            "drop to add to the sequence",
             FontId::proportional(theme::CAPTION),
             palette.accent,
         );
@@ -382,7 +382,7 @@ fn drop_strip(ui: &mut Ui) {
         ui.painter().text(
             rect.center(),
             Align2::CENTER_CENTER,
-            "larga ficheiros .md para juntar",
+            "drop .md files to add",
             FontId::proportional(theme::CAPTION),
             palette.text_4,
         );
@@ -393,20 +393,20 @@ fn drop_strip(ui: &mut Ui) {
 fn document_step(window: &mut Window, ui: &mut Ui) {
     widgets::section(
         ui,
-        "2 · Documento",
+        "2 · Document",
         Some(window.docproc_template.label()),
-        Some("O modelo decide a forma; a composição ajusta o que ele escolheu."),
+        Some("The template decides the shape; the composition tunes what it chose."),
     );
 
     widgets::card(ui, |ui| {
         ui.horizontal_top(|ui| {
             let width = (ui.available_width() - 10.0) / 2.0;
             ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(egui::Align::Min), |ui| {
-                widgets::field(ui, "Título", "título do documento", &mut window.docproc_title);
+                widgets::field(ui, "Title", "document title", &mut window.docproc_title);
             });
             ui.add_space(12.0);
             ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(egui::Align::Min), |ui| {
-                widgets::field(ui, "Autor", "autor", &mut window.docproc_author);
+                widgets::field(ui, "Author", "author", &mut window.docproc_author);
             });
         });
         ui.add_space(16.0);
@@ -429,9 +429,9 @@ fn document_step(window: &mut Window, ui: &mut Ui) {
                     crate::icons::Icon::ChevronRight
                 }),
                 if open {
-                    "fechar a composição"
+                    "close the composition"
                 } else {
-                    "ajustar a composição"
+                    "adjust the composition"
                 },
                 true,
             )
@@ -492,7 +492,7 @@ fn composition(ui: &mut Ui, window: &mut Window) {
     ui.columns(2, |columns| {
         slider(
             &mut columns[0],
-            "Margem",
+            "Margin",
             &mut window.docproc_margin,
             15,
             35,
@@ -500,7 +500,7 @@ fn composition(ui: &mut Ui, window: &mut Window) {
         );
         slider(
             &mut columns[1],
-            "Entre pontos",
+            "Item gap",
             &mut window.docproc_item_gap,
             0,
             12,
@@ -510,12 +510,12 @@ fn composition(ui: &mut Ui, window: &mut Window) {
         columns[1].add_space(14.0);
 
         let mut font = u16::from(window.docproc_font);
-        if slider(&mut columns[0], "Corpo", &mut font, 9, 14, " pt") {
+        if slider(&mut columns[0], "Body", &mut font, 9, 14, " pt") {
             window.docproc_font = u8::try_from(font).unwrap_or(window.docproc_font);
         }
         slider(
             &mut columns[1],
-            "Entre parágrafos",
+            "Paragraph gap",
             &mut window.docproc_paragraph_gap,
             0,
             16,
@@ -525,12 +525,12 @@ fn composition(ui: &mut Ui, window: &mut Window) {
         columns[1].add_space(14.0);
 
         let mut leading = window.docproc_leading;
-        if slider(&mut columns[0], "Entrelinha", &mut leading, 130, 180, "%") {
+        if slider(&mut columns[0], "Line height", &mut leading, 130, 180, "%") {
             window.docproc_leading = leading;
         }
         slider(
             &mut columns[1],
-            "Antes de títulos",
+            "Before headings",
             &mut window.docproc_heading_before,
             0,
             36,
@@ -541,7 +541,7 @@ fn composition(ui: &mut Ui, window: &mut Window) {
 
         slider(
             &mut columns[0],
-            "Escala dos títulos",
+            "Heading scale",
             &mut window.docproc_heading_scale,
             80,
             130,
@@ -549,7 +549,7 @@ fn composition(ui: &mut Ui, window: &mut Window) {
         );
         slider(
             &mut columns[1],
-            "Corpo do código",
+            "Code scale",
             &mut window.docproc_mono_scale,
             80,
             130,
@@ -560,7 +560,7 @@ fn composition(ui: &mut Ui, window: &mut Window) {
 
         let palette = theme::palette(columns[0].ctx());
         columns[0].label(
-            RichText::new("Alinhamento")
+            RichText::new("Alignment")
                 .size(theme::BODY_SMALL)
                 .color(palette.text_2),
         );
@@ -581,16 +581,16 @@ fn composition(ui: &mut Ui, window: &mut Window) {
     ui.separator();
     ui.add_space(12.0);
     ui.horizontal_wrapped(|ui| {
-        if switch(ui, window.docproc_cover, "capa") {
+        if switch(ui, window.docproc_cover, "cover") {
             window.docproc_cover = !window.docproc_cover;
         }
-        if switch(ui, window.docproc_contents, "índice") {
+        if switch(ui, window.docproc_contents, "contents") {
             window.docproc_contents = !window.docproc_contents;
         }
-        if switch(ui, window.docproc_numbered, "numeração") {
+        if switch(ui, window.docproc_numbered, "numbering") {
             window.docproc_numbered = !window.docproc_numbered;
         }
-        if switch(ui, window.docproc_section_break, "quebra por secção") {
+        if switch(ui, window.docproc_section_break, "section break") {
             window.docproc_section_break = !window.docproc_section_break;
         }
     });
@@ -598,10 +598,10 @@ fn composition(ui: &mut Ui, window: &mut Window) {
     widgets::caption(
         ui,
         match window.docproc_template {
-            Template::Report => {
-                "Documento de trabalho: capa com moldura, índice paginado e secções numeradas."
+            Template::Report => "Working document: framed cover, paginated contents and numbered sections.",
+            Template::Folio => {
+                "Essay and article: one column, no cover, the title at the top of the first page."
             }
-            Template::Folio => "Ensaio e artigo: uma coluna, sem capa, o título no topo da primeira página.",
         },
     );
 }
@@ -609,25 +609,25 @@ fn composition(ui: &mut Ui, window: &mut Window) {
 /// Step three: paper, links, the page furniture, and where the files go.
 fn output_step(window: &mut Window, ui: &mut Ui, source: Option<&SourcePreview>) {
     let count = window.preview_pages(ui.ctx(), source).len();
-    let hint = format!("{count} página(s)");
+    let hint = format!("{count} page(s)");
     widgets::section(
         ui,
-        "3 · PDF e saída",
+        "3 · PDF and output",
         Some(&hint),
-        Some("O que o PDF leva além do texto, e onde fica."),
+        Some("What the PDF carries beyond the text, and where it goes."),
     );
 
     widgets::card(ui, |ui| {
         let palette = theme::palette(ui.ctx());
         ui.horizontal_wrapped(|ui| {
-            widgets::micro_label(ui, "Papel", palette.text_4);
+            widgets::micro_label(ui, "Paper", palette.text_4);
             for paper in [Paper::A4, Paper::Letter] {
                 if widgets::chip(ui, window.docproc_paper == paper, paper.label()).clicked() {
                     window.docproc_paper = paper;
                 }
             }
             ui.add_space(18.0);
-            widgets::micro_label(ui, "Orientação", palette.text_4);
+            widgets::micro_label(ui, "Orientation", palette.text_4);
             for orientation in [Orientation::Portrait, Orientation::Landscape] {
                 if widgets::chip(ui, window.docproc_orientation == orientation, orientation.label()).clicked()
                 {
@@ -637,31 +637,31 @@ fn output_step(window: &mut Window, ui: &mut Ui, source: Option<&SourcePreview>)
         });
         ui.add_space(12.0);
         ui.horizontal_wrapped(|ui| {
-            widgets::micro_label(ui, "Ligações", palette.text_4);
-            if widgets::chip(ui, window.docproc_black_links, "pretas").clicked() {
+            widgets::micro_label(ui, "Links", palette.text_4);
+            if widgets::chip(ui, window.docproc_black_links, "black").clicked() {
                 window.docproc_black_links = true;
             }
-            if widgets::chip(ui, !window.docproc_black_links, "azuis").clicked() {
+            if widgets::chip(ui, !window.docproc_black_links, "blue").clicked() {
                 window.docproc_black_links = false;
             }
             ui.add_space(18.0);
-            widgets::micro_label(ui, "Página", palette.text_4);
-            if switch(ui, window.docproc_page_numbers, "n.º") {
+            widgets::micro_label(ui, "Page", palette.text_4);
+            if switch(ui, window.docproc_page_numbers, "number") {
                 window.docproc_page_numbers = !window.docproc_page_numbers;
             }
-            if switch(ui, window.docproc_page_total, "«3 de 12»") {
+            if switch(ui, window.docproc_page_total, "3 of 12") {
                 window.docproc_page_total = !window.docproc_page_total;
             }
-            if switch(ui, window.docproc_header, "cabeçalho") {
+            if switch(ui, window.docproc_header, "header") {
                 window.docproc_header = !window.docproc_header;
             }
         });
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
-            if switch(ui, window.docproc_clickable_links, "links clicáveis") {
+            if switch(ui, window.docproc_clickable_links, "clickable links") {
                 window.docproc_clickable_links = !window.docproc_clickable_links;
             }
-            if switch(ui, window.docproc_open_after, "abrir no fim") {
+            if switch(ui, window.docproc_open_after, "open at end") {
                 window.docproc_open_after = !window.docproc_open_after;
             }
         });
@@ -670,14 +670,13 @@ fn output_step(window: &mut Window, ui: &mut Ui, source: Option<&SourcePreview>)
         ui.add_space(12.0);
         widgets::field(
             ui,
-            "Saída",
-            "output/ ao lado do executável",
+            "Output",
+            "output/ beside the executable",
             &mut window.docproc_output_dir,
         );
         widgets::footnote(
             ui,
-            "O Markdown é convertido nesta janela: sem pandoc, sem TeX e sem contentor. Se o \
-             Windows recusar a pasta, a janela pergunta onde os guardar.",
+            "Markdown is converted in this window: no pandoc, no TeX and no container. If Windows refuses the folder, the window asks where to save them.",
         );
     });
 }
@@ -692,25 +691,24 @@ fn preview_step(window: &mut Window, ui: &mut Ui, state: &Load<SourcePreview>) {
     let error = window.preview_error().map(str::to_owned);
     let shown = window.docproc_preview_page.min(pages.saturating_sub(1));
     let hint = match state {
-        Load::Ready(_) => format!("{pages} página(s) · documento"),
-        Load::Loading => "a ler o documento…".to_owned(),
-        _ => format!("{pages} página(s) · exemplo"),
+        Load::Ready(_) => format!("{pages} page(s) · document"),
+        Load::Loading => "reading the document…".to_owned(),
+        _ => format!("{pages} page(s) · sample"),
     };
-    widgets::section(ui, "Pré-visualização", Some(&hint), None);
+    widgets::section(ui, "Preview", Some(&hint), None);
 
     widgets::card(ui, |ui| {
         if let Some(error) = &error {
             widgets::accented_card(ui, Tone::Warn, |ui| {
                 ui.label(
-                    RichText::new("Não consegui pré-visualizar este documento")
+                    RichText::new("Could not preview this document")
                         .size(theme::BODY)
                         .strong(),
                 );
                 widgets::caption(ui, error);
                 widgets::caption(
                     ui,
-                    "A conversão pode ainda funcionar; o Markdown é que não foi lido para a \
-                     pré-visualização.",
+                    "Conversion may still work; the Markdown just could not be read for the preview.",
                 );
             });
             return;
@@ -743,10 +741,10 @@ fn preview_step(window: &mut Window, ui: &mut Ui, state: &Load<SourcePreview>) {
                 navigate = Some(1);
             }
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::button(ui, "Ver todas").clicked() {
+                if widgets::button(ui, "View all").clicked() {
                     open = Some(shown);
                 }
-                if !window.docproc_dropped.is_empty() && widgets::button(ui, "Atualizar").clicked() {
+                if !window.docproc_dropped.is_empty() && widgets::button(ui, "Update").clicked() {
                     window.docproc_source_key = None;
                 }
             });
@@ -757,7 +755,7 @@ fn preview_step(window: &mut Window, ui: &mut Ui, state: &Load<SourcePreview>) {
                 widgets::caption(
                     ui,
                     &format!(
-                        "{} ficheiro(s) do teu documento, pelo mesmo motor que escreve o PDF.",
+                        "{} file(s) from your document, by the same engine that writes the PDF.",
                         source.files
                     ),
                 );
@@ -769,7 +767,7 @@ fn preview_step(window: &mut Window, ui: &mut Ui, state: &Load<SourcePreview>) {
             Load::Loading => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    widgets::caption(ui, "A ler o Markdown…");
+                    widgets::caption(ui, "Reading the Markdown…");
                 });
             }
             Load::Failed(reason) => {
@@ -778,8 +776,7 @@ fn preview_step(window: &mut Window, ui: &mut Ui, state: &Load<SourcePreview>) {
             Load::Unknown => {
                 widgets::caption(
                     ui,
-                    "Documento de exemplo. Ao juntares um ficheiro, esta coluna passa a mostrar \
-                     o teu Markdown com o papel, a margem e o corpo que vais converter.",
+                    "Sample document. Add a file and this column will show your Markdown with the paper, margin and body you are converting.",
                 );
             }
         }
@@ -804,27 +801,23 @@ fn result(ui: &mut Ui, world: &World) {
         Load::Loading => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                widgets::caption(ui, "A converter…");
+                widgets::caption(ui, "Converting…");
             });
         }
         Load::Failed(reason) => {
-            widgets::section(ui, "Resultado", Some("falhou"), None);
+            widgets::section(ui, "Result", Some("failed"), None);
             widgets::accented_card(ui, Tone::Danger, |ui| {
-                ui.label(RichText::new("A conversão falhou").size(theme::BODY).strong());
+                ui.label(RichText::new("Conversion failed").size(theme::BODY).strong());
                 widgets::caption(ui, reason);
             });
         }
         Load::Ready(report) => {
-            let hint = format!(
-                "{} ficheiro(s) · {} aviso(s)",
-                report.files.len(),
-                report.warnings
-            );
-            widgets::section(ui, "Resultado", Some(&hint), None);
+            let hint = format!("{} file(s) · {} warning(s)", report.files.len(), report.warnings);
+            widgets::section(ui, "Result", Some(&hint), None);
             widgets::card(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        widgets::micro_label(ui, "Saída", theme::palette(ui.ctx()).text_4);
+                        widgets::micro_label(ui, "Output", theme::palette(ui.ctx()).text_4);
                         widgets::path(ui, &report.folder);
                     });
                     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
@@ -832,7 +825,7 @@ fn result(ui: &mut Ui, world: &World) {
                     });
                 });
                 ui.add_space(10.0);
-                let columns = [Column::new("Fonte"), Column::new("PDF")];
+                let columns = [Column::new("Source"), Column::new("PDF")];
                 widgets::table(
                     ui,
                     &columns,
@@ -941,7 +934,7 @@ fn preview_modal(window: &mut Window, ctx: &egui::Context, source: Option<&Sourc
     let frame = window.docproc_options().layout_frame();
     let paper = window.docproc_paper.label();
     let labels = vn_ui::labels::Labels {
-        close: "fechar",
+        close: "close",
         ..vn_ui::labels::Labels::ENGLISH
     };
     let mut navigate: Option<isize> = None;
@@ -950,7 +943,7 @@ fn preview_modal(window: &mut Window, ctx: &egui::Context, source: Option<&Sourc
     let shown = vn_ui::modal::show_with(
         ctx,
         "docproc-preview",
-        "Pré-visualização do PDF",
+        "PDF preview",
         vn_ui::modal::Size::width(900.0),
         &labels,
         |ui| {
@@ -967,7 +960,7 @@ fn preview_modal(window: &mut Window, ctx: &egui::Context, source: Option<&Sourc
                     navigate = Some(1);
                 }
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    widgets::caption(ui, &format!("{paper} · {total} página(s) · layout do motor"));
+                    widgets::caption(ui, &format!("{paper} · {total} page(s) · engine layout"));
                 });
             });
             ui.add_space(8.0);

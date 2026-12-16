@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn a_short_conversation_is_left_alone() {
         let history = rows(4, 200);
-        let fitted = fit(&history, "Olá", "system", Some(32_768));
+        let fitted = fit(&history, "Hello", "system", Some(32_768));
         assert_eq!(fitted.dropped, 0);
         assert_eq!(fitted.history.len(), 4);
         assert!(!fitted.assumed);
@@ -121,7 +121,7 @@ mod tests {
     #[test]
     fn a_long_conversation_keeps_its_newest_turns() {
         let history = rows(100, 400);
-        let fitted = fit(&history, "E agora?", "system", Some(8_192));
+        let fitted = fit(&history, "And now?", "system", Some(8_192));
         assert!(fitted.dropped > 0, "{fitted:?}");
         assert!(fitted.history.len() < history.len());
         assert_eq!(fitted.history.last(), history.last());
@@ -130,7 +130,7 @@ mod tests {
 
     #[test]
     fn a_model_without_a_declared_window_is_assumed_not_unbounded() {
-        let fitted = fit(&rows(100, 400), "Olá", "", None);
+        let fitted = fit(&rows(100, 400), "Hello", "", None);
         assert!(fitted.assumed);
         assert_eq!(fitted.budget, DEFAULT_CONTEXT - DEFAULT_CONTEXT / 4);
         assert!(fitted.dropped > 0);
@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn a_huge_declared_window_is_capped_for_the_working_set() {
-        let fitted = fit(&rows(10, 200), "Olá", "", Some(202_752));
+        let fitted = fit(&rows(10, 200), "Hello", "", Some(202_752));
         assert_eq!(fitted.budget, MAX_CONTEXT - MAX_CONTEXT / 4);
         assert!(!fitted.assumed);
         assert_eq!(budget(Some(202_752)), MAX_CONTEXT);

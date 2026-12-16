@@ -15,7 +15,7 @@ pub const PAN: ParameterId = ParameterId::new(1);
 pub const PARAMETERS: &[ParameterDescriptor] = &[
     ParameterDescriptor {
         id: GAIN_DB,
-        name: "Ganho",
+        name: "Gain",
         unit: "dB",
         default: -12.0,
         min: -60.0,

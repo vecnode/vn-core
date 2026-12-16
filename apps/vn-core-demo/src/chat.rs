@@ -281,24 +281,24 @@ mod tests {
     #[test]
     fn a_streamed_answer_builds_up_and_then_becomes_a_turn() {
         let mut chat = Chat::new();
-        chat.push(a_question("O que está a correr?"));
+        chat.push(a_question("What is running?"));
         chat.apply(Delta::Started("glm-4.7-flash:latest".to_owned()));
-        chat.apply(Delta::Thinking("Vejo ".to_owned()));
-        chat.apply(Delta::Thinking("os processos.".to_owned()));
+        chat.apply(Delta::Thinking("I see ".to_owned()));
+        chat.apply(Delta::Thinking("the processes.".to_owned()));
         chat.apply(Delta::Tool("sistema.processos".to_owned(), "{}".to_owned()));
-        chat.apply(Delta::Content("São ".to_owned()));
-        chat.apply(Delta::Content("três.".to_owned()));
+        chat.apply(Delta::Content("There are ".to_owned()));
+        chat.apply(Delta::Content("three.".to_owned()));
 
         let stream = chat.stream().expect("a stream");
         assert_eq!(stream.model, "glm-4.7-flash:latest");
-        assert_eq!(stream.thinking, "Vejo os processos.");
-        assert_eq!(stream.text, "São três.");
+        assert_eq!(stream.thinking, "I see the processes.");
+        assert_eq!(stream.text, "There are three.");
         assert_eq!(stream.tools.len(), 1);
         assert_eq!(stream.tools[0].name, "sistema.processos");
         assert!(stream.tools[0].is_pending());
         assert!(chat.is_writing());
 
-        chat.apply(Delta::Finished(an_answer("São três.")));
+        chat.apply(Delta::Finished(an_answer("There are three.")));
         assert!(chat.stream().is_none());
         assert!(!chat.is_writing());
         assert_eq!(chat.turns().len(), 2);
@@ -309,9 +309,9 @@ mod tests {
     fn a_delta_with_no_stream_is_ignored_rather_than_invented() {
         // A late piece after the turn closed, or before it opened, is not a turn.
         let mut chat = Chat::new();
-        chat.apply(Delta::Content("tarde".to_owned()));
-        chat.apply(Delta::Thinking("tarde".to_owned()));
-        chat.apply(Delta::Tool("tarde".to_owned(), "{}".to_owned()));
+        chat.apply(Delta::Content("late".to_owned()));
+        chat.apply(Delta::Thinking("late".to_owned()));
+        chat.apply(Delta::Tool("late".to_owned(), "{}".to_owned()));
         assert!(chat.stream().is_none());
         assert!(chat.is_empty());
     }
@@ -329,9 +329,9 @@ mod tests {
         }));
         assert_eq!(chat.tokens(), 200);
         assert!(chat.tokens_per_second().is_none(), "no time, no rate");
-        chat.push(a_question("Olá"));
+        chat.push(a_question("Hello"));
         chat.apply(Delta::Started("m".to_owned()));
-        chat.apply(Delta::Content("Olá.".to_owned()));
+        chat.apply(Delta::Content("Hello.".to_owned()));
 
         chat.restore(Vec::new(), ChatUsage::default());
         assert!(chat.is_empty());
@@ -376,7 +376,7 @@ mod tests {
     #[test]
     fn a_running_tool_has_no_buttons_and_can_still_be_resolved() {
         let mut chat = Chat::new();
-        chat.push(a_question("Que ficheiros?"));
+        chat.push(a_question("Which files?"));
         chat.apply(Delta::Started("m".to_owned()));
         chat.apply(Delta::Tool("listar".to_owned(), "{}".to_owned()));
         chat.apply(Delta::Finished(ChatTurn {
@@ -401,7 +401,7 @@ mod tests {
     fn a_restored_conversation_carries_its_turns_and_counts() {
         let mut chat = Chat::new();
         chat.restore(
-            vec![a_question("Olá")],
+            vec![a_question("Hello")],
             ChatUsage {
                 tokens: 42,
                 generated: 20,
@@ -419,7 +419,7 @@ mod tests {
     #[test]
     fn a_tool_outcome_is_written_to_the_call_that_asked_for_it() {
         let mut chat = Chat::new();
-        chat.push(a_question("Que ficheiros?"));
+        chat.push(a_question("Which files?"));
         chat.apply(Delta::Started("m".to_owned()));
         chat.apply(Delta::Tool("listar".to_owned(), "{\"path\":\".\"}".to_owned()));
         chat.apply(Delta::Finished(ChatTurn {
