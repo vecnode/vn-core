@@ -6,6 +6,18 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Added
 
+- **Voice policy and tempo sync parity** — `VoiceAllocator` gains a live 1–32 polyphony limit
+  (the table keeps its capacity), a `PortamentoType` (Off/Auto/On) and a pure
+  `tracked_velocity` helper. `StepSequencer` gains a reset trigger and wider BPM/steps-per-beat
+  ranges for dotted and triplet divisions, and `vn-audio` gains a pure `tempo` module with
+  Helm's twelve synced divisions and the Seconds/Tempo/Dotted/Triplets mapping. The reference
+  application prepares 32 voices, defaults to 16, and adds Polyphony, Vel track and Porta type to
+  Voice · Dynamics. Each LFO, the step sequencer, arpeggiator, delay time, stutter repeat and
+  stutter resample choose free or synced timing; the shared LFOs, step sequencer and arpeggiator
+  also choose Free, Retrigger or Sync to playhead, with reset events scheduled from the control
+  side. `SynthPatch` is version 2 and carries the new controls (older documents load with their
+  defaults). The **Voice policy** and **Tempo sync** rows in `docs/AUDIO-HELM.md` are now
+  **(DONE)** and the dated gap audit records the closures.
 - **Per-voice analysis, panel revision and Helm gap audit** — `ModulationReadback` gains an
   analysis-only amplitude-envelope slot (`MODULATION_SOURCE_AMPLITUDE_ENVELOPE`, source count
   12), and `SimpleVoice` publishes the amplitude envelope through the same lock-free table as

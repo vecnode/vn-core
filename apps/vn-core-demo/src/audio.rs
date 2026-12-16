@@ -14,7 +14,7 @@ use vn_audio::{
     DISTORTION_MIX, DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Engine, EngineBuilder,
     Envelope, FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN,
     FILTER_TYPE, FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB, GATE,
-    GraphPlan, HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM,
+    GraphPlan, HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_RESET, LFO_WAVEFORM,
     MASTER_GAIN_DB, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS, MAX_VOICES,
     MODULATION_SOURCE_AMPLITUDE_ENVELOPE, MODULATION_SOURCE_FILTER_ENVELOPE,
     MODULATION_SOURCE_MODULATION_ENVELOPE, MidiMessage, MidiParser, Mixer, ModulationReadback,
@@ -23,12 +23,13 @@ use vn_audio::{
     OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL,
     OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL,
     OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON,
-    OSC_WAVEFORM, PAN, PATTERN_BPM, ParameterDescriptor, ParameterId, Q, RELEASE, REVERB_DAMPING,
-    REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STEP_PARAMETERS,
-    STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS, STEPS_PER_BEAT, STUTTER_ENABLED, STUTTER_PARAMETERS,
-    STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN, Signal, Source, StepPositionReadback,
-    Tail, VoiceAllocator, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM, Waveform,
-    step_frames,
+    OSC_WAVEFORM, PAN, PATTERN_BPM, ParameterDescriptor, ParameterId, PortamentoType, Q, RELEASE,
+    REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STEP_PARAMETERS,
+    STEP_RESET, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS, STEPS_PER_BEAT, STUTTER_ENABLED,
+    STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN, ScheduledEvent,
+    Signal, Source, StepPositionReadback, Tail, TempoSync, VoiceAllocator, VoiceAssignment, VoiceAtlas,
+    VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM, Waveform, step_timing, synced_hz, synced_ms,
+    tracked_velocity,
 };
 use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
 use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
@@ -106,9 +107,12 @@ pub const SPECTRUM_SMOOTHING: [usize; 4] = [0, 50, 75, 90];
 
 /// Voices in the demo's polyphonic Synth graph.
 ///
-/// The engine allocator supports up to 64; sixteen keeps the demo's prepared graph compact
-/// while exercising the same table, stealing and release policy as the full instrument.
-pub const SYNTH_VOICES: usize = 16;
+/// The engine allocator supports up to 64; the demo's prepared graph has thirty-two voices so
+/// the Helm polyphony range is available without rebuilding the plan. The default allocation
+/// limit is lower; [`DEFAULT_SYNTH_POLYPHONY`] is the page's starting value.
+pub const SYNTH_VOICES: usize = 32;
+/// The default active polyphony, in voices.
+pub const DEFAULT_SYNTH_POLYPHONY: usize = 16;
 /// Shared (monophonic) LFOs in the Synth graph: rows 1 and 2 route them to cutoff.
 pub const SYNTH_SHARED_LFOS: usize = 2;
 /// LFO controls the Synth page exposes: the two shared LFOs plus one per-voice LFO.
@@ -290,6 +294,12 @@ pub struct LfoControls {
     pub depth_percent: f64,
     /// The phase offset percentage.
     pub phase_percent: f64,
+    /// The tempo-sync style code; see [`TempoSync::code`].
+    pub sync: f64,
+    /// The synced division index; Seconds uses `rate_hz` instead.
+    pub tempo: f64,
+    /// The retrigger style for a shared LFO: Free, Retrigger or Sync to playhead.
+    pub retrigger: f64,
 }
 
 impl Default for LfoControls {
@@ -299,6 +309,9 @@ impl Default for LfoControls {
             rate_hz: default_of(LFO_PARAMETERS, LFO_RATE),
             depth_percent: default_of(LFO_PARAMETERS, LFO_DEPTH),
             phase_percent: default_of(LFO_PARAMETERS, LFO_PHASE),
+            sync: TempoSync::Seconds.code(),
+            tempo: 7.0,
+            retrigger: 0.0,
         }
     }
 }
@@ -323,6 +336,10 @@ pub struct EffectsControls {
     pub delay_feedback: f64,
     /// Delay wet/dry mix.
     pub delay_mix: f64,
+    /// Delay tempo-sync style code.
+    pub delay_sync: f64,
+    /// Delay synced division index.
+    pub delay_tempo: f64,
     /// Reverb bypass switch.
     pub reverb_enabled: bool,
     /// Reverb damping in `0..=1`.
@@ -345,6 +362,14 @@ pub struct EffectsControls {
     pub stutter_resample_rate: f64,
     /// Stutter window softness in percent.
     pub stutter_softness: f64,
+    /// Stutter repeat-rate tempo-sync style code.
+    pub stutter_sync: f64,
+    /// Stutter repeat-rate synced division index.
+    pub stutter_tempo: f64,
+    /// Stutter resample-rate tempo-sync style code.
+    pub stutter_resample_sync: f64,
+    /// Stutter resample-rate synced division index.
+    pub stutter_resample_tempo: f64,
 }
 
 impl Default for EffectsControls {
@@ -358,6 +383,8 @@ impl Default for EffectsControls {
             delay_time_ms: default_of(DELAY_PARAMETERS, DELAY_TIME_MS),
             delay_feedback: default_of(DELAY_PARAMETERS, DELAY_FEEDBACK),
             delay_mix: default_of(DELAY_PARAMETERS, DELAY_MIX),
+            delay_sync: TempoSync::Seconds.code(),
+            delay_tempo: 9.0,
             reverb_enabled: default_of(REVERB_PARAMETERS, REVERB_ENABLED) >= 0.5,
             reverb_damping: default_of(REVERB_PARAMETERS, REVERB_DAMPING),
             reverb_feedback: default_of(REVERB_PARAMETERS, REVERB_FEEDBACK),
@@ -369,6 +396,10 @@ impl Default for EffectsControls {
             stutter_rate: default_of(STUTTER_PARAMETERS, STUTTER_RATE),
             stutter_resample_rate: default_of(STUTTER_PARAMETERS, STUTTER_RESAMPLE_RATE),
             stutter_softness: default_of(STUTTER_PARAMETERS, STUTTER_SOFTNESS),
+            stutter_sync: TempoSync::Seconds.code(),
+            stutter_tempo: 9.0,
+            stutter_resample_sync: TempoSync::Seconds.code(),
+            stutter_resample_tempo: 9.0,
         }
     }
 }
@@ -381,8 +412,14 @@ pub struct StepControls {
     pub pattern: [f64; SYNTH_STEPS],
     /// The number of active steps.
     pub num_steps: f64,
-    /// How many steps one beat contains.
-    pub steps_per_beat: f64,
+    /// The tempo-sync style code.
+    pub sync: f64,
+    /// The synced division index.
+    pub tempo: f64,
+    /// The free step rate in steps per second for the Seconds style.
+    pub free_hz: f64,
+    /// The retrigger style: Free, Retrigger or Sync to playhead.
+    pub retrigger: f64,
     /// The smoothing time constant in milliseconds.
     pub smoothing_ms: f64,
 }
@@ -392,7 +429,10 @@ impl Default for StepControls {
         Self {
             pattern: [0.0; SYNTH_STEPS],
             num_steps: default_of(STEP_SEQUENCER_PARAMETERS, STEP_NUM_STEPS),
-            steps_per_beat: default_of(STEP_SEQUENCER_PARAMETERS, STEPS_PER_BEAT),
+            sync: TempoSync::Tempo.code(),
+            tempo: 9.0,
+            free_hz: 8.0,
+            retrigger: 0.0,
             smoothing_ms: default_of(STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS),
         }
     }
@@ -410,8 +450,14 @@ pub struct ArpControls {
     pub octaves: f64,
     /// The gate length in percent.
     pub gate_percent: f64,
-    /// How many arpeggiator steps one beat contains.
-    pub steps_per_beat: f64,
+    /// The tempo-sync style code.
+    pub sync: f64,
+    /// The synced division index.
+    pub tempo: f64,
+    /// The free step rate in steps per second for the Seconds style.
+    pub free_hz: f64,
+    /// The retrigger style: Free, Retrigger or Sync to playhead.
+    pub retrigger: f64,
 }
 
 impl Default for ArpControls {
@@ -421,7 +467,10 @@ impl Default for ArpControls {
             pattern: ArpPattern::Up.code(),
             octaves: 1.0,
             gate_percent: 50.0,
-            steps_per_beat: 4.0,
+            sync: TempoSync::Tempo.code(),
+            tempo: 9.0,
+            free_hz: 8.0,
+            retrigger: 1.0,
         }
     }
 }
@@ -443,7 +492,7 @@ struct ArpSchedule {
 }
 
 /// The version stamped on a saved Synth patch.
-pub const PATCH_VERSION: u32 = 1;
+pub const PATCH_VERSION: u32 = 2;
 
 /// A versioned Synth control document.
 ///
@@ -478,6 +527,12 @@ pub struct SynthPatch {
     pub step: StepControls,
     /// Arpeggiator controls.
     pub arp: ArpControls,
+    /// The active polyphony, `1..=SYNTH_VOICES`.
+    pub polyphony: f64,
+    /// The global velocity-track amount, `-1..=1`.
+    pub velocity_track: f64,
+    /// The portamento type code.
+    pub portamento_type: f64,
     /// The mixer master gain in decibels.
     pub master_gain_db: f64,
     /// Whether the shared DC blocker is engaged.
@@ -519,6 +574,9 @@ impl Default for SynthPatch {
             tempo_bpm: default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM),
             step: StepControls::default(),
             arp: ArpControls::default(),
+            polyphony: DEFAULT_SYNTH_POLYPHONY as f64,
+            velocity_track: 1.0,
+            portamento_type: PortamentoType::Off.code(),
             master_gain_db: default_of(Mixer::PARAMETERS, MASTER_GAIN_DB),
             dc_enabled: default_of(DcBlocker::PARAMETERS, ENABLED) >= 0.5,
             filter_type: default_of(Filter::PARAMETERS, FILTER_TYPE),
@@ -632,6 +690,12 @@ pub struct SynthUi {
     arp_schedule: ArpSchedule,
     /// The allocator's mode.
     pub mode: VoiceMode,
+    /// The active polyphony, `1..=SYNTH_VOICES`.
+    pub polyphony: f64,
+    /// The global velocity-track amount, `-1..=1`.
+    pub velocity_track: f64,
+    /// The portamento type code.
+    pub portamento_type: f64,
     /// The velocity the on-screen keyboard emits.
     pub velocity: f64,
     /// The channel aftertouch the page sends to sounding voices.
@@ -683,13 +747,20 @@ impl Default for SynthUi {
             arp_state: Arpeggiator::new(),
             arp_schedule: ArpSchedule::default(),
             mode: VoiceMode::Poly,
+            polyphony: DEFAULT_SYNTH_POLYPHONY as f64,
+            velocity_track: 1.0,
+            portamento_type: PortamentoType::Off.code(),
             velocity: DEFAULT_NOTE_VELOCITY,
             aftertouch: 0.0,
             pitch_bend: 0.0,
             pitch_bend_range: 2.0,
             sustain: false,
             pressed: [false; 128],
-            allocator: VoiceAllocator::new(SYNTH_VOICES),
+            allocator: {
+                let mut allocator = VoiceAllocator::new(SYNTH_VOICES);
+                allocator.set_polyphony(DEFAULT_SYNTH_POLYPHONY);
+                allocator
+            },
             layout: None,
             modulation: None,
             last_note: None,
@@ -889,6 +960,26 @@ fn parse_midi_hex(text: &str) -> Result<Vec<u8>, String> {
         }
     }
     Ok(bytes)
+}
+
+/// The next absolute frame on a period grid at or after `frame`.
+///
+/// Returns `frame` when the period is invalid, so a stopped clock never produces a far-future
+/// reset by accident.
+fn next_grid_frame(frame: u64, sample_rate: f64, hz: f64) -> u64 {
+    if !sample_rate.is_finite() || sample_rate <= 0.0 || !hz.is_finite() || hz <= 0.0 {
+        return frame;
+    }
+    let period = sample_rate / hz;
+    if !period.is_finite() || period <= 0.0 {
+        return frame;
+    }
+    let next = (frame as f64 / period).ceil() * period;
+    if next.is_finite() && next >= 0.0 {
+        next.round() as u64
+    } else {
+        frame
+    }
 }
 
 fn default_of(parameters: &'static [ParameterDescriptor], id: ParameterId) -> f64 {
@@ -1739,8 +1830,20 @@ impl AudioUi {
         if self.synth.arp.enabled {
             let was_empty = self.synth.arp_state.held_count() == 0;
             if self.synth.arp_state.note_on(note, velocity) && was_empty {
+                let note_frame = self.note_frame();
+                let next_step_frame = match self.synth.arp.retrigger.round() as i32 {
+                    1 => note_frame,
+                    2 => {
+                        let sample_rate = self
+                            .handle
+                            .as_ref()
+                            .map_or(48_000.0, |handle| f64::from(handle.info().sample_rate));
+                        next_grid_frame(note_frame, sample_rate, self.arp_effective_hz())
+                    }
+                    _ => self.synth.arp_schedule.next_step_frame.unwrap_or(note_frame),
+                };
                 self.synth.arp_schedule = ArpSchedule {
-                    next_step_frame: Some(self.note_frame()),
+                    next_step_frame: Some(next_step_frame),
                     current: None,
                 };
             }
@@ -1748,6 +1851,7 @@ impl AudioUi {
             return;
         }
         let frame = self.note_frame();
+        let velocity = tracked_velocity(velocity, self.synth.velocity_track);
         let assignment = self.synth.allocator.note_on(note, velocity);
         self.synth.last_note = Some(assignment.note);
         if !self.synth_active() {
@@ -1759,6 +1863,15 @@ impl AudioUi {
         let Some(layout) = self.synth.layout.as_ref() else {
             return;
         };
+        let portamento = self.portamento_time(&assignment);
+        if let Some(oscillator) = layout.voice(assignment.voice).map(|nodes| nodes.oscillator) {
+            let _ = handle.send_event(ScheduledEvent::new(
+                oscillator,
+                OSC_PORTAMENTO_MS,
+                frame,
+                portamento,
+            ));
+        }
         for event in layout.note_on(assignment, frame).as_slice() {
             let _ = handle.send_event(*event);
         }
@@ -1782,6 +1895,7 @@ impl AudioUi {
                 let _ = handle.send_event(*event);
             }
         }
+        self.trigger_shared_retriggers(handle, layout, frame);
     }
 
     /// Set the channel aftertouch sent to every sounding Synth voice.
@@ -2108,6 +2222,180 @@ impl AudioUi {
         self.synth.allocator.set_mode(mode);
     }
 
+    /// Change the active polyphony, releasing sounding notes first.
+    ///
+    /// The prepared graph keeps its capacity; only the allocator's active limit moves. The
+    /// selected analysis voice is clamped to the new limit.
+    pub fn set_synth_polyphony(&mut self, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+        let count = value.round().clamp(1.0, SYNTH_VOICES as f64) as usize;
+        if count == self.synth.allocator.polyphony() {
+            self.synth.polyphony = count as f64;
+            return;
+        }
+        self.synth_all_off();
+        self.synth.allocator.set_polyphony(count);
+        self.synth.polyphony = count as f64;
+        if self.synth.selected_voice >= count {
+            self.synth.select_voice(count - 1);
+        }
+    }
+
+    fn portamento_time(&self, assignment: &VoiceAssignment) -> f64 {
+        let kind = PortamentoType::from_code(self.synth.portamento_type).unwrap_or_default();
+        let glide = assignment.retrigger || self.synth.mode == VoiceMode::Legato;
+        kind.time_ms(self.synth.osc.portamento_ms, glide)
+    }
+
+    fn lfo_effective_rate(&self, lfo: &LfoControls) -> f64 {
+        let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
+        let rate = if sync.is_synced() {
+            synced_hz(
+                self.synth.tempo_bpm,
+                lfo.tempo.round().clamp(0.0, 11.0) as usize,
+                sync,
+            )
+        } else {
+            lfo.rate_hz
+        };
+        if rate.is_finite() {
+            rate.clamp(0.01, 20.0)
+        } else {
+            0.0
+        }
+    }
+
+    fn step_effective_timing(&self) -> (f64, f64) {
+        let sync = TempoSync::from_code(self.synth.step.sync).unwrap_or(TempoSync::Seconds);
+        step_timing(
+            self.synth.tempo_bpm,
+            sync,
+            self.synth.step.tempo.round().clamp(0.0, 11.0) as usize,
+            self.synth.step.free_hz.clamp(0.5, 20.0),
+        )
+    }
+
+    fn step_effective_hz(&self) -> f64 {
+        let (bpm, steps) = self.step_effective_timing();
+        if bpm > 0.0 && steps > 0.0 {
+            bpm / 60.0 * steps
+        } else {
+            0.0
+        }
+    }
+
+    fn arp_effective_hz(&self) -> f64 {
+        let sync = TempoSync::from_code(self.synth.arp.sync).unwrap_or(TempoSync::Seconds);
+        let rate = if sync.is_synced() {
+            synced_hz(
+                self.synth.tempo_bpm,
+                self.synth.arp.tempo.round().clamp(0.0, 11.0) as usize,
+                sync,
+            )
+        } else {
+            self.synth.arp.free_hz.clamp(0.5, 20.0)
+        };
+        if rate.is_finite() && rate > 0.0 { rate } else { 0.0 }
+    }
+
+    fn arp_step_frames(&self, sample_rate: f64) -> f64 {
+        let rate = self.arp_effective_hz();
+        if sample_rate > 0.0 && rate > 0.0 {
+            sample_rate / rate
+        } else {
+            0.0
+        }
+    }
+
+    fn delay_effective_ms(&self) -> f64 {
+        let controls = &self.synth.effects;
+        let sync = TempoSync::from_code(controls.delay_sync).unwrap_or(TempoSync::Seconds);
+        let time = if sync.is_synced() {
+            synced_ms(
+                self.synth.tempo_bpm,
+                controls.delay_tempo.round().clamp(0.0, 11.0) as usize,
+                sync,
+            )
+        } else {
+            controls.delay_time_ms
+        };
+        if time.is_finite() {
+            time.clamp(1.0, 2_000.0)
+        } else {
+            1.0
+        }
+    }
+
+    fn stutter_effective_hz(&self) -> f64 {
+        let controls = &self.synth.effects;
+        let sync = TempoSync::from_code(controls.stutter_sync).unwrap_or(TempoSync::Seconds);
+        let rate = if sync.is_synced() {
+            synced_hz(
+                self.synth.tempo_bpm,
+                controls.stutter_tempo.round().clamp(0.0, 11.0) as usize,
+                sync,
+            )
+        } else {
+            controls.stutter_rate
+        };
+        if rate.is_finite() {
+            rate.clamp(1.0, 32.0)
+        } else {
+            1.0
+        }
+    }
+
+    fn stutter_resample_effective_hz(&self) -> f64 {
+        let controls = &self.synth.effects;
+        let sync = TempoSync::from_code(controls.stutter_resample_sync).unwrap_or(TempoSync::Seconds);
+        let rate = if sync.is_synced() {
+            synced_hz(
+                self.synth.tempo_bpm,
+                controls.stutter_resample_tempo.round().clamp(0.0, 11.0) as usize,
+                sync,
+            )
+        } else {
+            controls.stutter_resample_rate
+        };
+        if rate.is_finite() {
+            rate.clamp(0.25, 8.0)
+        } else {
+            0.25
+        }
+    }
+
+    fn trigger_shared_retriggers(&self, handle: &OutputHandle, layout: &VoiceAtlas, frame: u64) {
+        let sample_rate = f64::from(handle.info().sample_rate);
+        for index in 0..SYNTH_SHARED_LFOS.min(layout.shared_lfo_count()) {
+            let Some(key) = layout.shared_lfos().get(index).copied() else {
+                continue;
+            };
+            let Some(lfo) = self.synth.lfos.get(index) else {
+                continue;
+            };
+            let reset_frame = match lfo.retrigger.round() as i32 {
+                1 => Some(frame),
+                2 => Some(next_grid_frame(frame, sample_rate, self.lfo_effective_rate(lfo))),
+                _ => None,
+            };
+            if let Some(reset_frame) = reset_frame {
+                let _ = handle.send_event(ScheduledEvent::new(key, LFO_RESET, reset_frame, 1.0));
+            }
+        }
+        if let Some(step) = layout.step_sequencer() {
+            let reset_frame = match self.synth.step.retrigger.round() as i32 {
+                1 => Some(frame),
+                2 => Some(next_grid_frame(frame, sample_rate, self.step_effective_hz())),
+                _ => None,
+            };
+            if let Some(reset_frame) = reset_frame {
+                let _ = handle.send_event(ScheduledEvent::new(step, STEP_RESET, reset_frame, 1.0));
+            }
+        }
+    }
+
     /// Turn the arpeggiator on or off.
     ///
     /// The keyboard hands its held notes to the arpeggiator while it is on. Toggling releases
@@ -2142,12 +2430,23 @@ impl AudioUi {
         };
         let now = handle.status().frames();
         let horizon = now.saturating_add(ARP_SCHEDULE_LEAD_FRAMES);
+        let sample_rate = f64::from(handle.info().sample_rate);
+        let step = self.arp_step_frames(sample_rate);
         if !self.synth.arp.enabled {
             self.cancel_arp_note(&layout, &handle, horizon);
             return;
         }
         if self.synth.arp_state.held_count() == 0 {
+            let next_before = self.synth.arp_schedule.next_step_frame;
             self.cancel_arp_note(&layout, &handle, horizon);
+            if self.synth.arp.retrigger.round() as i32 == 0 && step > 0.0 {
+                let mut next = next_before.unwrap_or(horizon);
+                if next <= horizon {
+                    let periods = ((horizon - next) as f64 / step).floor() as u64 + 1;
+                    next = next.saturating_add((periods as f64 * step).round().max(1.0) as u64);
+                }
+                self.synth.arp_schedule.next_step_frame = Some(next);
+            }
             return;
         }
         if let Some(current) = self.synth.arp_schedule.current
@@ -2175,8 +2474,6 @@ impl AudioUi {
         if horizon < next_step_frame {
             return;
         }
-        let sample_rate = f64::from(handle.info().sample_rate);
-        let step = step_frames(sample_rate, self.synth.tempo_bpm, self.synth.arp.steps_per_beat);
         if step <= 0.0 {
             return;
         }
@@ -2184,7 +2481,19 @@ impl AudioUi {
         let Some(note) = self.synth.arp_state.next_note() else {
             return;
         };
-        let assignment = self.synth.allocator.note_on(note.note, note.velocity);
+        let assignment = self.synth.allocator.note_on(
+            note.note,
+            tracked_velocity(note.velocity, self.synth.velocity_track),
+        );
+        let portamento = self.portamento_time(&assignment);
+        if let Some(oscillator) = layout.voice(assignment.voice).map(|nodes| nodes.oscillator) {
+            let _ = handle.send_event(ScheduledEvent::new(
+                oscillator,
+                OSC_PORTAMENTO_MS,
+                on_frame,
+                portamento,
+            ));
+        }
         for event in layout.note_on(assignment, on_frame).as_slice() {
             let _ = handle.send_event(*event);
         }
@@ -2208,6 +2517,7 @@ impl AudioUi {
                 let _ = handle.send_event(*event);
             }
         }
+        self.trigger_shared_retriggers(&handle, &layout, on_frame);
         let gate_frames = (step * self.synth.arp.gate_percent / 100.0)
             .round()
             .clamp(1.0, step) as u64;
@@ -2276,6 +2586,9 @@ impl AudioUi {
             tempo_bpm: self.synth.tempo_bpm,
             step: self.synth.step,
             arp: self.synth.arp,
+            polyphony: self.synth.polyphony,
+            velocity_track: self.synth.velocity_track,
+            portamento_type: self.synth.portamento_type,
             master_gain_db: self.master_gain_db,
             dc_enabled: self.dc_enabled,
             filter_type: self.filter_type,
@@ -2296,6 +2609,7 @@ impl AudioUi {
         if self.synth.arp.enabled != patch.arp.enabled {
             self.set_synth_arp(patch.arp.enabled);
         }
+        self.set_synth_polyphony(patch.polyphony);
         self.synth.osc = patch.osc;
         self.synth.envelope = patch.envelope;
         self.synth.filter_envelope = patch.filter_envelope;
@@ -2306,6 +2620,8 @@ impl AudioUi {
         self.synth.tempo_bpm = patch.tempo_bpm;
         self.synth.step = patch.step;
         self.synth.arp = patch.arp;
+        self.synth.velocity_track = patch.velocity_track;
+        self.synth.portamento_type = patch.portamento_type;
         self.master_gain_db = patch.master_gain_db;
         self.dc_enabled = patch.dc_enabled;
         self.filter_type = patch.filter_type;
@@ -2458,7 +2774,7 @@ impl AudioUi {
                 continue;
             };
             self.send_parameter(*lfo_key, LFO_WAVEFORM, lfo.waveform);
-            self.send_parameter(*lfo_key, LFO_RATE, lfo.rate_hz);
+            self.send_parameter(*lfo_key, LFO_RATE, self.lfo_effective_rate(lfo));
             self.send_parameter(*lfo_key, LFO_DEPTH, lfo.depth_percent);
             self.send_parameter(*lfo_key, LFO_PHASE, lfo.phase_percent);
         }
@@ -2468,7 +2784,7 @@ impl AudioUi {
                     continue;
                 };
                 self.send_parameter(poly_lfo, LFO_WAVEFORM, poly_lfo_settings.waveform);
-                self.send_parameter(poly_lfo, LFO_RATE, poly_lfo_settings.rate_hz);
+                self.send_parameter(poly_lfo, LFO_RATE, self.lfo_effective_rate(poly_lfo_settings));
                 self.send_parameter(poly_lfo, LFO_DEPTH, poly_lfo_settings.depth_percent);
                 self.send_parameter(poly_lfo, LFO_PHASE, poly_lfo_settings.phase_percent);
             }
@@ -2476,9 +2792,10 @@ impl AudioUi {
         self.send_parameter(layout.mixer(), MASTER_GAIN_DB, self.master_gain_db);
         self.send_parameter(layout.dc(), ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
         if let Some(step) = layout.step_sequencer() {
-            self.send_parameter(step, PATTERN_BPM, self.synth.tempo_bpm);
+            let (bpm, steps_per_beat) = self.step_effective_timing();
+            self.send_parameter(step, PATTERN_BPM, bpm);
             self.send_parameter(step, STEP_NUM_STEPS, self.synth.step.num_steps);
-            self.send_parameter(step, STEPS_PER_BEAT, self.synth.step.steps_per_beat);
+            self.send_parameter(step, STEPS_PER_BEAT, steps_per_beat);
             self.send_parameter(step, STEP_SMOOTHING_MS, self.synth.step.smoothing_ms);
             for (index, value) in self.synth.step.pattern.iter().enumerate() {
                 self.send_parameter(step, STEP_PARAMETERS[index], *value);
@@ -2499,7 +2816,7 @@ impl AudioUi {
                 DELAY_ENABLED,
                 if controls.delay_enabled { 1.0 } else { 0.0 },
             );
-            self.send_parameter(effects.delay, DELAY_TIME_MS, controls.delay_time_ms);
+            self.send_parameter(effects.delay, DELAY_TIME_MS, self.delay_effective_ms());
             self.send_parameter(effects.delay, DELAY_FEEDBACK, controls.delay_feedback);
             self.send_parameter(effects.delay, DELAY_MIX, controls.delay_mix);
             self.send_parameter(
@@ -2522,11 +2839,11 @@ impl AudioUi {
                 STUTTER_ENABLED,
                 if controls.stutter_enabled { 1.0 } else { 0.0 },
             );
-            self.send_parameter(effects.stutter, STUTTER_RATE, controls.stutter_rate);
+            self.send_parameter(effects.stutter, STUTTER_RATE, self.stutter_effective_hz());
             self.send_parameter(
                 effects.stutter,
                 STUTTER_RESAMPLE_RATE,
-                controls.stutter_resample_rate,
+                self.stutter_resample_effective_hz(),
             );
             self.send_parameter(effects.stutter, STUTTER_SOFTNESS, controls.stutter_softness);
         }
@@ -2794,6 +3111,101 @@ mod tests {
     }
 
     #[test]
+    fn the_polyphony_limit_velocity_track_and_portamento_type_change_the_allocation() {
+        let mut audio = AudioUi::default();
+        assert_eq!(audio.synth.allocator.voice_count(), SYNTH_VOICES);
+        assert_eq!(audio.synth.allocator.polyphony(), DEFAULT_SYNTH_POLYPHONY);
+        audio.set_synth_polyphony(2.0);
+        assert_eq!(audio.synth.polyphony, 2.0);
+        assert_eq!(audio.synth.allocator.polyphony(), 2);
+        audio.synth.velocity_track = 0.0;
+        audio.synth_note_on(60, 0.5);
+        assert_eq!(audio.synth.allocator.voice_state(0).unwrap().velocity, 1.0);
+        audio.synth.velocity_track = 1.0;
+        audio.synth_note_on(64, 0.5);
+        assert_eq!(audio.synth.allocator.voice_state(1).unwrap().velocity, 0.5);
+        audio.synth_note_on(67, 0.5);
+        assert_eq!(audio.synth.allocator.active_voices(), 2);
+        assert_eq!(audio.synth.allocator.voice_state(0).unwrap().note, Some(67));
+        audio.set_synth_polyphony(4.0);
+        assert_eq!(audio.synth.allocator.polyphony(), 4);
+        assert_eq!(audio.synth.allocator.active_voices(), 0);
+
+        let reused = VoiceAssignment {
+            voice: 0,
+            note: 60,
+            velocity: 0.8,
+            stolen: None,
+            retrigger: true,
+        };
+        let fresh = VoiceAssignment {
+            retrigger: false,
+            ..reused
+        };
+        audio.synth.osc.portamento_ms = 250.0;
+        audio.synth.portamento_type = PortamentoType::Auto.code();
+        assert_eq!(audio.portamento_time(&reused), 250.0);
+        assert_eq!(audio.portamento_time(&fresh), 0.0);
+        audio.synth.mode = VoiceMode::Legato;
+        assert_eq!(audio.portamento_time(&fresh), 250.0);
+        audio.synth.portamento_type = PortamentoType::On.code();
+        assert_eq!(audio.portamento_time(&fresh), 250.0);
+        audio.synth.portamento_type = PortamentoType::Off.code();
+        assert_eq!(audio.portamento_time(&reused), 0.0);
+    }
+
+    #[test]
+    fn the_tempo_sync_controls_map_to_the_effective_targets() {
+        let mut audio = AudioUi::default();
+        audio.synth.tempo_bpm = 120.0;
+        audio.synth.lfos[0].sync = TempoSync::Tempo.code();
+        audio.synth.lfos[0].tempo = 7.0;
+        assert!((audio.lfo_effective_rate(&audio.synth.lfos[0]) - 2.0).abs() < 1e-12);
+        audio.synth.lfos[0].sync = TempoSync::TempoTriplet.code();
+        assert!((audio.lfo_effective_rate(&audio.synth.lfos[0]) - 3.0).abs() < 1e-12);
+        audio.synth.lfos[0].sync = TempoSync::Seconds.code();
+        audio.synth.lfos[0].rate_hz = 1.25;
+        assert_eq!(audio.lfo_effective_rate(&audio.synth.lfos[0]), 1.25);
+
+        audio.synth.step.sync = TempoSync::Seconds.code();
+        audio.synth.step.free_hz = 5.0;
+        assert!((audio.step_effective_hz() - 5.0).abs() < 1e-12);
+        audio.synth.step.sync = TempoSync::Tempo.code();
+        audio.synth.step.tempo = 9.0;
+        assert!((audio.step_effective_hz() - 8.0).abs() < 1e-12);
+
+        audio.synth.arp.sync = TempoSync::Tempo.code();
+        audio.synth.arp.tempo = 9.0;
+        assert!((audio.arp_effective_hz() - 8.0).abs() < 1e-12);
+        assert_eq!(audio.arp_step_frames(48_000.0), 6_000.0);
+        audio.synth.arp.sync = TempoSync::Seconds.code();
+        audio.synth.arp.free_hz = 5.0;
+        assert_eq!(audio.arp_effective_hz(), 5.0);
+
+        audio.synth.effects.delay_sync = TempoSync::Tempo.code();
+        audio.synth.effects.delay_tempo = 7.0;
+        assert_eq!(audio.delay_effective_ms(), 500.0);
+        audio.synth.effects.delay_sync = TempoSync::Seconds.code();
+        audio.synth.effects.delay_time_ms = 350.0;
+        assert_eq!(audio.delay_effective_ms(), 350.0);
+        audio.synth.effects.stutter_sync = TempoSync::Tempo.code();
+        audio.synth.effects.stutter_tempo = 9.0;
+        assert_eq!(audio.stutter_effective_hz(), 8.0);
+        audio.synth.effects.stutter_resample_sync = TempoSync::Tempo.code();
+        audio.synth.effects.stutter_resample_tempo = 7.0;
+        assert_eq!(audio.stutter_resample_effective_hz(), 2.0);
+    }
+
+    #[test]
+    fn the_tempo_grid_helper_rounds_forward_to_the_period() {
+        assert_eq!(next_grid_frame(0, 0.0, 2.0), 0);
+        assert_eq!(next_grid_frame(0, 48_000.0, 0.0), 0);
+        assert_eq!(next_grid_frame(0, 48_000.0, 2.0), 0);
+        assert_eq!(next_grid_frame(1, 48_000.0, 2.0), 24_000);
+        assert_eq!(next_grid_frame(24_000, 48_000.0, 2.0), 24_000);
+    }
+
+    #[test]
     fn the_synth_mode_release_and_zero_time_notes_still_follow_the_descriptor_defaults() {
         let mut audio = AudioUi::default();
         audio.synth_note_on(60, 0.8);
@@ -2913,15 +3325,26 @@ mod tests {
         original.synth.step.pattern[0] = 0.5;
         original.synth.effects.delay_enabled = true;
         original.synth.pitch_bend_range = 7.0;
+        original.synth.velocity_track = 0.25;
+        original.synth.portamento_type = PortamentoType::Auto.code();
+        original.synth.lfos[0].sync = TempoSync::TempoDotted.code();
+        original.synth.effects.delay_sync = TempoSync::Tempo.code();
+        original.set_synth_polyphony(8.0);
         original.patch_name = "Test patch".to_owned();
         let patch = original.synth_patch();
         assert_eq!(patch.name, "Test patch");
+        assert_eq!(patch.polyphony, 8.0);
         let mut target = AudioUi::default();
         target.apply_synth_patch(&patch);
         assert_eq!(target.synth.osc.waveform, 4.0);
         assert_eq!(target.synth.step.pattern[0], 0.5);
         assert!(target.synth.effects.delay_enabled);
         assert_eq!(target.synth.pitch_bend_range, 7.0);
+        assert_eq!(target.synth.velocity_track, 0.25);
+        assert_eq!(target.synth.portamento_type, PortamentoType::Auto.code());
+        assert_eq!(target.synth.lfos[0].sync, TempoSync::TempoDotted.code());
+        assert_eq!(target.synth.effects.delay_sync, TempoSync::Tempo.code());
+        assert_eq!(target.synth.allocator.polyphony(), 8);
         let minimal: SynthPatch = serde_json::from_str(r#"{"name":"Minimal"}"#).expect("a patch");
         assert_eq!(minimal.version, PATCH_VERSION);
         assert_eq!(minimal.name, "Minimal");

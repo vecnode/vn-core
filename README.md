@@ -101,13 +101,13 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,441 tests** — 1,333 unit, 102 integration and 6
-doctests. The default workspace run is 1,437; the feature-gated tests account for the
+The all-features workspace suite is **1,452 tests** — 1,344 unit, 102 integration and 6
+doctests. The default workspace run is 1,448; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
-| Audio engine | 229 |
+| Audio engine | 237 |
 | Audio device | 48 |
 | Audio file, rate and session | 34 |
 | Audio analysis | 14 |
@@ -116,9 +116,9 @@ difference.
 | Graph | 77 |
 | Network and media | 125 |
 | Platform and system | 110 |
-| Shell and reference app | 178 |
+| Shell and reference app | 181 |
 | UI kit and headless | 174 |
-| **Total** | **1,431** |
+| **Total** | **1,452** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
@@ -156,7 +156,8 @@ The full inventory, per-crate breakdown and improvement targets are in
   voice chains with up to three shared LFOs, an optional per-voice LFO, optional
   filter/modulation envelopes, a per-voice filter, a sixteen-row matrix, an optional effects
   chain, gate/frequency events and an optional live readback. The development line after
-  0.5.1 adds a Helm-shaped **Synth** Audio tab over its own 16-voice prepared graph: the
+  0.5.1 adds a Helm-shaped **Synth** Audio tab over its own 32-voice prepared graph with a live
+  1–32 polyphony limit (default 16): the
   playable `KeyboardView` drives the voice allocator, two shared LFOs plus one per-voice LFO,
   three envelopes, the sixteen-row matrix and the five-node effects chain are live, the
   feedback and aftertouch controls are wired, source chips highlight matrix rows and live
@@ -172,9 +173,12 @@ The full inventory, per-crate breakdown and improvement targets are in
   channel aftertouch, a MIDI/MPE byte parser/router and a MIDI input selector that opens an
   operating-system port on the worker. A Voice · Analysis card traces the selected voice's
   amplitude, filter and modulation envelopes from the lock-free readback, and the keyboard sits
-  beside Voice · Dynamics on the right rather than spanning the page. The Oscillators, Sub,
-  Mixer, Filter, Envelopes, LFOs, Modulation, Feedback, Effects, Time/pattern, Presets, Input
-  and Analysis comparison rows are marked done in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md); a
+  beside Voice · Dynamics on the right rather than spanning the page. Voice · Dynamics adds the
+  polyphony limit, global velocity track and Off/Auto/On portamento type, while each LFO, the
+  step sequencer, arpeggiator, delay and stutter select Seconds/Tempo/Dotted/Triplets with free
+  or synced divisions and retrigger/playhead choices. The Oscillators, Sub, Mixer, Filter,
+  Envelopes, LFOs, Modulation, Feedback, Effects, Time/pattern, Presets, Input, Analysis, Voice
+  policy and Tempo sync comparison rows are marked done in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md); a
   hardware MIDI capture is not part of the automated tests, and plugin hosting is deferred.
   The remaining synthesizer plan is in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the
   Helm front-end study and gap audit are in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).

@@ -18,17 +18,18 @@ use vn_audio::{
     OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION,
     OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE,
     OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN, PATTERN_BPM, ParameterDescriptor, ParameterFormat,
-    ParameterId, ParameterKind, ParameterScale, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK,
-    REVERB_MIX, REVERB_PARAMETERS, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS, STEPS_PER_BEAT,
+    ParameterId, ParameterKind, ParameterScale, PortamentoType, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED,
+    REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS,
     STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN,
-    Signal, StepPositionReadback, Tail, VoiceMode, VoicePhase, WAVEFORM, Waveform,
+    SYNC_DIVISION_LABELS, Signal, StepPositionReadback, Tail, TempoSync, VoiceMode, VoicePhase, WAVEFORM,
+    Waveform, synced_hz,
 };
 
 use crate::action::{Action, Screen};
 use crate::audio::{
     AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, EnvelopeControls, FADE_MS, GraphTransition,
     MAX_BLOCK_FRAMES, MeterReading, SAMPLE_RATES, SPECTRUM_SMOOTHING, SPECTRUM_WINDOWS, SYNTH_MATRIX_ROWS,
-    SYNTH_VOICES, SpectrumChannel, SynthUi,
+    SYNTH_SHARED_LFOS, SYNTH_VOICES, SpectrumChannel, SynthUi,
 };
 use crate::icons::Icon;
 use crate::theme;
@@ -435,11 +436,12 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         "Synth",
         Some("polyphonic · live voice graph"),
         Some(
-            "Sixteen voices are summed through the Synth graph. The keyboard drives the real \
-             allocator; two shared LFOs, one per-voice LFO, and the amplitude, filter and \
-             modulation envelopes feed the matrix. The filter, envelope, oscillator and master \
-             effects controls broadcast to every voice. The Signal & mixer tab keeps the separate \
-             test-signal graph and its prepared filter.",
+            "Thirty-two prepared voices are summed through the Synth graph; Polyphony limits \
+             allocation to 1–32 (default 16). The keyboard drives the real allocator; two shared \
+             LFOs, one per-voice LFO, and the amplitude, filter and modulation envelopes feed the \
+             matrix. The filter, envelope, oscillator and master effects controls broadcast to \
+             every voice. The Signal & mixer tab keeps the separate test-signal graph and its \
+             prepared filter.",
         ),
     );
     engine_actions(ui, audio, actions);
@@ -476,9 +478,10 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         ui,
         "The voice allocator, two shared LFOs plus one per-voice LFO, three envelopes, the \
          sixteen-row matrix, live modulation-source meters, the tempo-synced step sequencer, \
-         the held-note arpeggiator and the five-node effects chain are live in this graph. The \
-         step sequencer is matrix row 16 (Step seq → Cutoff); signal and analysis detail stays \
-         in the other two tabs.",
+         the held-note arpeggiator and the five-node effects chain are live in this graph. \
+         Polyphony, velocity track, portamento type and the LFO/pattern/effect sync selectors \
+         are live; the step sequencer is matrix row 16 (Step seq → Cutoff). Signal and analysis \
+         detail stays in the other two tabs.",
     );
 }
 
@@ -896,8 +899,12 @@ fn synth_output_card(ui: &mut Ui, audio: &AudioUi, meter: Option<MeterReading>) 
 fn synth_lfo_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "LFOs", "two mono Â· one per voice");
+        card_header(ui, "LFOs", "two mono · one per voice");
         let palette = theme::palette(ui.ctx());
+        let tempo_bpm = synth.tempo_bpm;
+        let sync_options = tempo_sync_options();
+        let divisions = division_options();
+        let retriggers = retrigger_options();
         let lfo_count = synth.lfos.len();
         for (index, lfo) in synth.lfos.iter_mut().enumerate() {
             if index > 0 {
@@ -927,7 +934,43 @@ fn synth_lfo_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
                 &format!("synth-lfo-wave-{index}"),
             );
             ui.horizontal_wrapped(|ui| {
-                *changed |= parameter_knob(ui, LFO_PARAMETERS, LFO_RATE, &mut lfo.rate_hz);
+                micro_label(ui, "sync", palette.text_4);
+                *changed |= compact_dropdown(
+                    ui,
+                    format!("synth-lfo-sync-{index}"),
+                    &mut lfo.sync,
+                    &sync_options,
+                    82.0,
+                );
+                let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
+                if sync.is_synced() {
+                    *changed |= compact_dropdown(
+                        ui,
+                        format!("synth-lfo-division-{index}"),
+                        &mut lfo.tempo,
+                        &divisions,
+                        68.0,
+                    );
+                } else {
+                    *changed |= parameter_knob(ui, LFO_PARAMETERS, LFO_RATE, &mut lfo.rate_hz);
+                }
+                if index < SYNTH_SHARED_LFOS {
+                    micro_label(ui, "trigger", palette.text_4);
+                    *changed |= compact_dropdown(
+                        ui,
+                        format!("synth-lfo-retrigger-{index}"),
+                        &mut lfo.retrigger,
+                        &retriggers,
+                        108.0,
+                    );
+                }
+            });
+            let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
+            if sync.is_synced() {
+                let hz = synced_hz(tempo_bpm, lfo.tempo.round().clamp(0.0, 11.0) as usize, sync);
+                caption(ui, &format!("{hz:.2} Hz from {tempo_bpm:.0} BPM"));
+            }
+            ui.horizontal_wrapped(|ui| {
                 *changed |= parameter_knob(ui, LFO_PARAMETERS, LFO_DEPTH, &mut lfo.depth_percent);
                 *changed |= parameter_knob(ui, LFO_PARAMETERS, LFO_PHASE, &mut lfo.phase_percent);
             });
@@ -936,8 +979,9 @@ fn synth_lfo_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         caption(
             ui,
             "Two shared mono LFOs run before the voices and the third LFO restarts inside each \
-             voice on note-on. Waveform, rate, depth and phase are live targets; the matrix \
-             below decides how much of each reaches the cutoff.",
+             voice on note-on. Each LFO can run free or sync to the shared BPM; the mono LFOs \
+             also choose Free, Retrigger or Sync to playhead. The matrix below decides how much \
+             of each reaches the cutoff.",
         );
     });
 }
@@ -957,6 +1001,34 @@ fn synth_step_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
             .show(ui);
         ui.add_space(2.0);
         caption(ui, "Click or drag the bars to edit a signed step.");
+        let palette = theme::palette(ui.ctx());
+        let sync_options = tempo_sync_options();
+        let divisions = division_options();
+        let retriggers = retrigger_options();
+        ui.horizontal_wrapped(|ui| {
+            micro_label(ui, "sync", palette.text_4);
+            *changed |= compact_dropdown(ui, "synth-step-sync", &mut synth.step.sync, &sync_options, 86.0);
+            let sync = TempoSync::from_code(synth.step.sync).unwrap_or(TempoSync::Seconds);
+            if sync.is_synced() {
+                *changed |=
+                    compact_dropdown(ui, "synth-step-division", &mut synth.step.tempo, &divisions, 72.0);
+            } else {
+                *changed |= Knob::new("Free", &mut synth.step.free_hz, 0.5, 20.0)
+                    .unit("Hz")
+                    .decimals(2)
+                    .logarithmic(true)
+                    .size(30.0)
+                    .show(ui);
+            }
+            micro_label(ui, "trigger", palette.text_4);
+            *changed |= compact_dropdown(
+                ui,
+                "synth-step-retrigger",
+                &mut synth.step.retrigger,
+                &retriggers,
+                108.0,
+            );
+        });
         ui.horizontal_wrapped(|ui| {
             *changed |= parameter_knob(
                 ui,
@@ -967,21 +1039,28 @@ fn synth_step_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
             *changed |= parameter_knob(
                 ui,
                 STEP_SEQUENCER_PARAMETERS,
-                STEPS_PER_BEAT,
-                &mut synth.step.steps_per_beat,
-            );
-            *changed |= parameter_knob(
-                ui,
-                STEP_SEQUENCER_PARAMETERS,
                 STEP_SMOOTHING_MS,
                 &mut synth.step.smoothing_ms,
             );
             *changed |= parameter_knob(ui, STEP_SEQUENCER_PARAMETERS, PATTERN_BPM, &mut synth.tempo_bpm);
         });
+        let sync = TempoSync::from_code(synth.step.sync).unwrap_or(TempoSync::Seconds);
+        if sync.is_synced() {
+            caption(
+                ui,
+                &format!(
+                    "Division {:.0} uses {:.0} BPM.",
+                    synth.step.tempo, synth.tempo_bpm
+                ),
+            );
+        } else {
+            caption(ui, "Seconds uses the card's free step rate.");
+        }
         caption(
             ui,
-            "The smoothed sequence feeds matrix row 16 (Step seq → Cutoff) at its depth. The \
-             same tempo drives the arpeggiator.",
+            "The smoothed sequence feeds matrix row 16 (Step seq → Cutoff) at its depth. \
+             Retrigger resets on a note; Sync to playhead aligns the next reset to the shared \
+             tempo grid.",
         );
     });
 }
@@ -1002,6 +1081,7 @@ fn synth_arp_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
             });
         });
         let synth = &mut audio.synth;
+        let tempo_bpm = synth.tempo_bpm;
         let options: Vec<(f64, String)> = ArpPattern::ALL
             .iter()
             .map(|pattern| (pattern.code(), arp_pattern_label(*pattern).to_owned()))
@@ -1009,6 +1089,33 @@ fn synth_arp_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         if widgets::dropdown(ui, "synth-arp-pattern", &mut synth.arp.pattern, &options) {
             *changed = true;
         }
+        let sync_options = tempo_sync_options();
+        let divisions = division_options();
+        let retriggers = retrigger_options();
+        ui.horizontal_wrapped(|ui| {
+            micro_label(ui, "sync", palette.text_4);
+            *changed |= compact_dropdown(ui, "synth-arp-sync", &mut synth.arp.sync, &sync_options, 86.0);
+            let sync = TempoSync::from_code(synth.arp.sync).unwrap_or(TempoSync::Seconds);
+            if sync.is_synced() {
+                *changed |=
+                    compact_dropdown(ui, "synth-arp-division", &mut synth.arp.tempo, &divisions, 72.0);
+            } else {
+                *changed |= Knob::new("Free", &mut synth.arp.free_hz, 0.5, 20.0)
+                    .unit("Hz")
+                    .decimals(2)
+                    .logarithmic(true)
+                    .size(30.0)
+                    .show(ui);
+            }
+            micro_label(ui, "trigger", palette.text_4);
+            *changed |= compact_dropdown(
+                ui,
+                "synth-arp-retrigger",
+                &mut synth.arp.retrigger,
+                &retriggers,
+                108.0,
+            );
+        });
         ui.horizontal_wrapped(|ui| {
             *changed |= Knob::new("Octaves", &mut synth.arp.octaves, 1.0, 4.0)
                 .decimals(0)
@@ -1019,17 +1126,22 @@ fn synth_arp_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                 .decimals(0)
                 .size(30.0)
                 .show(ui);
-            *changed |= Knob::new("Steps/beat", &mut synth.arp.steps_per_beat, 0.25, 8.0)
-                .decimals(2)
-                .logarithmic(true)
-                .size(30.0)
-                .show(ui);
         });
+        let sync = TempoSync::from_code(synth.arp.sync).unwrap_or(TempoSync::Seconds);
+        if sync.is_synced() {
+            caption(
+                ui,
+                &format!("Division {:.0} uses {tempo_bpm:.0} BPM.", synth.arp.tempo),
+            );
+        } else {
+            caption(ui, "Seconds uses the card's free step rate.");
+        }
         caption(
             ui,
             "While the arpeggiator is on, the keyboard holds notes for it instead of playing \
-             them directly. Notes follow the shared tempo and this card's steps per beat; \
-             toggling releases every sounding note.",
+             them directly. Retrigger restarts the step on a new phrase; Sync to playhead aligns \
+             the next step to the tempo grid; Free keeps a running step grid while no note is \
+             held. Toggling releases every sounding note.",
         );
     });
 }
@@ -1042,6 +1154,46 @@ fn arp_pattern_label(pattern: ArpPattern) -> &'static str {
         ArpPattern::AsPlayed => "As played",
         ArpPattern::Random => "Random",
     }
+}
+
+fn tempo_sync_options() -> Vec<(f64, String)> {
+    TempoSync::ALL
+        .iter()
+        .map(|sync| (sync.code(), sync.label().to_owned()))
+        .collect()
+}
+
+fn division_options() -> Vec<(f64, String)> {
+    SYNC_DIVISION_LABELS
+        .iter()
+        .enumerate()
+        .map(|(index, label)| (index as f64, (*label).to_owned()))
+        .collect()
+}
+
+fn retrigger_options() -> Vec<(f64, String)> {
+    [
+        (0.0, "Free".to_owned()),
+        (1.0, "Retrigger".to_owned()),
+        (2.0, "Sync to playhead".to_owned()),
+    ]
+    .to_vec()
+}
+
+fn portamento_label(code: f64) -> &'static str {
+    match PortamentoType::from_code(code) {
+        Some(PortamentoType::Off) => "Off",
+        Some(PortamentoType::Auto) => "Auto",
+        Some(PortamentoType::On) => "On",
+        None => "Off",
+    }
+}
+
+fn portamento_options() -> Vec<(f64, String)> {
+    PortamentoType::ALL
+        .iter()
+        .map(|kind| (kind.code(), portamento_label(kind.code()).to_owned()))
+        .collect()
 }
 
 const MATRIX_SOURCES: [&str; SYNTH_MATRIX_ROWS] = [
@@ -1238,7 +1390,11 @@ fn synth_bottom_row(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, action
 fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "Voice · dynamics", "16 voices · poly / mono / legato");
+        let header = format!(
+            "{} voices · poly / mono / legato",
+            audio.synth.polyphony.round().clamp(1.0, SYNTH_VOICES as f64) as usize
+        );
+        card_header(ui, "Voice · dynamics", &header);
         let palette = theme::palette(ui.ctx());
         ui.horizontal(|ui| {
             micro_label(ui, "policy", palette.text_4);
@@ -1264,6 +1420,27 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
             audio.set_synth_mode(mode);
         }
         ui.horizontal_wrapped(|ui| {
+            micro_label(ui, "porta type", palette.text_4);
+            *changed |= widgets::dropdown(
+                ui,
+                "synth-portamento-type",
+                &mut audio.synth.portamento_type,
+                &portamento_options(),
+            );
+        });
+        ui.horizontal_wrapped(|ui| {
+            let polyphony_before = audio.synth.polyphony;
+            *changed |= Knob::new("Polyphony", &mut audio.synth.polyphony, 1.0, SYNTH_VOICES as f64)
+                .decimals(0)
+                .size(30.0)
+                .show(ui);
+            if (audio.synth.polyphony - polyphony_before).abs() > 1e-9 {
+                audio.set_synth_polyphony(audio.synth.polyphony);
+            }
+            *changed |= Knob::new("Vel track", &mut audio.synth.velocity_track, -1.0, 1.0)
+                .decimals(2)
+                .size(30.0)
+                .show(ui);
             *changed |= Knob::new("Velocity", &mut audio.synth.velocity, 0.0, 1.0)
                 .decimals(2)
                 .size(30.0)
@@ -1320,9 +1497,11 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
         ui.add_space(2.0);
         caption(
             ui,
-            "Poly, mono and legato set the allocator's note policy; portamento is the pitch \
-             glide. Velocity, aftertouch and bend reach the sounding voices through the voice \
-             signal.",
+            "Poly, mono and legato set the allocator's note policy; Polyphony limits how many \
+             voices of the prepared thirty-two may be allocated. Porta type gates the pitch \
+             glide (Off, Auto on a reused/legato voice, On for every note), and Vel track \
+             interpolates amplitude from raw velocity (1) to full level (0). Velocity, \
+             aftertouch and bend reach the sounding voices through the voice signal.",
         );
     });
 }
@@ -1426,6 +1605,9 @@ fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
         card_header(ui, "Effects", "master tail · five nodes");
+        let palette = theme::palette(ui.ctx());
+        let sync_options = tempo_sync_options();
+        let divisions = division_options();
         let controls = &mut synth.effects;
         *changed |= parameter_switch(
             ui,
@@ -1457,7 +1639,26 @@ fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         ui.add_space(3.0);
         *changed |= parameter_switch(ui, DELAY_PARAMETERS, DELAY_ENABLED, &mut controls.delay_enabled);
         ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_TIME_MS, &mut controls.delay_time_ms);
+            micro_label(ui, "delay sync", palette.text_4);
+            *changed |= compact_dropdown(
+                ui,
+                "synth-delay-sync",
+                &mut controls.delay_sync,
+                &sync_options,
+                86.0,
+            );
+            let sync = TempoSync::from_code(controls.delay_sync).unwrap_or(TempoSync::Seconds);
+            if sync.is_synced() {
+                *changed |= compact_dropdown(
+                    ui,
+                    "synth-delay-division",
+                    &mut controls.delay_tempo,
+                    &divisions,
+                    72.0,
+                );
+            } else {
+                *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_TIME_MS, &mut controls.delay_time_ms);
+            }
             *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_FEEDBACK, &mut controls.delay_feedback);
             *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_MIX, &mut controls.delay_mix);
         });
@@ -1502,13 +1703,52 @@ fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
             &mut controls.stutter_enabled,
         );
         ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_knob(ui, STUTTER_PARAMETERS, STUTTER_RATE, &mut controls.stutter_rate);
-            *changed |= parameter_knob(
+            micro_label(ui, "repeat sync", palette.text_4);
+            *changed |= compact_dropdown(
                 ui,
-                STUTTER_PARAMETERS,
-                STUTTER_RESAMPLE_RATE,
-                &mut controls.stutter_resample_rate,
+                "synth-stutter-sync",
+                &mut controls.stutter_sync,
+                &sync_options,
+                86.0,
             );
+            let sync = TempoSync::from_code(controls.stutter_sync).unwrap_or(TempoSync::Seconds);
+            if sync.is_synced() {
+                *changed |= compact_dropdown(
+                    ui,
+                    "synth-stutter-division",
+                    &mut controls.stutter_tempo,
+                    &divisions,
+                    72.0,
+                );
+            } else {
+                *changed |= parameter_knob(ui, STUTTER_PARAMETERS, STUTTER_RATE, &mut controls.stutter_rate);
+            }
+            micro_label(ui, "resample sync", palette.text_4);
+            *changed |= compact_dropdown(
+                ui,
+                "synth-stutter-resample-sync",
+                &mut controls.stutter_resample_sync,
+                &sync_options,
+                86.0,
+            );
+            let resample_sync =
+                TempoSync::from_code(controls.stutter_resample_sync).unwrap_or(TempoSync::Seconds);
+            if resample_sync.is_synced() {
+                *changed |= compact_dropdown(
+                    ui,
+                    "synth-stutter-resample-division",
+                    &mut controls.stutter_resample_tempo,
+                    &divisions,
+                    72.0,
+                );
+            } else {
+                *changed |= parameter_knob(
+                    ui,
+                    STUTTER_PARAMETERS,
+                    STUTTER_RESAMPLE_RATE,
+                    &mut controls.stutter_resample_rate,
+                );
+            }
             *changed |= parameter_knob(
                 ui,
                 STUTTER_PARAMETERS,
@@ -1523,8 +1763,10 @@ fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
              reverb, formant, stutter; every node starts bypassed. Distortion offers the four \
              Helm shapes, delay is one feedback line, reverb is a damped comb/all-pass network, \
              formant morphs four vowel bands on X/Y, and stutter captures at Resample and loops \
-             at Repeat rate. The buttons write live targets; the dry path is untouched while a \
-             switch is off.",
+             at Repeat rate. Delay time, repeat rate and resample rate each switch between \
+             Seconds and a tempo division (plain, dotted or triplet); the division is converted \
+             from the shared BPM. The buttons write live targets; the dry path is untouched while \
+             a switch is off.",
         );
     });
 }
@@ -3495,6 +3737,11 @@ mod tests {
             "MIDI / MPE",
             "Bend range",
             "Portamento",
+            "Polyphony",
+            "Vel track",
+            "Porta type",
+            "Retrigger",
+            "1/16",
             "Amp env",
             "Step seq",
             "Open output",

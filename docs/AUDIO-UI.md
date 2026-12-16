@@ -32,7 +32,7 @@ the screenshot.
 | Piece | Implementation | Status |
 | --- | --- | --- |
 | Three-tab Audio page | `apps/vn-core-demo`: `AudioTab`, three `Role::Tab` buttons with the mockup's two-line kickers and raised active tab, the Synth surface first, the existing Signal & mixer page second and the analysis view third | Implemented on `dev` |
-| Synth surface (H1 + H2 + H3 + H4 input + Analysis) | `vn_ui::audio` widgets (Knob, WaveView, FilterResponseView, EnvelopeView, EnvelopeEditor, LfoView, ScopeView, StepSequencerEditor, StepSequencerView, ModMatrixView, ModMeterView, VoiceMeter, KeyboardView) with pure previews from `vn-audio`; the keyboard drives a 16-voice allocator over the Synth plan, two shared LFOs plus one per-voice LFO, three envelopes, the sixteen-row matrix, the five-node effects chain and the tempo-synced step sequencer are live. Oscillator, envelope, per-voice filter, feedback and effects controls broadcast to every voice; source chips highlight matrix rows; live source meters read `ModulationReadback`; the keyboard carries channel aftertouch, pitch bend and bend range; the arpeggiator schedules held notes; a versioned patch strip saves and loads the controls; a MIDI input selector opens an operating-system port through the worker; a MIDI/MPE byte field routes through the same parser and channel router; a Voice · Analysis card traces the selected voice's amplitude/filter/modulation envelopes; and the Voice · Dynamics card sits beside the narrower keyboard row. No hardware MIDI capture is part of the page tests | Implemented on `dev` |
+| Synth surface (H1 + H2 + H3 + H4 input + Analysis) | `vn_ui::audio` widgets (Knob, WaveView, FilterResponseView, EnvelopeView, EnvelopeEditor, LfoView, ScopeView, StepSequencerEditor, StepSequencerView, ModMatrixView, ModMeterView, VoiceMeter, KeyboardView) with pure previews from `vn-audio`; the keyboard drives a prepared 32-voice allocator (live limit 1–32, default 16) over the Synth plan, two shared LFOs plus one per-voice LFO, three envelopes, the sixteen-row matrix, the five-node effects chain and the tempo-synced step sequencer are live. Each LFO, the step sequencer, arpeggiator, delay and stutter have Seconds/Tempo/Dotted/Triplets selectors, and the LFO/step/arp controls include free-rate and retrigger choices. Oscillator, envelope, per-voice filter, feedback and effects controls broadcast to every voice; source chips highlight matrix rows; live source meters read `ModulationReadback`; the keyboard carries channel aftertouch, pitch bend and bend range; the arpeggiator schedules held notes; a versioned patch strip saves and loads the controls; a MIDI input selector opens an operating-system port through the worker; a MIDI/MPE byte field routes through the same parser and channel router; a Voice · Analysis card traces the selected voice's amplitude/filter/modulation envelopes; and the Voice · Dynamics card sits beside the narrower keyboard row. No hardware MIDI capture is part of the page tests | Implemented on `dev` |
 | Summary rows and layout | The engine facts are four one-line rows inside one compact card (device, rate/block, declared latency, graph or drops), with the supporting sentence on hover; the header's live rate/channel/buffer/state chips, the signal lane, the voice and level columns, and the filter/prepared-graph/diagnostic cards below | Implemented |
 | Bounded output tap | `vn-audio-io`: `Output::start_with_tap`, `Output::start` remains the no-tap form, `OutputTapHandle` drains planar frames; the callback copies sanitized engine output into an SPSC ring and never runs an FFT | Implemented |
 | Spectrum calculation | `vn-audio-analysis`: `SpectrumAnalyzer`, selectable 512/1024/2048/4096-frame power-of-two window, periodic Hann window, 0/50/75/90% per-window power smoothing, preallocated `rustfft` plan and scratch, dBFS bins, peak, no allocation in `push` | Implemented |
@@ -70,7 +70,8 @@ the analysis adapter is on the control side.
   modulation overlay yet.
 - The effects chain is the master tail after the DC blocker, in the order distortion, delay,
   reverb, formant, stutter. Its algorithms are Helm-shaped and the formant/stutter placement
-  differs from Helm's per-voice placement; delay and stutter have no tempo sync. The five
+  differs from Helm's per-voice placement; delay and stutter expose
+  Seconds/Tempo/Dotted/Triplets selectors that map the shared BPM to the node's units. The five
   nodes start bypassed.
 - Channel aftertouch and pitch bend are page controls: they go to every sounding voice and
   become the value applied to the next note-on. The pitch-bend range is `0..48` semitones. The
@@ -109,7 +110,8 @@ the analysis adapter is on the control side.
   signal controls, the L/R selector switches analyzers and the selected window/smoothing are
   shown. The Synth tab's live controls, effects card, feedback transpose/tune, aftertouch knob,
   two shared LFOs plus the per-voice LFO, the sixteen-row matrix with source chips and meters,
-  the three envelope editors, the 16-voice allocator with sustain/mono/off handling, the
+  the three envelope editors, the prepared 32-voice allocator with a live 1–32 polyphony limit and
+  sustain/mono/off handling, the
   prepared synth render, the header chips, the narrow-width fit of the two engine tabs, the
   MIDI byte parser, the step editor, the patch round-trip, the selected-voice envelope history
   and the current audio-page cards and controls are covered headlessly. The patch bank has its
@@ -160,12 +162,17 @@ The filter card exposes the 12/24 dB and shelf types, pass blend, shelf gain, dr
 and envelope depth; all three envelopes expose delay, hold, curve and draggable ADSR handles.
 The effects card exposes Distortion, Delay, Reverb, Formant and Stutter switches and controls;
 their nodes are in the Synth graph after the DC blocker and start bypassed. The keyboard feeds
-a fixed-capacity `VoiceAllocator`; its assignments become scheduled gate and frequency events
-through the voice atlas, and the aftertouch and pitch-bend controls send channel values to
-every sounding voice. The step sequencer card edits a signed 32-step pattern, exposes tempo,
-steps/beat and smoothing, highlights the live step position, and feeds matrix row 16. The
-arpeggiator owns held keyboard notes while enabled and schedules them on the shared tempo.
-The patch strip saves and loads the Synth controls through the local JSON bank.
+a prepared 32-voice `VoiceAllocator`; its active limit is the Voice · Dynamics Polyphony
+control (1–32, default 16), its assignments become scheduled gate and frequency events through
+the voice atlas, and the aftertouch and pitch-bend controls send channel values to every
+sounding voice. Voice · Dynamics also carries the global velocity track and the Off/Auto/On
+portamento type. The step sequencer card edits a signed 32-step pattern, exposes tempo,
+Seconds/Tempo/Dotted/Triplets sync, a free rate or synced division, smoothing and retrigger,
+highlights the live step position, and feeds matrix row 16. The arpeggiator owns held keyboard
+notes while enabled and has its own sync/tempo/free-rate and retrigger selectors. The effects
+card adds sync/tempo selectors to delay time, stutter repeat and stutter resample. The LFO
+cards add per-LFO sync/tempo and mono-LFO retrigger choices. The patch strip saves and loads the
+Synth controls through the local JSON bank.
 Selecting Synth or Signal & mixer installs that tab's prepared plan at the next block boundary;
 the Analysis tab keeps whichever graph is already running.
 

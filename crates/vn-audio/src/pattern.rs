@@ -11,7 +11,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
 use crate::meter::{ModulationReadback, ModulationTap};
-use crate::parameter::{ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale};
+use crate::parameter::{
+    ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale,
+};
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 use crate::smooth;
 
@@ -60,11 +62,28 @@ pub const BPM: ParameterId = ParameterId::new(33);
 pub const STEPS_PER_BEAT: ParameterId = ParameterId::new(34);
 /// The smoothing time constant in milliseconds; zero steps immediately.
 pub const SMOOTHING_MS: ParameterId = ParameterId::new(35);
+/// A trigger-like reset switch: an event at or above `0.5` restarts at step zero.
+pub const RESET: ParameterId = ParameterId::new(36);
 
-const PARAM_COUNT: usize = 36;
+const PARAM_COUNT: usize = 37;
 const DEFAULT_NUM_STEPS: f64 = 8.0;
 const DEFAULT_BPM: f64 = 120.0;
 const DEFAULT_STEPS_PER_BEAT: f64 = 4.0;
+const MIN_BPM: f64 = 5.0;
+const MAX_BPM: f64 = 600.0;
+const MIN_STEPS_PER_BEAT: f64 = 1.0 / 256.0;
+const MAX_STEPS_PER_BEAT: f64 = 24.0;
+
+const RESET_CHOICES: &[ParameterChoice] = &[
+    ParameterChoice {
+        value: 0.0,
+        label: "Run",
+    },
+    ParameterChoice {
+        value: 1.0,
+        label: "Reset",
+    },
+];
 
 /// The parameters [`StepSequencer`] declares.
 pub const PARAMETERS: &[ParameterDescriptor] = &[
@@ -502,8 +521,8 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         name: "Tempo",
         unit: "BPM",
         default: DEFAULT_BPM,
-        min: 20.0,
-        max: 300.0,
+        min: MIN_BPM,
+        max: MAX_BPM,
         kind: ParameterKind::Number,
         scale: ParameterScale::Linear,
         precision: 2,
@@ -515,8 +534,8 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         name: "Steps per beat",
         unit: "steps/beat",
         default: DEFAULT_STEPS_PER_BEAT,
-        min: 0.25,
-        max: 8.0,
+        min: MIN_STEPS_PER_BEAT,
+        max: MAX_STEPS_PER_BEAT,
         kind: ParameterKind::Number,
         scale: ParameterScale::Logarithmic,
         precision: 2,
@@ -535,6 +554,19 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         precision: 0,
         format: ParameterFormat::Plain,
         choices: &[],
+    },
+    ParameterDescriptor {
+        id: RESET,
+        name: "Reset",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Switch,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: RESET_CHOICES,
     },
 ];
 
@@ -664,9 +696,14 @@ impl StepSequencer {
                 self.steps[index] = value.clamp(-1.0, 1.0);
             }
             32 => self.num_steps = value.clamp(1.0, MAX_STEPS as f64),
-            33 => self.bpm = value.clamp(20.0, 300.0),
-            34 => self.steps_per_beat = value.clamp(0.25, 8.0),
+            33 => self.bpm = value.clamp(MIN_BPM, MAX_BPM),
+            34 => self.steps_per_beat = value.clamp(MIN_STEPS_PER_BEAT, MAX_STEPS_PER_BEAT),
             35 => self.smoothing_ms = value.clamp(0.0, 500.0),
+            36 if value >= 0.5 => {
+                self.phase = 0.0;
+                self.current_step = 0;
+                self.value = self.steps[0];
+            }
             _ => {}
         }
     }
@@ -685,12 +722,12 @@ impl StepSequencer {
             DEFAULT_NUM_STEPS
         };
         self.bpm = if self.bpm.is_finite() {
-            self.bpm.clamp(20.0, 300.0)
+            self.bpm.clamp(MIN_BPM, MAX_BPM)
         } else {
             DEFAULT_BPM
         };
         self.steps_per_beat = if self.steps_per_beat.is_finite() {
-            self.steps_per_beat.clamp(0.25, 8.0)
+            self.steps_per_beat.clamp(MIN_STEPS_PER_BEAT, MAX_STEPS_PER_BEAT)
         } else {
             DEFAULT_STEPS_PER_BEAT
         };
@@ -732,6 +769,7 @@ impl Processor for StepSequencer {
             33 => Some(self.bpm),
             34 => Some(self.steps_per_beat),
             35 => Some(self.smoothing_ms),
+            36 => Some(0.0),
             _ => None,
         }
     }
@@ -1234,6 +1272,26 @@ mod tests {
         assert_eq!(position.position(), Some(1));
         assert!((readback.value(0) - 0.8).abs() < 1e-12);
         assert!((output[6_099] - 0.8).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_reset_trigger_returns_to_step_zero_and_wide_rates_are_accepted() {
+        let mut sequencer = StepSequencer::new();
+        assert!(sequencer.set_parameter(STEP_PARAMETERS[0], 0.2));
+        assert!(sequencer.set_parameter(STEP_PARAMETERS[1], 0.8));
+        assert!(sequencer.set_parameter(NUM_STEPS, 2.0));
+        assert!(sequencer.set_parameter(BPM, 120.0));
+        assert!(sequencer.set_parameter(STEPS_PER_BEAT, 4.0));
+        assert!(sequencer.set_parameter(STEPS_PER_BEAT, 1.0 / 32.0));
+        assert!(sequencer.set_parameter(STEPS_PER_BEAT, 16.0));
+        assert_eq!(sequencer.steps_per_beat, 16.0);
+        assert!(sequencer.set_parameter(STEPS_PER_BEAT, 4.0));
+        prepared(&mut sequencer);
+        render(&mut sequencer, 6_100, &[]);
+        assert_eq!(sequencer.current_step(), 1);
+        let reset = [Event::parameter(crate::event::NodeId::new(0), RESET, 0, 1.0)];
+        render(&mut sequencer, 1, &reset);
+        assert_eq!(sequencer.current_step(), 0);
     }
 
     #[test]

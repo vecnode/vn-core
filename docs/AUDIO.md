@@ -29,7 +29,8 @@ FLAC, `vn-audio-session`, the two-tab Audio page, a bounded control-side spectru
 (`vn-audio-analysis`) and the first A7 synthesizer-core primitives (voice allocation with
 sustain/mono/legato/portamento, an LFO node, the first oscillator stack, a bounded modulation
 matrix and a voice builder/atlas) are added.** On the development line after 0.5.1 the Audio
-page has a third Helm-shaped Synth tab over a 16-voice plan, with the playable keyboard and
+page has a third Helm-shaped Synth tab over a 32-voice plan with a live 1–32 polyphony limit
+(default 16), with the playable keyboard and
 allocator, two shared mono LFOs plus one per-voice LFO, amplitude, filter and modulation
 envelopes with delay/hold/curve and draggable ADSR editing, envelope-time targets, a filter
 with 12/24 dB low/high/band, blended-pass and low/band/high shelf responses, drive, invertible
@@ -245,7 +246,8 @@ engine strip, per-node stable keys with latency and tail, the ADSR curve and the
 prepared-graph transition. The page is implemented since 0.4.8 for A2. 0.5.0 added the existing
 **Signal & mixer** page and a compact **Analysis** page with a live L/R spectrum, selectable
 512–4096-frame Hann windows and 0/50/75/90% power smoothing; the development line after 0.5.1
-adds the **Synth** tab first, over a separate 16-voice prepared graph (keyboard/allocator,
+adds the **Synth** tab first, over a separate 32-voice prepared graph whose allocation limit
+defaults to 16 (keyboard/allocator,
 two shared LFOs plus one per-voice LFO, three envelopes, a sixteen-row matrix, oscillator stack,
 per-voice filter and the master effects chain). The design record
 is [`AUDIO-UI.md`](AUDIO-UI.md) with [`mockups/audio-studio.html`](mockups/audio-studio.html).
@@ -256,8 +258,8 @@ analysis scratch, and the device callback only copies frames into an SPSC ring.
 The Signal & mixer tab is still a fixed two-voice shape. The page can prepare a filter-node
 replacement and install it at a cut or fade, but it does not author an arbitrary graph:
 changing that shape itself is a build change, not an in-place edit. The Synth tab owns a fixed
-16-voice shape built from `VoiceBuilder`; switching between Synth and Signal & mixer installs
-the matching prepared plan at a block boundary.
+32-voice shape built from `VoiceBuilder` whose allocator limit is 1–32; switching between Synth
+and Signal & mixer installs the matching prepared plan at a block boundary.
 
 ### 2.5 Evidence
 

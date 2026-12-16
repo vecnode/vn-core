@@ -322,7 +322,8 @@ ADSR, curve and seven audio-rate time inputs), `Filter` (one-pole/biquad, 12/24 
 low/high/band, blended pass and low/band/high shelf answers, drive, invertible keytrack,
 envelope depth and optional modulation inputs), the master-tail `Distortion`, `Delay`,
 `Reverb`, `Formant` and `Stutter` processors, `StepSequencer` (tempo-synced signed steps with
-value and position readback), `Arpeggiator` (held-note order and octave policy), `MidiParser`/
+value, reset and position readback), `Arpeggiator` (held-note order and octave policy), a pure
+`tempo` helper (twelve synced divisions and Seconds/Tempo/Dotted/Triplets mapping), `MidiParser`/
 `MidiMessage` (pure MIDI 1.0 byte parsing with channel preservation), and
 `VoiceBuilder`/`VoiceAtlas` (templated voice chains with stable keys, up to three shared LFOs,
 an optional per-voice LFO, optional filter and modulation envelopes, an optional master filter,
@@ -334,7 +335,8 @@ the `assert_no_alloc` test binary, including the full two-voice chain, the targe
 scheduled event path, not only by review. `vn-audio`
 deliberately does not depend on `vn-graph`: the value graph is an authoring model, not a block
 scheduler. The reference application exposes the Helm-shaped Synth surface over its own
-16-voice prepared graph: a playable `KeyboardView` feeds the allocator, two shared LFOs and
+32-voice prepared graph with a live 1–32 allocation limit: a playable `KeyboardView` feeds the
+allocator, two shared LFOs and
 one per-voice LFO, three envelopes, the sixteen-row matrix, aftertouch, pitch bend, the
 five-node effects chain, the tempo-synced step sequencer and live modulation-source meters are
 wired, the arpeggiator schedules held notes, a Voice · Analysis card traces the selected

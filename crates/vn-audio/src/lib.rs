@@ -79,6 +79,7 @@ mod processor;
 mod signal;
 mod sine;
 mod smooth;
+mod tempo;
 mod voice;
 
 pub use block::{InputBlock, OutputBlock};
@@ -141,16 +142,20 @@ pub use parameter::{
 };
 pub use pattern::{
     ArpNote, ArpPattern, Arpeggiator, BPM as PATTERN_BPM, MAX_STEPS as MAX_PATTERN_STEPS, NUM_STEPS,
-    PARAMETERS as STEP_SEQUENCER_PARAMETERS, SMOOTHING_MS as STEP_SMOOTHING_MS, STEP_PARAMETERS,
-    STEPS_PER_BEAT, StepPositionReadback, StepSequencer, step_frames,
+    PARAMETERS as STEP_SEQUENCER_PARAMETERS, RESET as STEP_RESET, SMOOTHING_MS as STEP_SMOOTHING_MS,
+    STEP_PARAMETERS, STEPS_PER_BEAT, StepPositionReadback, StepSequencer, step_frames,
 };
 pub use poly::{
-    A4_HZ, A4_NOTE, MAX_NOTE, MAX_VOICES, Portamento, VoiceAllocator, VoiceAssignment, VoiceMode, VoicePhase,
-    VoiceRelease, VoiceState, note_to_hz,
+    A4_HZ, A4_NOTE, MAX_NOTE, MAX_VOICES, Portamento, PortamentoType, VoiceAllocator, VoiceAssignment,
+    VoiceMode, VoicePhase, VoiceRelease, VoiceState, note_to_hz, tracked_velocity,
 };
 pub use processor::{PrepareContext, ProcessContext, Processor, Tail};
 pub use signal::{SWEEP_END_HZ, SWEEP_SECONDS, SWEEP_START_HZ, Signal, WAVEFORM, Waveform};
 pub use sine::{FREQUENCY, Sine};
+pub use tempo::{
+    SYNC_DIVISION_LABELS, SYNC_DIVISION_RATIOS, TempoSync, step_timing, sync_division_label,
+    sync_division_ratio, synced_hz, synced_ms,
+};
 pub use voice::{
     MATRIX_TARGET_AMP_ATTACK, MATRIX_TARGET_AMP_CURVE, MATRIX_TARGET_AMP_DECAY, MATRIX_TARGET_AMP_DELAY,
     MATRIX_TARGET_AMP_HOLD, MATRIX_TARGET_AMP_RELEASE, MATRIX_TARGET_AMP_SUSTAIN, MATRIX_TARGET_CUTOFF,

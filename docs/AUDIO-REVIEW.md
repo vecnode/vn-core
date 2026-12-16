@@ -27,7 +27,8 @@ The reviewed changes are:
 - `vn-ui::audio` gained the draggable `EnvelopeEditor` and a richer `FilterResponseView`;
   `vn-core-demo`'s Synth tab uses the three-envelope editor, shows the expanded filter
   controls and wires the per-voice LFO and modulation envelope.
-- The demo's Synth tab owns a 16-voice prepared plan. The keyboard drives the real
+- The demo's Synth tab owns a 32-voice prepared plan whose allocation limit is 1–32 (default
+  16). The keyboard drives the real
   `VoiceAllocator`/`VoiceAtlas`; the Synth and Signal & mixer tabs install their matching
   prepared plan at a block boundary; Analysis keeps the running graph.
 - The old documentation was reconciled with this state: [`AUDIO.md`](AUDIO.md),
@@ -74,8 +75,8 @@ The reviewed changes are:
 ## 3. Verification
 
 - `cargo xtask ci` passes (fmt, clippy with warnings denied, tests, docs and the four audits).
-- `cargo test --workspace` passes 1,437 tests; `cargo test --workspace --all-features` passes
-  1,441 tests. The `Audio engine` category is 229 tests.
+- `cargo test --workspace` passes 1,448 tests; `cargo test --workspace --all-features` passes
+  1,452 tests. The `Audio engine` category is 237 tests.
 
 ## 4. Known limits and honest statements
 
@@ -87,8 +88,8 @@ The reviewed changes are:
   floating-point band-limited implementation, not Helm's fixed-point tables; the unison level
   normalisation stays `1/voices` where Helm uses `sqrt(1/voices)`; the oscillator feedback
   transpose/tune surface is delivered in the follow-up; the LFO periodic shapes are
-  floating-point and the random generator is a deterministic xorshift; Helm's LFO tempo-sync
-  and retrigger modes are not implemented. These differences are recorded in
+  floating-point and the random generator is a deterministic xorshift. The page maps Helm's
+  LFO sync styles and schedules retrigger/playhead reset events. These differences are recorded in
   [`AUDIO-HELM.md`](AUDIO-HELM.md) and [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
 - **Filter response and drive.** `filter_response_db` and `filter_response_db_with` report
   the small-signal linear magnitude and do not model nonlinear drive, keytrack, envelope
@@ -98,9 +99,10 @@ The reviewed changes are:
   all three envelopes. The default acyclic template wires only the amplitude envelope's
   inputs; the filter and modulation envelopes are matrix sources, so wiring the same matrix
   back into their time inputs would be a cycle.
-- **Open H2 work.** Mono note-priority/velocity details, the full step/pyramid alias table and
-  Helm's LFO tempo-sync/retrigger controls remain open. The modulation-source readback and
-  feedback transpose/tune delivered in the follow-up close the readback part of this item.
+- **Open H2 work.** Mono note-priority details, the full step/pyramid alias table and per-voice
+  waveform/LFO views remain open. The modulation-source readback, feedback transpose/tune,
+  polyphony limit, velocity track, portamento type and LFO/step/arp/effect tempo sync are
+  delivered.
 - **Hosting deferred, and no hardware MIDI capture.** The second follow-up delivers the step
   sequencer, arpeggiator, local patch bank, MIDI/MPE parser/router, pitch-bend range and an
   operating-system MIDI input adapter on the worker. Plugin hosting is deferred on request,
@@ -112,9 +114,9 @@ The H1 wiring and the Oscillators, Sub, Mixer, Filter, Envelopes, LFOs, Modulati
 Effects, Time/pattern, Presets and Input comparison rows are ready to stay marked done on
 `dev` with the parity notes above. The two follow-ups delivered the modulation readback,
 feedback transpose/tune, effects chain, step sequencer, arpeggiator, patch bank, MIDI/MPE
-parser, pitch-bend path and OS MIDI input adapter; the remaining voice-policy details, LFO
-tempo-sync/retrigger modes, the step/pyramid alias table, a hardware MIDI capture and host
-adapters are the next work.
+parser, pitch-bend path and OS MIDI input adapter. The remaining work is the step/pyramid alias
+table, mono note-priority details, per-voice waveform/LFO views, a hardware MIDI capture and
+host adapters.
 
 ## 6. Follow-up — Modulation, Feedback and Effects
 
@@ -134,7 +136,8 @@ aftertouch label, sixteen-row matrix and source chips; the `vn-ui` tests cover t
 matrix and meter view. The workspace gate is the final check.
 
 **Limits.** This is not a listening review. The effects are Helm-shaped, not literal ports:
-distortion follows the four shapes, but delay time is in milliseconds and has no tempo sync,
+distortion follows the four shapes, while delay and stutter take their time from the page's
+Seconds/Tempo/Dotted/Triplets selectors,
 reverb uses a Freeverb-style comb/all-pass network with its own tunings, formant uses this
 crate's own vowel table, stutter's two-rate loop is not Helm's resample loop, and the chain is a
 master tail after the DC blocker rather than Helm's per-voice formant/stutter placement.
@@ -164,9 +167,10 @@ damage preservation and a newer-version refusal. The workspace gate is the final
 The app opens an OS MIDI input through `midir` 0.11.2 on its worker and forwards raw bytes to
 the frame; no hardware capture verifies a physical device. MPE timbre, zone configuration and
 RPN bend range are not implemented. The arpeggiator clock is control-side and can be late on a
-stalled UI; the step sequencer itself is sample-rate. Helm's free-run/dotted/triplet sequencer
-modes and note-retrigger arp are not reproduced. The patch document is the application's
-control format, not an engine graph or host-state serialization.
+stalled UI; the step sequencer itself is sample-rate. The page's sync styles, free rates and
+retrigger/playhead choices are delivered, while an A5 sample-accurate transport is still open.
+The patch document is the application's control format, not an engine graph or host-state
+serialization.
 
 ## 8. Follow-up — per-voice analysis, panel revision and Helm audit
 
@@ -175,9 +179,9 @@ slot (source count 12). The Synth page adds a bounded `VoiceEnvelopeHistory` and
 Analysis card for the selected voice's amplitude, filter and modulation timelines. The panel
 moves the keyboard into a narrower right-hand card beside a new Voice · Dynamics card, and the
 knob widget adds eight logical pixels above its circle. The Helm study is re-audited against
-the pinned source: the Analysis row closes, the Host row is deferred, and section 9 records the
-gaps the old table did not have (polyphony, velocity track, portamento type, extra modulation
-sources, tempo sync, formant tuning and patch-browser features).
+the pinned source: the Analysis, Voice policy and Tempo sync rows close, the Host row is
+deferred, and section 9 records the remaining gaps (extra modulation sources, formant tuning,
+patch-browser features and per-voice waveform/LFO views).
 
 **Verification.** `vn-audio` asserts the amplitude-envelope readback in the full-template
 test; `vn-core-demo` tests the bounded envelope history and the reset on voice selection, and
