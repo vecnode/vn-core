@@ -331,7 +331,7 @@ contract changes. No A3 work adds a platform API or a device dependency to `vn-a
 ## 8. Out of scope for A3
 
 - File decoding and encoding and the explicit sample-rate converter (A4).
-- MIDI, transport and tempo mapping, automation-lane UI and the CLAP-first host adapter (A5).
+- MIDI, transport and tempo mapping and automation-lane UI (A5); plugin hosting is deferred.
 - Exclusive-mode, ASIO, PipeWire, JACK and other opt-in backends; dither, verified real-time
   priority and true-peak policy (A6).
 - Bit-perfect output claims, plugin sandboxing, network audio and a multi-device graph.

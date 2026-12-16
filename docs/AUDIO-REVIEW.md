@@ -6,8 +6,9 @@ change that closes the **Filter**, **Envelopes** and **LFOs** rows in
 [`AUDIO-HELM.md`](AUDIO-HELM.md). The review checks the engine contract, the behavioural Helm
 comparison and the repository gate. It is **not** a recorded hardware row and it is not a
 listening or perceptual test. **Follow-ups:** section 6 covers the modulation, feedback and
-effects change; section 7 covers the time/pattern, presets and input change. They supersede
-the open items called out below.
+effects change; section 7 covers the time/pattern, presets and input change; section 8 covers
+the per-voice analysis, panel revision and Helm gap audit. They supersede the open items called
+out below.
 
 ## 1. Scope
 
@@ -73,8 +74,8 @@ The reviewed changes are:
 ## 3. Verification
 
 - `cargo xtask ci` passes (fmt, clippy with warnings denied, tests, docs and the four audits).
-- `cargo test --workspace` passes 1,436 tests; `cargo test --workspace --all-features` passes
-  1,440 tests. The `Audio engine` category is 229 tests.
+- `cargo test --workspace` passes 1,437 tests; `cargo test --workspace --all-features` passes
+  1,441 tests. The `Audio engine` category is 229 tests.
 
 ## 4. Known limits and honest statements
 
@@ -100,10 +101,10 @@ The reviewed changes are:
 - **Open H2 work.** Mono note-priority/velocity details, the full step/pyramid alias table and
   Helm's LFO tempo-sync/retrigger controls remain open. The modulation-source readback and
   feedback transpose/tune delivered in the follow-up close the readback part of this item.
-- **No host path, and no hardware MIDI capture.** The second follow-up delivers the step
+- **Hosting deferred, and no hardware MIDI capture.** The second follow-up delivers the step
   sequencer, arpeggiator, local patch bank, MIDI/MPE parser/router, pitch-bend range and an
-  operating-system MIDI input adapter on the worker. No CLAP host is opened, and a real MIDI
-  device capture is not part of this review.
+  operating-system MIDI input adapter on the worker. Plugin hosting is deferred on request,
+  and a real MIDI device capture is not part of this review.
 
 ## 5. Recommendation
 
@@ -162,8 +163,29 @@ damage preservation and a newer-version refusal. The workspace gate is the final
 **Limits.** This is not a hardware MIDI test and not a Helm patch-format compatibility claim.
 The app opens an OS MIDI input through `midir` 0.11.2 on its worker and forwards raw bytes to
 the frame; no hardware capture verifies a physical device. MPE timbre, zone configuration and
-RPN bend range are not implemented. The
-arpeggiator clock is control-side and can be late on a stalled UI; the step sequencer itself
-is sample-rate. Helm's free-run/dotted/triplet sequencer modes and note-retrigger arp are not
-reproduced. The patch document is the application's control format, not an engine graph or
-host-state serialization.
+RPN bend range are not implemented. The arpeggiator clock is control-side and can be late on a
+stalled UI; the step sequencer itself is sample-rate. Helm's free-run/dotted/triplet sequencer
+modes and note-retrigger arp are not reproduced. The patch document is the application's
+control format, not an engine graph or host-state serialization.
+
+## 8. Follow-up — per-voice analysis, panel revision and Helm audit
+
+**Scope.** The amplitude envelope joins the lock-free `ModulationReadback` as an analysis-only
+slot (source count 12). The Synth page adds a bounded `VoiceEnvelopeHistory` and a Voice ·
+Analysis card for the selected voice's amplitude, filter and modulation timelines. The panel
+moves the keyboard into a narrower right-hand card beside a new Voice · Dynamics card, and the
+knob widget adds eight logical pixels above its circle. The Helm study is re-audited against
+the pinned source: the Analysis row closes, the Host row is deferred, and section 9 records the
+gaps the old table did not have (polyphony, velocity track, portamento type, extra modulation
+sources, tempo sync, formant tuning and patch-browser features).
+
+**Verification.** `vn-audio` asserts the amplitude-envelope readback in the full-template
+test; `vn-core-demo` tests the bounded envelope history and the reset on voice selection, and
+the headless Audio page test checks the Voice · Analysis and Voice · Dynamics cards and the
+full control set. The gate covers fmt, clippy, tests, docs, audits and notices.
+
+**Limits.** The envelope trace is a control-side UI-frame sample of a block-rate readback, not
+a per-sample waveform; per-voice waveform and LFO traces remain open. The layout change is
+covered by headless drawing and a local window capture, not a pixel-regression suite. Plugin
+hosting stays deferred, and the Helm audit's new gaps are recorded rather than silently
+implemented.

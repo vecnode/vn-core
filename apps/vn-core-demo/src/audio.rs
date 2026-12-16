@@ -15,14 +15,16 @@ use vn_audio::{
     Envelope, FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN,
     FILTER_TYPE, FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB, GATE,
     GraphPlan, HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM,
-    MASTER_GAIN_DB, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS, MAX_VOICES, MidiMessage, MidiParser,
-    Mixer, ModulationReadback, NUM_STEPS as STEP_NUM_STEPS, NodeId, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE,
-    OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM,
-    OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE,
-    OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION,
-    OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE,
-    OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN, PATTERN_BPM, ParameterDescriptor, ParameterId, Q, RELEASE,
-    REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STEP_PARAMETERS,
+    MASTER_GAIN_DB, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS, MAX_VOICES,
+    MODULATION_SOURCE_AMPLITUDE_ENVELOPE, MODULATION_SOURCE_FILTER_ENVELOPE,
+    MODULATION_SOURCE_MODULATION_ENVELOPE, MidiMessage, MidiParser, Mixer, ModulationReadback,
+    NUM_STEPS as STEP_NUM_STEPS, NodeId, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO,
+    OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK,
+    OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL,
+    OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL,
+    OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON,
+    OSC_WAVEFORM, PAN, PATTERN_BPM, ParameterDescriptor, ParameterId, Q, RELEASE, REVERB_DAMPING,
+    REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STEP_PARAMETERS,
     STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS, STEPS_PER_BEAT, STUTTER_ENABLED, STUTTER_PARAMETERS,
     STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN, Signal, Source, StepPositionReadback,
     Tail, VoiceAllocator, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM, Waveform,
@@ -533,6 +535,66 @@ impl Default for SynthPatch {
     }
 }
 
+/// How many control-side envelope samples the per-voice display keeps.
+pub const VOICE_TRACE_FRAMES: usize = 96;
+
+/// A bounded, control-side history of one voice's three envelope levels.
+///
+/// The render path never touches this buffer. Each UI frame samples the lock-free
+/// [`ModulationReadback`] for the selected voice, so the trace is block-rate rather than a
+/// per-sample waveform.
+#[derive(Debug, Clone)]
+pub struct VoiceEnvelopeHistory {
+    traces: [[f64; VOICE_TRACE_FRAMES]; 3],
+    head: usize,
+}
+
+impl Default for VoiceEnvelopeHistory {
+    fn default() -> Self {
+        Self {
+            traces: [[0.0; VOICE_TRACE_FRAMES]; 3],
+            head: 0,
+        }
+    }
+}
+
+impl VoiceEnvelopeHistory {
+    /// Push one amplitude, filter-envelope and modulation-envelope sample.
+    pub fn push(&mut self, amplitude: f64, filter: f64, modulation: f64) {
+        self.head = (self.head + 1) % VOICE_TRACE_FRAMES;
+        self.traces[0][self.head] = finite_level(amplitude);
+        self.traces[1][self.head] = finite_level(filter);
+        self.traces[2][self.head] = finite_level(modulation);
+    }
+
+    /// Forget every sample.
+    pub fn reset(&mut self) {
+        self.traces = [[0.0; VOICE_TRACE_FRAMES]; 3];
+        self.head = 0;
+    }
+
+    /// The amplitude, filter-envelope and modulation-envelope traces, oldest first.
+    #[must_use]
+    pub fn traces(&self) -> [[f64; VOICE_TRACE_FRAMES]; 3] {
+        let mut out = [[0.0; VOICE_TRACE_FRAMES]; 3];
+        let start = (self.head + 1) % VOICE_TRACE_FRAMES;
+        for (source, target) in self.traces.iter().zip(out.iter_mut()) {
+            for (offset, sample) in target.iter_mut().enumerate() {
+                *sample = source[(start + offset) % VOICE_TRACE_FRAMES];
+            }
+        }
+        out
+    }
+}
+
+fn finite_level(value: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
 /// The Synth tab's controls and live voice-allocation state.
 ///
 /// The prepared graph and allocator live here; the page owns this state, and the audio
@@ -590,6 +652,10 @@ pub struct SynthUi {
     pub modulation: Option<ModulationReadback>,
     /// The last note the page started, for the voice readout.
     pub last_note: Option<u8>,
+    /// The voice whose envelope levels the analysis card shows.
+    pub selected_voice: usize,
+    /// The selected voice's control-side envelope history.
+    pub voice_envelopes: VoiceEnvelopeHistory,
 }
 
 impl Default for SynthUi {
@@ -627,6 +693,21 @@ impl Default for SynthUi {
             layout: None,
             modulation: None,
             last_note: None,
+            selected_voice: 0,
+            voice_envelopes: VoiceEnvelopeHistory::default(),
+        }
+    }
+}
+
+impl SynthUi {
+    /// Select the voice whose envelope levels the analysis card shows.
+    ///
+    /// Changing the selection clears the trace so samples from two voices are never mixed.
+    pub fn select_voice(&mut self, voice: usize) {
+        let voice = voice.min(SYNTH_VOICES.saturating_sub(1));
+        if self.selected_voice != voice {
+            self.selected_voice = voice;
+            self.voice_envelopes.reset();
         }
     }
 }
@@ -2246,6 +2327,35 @@ impl AudioUi {
         self.patch_names = names;
     }
 
+    /// Sample the selected voice's envelope readback for the control-side trace.
+    ///
+    /// The page calls this once per frame. The trace is block-rate, bounded and read with
+    /// atomics; a closed stream pushes zero so an old trace decays away.
+    pub fn pump_synth_analysis(&mut self) {
+        let voice = self.synth.selected_voice.min(SYNTH_VOICES.saturating_sub(1));
+        let (amplitude, filter, modulation) = if self.synth_active() {
+            self.synth
+                .modulation
+                .as_ref()
+                .map_or((0.0, 0.0, 0.0), |readback| {
+                    (
+                        readback
+                            .voice_value(voice, MODULATION_SOURCE_AMPLITUDE_ENVELOPE)
+                            .unwrap_or(0.0),
+                        readback
+                            .voice_value(voice, MODULATION_SOURCE_FILTER_ENVELOPE)
+                            .unwrap_or(0.0),
+                        readback
+                            .voice_value(voice, MODULATION_SOURCE_MODULATION_ENVELOPE)
+                            .unwrap_or(0.0),
+                    )
+                })
+        } else {
+            (0.0, 0.0, 0.0)
+        };
+        self.synth.voice_envelopes.push(amplitude, filter, modulation);
+    }
+
     /// Send the current control values if a stream is running.
     pub fn push_parameters(&self) {
         match self.active_graph {
@@ -2816,6 +2926,28 @@ mod tests {
         assert_eq!(minimal.version, PATCH_VERSION);
         assert_eq!(minimal.name, "Minimal");
         assert_eq!(minimal.osc, OscControls::default());
+    }
+
+    #[test]
+    fn the_voice_envelope_history_is_bounded_oldest_first_and_resets_on_selection() {
+        let mut history = VoiceEnvelopeHistory::default();
+        for index in 0..VOICE_TRACE_FRAMES {
+            let value = index as f64 / 100.0;
+            history.push(value, value, value);
+        }
+        let traces = history.traces();
+        assert_eq!(traces[0][0], 0.0);
+        assert!((traces[0][VOICE_TRACE_FRAMES - 1] - (VOICE_TRACE_FRAMES - 1) as f64 / 100.0).abs() < 1e-12);
+        history.push(f64::NAN, -1.0, 2.0);
+        let traces = history.traces();
+        assert_eq!(traces[0][VOICE_TRACE_FRAMES - 1], 0.0);
+        assert_eq!(traces[1][VOICE_TRACE_FRAMES - 1], 0.0);
+        assert_eq!(traces[2][VOICE_TRACE_FRAMES - 1], 1.0);
+        let mut synth = SynthUi::default();
+        synth.voice_envelopes.push(0.5, 0.5, 0.5);
+        synth.select_voice(3);
+        assert_eq!(synth.selected_voice, 3);
+        assert_eq!(synth.voice_envelopes.traces()[0], [0.0; VOICE_TRACE_FRAMES]);
     }
 
     #[test]

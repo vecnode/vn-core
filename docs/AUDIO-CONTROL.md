@@ -255,7 +255,7 @@ its successors, not in the test assertions.
 - Node latency and compensation; these are A2.
 - Capture, device recovery, clock timestamps and measured latency; these are A3.
 - File codecs, WAV and resampling; these are A4.
-- Plugin metadata and host adapters; these are A5.
+- Plugin metadata and host adapters; hosting is deferred on request.
 - A serialized snapshot format or a preset file.
 
 A ramp, a timed automation curve or a MIDI note has to become scheduled events in a later

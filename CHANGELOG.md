@@ -6,6 +6,18 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Added
 
+- **Per-voice analysis, panel revision and Helm gap audit** — `ModulationReadback` gains an
+  analysis-only amplitude-envelope slot (`MODULATION_SOURCE_AMPLITUDE_ENVELOPE`, source count
+  12), and `SimpleVoice` publishes the amplitude envelope through the same lock-free table as
+  the filter and modulation envelopes. The reference application gains a bounded control-side
+  `VoiceEnvelopeHistory` and a Voice · Analysis card that selects one of the sixteen voices and
+  draws its amplitude, filter and modulation envelope histories once per UI frame. The Synth
+  page moves the keyboard into a narrower right-hand card beside a new Voice · Dynamics card
+  (mode, portamento, velocity, aftertouch, bend, sustain, all-notes-off), and the knob view
+  reserves eight logical pixels above its circle so knob rows stop touching the displays above
+  them. The **Analysis** comparison row is **(DONE)** with a parity note, the Helm study gains
+  a dated gap audit and a Voice policy/Tempo sync table, and plugin hosting (VST/AU/LV2/CLAP)
+  is **deferred by product decision**.
 - **Time/pattern, presets and input parity** — `vn-audio` gains a tempo-synced `StepSequencer`
   node (32 signed steps, active-step count, BPM, steps/beat, smoothing, value and position
   readback) and a held-note `Arpeggiator` (up/down/up-down/as-played/random, up to four
@@ -98,8 +110,9 @@ The suite follows a single workspace version: every crate is released together.
   frequency-modulation input, so the oscillator now has one frequency input in the default
   template. Custom voice templates that pass a `VoiceSignal` to a matrix are unaffected, but
   code that asserts the old four-channel or four-parameter count must follow
-  `VOICE_SIGNAL_PARAMETERS`. `MODULATION_SOURCE_COUNT` grew to 11 for the step-sequencer
-  readback slot; use the constant rather than a literal.
+  `VOICE_SIGNAL_PARAMETERS`. `MODULATION_SOURCE_COUNT` grew to 12 for the step-sequencer and
+  amplitude-envelope readback slots; use the constant rather than a literal. The amplitude slot
+  is analysis-only and does not add a matrix row.
 - `VoiceBuilder` gained `with_step_sequencer`; `VoiceGraph` gained `step_position` and the
   `VoiceKeySpace`/`VoiceAtlas` surface gained the optional step-sequencer key. Custom code that
   builds those structs literally should account for the new fields.

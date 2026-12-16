@@ -3,9 +3,9 @@
 The Audio page has three tabs on the development line after 0.5.1: the
 Helm-shaped **Synth** surface, the existing **Signal & mixer** page, and a compact
 **Analysis** page with a live spectrum. 0.5.0 shipped the Signal & mixer and Analysis tabs;
-the Synth tab has grown from the H1 slice into the H2/H3 surface and control-side H4 input over
-the same prepared graph. This note records what is actually implemented and what is still
-open.
+the Synth tab has grown from the H1 slice into the H2/H3 surface, H4 input and per-voice
+analysis over the same prepared graph. This note records what is actually implemented and what
+is still open; plugin hosting is deferred.
 
 The older two-tab mockup is [`mockups/audio-studio.html`](mockups/audio-studio.html); the
 current Synth design reference is [`mockups/audio-helm.html`](mockups/audio-helm.html)
@@ -32,7 +32,7 @@ the screenshot.
 | Piece | Implementation | Status |
 | --- | --- | --- |
 | Three-tab Audio page | `apps/vn-core-demo`: `AudioTab`, three `Role::Tab` buttons with the mockup's two-line kickers and raised active tab, the Synth surface first, the existing Signal & mixer page second and the analysis view third | Implemented on `dev` |
-| Synth surface (H1 + H2 + H3 complete + H4 input) | `vn_ui::audio` widgets (Knob, WaveView, FilterResponseView, EnvelopeView, EnvelopeEditor, LfoView, ScopeView, StepSequencerEditor, StepSequencerView, ModMatrixView, ModMeterView, VoiceMeter, KeyboardView) with pure previews from `vn-audio`; the keyboard drives a 16-voice allocator over the Synth plan, two shared LFOs plus one per-voice LFO, three envelopes, the sixteen-row matrix, the five-node effects chain and the tempo-synced step sequencer are live. Oscillator, envelope, per-voice filter, feedback and effects controls broadcast to every voice; source chips highlight matrix rows; live source meters read `ModulationReadback`; the keyboard carries channel aftertouch, pitch bend and bend range; the arpeggiator schedules held notes; a versioned patch strip saves and loads the controls; a MIDI input selector opens an operating-system port through the worker; and a MIDI/MPE byte field routes through the same parser and channel router. No hardware MIDI capture is part of the page tests | Implemented on `dev` |
+| Synth surface (H1 + H2 + H3 + H4 input + Analysis) | `vn_ui::audio` widgets (Knob, WaveView, FilterResponseView, EnvelopeView, EnvelopeEditor, LfoView, ScopeView, StepSequencerEditor, StepSequencerView, ModMatrixView, ModMeterView, VoiceMeter, KeyboardView) with pure previews from `vn-audio`; the keyboard drives a 16-voice allocator over the Synth plan, two shared LFOs plus one per-voice LFO, three envelopes, the sixteen-row matrix, the five-node effects chain and the tempo-synced step sequencer are live. Oscillator, envelope, per-voice filter, feedback and effects controls broadcast to every voice; source chips highlight matrix rows; live source meters read `ModulationReadback`; the keyboard carries channel aftertouch, pitch bend and bend range; the arpeggiator schedules held notes; a versioned patch strip saves and loads the controls; a MIDI input selector opens an operating-system port through the worker; a MIDI/MPE byte field routes through the same parser and channel router; a Voice · Analysis card traces the selected voice's amplitude/filter/modulation envelopes; and the Voice · Dynamics card sits beside the narrower keyboard row. No hardware MIDI capture is part of the page tests | Implemented on `dev` |
 | Summary rows and layout | The engine facts are four one-line rows inside one compact card (device, rate/block, declared latency, graph or drops), with the supporting sentence on hover; the header's live rate/channel/buffer/state chips, the signal lane, the voice and level columns, and the filter/prepared-graph/diagnostic cards below | Implemented |
 | Bounded output tap | `vn-audio-io`: `Output::start_with_tap`, `Output::start` remains the no-tap form, `OutputTapHandle` drains planar frames; the callback copies sanitized engine output into an SPSC ring and never runs an FFT | Implemented |
 | Spectrum calculation | `vn-audio-analysis`: `SpectrumAnalyzer`, selectable 512/1024/2048/4096-frame power-of-two window, periodic Hann window, 0/50/75/90% per-window power smoothing, preallocated `rustfft` plan and scratch, dBFS bins, peak, no allocation in `push` | Implemented |
@@ -85,6 +85,14 @@ the analysis adapter is on the control side.
 - The patch strip stores the Synth controls as a versioned JSON `SynthPatch` in the
   application data folder. It is not Helm's patch format and does not persist audio state or
   host parameters.
+- The Voice · Analysis card samples the selected voice's amplitude, filter and modulation
+  envelope readback once per UI frame and keeps 96 samples on the control side. It is a
+  block-rate envelope history, not a per-sample waveform, and the amplitude-envelope slot is
+  analysis-only rather than a matrix source. No per-voice waveform or per-voice LFO trace is
+  drawn by this revision.
+- The keyboard is 4 octaves in the right-hand card of the Voice · Dynamics / Keyboard row; it is
+  not a full-width bottom bar. The knob view reserves 8 logical pixels above the knob circle so
+  a knob row no longer touches the display above it.
 
 ## Tests
 
@@ -103,9 +111,9 @@ the analysis adapter is on the control side.
   two shared LFOs plus the per-voice LFO, the sixteen-row matrix with source chips and meters,
   the three envelope editors, the 16-voice allocator with sustain/mono/off handling, the
   prepared synth render, the header chips, the narrow-width fit of the two engine tabs, the
-  MIDI byte parser, the step editor, the patch round-trip and the current audio-page cards and
-  controls are covered headlessly. The patch bank has its own host tests with a temporary data
-  folder.
+  MIDI byte parser, the step editor, the patch round-trip, the selected-voice envelope history
+  and the current audio-page cards and controls are covered headlessly. The patch bank has its
+  own host tests with a temporary data folder.
 
 ## Still open
 
@@ -126,10 +134,11 @@ the analysis adapter is on the control side.
    work.
 7. **Modulation routing edits and destination overlays:** source/target pairs are fixed at
    build, source chips only highlight rows, and the destination-slider overlay and per-voice
-   envelope/LFO views remain H5 work. The step sequencer, arpeggiator and patch bank are
-   delivered; a hardware MIDI capture and the A5 sample-accurate transport remain open.
+   waveform/LFO views remain H5 work. The selected-voice envelope trace is delivered; the step
+   sequencer, arpeggiator and patch bank are delivered. A hardware MIDI capture and the A5
+   sample-accurate transport remain open; plugin hosting is deferred.
 
-## Synth tab (H1 complete; H2 complete; H3 complete; H4 control-side input)
+## Synth tab (H1 complete; H2 complete; H3 complete; H4 input; Analysis delivered)
 
 The Synth tab runs its own prepared polyphonic plan, separate from the Signal & mixer test
 graph. It has an oscillator card (two oscillators with waveform, transpose, tune,
@@ -139,9 +148,13 @@ width and portamento), an amplitude envelope card, a per-voice filter card, an o
 the bounded output-tap scope and voice/peak meter, a five-node effects card, two live
 shared-LFO cards plus a per-voice LFO card, the sixteen-row modulation matrix with live signed
 depths, source-selection chips, row highlights and live source meters, filter and modulation
-envelope cards, a playable four-octave keyboard with velocity, channel aftertouch, pitch bend,
-bend range, a MIDI input selector and a MIDI/MPE byte injector, an editable step sequencer card,
-an arpeggiator card and a patch strip. The four mixer levels (osc 1, osc 2, sub, noise) are the live
+envelope cards, a Voice · Analysis card with a voice selector and amplitude/filter/modulation
+envelope histories, an editable step sequencer card, an arpeggiator card, a patch strip and a
+bottom Voice · Dynamics / Keyboard row. The keyboard card carries a playable four-octave
+keyboard, channel aftertouch, pitch bend, bend range, a MIDI input selector and a MIDI/MPE byte
+injector; the Voice · Dynamics card carries the allocator mode, portamento, velocity, aftertouch,
+bend, sustain and all-notes-off controls, so the keyboard no longer spans the full page. The four
+mixer levels (osc 1, osc 2, sub, noise) are the live
 level knobs in the oscillator card; the mixer is integrated in `OscStack`, not a separate node.
 The filter card exposes the 12/24 dB and shelf types, pass blend, shelf gain, drive, keytrack
 and envelope depth; all three envelopes expose delay, hold, curve and draggable ADSR handles.

@@ -229,9 +229,11 @@ and feedback amount/transpose/tune), envelopes (with delay/hold/curve and dragga
 per-voice filter (with 12/24 dB and shelf types, pass blend, shelf gain, drive, invertible
 keytrack and envelope depth), aftertouch, pitch bend and range, the five-node effects chain,
 the tempo-synced step sequencer, the arpeggiator, the versioned patch strip, the MIDI/MPE
-byte parser/router, MIDI input selector and output scope are live; the selector opens an
-operating-system MIDI port on the worker, and a hardware capture is not part of the automated
-tests. [`AUDIO-UI.md`](AUDIO-UI.md) records
+byte parser/router, MIDI input selector, selected-voice envelope analysis and output scope are
+live; the selector opens an operating-system MIDI port on the worker, and a hardware capture is
+not part of the automated tests. The bottom row pairs Voice · Dynamics with a narrower keyboard
+on its right, and the knob widget reserves breathing room above its circle. Plugin hosting is
+deferred. [`AUDIO-UI.md`](AUDIO-UI.md) records
 the implementation, the design
 reference is [`mockups/audio-helm.html`](mockups/audio-helm.html), and the 0.5.0 two-tab
 screenshots remain in [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and

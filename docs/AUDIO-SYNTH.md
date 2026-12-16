@@ -19,17 +19,17 @@ stutter), a tempo-synced `StepSequencer` node on matrix row 16, a held-note `Arp
 lock-free atomic readback for every matrix source, a versioned `SynthPatch` bank in the
 reference application, and a channel-preserving MIDI/MPE byte parser and pitch-bend path. The
 reference application also opens one selected operating-system MIDI input through `midir` on
-its worker; no host adapter is opened. The remaining gaps inside A7.3/A7.4/A7.5/A7.6 and the
-host path are listed below. This note
+its worker. Hosting is deferred on request; no host adapter is planned in this line. The
+remaining gaps inside A7.3/A7.4/A7.5/A7.6 are listed below. This note
 records
 what Helm has ([`mtytel/helm`](https://github.com/mtytel/helm)) that the engine does not, what
 the slices add in pure safe real-time Rust, and what deliberately stays outside the engine.
 
 The contract and the earlier phases are in [`AUDIO.md`](AUDIO.md). The A5 plan (MIDI,
 transport and host adapters) is partially executed: the MIDI parser and the application's
-OS MIDI input adapter are delivered, while the transport and host adapters remain. A7
-supplies the voice and modulation primitives that A5 and a plugin host can feed. The
-front-end study, visualisation inventory and
+OS MIDI input adapter are delivered, while the transport remains. A7 supplies the voice and
+modulation primitives that an A5 transport can feed. Plugin hosting is deferred on request.
+The front-end study, visualisation inventory and
 Helm-shaped Audio page plan are in [`AUDIO-HELM.md`](AUDIO-HELM.md), with the design reference
 at [`mockups/audio-helm.html`](mockups/audio-helm.html). On the development line after 0.5.1,
 the H1 Synth tab and the pure `vn-ui::audio` view widgets are delivered: the page's keyboard
@@ -54,22 +54,22 @@ of those primitives.
 
 | Helm capability | What `vn-audio` has now | What is missing here |
 | --- | --- | --- |
-| 32-voice polyphony and note stealing | `VoiceAllocator` drives a `VoiceBuilder`/`VoiceAtlas` graph: fixed-capacity notes, retrigger, stealing, sustain, mono/legato, `Portamento` and sample-accurate gate/frequency events. The default template carries a per-voice filter, velocity gain, shared and per-voice LFOs, optional envelopes and a master effects chain; the Synth page builds a 16-voice instance. | More of Helm's voice-policy details, MPE zone/timbre configuration and the A5 host clock. |
+| 32-voice polyphony and note stealing | `VoiceAllocator` drives a `VoiceBuilder`/`VoiceAtlas` graph: fixed-capacity notes, retrigger, stealing, sustain, mono/legato, `Portamento` and sample-accurate gate/frequency events. The default template carries a per-voice filter, velocity gain, shared and per-voice LFOs, optional envelopes and a master effects chain; the Synth page builds a 16-voice instance. | Adjustable polyphony, a global velocity-track control, portamento type, more voice-policy details, MPE zone/timbre configuration and the A5 transport clock. |
 | Note input, velocity, aftertouch | `VoiceSignal` carries velocity, key, aftertouch, gate and normalized pitch bend as audio-rate channels; the Synth page has a keyboard, aftertouch, pitch-bend wheel and bend range and sends expression to sounding voices. A pure `MidiParser` decodes notes, pressure, controllers and 14-bit pitch bend with channels preserved; the page routes channel 1 broadly and channels 2–16 per member note. The app opens one selected operating-system MIDI input through `midir` on the worker and feeds its bytes through the same parser. | MPE zone/timbre configuration and host-delivered events. |
 | Dual oscillators, sub oscillator with shuffle waveshaping, unison, detune | `Signal` supplies ten calibration waveforms; `OscStack` has two full oscillators, each with its own waveform, transpose, fine tune, unison/detune/spread bank, harmonize switch and level, bidirectional sine cross modulation and hard sync; it also has a seeded white-noise source, a sub oscillator with a one/two-octave choice and phase-shuffle, feedback, saturation, pulse width and twelve periodic waveforms, including Helm's step and pyramid families. | Per-voice phase reset/spread, exact fixed-point waveform tables and Helm's unison `sqrt(1/n)` scaling (the engine keeps its `1/n` normalisation). |
 | 12/24 dB low/band/high filters and shelves | `Filter` with off/low-pass/high-pass/band-pass/notch, 24 dB low/high/band answers, 12/24 dB low-band-high pass blends, low/band/high shelves, one-pole and topology-preserving biquad forms; cutoff/Q/drive/keytrack smoothing (keytrack can invert), optional audio-rate cutoff/Q/keytrack/envelope inputs, a dedicated -128..+128 semitone envelope depth and a per-voice filter in the default template. | A control-side response readout including drive, keytrack and envelope depth; Helm's filter style/shelf selection is encoded in the response code, and shelf gain is an explicit decibel parameter rather than Helm's resonance-derived value. |
 | Several ADSR envelopes | Per-voice amplitude, filter and modulation envelopes; delay, hold, attack, decay, sustain and release with a curve; a draggable ADSR editor; the filter envelope has a dedicated depth input and the modulation envelope feeds the matrix; amplitude envelope-time targets work from velocity and the modulation envelope. | Helm's full per-envelope time-target routing (the default acyclic template wires only the amplitude envelope because the filter and modulation envelopes are matrix sources), and envelope-time modulation in custom templates where the envelope is not a source. |
-| 2 mono + 1 poly LFO, mod matrix, aftertouch sources | `Lfo` with Helm's thirteen waveform codes, phase, reset and up to three shared nodes; `VoiceBuilder` adds an optional per-voice LFO that resets on note-on. `VoiceSignal` (velocity/key/aftertouch/gate) and a bounded audio-rate `ModulationMatrix` with live signed depth parameters; the default full template wires 16 rows. `ModulationReadback` publishes each source per voice through atomic slots, and the Synth page draws source chips, row highlights and live meters. | Helm's LFO tempo-sync and retrigger modes, matrix source/target live editing (they are fixed at build), and aftertouch input from MIDI/MPE. |
+| 2 mono + 1 poly LFO, mod matrix, aftertouch sources | `Lfo` with Helm's thirteen waveform codes, phase, reset and up to three shared nodes; `VoiceBuilder` adds an optional per-voice LFO that resets on note-on. `VoiceSignal` (velocity/key/aftertouch/gate/pitch bend) and a bounded audio-rate `ModulationMatrix` with live signed depth parameters; the default full template wires 16 rows. `ModulationReadback` publishes each source per voice through atomic slots, and the Synth page draws source chips, row highlights and live meters plus a selected-voice envelope trace. | Helm's mod-wheel, pitch-wheel and random matrix sources; LFO tempo-sync and retrigger modes; matrix source/target live editing (they are fixed at build); and per-voice waveform/LFO traces. |
 | Effects: formant, stutter, delay, distortion, reverb | `Distortion`, `Delay`, `Reverb`, `Formant` and `Stutter` are real-time-safe stereo nodes in a master-tail chain; each starts bypassed, has live parameters and sits behind a smoothed bypass. The Synth page wires all five. | Tempo sync, Helm's exact effect algorithms and its per-voice formant/stutter placement; see the parity notes in `AUDIO-HELM.md`. |
 | Step sequencer and arpeggiator | A tempo-synced 32-step `StepSequencer` generator node (value and position readback, num-steps, tempo, steps/beat, smoothing) and a held-note `Arpeggiator` with five orders, octaves and deterministic random; the page edits steps and schedules arpeggiator notes on a control-side lookahead clock. | A sample-accurate A5 transport, Helm's free-run/dotted/triplet sync modes and an audio-rate arpeggiator node. |
-| Presets and a plugin-hostable state | The reference application has a versioned `SynthPatch` JSON bank over the controls; `GraphPlan`, parameter targets and readback exist in the engine. | A host-facing preset/state contract and mapping between stable node keys and host parameters; the engine itself does not own the application's patch bank. |
-| Host formats (VST/AU/LV2/CLAP) | No plugin host. CLAP is the first target in A5. | The host adapter, ABI boundary and host state/latency contract. |
-| Interactive instrument and visual modulation feedback | The demo has the Audio page, a bounded output-tap spectrum and live modulation-source meters with source chips and matrix-row highlights; the Helm-shaped page, visualisation inventory and widget plan are in [`AUDIO-HELM.md`](AUDIO-HELM.md). | Per-voice/per-oscillator analysis, voice activity, per-voice envelope/LFO displays and destination modulation overlays. |
+| Presets and a plugin-hostable state | The reference application has a versioned `SynthPatch` JSON bank over the controls; `GraphPlan`, parameter targets and readback exist in the engine. | Patch-browser search, banks/folders, delete, author/license metadata and Helm patch-format read/write; a host-facing state contract is deferred with hosting. |
+| Host formats (VST/AU/LV2/CLAP) | No plugin host. | Hosting is deferred by product decision; no host adapter work is planned in this line. |
+| Interactive instrument and visual modulation feedback | The demo has the Audio page, a bounded output-tap spectrum, live modulation-source meters with source chips, matrix-row highlights and selected-voice envelope traces; the Helm-shaped page, visualisation inventory and widget plan are in [`AUDIO-HELM.md`](AUDIO-HELM.md). | Per-voice waveform and LFO traces, per-oscillator analysis and destination modulation overlays. |
 
 The gaps are not all engine work. The preset browser, step-sequencer editor, arpeggiator,
-pitch-bend control, MIDI/MPE parser and operating-system MIDI input adapter live in the
-reference application; a plugin GUI and a host adapter remain separate adapters. The engine's
-job is to make the voice and modulation semantics true and allocation-free first.
+pitch-bend control, MIDI/MPE parser, operating-system MIDI input adapter and selected-voice
+envelope trace live in the reference application. A plugin GUI is deferred with hosting. The
+engine's job is to make the voice and modulation semantics true and allocation-free first.
 
 ## 2. Design direction
 
@@ -93,8 +93,8 @@ into a DAW or a plugin framework.
 4. **Voice-level state stays per voice.** Oscillator phase, filter state, envelope stage and
    LFO phase never leak between voices. Global LFOs are explicit separate nodes.
 5. **Analysis stays on the control side.** The output tap and the spectrum remain a view of the
-   master output; per-voice analysis, if added, is another bounded control-side tap, not FFT
-   work in the callback.
+   master output. Per-voice envelope analysis reads the lock-free readback and is bounded on
+   the control side; it is not FFT or waveform work in the callback.
 6. **No unsafe and no new I/O.** The audio crates keep their MIT licence, `unsafe_code =
    "forbid"` and the layering audit. Oscillators, filters, LFOs and the allocator stay in
    `vn-audio`; device, file, host and effect adapters live in their own crates.
@@ -295,10 +295,11 @@ gating with the voice and reaching the cutoff, retrigger event order, sustain de
 custom filter template, the existing plan-install retirement path, the full 16-row template and
 its live source readback.
 
-**Still open in A7.6:** note-priority policy beyond the simple mono/legato modes and Helm's LFO
-tempo-sync/retrigger controls. The master filter, effects chain, step sequencer, modulation-source
-readback, MIDI/MPE parser, OS MIDI input adapter and pitch-bend path are delivered; the A5 host
-clock remains open.
+**Still open in A7.6:** note-priority policy beyond the simple mono/legato modes, adjustable
+polyphony, a global velocity-track control, portamento type and Helm's LFO
+tempo-sync/retrigger controls. The master filter, effects chain, step sequencer,
+modulation-source readback, MIDI/MPE parser, OS MIDI input adapter and pitch-bend path are
+delivered; the A5 transport clock remains open. Hosting is deferred.
 
 ### A7.7 — effects, pattern and presets (effects and pattern delivered; application patch bank delivered; engine state open)
 
@@ -330,24 +331,24 @@ has value/position tests. The effects and pattern halves are covered by direct
 bypass/behaviour tests and a full-graph allocation test. The application patch round-trip is
 covered by the reference application's tests; the engine-level state document remains open.
 
-### A7.8 — note input, MIDI/MPE and host (MIDI/MPE and OS input delivered; host open)
+### A7.8 — note input, MIDI/MPE and host (MIDI/MPE and OS input delivered; host deferred)
 
 This is where A5 becomes concrete for the synth: MIDI note/velocity/aftertouch and MPE
-timing, then a CLAP host adapter. A7 supplies the notes/voices; A5 supplies the sample-accurate
-arrival and host glue. The control-side half is delivered: `VoiceSignal` has a normalized
+timing. A7 supplies the notes/voices; A5 supplies the sample-accurate arrival. Plugin hosting
+is deferred on request. The control-side half is delivered: `VoiceSignal` has a normalized
 pitch-bend channel, `VoiceAtlas::pitch_bend` turns semitones into events, the page has a bend
 wheel and a 0–48 semitone range, and `MidiParser`/`MidiMessage` decode MIDI 1.0 notes,
 pressure, controllers, 14-bit pitch bend and running status while preserving channels. The
 page routes channel 1 broadly and channels 2–16 as MPE member channels and accepts typed raw
 bytes through the same parser/router. The reference application also lists the machine's MIDI
 inputs and opens the selected port through `midir` 0.11.2 on its worker; the callback forwards
-bytes to the frame, so the audio callback never parses MIDI. No host adapter exists.
+bytes to the frame, so the audio callback never parses MIDI. Hosting is deferred; no host
+adapter exists in this line.
 
-**Exit.** Note and aftertouch events land at the correct sample across block boundaries; a host
-round-trip preserves parameters, state, latency and voices; the plugin adapter stays a separate
-crate and no SDK becomes a `vn-audio` dependency. The parser and expression path are tested.
-The OS MIDI input adapter is wired and builds against the device crate's ALSA link, but this
-review has no hardware MIDI capture; the host round-trip remains open.
+**Exit.** Note and aftertouch events land at the correct sample across block boundaries; the
+parser and expression path are tested. The OS MIDI input adapter is wired and builds against
+the device crate's ALSA link, but this review has no hardware MIDI capture. The plugin adapter
+and host round-trip are deferred with hosting.
 
 ## 4. What is still a non-goal
 

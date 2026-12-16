@@ -92,8 +92,9 @@ impl<'a> Knob<'a> {
     pub fn show(self, ui: &mut Ui) -> bool {
         let palette = theme::palette(ui.ctx());
         let width = self.size.max(60.0);
+        let top_pad = 8.0;
         let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(width, self.size + 38.0), Sense::click_and_drag());
+            ui.allocate_exact_size(Vec2::new(width, self.size + 46.0), Sense::click_and_drag());
         let start = *self.value;
         let mut value = if start.is_finite() {
             start.clamp(self.min, self.max)
@@ -150,7 +151,7 @@ impl<'a> Knob<'a> {
         }
         *self.value = value;
         let text = value_text(value, self.decimals, self.unit);
-        let center = pos2(rect.center().x, rect.top() + self.size * 0.5 + 2.0);
+        let center = pos2(rect.center().x, rect.top() + top_pad + self.size * 0.5);
         let radius = self.size * 0.5;
         let painter = ui.painter().with_clip_rect(rect);
         painter.circle_filled(center, radius, palette.surface_2);
@@ -185,7 +186,7 @@ impl<'a> Knob<'a> {
         let label_font = FontId::proportional(9.5);
         let value_font = FontId::new(9.5, egui::FontFamily::Monospace);
         ui.painter().text(
-            pos2(rect.center().x, rect.top() + self.size + 4.0),
+            pos2(rect.center().x, rect.top() + top_pad + self.size + 4.0),
             Align2::CENTER_TOP,
             self.label,
             label_font,

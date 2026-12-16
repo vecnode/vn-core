@@ -14,16 +14,16 @@ parity change:
 cargo test --workspace --all-features -- --list
 ```
 
-The all-features workspace is **1,440 tests**:
+The all-features workspace is **1,441 tests**:
 
 | Type | Count |
 | --- | --- |
-| Unit tests (`#[test]` in libraries and the reference application) | 1,332 |
+| Unit tests (`#[test]` in libraries and the reference application) | 1,333 |
 | Integration tests (`crates/*/tests/*.rs`) | 102 |
 | Doctests | 6 |
-| **Total** | **1,440** |
+| **Total** | **1,441** |
 
-The default workspace run is 1,436 tests; the feature-gated tests account for the difference.
+The default workspace run is 1,437 tests; the feature-gated tests account for the difference.
 The gate runs the default workspace suite and the all-features suites for `vn-ui`,
 `vn-core-demo`, `vn-audio-file` and `vn-audio-session`.
 
@@ -42,9 +42,9 @@ The categories are assigned by test binary so a test is counted once.
 | Graph | 77 | Value graph compilation, cycles, budgets, evaluation, memoization and the versioned graph document. |
 | Network and media | 125 | Bounded HTTP, downloads, cache, Ollama data, HTML/HLS/media parsing and network failure paths. |
 | Platform and system | 110 | Files, locks, processes, paths, jobs, hashing, autostart, watches, git, machine inventory. |
-| Shell and reference app | 177 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests, including the Synth surface, its allocator and graph switch, the pattern controls, patch bank and MIDI byte router. |
+| Shell and reference app | 178 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests, including the Synth surface, its allocator and graph switch, the pattern controls, patch bank, MIDI byte router and selected-voice envelope history. |
 | UI kit and headless | 174 | Palette/contrast, widgets, charts (including the spectrum chart and peak label), the pure audio-instrument views including the playable keyboard and draggable envelope editor, document painting, node canvas and the headless egui harness. |
-| **Total** | **1,430** | |
+| **Total** | **1,431** | |
 
 Audio subcategory detail:
 
@@ -139,9 +139,11 @@ Audio subcategory detail:
    and octave policy, the `MidiParser` running status/pitch-bend/channel tests, and the
    pitch-bend voice signal are tested. The reference application covers the pattern UI, the
    patch document and JSON bank, and the MIDI byte injection path; the OS MIDI input adapter is
-   wired on the worker but has no hardware capture in the automated suite. Live matrix
-   source/target editing, the full step/pyramid alias table, tempo-synced LFO/effects and the
-   host path remain planned in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
+   wired on the worker but has no hardware capture in the automated suite. The per-voice
+   envelope history is bounded and oldest-first, and its amplitude readback slot is checked in
+   the full-template test. Live matrix source/target editing, the full step/pyramid alias table
+   and tempo-synced LFO/effects remain planned in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); plugin
+   hosting is deferred.
 
 ## How to keep the counts current
 

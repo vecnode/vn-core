@@ -23,8 +23,9 @@ use crate::gain::Gain;
 use crate::graph::{EngineBuilder, GraphPlan, Source};
 use crate::lfo::{Lfo, LfoWaveform, RESET as LFO_RESET};
 use crate::meter::{
-    MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_MODULATION_ENVELOPE,
-    MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_STEP_SEQUENCER, ModulationReadback,
+    MODULATION_SOURCE_AMPLITUDE_ENVELOPE, MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_LFO_1,
+    MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_STEP_SEQUENCER,
+    ModulationReadback,
 };
 use crate::mixer::Mixer;
 use crate::modulation::{
@@ -420,10 +421,17 @@ impl VoiceTemplate for SimpleVoice {
             let _ = matrix.add_row(1, MATRIX_TARGET_AMP_ATTACK, 0.0, false);
         }
         let matrix = builder.add(keys.key(1), Box::new(matrix));
-        let envelope = if time_modulation {
-            builder.add(keys.key(3), Box::new(Envelope::new(2).with_modulation()))
-        } else {
-            builder.add(keys.key(3), Box::new(Envelope::new(2)))
+        let envelope = {
+            let mut envelope = if time_modulation {
+                Envelope::new(2).with_modulation()
+            } else {
+                Envelope::new(2)
+            };
+            if let Some(readback) = &readback {
+                envelope =
+                    envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_AMPLITUDE_ENVELOPE);
+            }
+            builder.add(keys.key(3), Box::new(envelope))
         };
         let mut filter = Filter::new(2).with_cutoff(20_000.0).with_keytrack_modulation();
         if modulates_cutoff {
@@ -1798,6 +1806,15 @@ mod tests {
         assert!(
             readback.value(MODULATION_SOURCE_FILTER_ENVELOPE) > 0.0,
             "the gated filter envelope should be readable"
+        );
+        assert!(
+            readback.value(MODULATION_SOURCE_AMPLITUDE_ENVELOPE) > 0.0,
+            "the amplitude envelope should be readable for the per-voice view"
+        );
+        assert!(
+            readback
+                .voice_value(0, MODULATION_SOURCE_AMPLITUDE_ENVELOPE)
+                .is_some()
         );
         let aftertouch = atlas.aftertouch(0, 0.4, 256);
         process(&mut engine, 256, aftertouch.as_slice());

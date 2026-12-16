@@ -30,8 +30,13 @@ pub const MODULATION_SOURCE_FILTER_ENVELOPE: usize = 8;
 pub const MODULATION_SOURCE_MODULATION_ENVELOPE: usize = 9;
 /// The shared step sequencer's smoothed value.
 pub const MODULATION_SOURCE_STEP_SEQUENCER: usize = 10;
+/// The per-voice amplitude envelope's current level.
+///
+/// This is an analysis-only slot: the amplitude envelope is not a matrix source in the default
+/// acyclic template, but the per-voice envelope view reads it through the same lock-free table.
+pub const MODULATION_SOURCE_AMPLITUDE_ENVELOPE: usize = 11;
 /// How many source slots one voice carries.
-pub const MODULATION_SOURCE_COUNT: usize = 11;
+pub const MODULATION_SOURCE_COUNT: usize = 12;
 
 /// A lock-free, allocation-free readback of the latest modulation source values.
 ///
