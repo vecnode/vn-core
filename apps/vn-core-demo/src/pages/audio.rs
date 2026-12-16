@@ -11,7 +11,8 @@ use vn_audio::{
     LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform, MASTER_GAIN_DB, MODULATION_PARAMETERS,
     MODULATION_SOURCE_AFTERTOUCH, MODULATION_SOURCE_AMPLITUDE_ENVELOPE, MODULATION_SOURCE_FILTER_ENVELOPE,
     MODULATION_SOURCE_GATE, MODULATION_SOURCE_KEY, MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_LFO_2,
-    MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_STEP_SEQUENCER,
+    MODULATION_SOURCE_MOD_WHEEL, MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_PITCH_WHEEL,
+    MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_RANDOM, MODULATION_SOURCE_STEP_SEQUENCER,
     MODULATION_SOURCE_VELOCITY, Mixer, NUM_STEPS as STEP_NUM_STEPS, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE,
     OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM,
     OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE,
@@ -1212,6 +1213,9 @@ const MATRIX_SOURCES: [&str; SYNTH_MATRIX_ROWS] = [
     "Velocity",
     "Aftertouch",
     "Mod env",
+    "Pitch wheel",
+    "Mod wheel",
+    "Random",
     "Step seq",
 ];
 const MATRIX_DESTINATIONS: [&str; SYNTH_MATRIX_ROWS] = [
@@ -1231,10 +1235,13 @@ const MATRIX_DESTINATIONS: [&str; SYNTH_MATRIX_ROWS] = [
     "Amp attack",
     "Amp release",
     "Cutoff",
+    "Cutoff",
+    "Cutoff",
+    "Cutoff",
 ];
 
 /// The mod buttons and source meters: a display name and its readback slot.
-const MOD_SOURCES: [(&str, usize); 11] = [
+const MOD_SOURCES: [(&str, usize); 14] = [
     ("Velocity", MODULATION_SOURCE_VELOCITY),
     ("LFO 1", MODULATION_SOURCE_LFO_1),
     ("LFO 2", MODULATION_SOURCE_LFO_2),
@@ -1245,13 +1252,16 @@ const MOD_SOURCES: [(&str, usize); 11] = [
     ("Aftertouch", MODULATION_SOURCE_AFTERTOUCH),
     ("Note", MODULATION_SOURCE_KEY),
     ("Gate", MODULATION_SOURCE_GATE),
+    ("Pitch wheel", MODULATION_SOURCE_PITCH_WHEEL),
+    ("Mod wheel", MODULATION_SOURCE_MOD_WHEEL),
+    ("Random", MODULATION_SOURCE_RANDOM),
     ("Step seq", MODULATION_SOURCE_STEP_SEQUENCER),
 ];
 
 fn synth_matrix_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "Modulation matrix", "16 rows · live depths");
+        card_header(ui, "Modulation matrix", "19 rows · live depths");
         let selected = synth.selected_mod_source;
         ui.horizontal_wrapped(|ui| {
             for (label, _) in MOD_SOURCES {
@@ -1294,10 +1304,10 @@ fn synth_matrix_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
              Rows 7–8 are velocity into amplitude attack and the modulation envelope into \
              amplitude decay. Rows 9–12 add aftertouch to cutoff and amplitude, note to cutoff \
              and gate to amplitude. Rows 13–15 add velocity into decay, aftertouch into attack \
-             and the modulation envelope into release; row 16 is the step sequencer into \
-             cutoff. Pick a source chip to highlight its rows; the meters show the latest \
-             voice value for each source. Every signed depth is live, so a negative value \
-             inverts it.",
+             and the modulation envelope into release. Rows 16–18 add the raw pitch wheel, mod \
+             wheel and per-voice random into cutoff; row 19 is the step sequencer into cutoff. \
+             Pick a source chip to highlight its rows; the meters show the latest voice value \
+             for each source. Every signed depth is live, so a negative value inverts it.",
         );
     });
 }
@@ -1453,6 +1463,14 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
             if (audio.synth.aftertouch - aftertouch_before).abs() > 1e-9 {
                 audio.set_synth_aftertouch(audio.synth.aftertouch);
             }
+            let mod_before = audio.synth.mod_wheel;
+            *changed |= Knob::new("Mod wheel", &mut audio.synth.mod_wheel, 0.0, 1.0)
+                .decimals(2)
+                .size(30.0)
+                .show(ui);
+            if (audio.synth.mod_wheel - mod_before).abs() > 1e-9 {
+                audio.set_synth_mod_wheel(audio.synth.mod_wheel);
+            }
             let bend_before = audio.synth.pitch_bend;
             *changed |= Knob::new("Bend", &mut audio.synth.pitch_bend, -1.0, 1.0)
                 .decimals(2)
@@ -1501,7 +1519,9 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
              voices of the prepared thirty-two may be allocated. Porta type gates the pitch \
              glide (Off, Auto on a reused/legato voice, On for every note), and Vel track \
              interpolates amplitude from raw velocity (1) to full level (0). Velocity, \
-             aftertouch and bend reach the sounding voices through the voice signal.",
+             aftertouch, mod wheel, pitch bend and the raw pitch wheel reach the sounding \
+             voices through the voice signal; the pitch wheel is a matrix source and the bend \
+             remains the performance gesture.",
         );
     });
 }
@@ -3741,6 +3761,9 @@ mod tests {
             "Vel track",
             "Porta type",
             "Retrigger",
+            "Mod wheel",
+            "Pitch wheel",
+            "Random",
             "1/16",
             "Amp env",
             "Step seq",

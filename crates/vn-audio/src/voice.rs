@@ -29,8 +29,9 @@ use crate::meter::{
 };
 use crate::mixer::Mixer;
 use crate::modulation::{
-    AFTERTOUCH as SIGNAL_AFTERTOUCH, GATE as SIGNAL_GATE, ModulationMatrix, NOTE as SIGNAL_NOTE,
-    PITCH_BEND as SIGNAL_PITCH_BEND, VELOCITY as SIGNAL_VELOCITY, VoiceSignal,
+    AFTERTOUCH as SIGNAL_AFTERTOUCH, GATE as SIGNAL_GATE, MOD_WHEEL as SIGNAL_MOD_WHEEL, ModulationMatrix,
+    NOTE as SIGNAL_NOTE, PITCH_BEND as SIGNAL_PITCH_BEND, PITCH_WHEEL as SIGNAL_PITCH_WHEEL,
+    VELOCITY as SIGNAL_VELOCITY, VoiceSignal,
 };
 use crate::osc::{FREQUENCY as OSCILLATOR_FREQUENCY, OscStack};
 use crate::pattern::{StepPositionReadback, StepSequencer};
@@ -290,7 +291,7 @@ impl VoiceTemplate for SimpleVoice {
         builder: &mut EngineBuilder,
     ) -> Result<VoiceNodes, GraphError> {
         let readback = keys.modulation_readback().cloned();
-        let mut signal = VoiceSignal::new();
+        let mut signal = VoiceSignal::new().with_seed(voice as u64 + 1);
         if let Some(readback) = &readback {
             signal = signal.with_readback(readback.clone(), voice);
         }
@@ -366,8 +367,11 @@ impl VoiceTemplate for SimpleVoice {
         let aftertouch_source = next_source;
         let note_source = aftertouch_source + 1;
         let gate_source = note_source + 1;
-        let step_source = keys.step_sequencer_node().map(|_| gate_source + 1);
-        let matrix_sources = gate_source + 1 + usize::from(step_source.is_some());
+        let pitch_wheel_source = gate_source + 1;
+        let mod_wheel_source = pitch_wheel_source + 1;
+        let random_source = mod_wheel_source + 1;
+        let step_source = keys.step_sequencer_node().map(|_| random_source + 1);
+        let matrix_sources = random_source + 1 + usize::from(step_source.is_some());
         let matrix_targets = if time_modulation {
             2 + ENVELOPE_MODULATION_INPUT_COUNT
         } else if modulates_cutoff {
@@ -410,13 +414,16 @@ impl VoiceTemplate for SimpleVoice {
                 let _ = matrix.add_row(source, MATRIX_TARGET_AMP_RELEASE, 0.0, false);
             }
         }
+        let expression_target = if modulates_cutoff {
+            MATRIX_TARGET_CUTOFF
+        } else {
+            MATRIX_TARGET_GAIN
+        };
+        let _ = matrix.add_row(pitch_wheel_source, expression_target, 0.0, false);
+        let _ = matrix.add_row(mod_wheel_source, expression_target, 0.0, false);
+        let _ = matrix.add_row(random_source, expression_target, 0.0, false);
         if let Some(source) = step_source {
-            let target = if modulates_cutoff {
-                MATRIX_TARGET_CUTOFF
-            } else {
-                MATRIX_TARGET_GAIN
-            };
-            let _ = matrix.add_row(source, target, 0.0, false);
+            let _ = matrix.add_row(source, expression_target, 0.0, false);
         } else if time_modulation && lfo_count > 0 {
             let _ = matrix.add_row(1, MATRIX_TARGET_AMP_ATTACK, 0.0, false);
         }
@@ -471,6 +478,9 @@ impl VoiceTemplate for SimpleVoice {
         builder.connect(matrix, aftertouch_source, Source::node(signal, 2))?;
         builder.connect(matrix, note_source, Source::node(signal, 1))?;
         builder.connect(matrix, gate_source, Source::node(signal, 3))?;
+        builder.connect(matrix, pitch_wheel_source, Source::node(signal, 6))?;
+        builder.connect(matrix, mod_wheel_source, Source::node(signal, 5))?;
+        builder.connect(matrix, random_source, Source::node(signal, 7))?;
         if let (Some(node), Some(source)) = (keys.step_sequencer_node(), step_source) {
             builder.connect(matrix, source, Source::node(node, 0))?;
         }
@@ -1079,6 +1089,54 @@ impl VoiceAtlas {
         events
     }
 
+    /// Set one voice's mod wheel, when the template carries a `VoiceSignal`.
+    ///
+    /// The value is clamped to `0..=1`; a non-finite value is ignored. This is the matrix
+    /// source rather than a performance gesture.
+    #[must_use]
+    pub fn mod_wheel(&self, voice: usize, value: f64, frame: u64) -> VoiceEvents {
+        let mut events = VoiceEvents::new();
+        if !value.is_finite() {
+            return events;
+        }
+        let Some(node) = self.voices.get(voice).copied() else {
+            return events;
+        };
+        if let Some(signal) = node.signal {
+            events.push(ScheduledEvent::new(
+                signal,
+                SIGNAL_MOD_WHEEL,
+                frame,
+                value.clamp(0.0, 1.0),
+            ));
+        }
+        events
+    }
+
+    /// Set one voice's raw pitch wheel, when the template carries a `VoiceSignal`.
+    ///
+    /// The value is normalized to `-1..=1`, independent of the selected performance bend
+    /// range. The separate [`Self::pitch_bend`] method carries the scaled performance bend.
+    #[must_use]
+    pub fn pitch_wheel(&self, voice: usize, value: f64, frame: u64) -> VoiceEvents {
+        let mut events = VoiceEvents::new();
+        if !value.is_finite() {
+            return events;
+        }
+        let Some(node) = self.voices.get(voice).copied() else {
+            return events;
+        };
+        if let Some(signal) = node.signal {
+            events.push(ScheduledEvent::new(
+                signal,
+                SIGNAL_PITCH_WHEEL,
+                frame,
+                value.clamp(-1.0, 1.0),
+            ));
+        }
+        events
+    }
+
     /// Close one voice's gates at `frame`, regardless of the allocator's pedal state.
     ///
     /// This is the event pair for a voice that
@@ -1153,7 +1211,8 @@ mod tests {
     use crate::poly::{VoiceAllocator, VoicePhase};
     use crate::{
         MAX_MODULATION_ROWS, MODULATION_SOURCE_AFTERTOUCH, MODULATION_SOURCE_GATE, MODULATION_SOURCE_KEY,
-        MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_VELOCITY,
+        MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_MOD_WHEEL, MODULATION_SOURCE_PITCH_WHEEL,
+        MODULATION_SOURCE_RANDOM, MODULATION_SOURCE_VELOCITY,
     };
 
     fn engine_of(graph: VoiceGraph) -> Engine {
@@ -1752,7 +1811,7 @@ mod tests {
     }
 
     #[test]
-    fn the_full_template_wires_sixteen_rows_and_reads_back_live_sources() {
+    fn the_full_template_wires_nineteen_rows_and_reads_back_live_sources() {
         let graph = VoiceBuilder::new(1, 48_000.0, 256)
             .with_shared_lfo_count(2)
             .with_filter_envelope(true)
@@ -1802,6 +1861,8 @@ mod tests {
         assert_eq!(readback.value(MODULATION_SOURCE_GATE), 1.0);
         assert!((readback.value(MODULATION_SOURCE_KEY) - 60.0 / 127.0).abs() < 1e-12);
         assert_eq!(readback.value(MODULATION_SOURCE_AFTERTOUCH), 0.0);
+        let random = readback.value(MODULATION_SOURCE_RANDOM);
+        assert!(random.is_finite() && (-1.0..=1.0).contains(&random) && random != 0.0);
         assert!(readback.value(MODULATION_SOURCE_LFO_1).abs() > 1e-6);
         assert!(
             readback.value(MODULATION_SOURCE_FILTER_ENVELOPE) > 0.0,
@@ -1819,6 +1880,14 @@ mod tests {
         let aftertouch = atlas.aftertouch(0, 0.4, 256);
         process(&mut engine, 256, aftertouch.as_slice());
         assert!((readback.value(MODULATION_SOURCE_AFTERTOUCH) - 0.4).abs() < 1e-12);
+        let expression = [atlas.mod_wheel(0, 0.6, 512), atlas.pitch_wheel(0, -0.5, 512)];
+        let mut events = Vec::new();
+        for batch in expression {
+            events.extend_from_slice(batch.as_slice());
+        }
+        process(&mut engine, 256, events.as_slice());
+        assert!((readback.value(MODULATION_SOURCE_MOD_WHEEL) - 0.6).abs() < 1e-12);
+        assert!((readback.value(MODULATION_SOURCE_PITCH_WHEEL) + 0.5).abs() < 1e-12);
     }
 
     #[test]

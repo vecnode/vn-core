@@ -1,17 +1,18 @@
 # Audio — the Helm-shaped page and the path to Helm parity
 
 **Status: 0.5.2 — H1 complete; H2 in progress; H3 complete; H4 input path delivered; host
-deferred by product decision. Section 11 lists the remaining Helm work.**
+deferred by product decision. Section 11 lists the remaining Helm work; a licensed CC-BY 4.0
+seed collection of 268 Helm factory presets is under [`presets/helm`](../presets/helm/README.md).**
 The mockup is [`audio-helm.html`](mockups/audio-helm.html), with a rendered reference at
 [`audio-helm.png`](mockups/audio-helm.png). The Synth tab now runs the real polyphonic voice
 graph: the keyboard feeds the allocator, two shared mono LFOs and one per-voice LFO feed the
 modulation matrix, three envelopes are editable per voice, and the filter has the Helm-style
 responses, pass blend, shelves, drive, keytrack and envelope depth. The **Oscillators**, **Sub**,
 **Mixer**, **Filter**, **Envelopes**, **LFOs**, **Modulation**, **Feedback**, **Effects**,
-**Time/pattern**, **Presets**, **Input**, **Analysis**, **Voice policy** and **Tempo sync**
-comparison rows are closed with their parity notes below; the **Modulation sources** and
-**Patch browser** rows record remaining gaps, and the **Host** row records the hosting
-deferral. Modulation buttons/highlights, live source
+**Time/pattern**, **Presets**, **Input**, **Analysis**, **Voice policy**, **Tempo sync** and
+**Modulation sources** comparison rows are closed with their parity notes below; the **Patch
+browser** row records the remaining gap, and the **Host** row records the hosting deferral.
+Modulation buttons/highlights, live source
 meters, channel aftertouch, the five-node
 effects chain, the editable step sequencer, the held-note arpeggiator, the local patch bank,
 pitch-bend range, and a MIDI/MPE byte parser and channel router are wired on the page. The app
@@ -32,9 +33,11 @@ Rust, and the order that gets the vn-core voice the closest to Helm's instrument
 The reference is the public [mtytel/helm](https://github.com/mtytel/helm) repository at commit
 `abdedd527e6e1cf86636f0f1e8a3e75b06ed166a` (2018-07-08), GPL-3.0. Only its behaviour and
 layout were studied: section files, control names, window size, the visual components and the
-controls each section exposes. No Helm source, skin, icon, font or other asset is copied into
-this repository. The mockup keeps the vn-core palette and typography and is drawn from the
-feature list below.
+controls each section exposes. No Helm source, skin, icon or font is copied into this
+repository. The CC-BY 4.0 factory presets are collected separately under
+[`presets/helm`](../presets/helm/README.md), with their per-file author and licence fields.
+The mockup keeps the vn-core typography and draws the instrument in a neutral iron palette
+closer to Helm's dense editor.
 
 The files that grounded the study are the editor sections
 (`src/editor_sections/full_interface.cpp`, `synthesis_interface.cpp` and the section files),
@@ -96,14 +99,15 @@ exposes:
   envelope-time targets, a shared mixer/DC blocker, an optional master filter, an optional
   five-node effects chain, an optional tempo-synced step sequencer and an optional
   modulation-source readback, with the default demo template using two shared LFOs plus one
-  per-voice LFO and a 16-row matrix.
+  per-voice LFO and a 19-row matrix.
 - `OscStack`: a 15-voice primary unison bank, a second oscillator with waveform, ratio,
   level, FM and hard sync, a sub oscillator with phase-shuffle, feedback with transpose and
   tune, saturation, pulse width, portamento and twelve periodic waveforms (including Helm's
   step and pyramid families).
 - `Lfo` (thirteen waveforms in Helm's order, phase and note-reset), `ModulationMatrix`
-  (16 rows, live signed depths, fixed source/target at build), `VoiceSignal` (velocity, key,
-  aftertouch, gate and normalized pitch bend), `Envelope` (three per voice with
+  (19 rows, live signed depths, fixed source/target at build), `VoiceSignal` (velocity, key,
+  aftertouch, gate, normalized performance pitch bend, mod wheel, raw pitch wheel and a
+  per-voice random), `Envelope` (three per voice with
   delay/hold/curve and optional audio-rate time inputs), `Filter` (off/low/high/band/notch,
   12/24 dB blended pass responses, low/band/high shelves, one-pole/biquad forms, drive,
   keytrack, dedicated envelope depth and optional modulation inputs), `Gain`, `ChannelStrip`
@@ -148,20 +152,20 @@ The engine detail is in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the front-end-facing
 | Filter | Several 12/24 dB low/high/band/shelf styles, blend, drive, keytrack, envelope depth | 12/24 dB low/high/band answers, low/band/high shelves, a 12/24 dB low-band-high pass blend, notch, one-pole/biquad forms, cutoff/Q/drive/keytrack (keytrack can invert), a dedicated filter-envelope depth in semitones with an audio-rate envelope input, and optional cutoff/Q/keytrack inputs | (DONE) |
 | Envelopes | Amp, filter and mod ADSR envelopes with graphical editing; velocity is a modulation source (the pinned Helm source has no per-envelope delay/hold/curve) | Amplitude, filter and modulation envelopes per voice with delay/hold/curve and a linear ADSR; a draggable graphical editor; amplitude envelope-time targets wired to the matrix (velocity→attack and modulation envelope→decay by default), with seven time target constants and modulation inputs for every envelope; velocity is a matrix source | (DONE) |
 | LFOs | Two mono and one poly LFO; retrigger and tempo controls in Helm | Two shared mono `Lfo` nodes plus one per-voice `Lfo` with a note reset; thirteen waveforms in Helm's order, wave/rate/depth/phase; each LFO has a Seconds/Tempo/Dotted/Triplets selector and the two shared LFOs choose Free, Retrigger or Sync to playhead, with reset/playhead events scheduled from the control side; the builder still permits up to three shared LFOs | (DONE) |
-| Modulation | A full matrix, mod buttons/highlights, aftertouch, modulation meters | 16-row matrix with live signed depths; aftertouch, note and gate sources; source chips highlight the matching rows and per-source meters read the live atomic control-side readback; aftertouch is sent to sounding voices; routes remain fixed at build | (DONE) |
-| Modulation sources | Aftertouch, note, velocity, mod wheel, pitch wheel and random buttons | Aftertouch, note, velocity, gate, LFOs, envelopes and the step sequencer are matrix sources; pitch bend has a performance channel but is not a matrix source | Partial |
+| Modulation | A full matrix, mod buttons/highlights, aftertouch, modulation meters | 19-row matrix with live signed depths; aftertouch, note, gate, mod wheel, raw pitch wheel and random sources; source chips highlight the matching rows and per-source meters read the live atomic control-side readback; aftertouch is sent to sounding voices; routes remain fixed at build | (DONE) |
+| Modulation sources | Aftertouch, note, velocity, mod wheel, pitch wheel and random buttons | Aftertouch, note, velocity, gate, mod wheel, raw pitch wheel, per-voice random, LFOs, envelopes and the step sequencer are matrix sources; CC1 routes to the mod wheel; source chips and the readback cover the new sources | (DONE) |
 | Feedback | Amount, transpose and tune | Helm-style one-period output feedback inside `OscStack`; a signed amount plus feedback transpose/tune that move the loop's delay pitch; all three knobs are on the Synth page | (DONE) |
 | Effects | Distortion, delay, reverb, formant, stutter | Five master-tail nodes (distortion in four shapes, delay, reverb, four-band formant with an X/Y vowel morph, and stutter); all bypassed by default and wired on the Synth page. The algorithms are Helm-shaped, not literal ports | (DONE) |
-| Time/pattern | Step sequencer and arpeggiator | A tempo-synced 32-step `StepSequencer` node feeds matrix row 16; the page edits the signed steps and exposes steps, smoothing, tempo, a Seconds/Tempo/Dotted/Triplets selector with a free rate or synced division, and a Free/Retrigger/Sync-to-playhead selector. A held-note `Arpeggiator` with up/down/up-down/as-played/random patterns, up to four octaves, gate, independent sync/tempo/free-rate and retrigger choices schedules notes through the allocator | (DONE) |
+| Time/pattern | Step sequencer and arpeggiator | A tempo-synced 32-step `StepSequencer` node feeds matrix row 19; the page edits the signed steps and exposes steps, smoothing, tempo, a Seconds/Tempo/Dotted/Triplets selector with a free rate or synced division, and a Free/Retrigger/Sync-to-playhead selector. A held-note `Arpeggiator` with up/down/up-down/as-played/random patterns, up to four octaves, gate, independent sync/tempo/free-rate and retrigger choices schedules notes through the allocator | (DONE) |
 | Presets | Patch browser/save | A versioned `SynthPatch` captures the Synth controls, matrix, effects, tempo, step pattern, arpeggiator and global filter controls. A JSON bank under the application data folder backs Save, list and Load in a page strip | (DONE) |
-| Patch browser | Search, bank/folder navigation, delete, Save As, author and patch info | Name field, Save, list and Load over the local bank | Partial |
+| Patch browser | Search, bank/folder navigation, delete, Save As, author and patch info | Name field, Save, list and Load over the local bank. A licensed seed collection of 268 CC-BY 4.0 Helm factory patches, with a manifest and per-file author/license metadata, sits under `presets/helm`; search, folder navigation, delete, Save As, metadata display and the `.helm` import are still open | Partial |
 | Input | Keyboard, MIDI/MPE, pitch bend range | Playable keyboard, channel aftertouch, pitch-bend wheel and a 0–48 semitone bend range; `OscStack` pitch bend reaches every voice through `VoiceSignal`. A pure MIDI 1.0 byte parser preserves channels, and the page routes channel 1 broadly and channels 2–16 as MPE member channels. The app lists and opens one operating-system MIDI input through `midir` on the worker and feeds its bytes through the same parser/router; typed raw bytes exercise that router too. No hardware MIDI capture is part of this review | (DONE) |
 | Analysis | Top-bar oscilloscope, peak/voice meters, modulation meters | Output tap, spectrum, scoped output, voice/peak meter, live modulation-source meters and a selected-voice trace of the amplitude, filter and modulation envelopes. The trace samples the lock-free readback at UI-frame rate; Helm's per-voice waveform/LFO views remain open | (DONE) |
 | Voice policy | Polyphony (1–32), velocity track, portamento type, legato | The prepared Synth graph holds 32 voices; Polyphony limits allocation to 1–32 (default 16), a global Vel track knob interpolates raw velocity from 1 (raw) to 0 (full level) at allocation, Porta type selects Off/Auto/On, and the allocator keeps poly/mono/legato, sustain, note velocity, a velocity→amplitude matrix row and pitch-bend range | (DONE) |
 | Tempo sync | Independent tempo/sync/retrigger selectors for LFOs, sequencer, arpeggiator, delay and stutter | Each LFO, the step sequencer, arpeggiator, delay time, stutter repeat and stutter resample choose Seconds/Tempo/Dotted/Triplets with a free rate or one of Helm's twelve synced divisions; the shared LFOs, step sequencer and arpeggiator also expose Free/Retrigger/Sync-to-playhead choices. Transition from the old shared steps/beat timing is through the page's Tempo/default 1/16 division, which preserves the default 8 steps/s at 120 BPM | (DONE) |
 | Host | VST/AU/LV2/CLAP | None | Deferred by product decision; no host adapter work is planned in this line |
 
-After 0.5.2 the open rows are **Modulation sources** and **Patch browser** (both Partial). The
+The only open parity-table row is **Patch browser** (Partial); **Host** stays deferred. The
 remaining work is inventoried in section 11; the closed rows above keep their parity notes
 below.
 
@@ -176,12 +180,12 @@ below.
 | Top-bar oscilloscope | The current output in the time domain | The existing bounded output tap | H1 | Yes (`ScopeView`) |
 | Output spectrum | What the current Analysis tab already shows | `vn-audio-analysis` on the control side | H1 (reuse) | No; reuse `SpectrumChart` |
 | Step sequencer | A pattern and which step is sounding | `StepSequencer` parameters and `StepPositionReadback` | H3 delivered | Yes (`StepSequencerEditor`; `StepSequencerView` is the read-only bar view) |
-| Modulation matrix | Which source feeds which target and at what signed depth | `ModulationMatrix` rows and live depth readback | H1; 16 rows and live source selection delivered | Yes (`ModMatrixView`) |
+| Modulation matrix | Which source feeds which target and at what signed depth | `ModulationMatrix` rows and live depth readback | H1; 19 rows, live source selection and the expression sources delivered | Yes (`ModMatrixView`) |
 | Voice/peak meter | Voices in use, peak level, clipping | Voice count and output tap | H2 | Yes, or a small `Meter` extension |
 | Modulation meter/highlight | The current value of each modulation source; the selected source highlights its matrix rows | `ModulationReadback` control-side readback | H2; destination overlay still H5 | Yes (`ModMeterView`) |
 | Per-voice envelope trace | The selected voice's amplitude, filter and modulation envelope over recent UI frames | `ModulationReadback::voice_value` sampled into `VoiceEnvelopeHistory` | H5 delivered for envelopes; waveform/LFO traces open | `WaveView` over the bounded history |
 | Formant response / XY pad | A formant filter's vowel and position | Formant parameters | H3 node delivered; H5 pad | Yes (`FormantResponseView`, `XyPad`) |
-| Patch browser | The selected patch and its save/browse state | The versioned `SynthPatch` JSON bank | H3 basic strip delivered; search/banks/delete open | No; a card of text field, Save and patch chips built from existing widgets |
+| Patch browser | The selected patch and its save/browse state | The versioned `SynthPatch` JSON bank plus the licensed `presets/helm` seed collection | H3 basic strip and the collection started; search/banks/delete/import open | No; a card of text field, Save and patch chips built from existing widgets |
 
 The first four views are cheap: they need only parameter snapshots and a pure drawing
 function. The oscilloscope needs a bounded ring buffer and should reuse the output tap. The
@@ -301,7 +305,7 @@ H1 is complete in 0.5.2. The Synth surface is the real voice graph:
   `egui::Painter`/`Shape` and have headless tests; no new dependency, shader or browser path.
 - The demo's Audio page opens on a **Synth** tab over its own 32-voice prepared graph:
   the keyboard drives a real `VoiceAllocator` and `VoiceAtlas`, two shared LFOs plus one
-  per-voice LFO, three envelopes and the sixteen-row matrix are live controls; the step
+  per-voice LFO, three envelopes and the nineteen-row matrix are live controls; the step
   sequencer feeds row 16, the arpeggiator schedules held notes, and a local patch bank saves
   and loads the controls. The oscillator, envelope, per-voice filter and master effects
   controls broadcast to every voice, the modulation-source chips and meters read the live
@@ -310,10 +314,12 @@ H1 is complete in 0.5.2. The Synth surface is the real voice graph:
   bounded tap. The Voice · Dynamics card sits beside a narrower right-hand keyboard card.
   Switching tabs installs the matching prepared plan at a block boundary. Signal & mixer and
   Analysis remain available.
-- The step-sequencer card is live, editable and feeds matrix row 16; the arpeggiator card owns
+- The step-sequencer card is live, editable and feeds matrix row 19; the arpeggiator card owns
   held notes while enabled. The effects rack, patch strip and MIDI/MPE byte injector are live.
   The mockup was refined after the first slice: consistent rectangular cards, tighter control
-  rows, and a single compact five-cell effects rack instead of the large two-by-two knob grid.
+  rows, a four-column Helm-proportioned instrument with the extra modulation source buttons
+  and a Helm-factory patch header, and a compact vertical effects list instead of the larger
+  knob grid.
 
 H2 has started in 0.5.2. The delivered first slices are:
 
@@ -415,15 +421,16 @@ source, skin or asset is copied into the MIT audio crates.
   parameter; this engine has a phase offset and a reset trigger, and its per-voice LFO resets
   on note-on. The page maps each LFO's sync style to hertz and schedules the shared LFOs'
   Free/Retrigger/Sync-to-playhead reset choices.
-- **Modulation:** the default Synth template wires 16 rows: velocity→gain, one cutoff row per
+- **Modulation:** the default Synth template wires 19 rows: velocity→gain, one cutoff row per
   shared LFO and the per-voice LFO, the filter and modulation envelopes→cutoff, velocity→amp
   attack, modulation envelope→amp decay, aftertouch→cutoff, aftertouch→gain, note→cutoff,
-  gate→gain, velocity→amp decay, aftertouch→amp attack, modulation envelope→amp release and
-  LFO 1→amp attack. Source/target pairs remain fixed at build; only the signed depths are
+  gate→gain, velocity→amp decay, aftertouch→amp attack, modulation envelope→amp release, the raw
+  pitch wheel, mod wheel and per-voice random→cutoff, and LFO 1→amp attack or the step
+  sequencer→cutoff. Source/target pairs remain fixed at build; only the signed depths are
   live. Helm's mod buttons select a source and overlay a slider on each destination; this page
   uses source chips that highlight matching rows plus live source meters, while the
-  destination overlay remains H5. Aftertouch is channel aftertouch from the page's knob, not
-  MIDI/MPE input.
+  destination overlay remains H5. Aftertouch comes from the page's knob and channel 1 MIDI;
+  the mod wheel from CC1; the raw pitch wheel is separate from the scaled performance bend.
 - **Feedback:** Helm wraps the oscillator sum in a one-period delay tuned by note transpose
   and tune, with a signed amount. `OscStack` now does the same internally with a bounded ring
   buffer and `FEEDBACK_TRANSPOSE`/`FEEDBACK_TUNE`; the old phase-feedback use of `FEEDBACK` is
@@ -500,29 +507,33 @@ not copied.
 | Polyphony | `polyphony` is a 1–32 control | The Synth graph prepares 32 voices; the allocator's active limit is 1–32 and defaults to 16 | Closed in this revision |
 | Velocity response | `velocity_track` scales the voice's response to velocity | A global `Vel track` control interpolates raw velocity from 1 to 0 and is applied when the allocator takes the note; the matrix velocity source remains available | Closed in this revision (applied at allocation) |
 | Portamento | `portamento` time plus `portamento_type` (off/auto/on) | Portamento time plus Off/Auto/On gating on active/legato notes | Closed in this revision |
-| Modulation sources | Aftertouch, note, velocity, mod wheel, pitch wheel and random buttons | Aftertouch, note, velocity, gate, LFOs, envelopes and the step sequencer are matrix sources; pitch bend has a performance channel but is not a matrix source | Mod wheel, pitch wheel and random matrix sources are missing; CC 1 is not routed |
+| Modulation sources | Aftertouch, note, velocity, mod wheel, pitch wheel and random buttons | Aftertouch, note, velocity, gate, LFOs, envelopes, the step sequencer, mod wheel (CC1), raw pitch wheel and per-voice random are matrix sources; the source readback and chips include them | Closed in this revision |
 | LFO timing | Per-LFO `sync`, `tempo` and `retrigger` selectors | Each LFO has Seconds/Tempo/Dotted/Triplets mapping; the two shared LFOs expose Free/Retrigger/Sync-to-playhead and resets are scheduled as events | Closed in this revision |
 | Pattern timing | Independent step/arp `sync`, `tempo`, `frequency` and `retrigger` selectors | The page gives step and arp independent sync/tempo/free-rate choices and retrigger; the step node has a reset trigger and wide-enough ranges for dotted/triplet divisions | Closed in this revision |
 | Effect timing | `delay_sync`/`delay_tempo`; `stutter_sync`, `stutter_tempo`, `stutter_resample_sync` and `stutter_resample_tempo` | Delay time and stutter repeat/resample rates each select Seconds/Tempo/Dotted/Triplets and convert the shared BPM to the node's units | Closed in this revision |
 | Formant editing | `formant_x`/`formant_y` plus a per-band formant tuner with cutoff, resonance, gain and response | Four-band formant with X/Y knobs and toggle | The per-band tuner and response/XY pad are missing |
-| Patch browser | Search, bank/folder browsing, `Save Patch As`, delete, author and patch-info/license fields | Name field, Save, list and Load through the local JSON bank | Search, banks/folders, delete, author/license metadata and `Save As` flow are missing |
-| Patch format | Helm `.helm` patches and its factory patch folders | Versioned vn-core JSON `SynthPatch` bank | Helm patch files are not read or written |
+| Patch browser | Search, bank/folder browsing, `Save Patch As`, delete, author and patch-info/license fields | Name field, Save, list and Load through the local JSON bank; 268 CC-BY 4.0 Helm factory patches collected under `presets/helm` with attribution and a manifest | Search, banks/folders, delete, metadata display and the `Save As` flow are missing; the Helm files are not yet imported |
+| Patch format | Helm `.helm` patches and its factory patch folders | Versioned vn-core JSON `SynthPatch` bank; 268 raw `.helm` files are now collected as a licensed seed set | Helm patch files are not yet read or written |
 | Per-voice analysis | Per-voice waveform/envelope/LFO views | Selected-voice amplitude/filter/modulation envelope histories | Per-voice waveform and per-voice LFO traces remain; the envelope trace is delivered |
-| Modulation editing | Destination overlays and live matrix source/target routing in the editor | Fixed 16-row source/target pairs with live signed depths, chips and meters | Destination overlays and live source/target editing remain |
+| Modulation editing | Destination overlays and live matrix source/target routing in the editor | Fixed 19-row source/target pairs with live signed depths, chips and meters | Destination overlays and live source/target editing remain |
 | Voice-status views | Per-voice activity, envelope and waveform feedback | Voice meter, allocator voice selection and selected-voice envelope status | Per-voice waveform/status display remains |
 | Filter bypass | A `filter_on` button separate from the filter response | Filter type `Off` is the bypass equivalent | No separate switch; behaviour is equivalent |
 | Deprecated Helm parameters | `filter_saturation` and `osc_mix` are marked deprecated in Helm's parameter table | Not implemented | Intentionally not chased; they are deprecated in the reference |
 
-The **Analysis** row is closed for the per-voice envelope trace. The **Voice policy** and
-**Tempo sync** rows are closed in this revision: polyphony is prepared once and limited live,
-velocity track, portamento type and the LFO/step/arp/delay/stutter timing selectors are wired.
-The audit deliberately does not claim a per-voice waveform trace, which remains H5.
+The **Analysis** row is closed for the per-voice envelope trace. The **Voice policy**,
+**Tempo sync** and **Modulation sources** rows are closed in this revision: polyphony is
+prepared once and limited live, velocity track, portamento type and the
+LFO/step/arp/delay/stutter timing selectors are wired, and the mod wheel (CC1), raw pitch
+wheel and per-voice random have live matrix channels, source chips and readback. The audit
+deliberately does not claim a per-voice waveform trace, which remains H5.
 **Hosting** is deferred on request and is not an open gap to schedule.
 
 ## 10. What this does not do
 
-- It does not copy Helm's skin, icons, fonts, presets or source. The mockup is an original
-  composition using the vn-core design system and the feature vocabulary above.
+- It does not copy Helm's skin, icons, fonts or source. The mockup is an original
+  composition using the vn-core design system and the feature vocabulary above. It collects
+  only the CC-BY 4.0 factory presets, with their author and licence fields preserved; the
+  GPL presets and the Helm code stay outside this repository.
 - It does not build a browser UI. The page is the native egui application; the HTML file is a
   design reference.
 - It does not make the Audio page a second engine. Previews are drawn from snapshots; live
@@ -541,19 +552,19 @@ slices and for the mockup review.
 The comparison table and the audit above are the current state. The following is the work
 that still needs behavioural reverse engineering or implementation. Every item keeps the
 engine contract: no `unsafe`, and no allocation, lock, log or block on the render path.
-Control-side work may allocate; Helm remains a behavioural reference only, and no Helm
-source, skin, font, preset or asset is copied into the workspace.
+Control-side work may allocate; Helm remains a behavioural reference. No Helm source, skin,
+font or GPL preset is copied. The CC-BY 4.0 factory preset seed collection in
+[`presets/helm`](../presets/helm/README.md) preserves its attribution and licence fields.
 
 | Area | What remains | Where it belongs | First slice |
 | --- | --- | --- | --- |
-| Modulation sources | Mod wheel (CC1), pitch wheel as a matrix source, random source(s), source chips/meters and CC1 routing. Pitch bend is a performance channel today, not a matrix source | `VoiceSignal`/matrix inputs, MIDI router and the Synth page | Add live source channels and readback; preserve the existing performance pitch-bend path |
-| Modulation editing | Destination overlays and live source/target routing. The 16 rows are fixed at build; only signed depths are live | `ModulationMatrix` and the Synth page | Settle a live row-routing contract first, then add overlay controls |
-| Patch browser | Search, bank/folder navigation, delete, Save As, author/license and patch-info metadata | `host/patches` and the patch strip | Extend the versioned JSON bank without importing Helm assets |
+| Modulation editing | Destination overlays and live source/target routing. The 19 rows are fixed at build; only signed depths are live | `ModulationMatrix` and the Synth page | Settle a live row-routing contract first, then add overlay controls |
+| Patch browser | Search, bank/folder navigation, delete, Save As, author/license and patch-info metadata; importing the collected Helm files | `host/patches` and the patch strip | Extend the versioned JSON bank with metadata, search, folders, delete and Save As; convert the collected CC-BY presets next |
 | Formant editing | A per-band tuner (cutoff, resonance, gain, response) and an XY pad. The node has an X/Y vowel macro today | `Formant` and the effects card | Add per-band parameters and readback, then the pad |
 | Per-voice analysis | Per-voice oscillator waveform and LFO traces. The current trace is envelope-only | analysis readback slots and Voice · Analysis | Add bounded analysis-only channels, keeping the render path allocation-free |
 | MPE / RPN | MPE zone/timbre configuration and RPN bend-range messages. Channel-preserving MPE and a page bend range exist | MIDI parser/router and the worker | Implement the parser/configuration rules, then collect hardware evidence |
 | A5 transport | A sample-accurate musical transport and an audio-rate arpeggiator node. The arp and the sync conversions are control-side | engine transport/clock and a clocked arp node | Define the transport contract before adding more timing features |
-| `.helm` patches | Helm patch-format read/write. The reference application's bank is vn-core JSON only | host patch adapter | Reverse the format as data; keep Helm's factory assets out of the tree |
+| `.helm` patches | Helm patch-format read/write. The reference application's bank is vn-core JSON only; 268 CC-BY 4.0 `.helm` files are collected under `presets/helm` with a manifest | host patch adapter | Reverse the format as data and convert the supported fields into `SynthPatch`; GPL presets stay out |
 | Voice refinements | Live velocity-track updates on already-sounding voices (currently allocation-time), the exact Helm Auto-portamento condition, and mono note-priority details | allocator/voice signal and the Synth page | Small policy/control slices with focused tests |
 | Alias evidence | A complete step/pyramid harmonic/alias table. The current measurements cover sine, saw, square and triangle | `vn-audio` tests and docs | A measurement-only slice; no DSP change expected |
 | Effects structure | Helm's exact effect algorithms and its per-voice formant/stutter placement. The current chain is a Helm-shaped master tail | DSP and the voice template | Decide whether to break the master-tail design; the parity table's DONE claim is behavioural, not byte-identical |
@@ -561,7 +572,7 @@ source, skin, font, preset or asset is copied into the workspace.
 | Deliberately not chased | Filter bypass is already the filter's Off type; `filter_saturation` and `osc_mix` are deprecated in Helm | — | No action planned |
 
 The remaining rows mean the listed feature is not yet reproduced, not that the rest of the
-synth is unverified. The **Modulation sources** and **Patch browser** table rows stay Partial
-until their listed work lands; **Host** stays deferred. Hardware capture and a long device run
-are evidence gaps rather than missing DSP, and the A5 transport is an architecture slice that
-bounds the arpeggiator and playhead claims.
+synth is unverified. The **Patch browser** table row stays Partial until its listed work lands;
+**Host** stays deferred. Hardware capture and a long device run are evidence gaps rather than
+missing DSP, and the A5 transport is an architecture slice that bounds the arpeggiator and
+playhead claims.

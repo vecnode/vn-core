@@ -1,0 +1,2204 @@
+﻿{
+    "source":  {
+                   "repository":  "https://github.com/mtytel/helm",
+                   "commit":  "abdedd527e6e1cf86636f0f1e8a3e75b06ed166a",
+                   "factory_presets_path":  "patches/Factory Presets",
+                   "collected_at":  "2026-12-16",
+                   "license":  "CC-BY-4.0",
+                   "license_file":  "Factory Presets/LICENSE"
+               },
+    "authors":  [
+                    {
+                        "name":  "Cris Owl Alvarez",
+                        "count":  125
+                    },
+                    {
+                        "name":  "Matt Tytel",
+                        "count":  39
+                    },
+                    {
+                        "name":  "Mikolis",
+                        "count":  24
+                    },
+                    {
+                        "name":  "Ones \u0026 Zeros",
+                        "count":  24
+                    },
+                    {
+                        "name":  "SF",
+                        "count":  56
+                    }
+                ],
+    "excluded":  [
+                     {
+                         "path":  "Bass/COA Hard Bass 10.helm",
+                         "reason":  "GPL-3.0-or-later patch license; excluded from the collection"
+                     },
+                     {
+                         "path":  "Bass/COA Sub-Layer for Trap Kick 5.helm",
+                         "reason":  "GPL-3.0-or-later patch license; excluded from the collection"
+                     },
+                     {
+                         "path":  "Bass/COA Trap Bass 7.helm",
+                         "reason":  "GPL-3.0-or-later patch license; excluded from the collection"
+                     },
+                     {
+                         "path":  "Bass/COA Trap Bass 8.helm",
+                         "reason":  "GPL-3.0-or-later patch license; excluded from the collection"
+                     },
+                     {
+                         "path":  "Bass/COA Trap Bass 9.helm",
+                         "reason":  "GPL-3.0-or-later patch license; excluded from the collection"
+                     },
+                     {
+                         "path":  "Percussion/SF Kick 2.helm",
+                         "reason":  "CC-BY file has no author attribution; excluded until attribution is supplied"
+                     }
+                 ],
+    "patches":  [
+                    {
+                        "path":  "Arp/CM Kleer Arp.helm",
+                        "name":  "CM Kleer Arp",
+                        "folder":  "Arp",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Arp/CM Tremolo.helm",
+                        "name":  "CM Tremolo",
+                        "folder":  "Arp",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Arp/COA Running Toy.helm",
+                        "name":  "running toy",
+                        "folder":  "ARP",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Arp/MT On the Run.helm",
+                        "name":  "on the run",
+                        "folder":  "Arp",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Arp/OZ Prarie Arp.helm",
+                        "name":  "prarieArp",
+                        "folder":  "Arp",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Arp/SF Arp 1.helm",
+                        "name":  "Arp2",
+                        "folder":  "Pad",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Arp/SF Arp 2.helm",
+                        "name":  "Arp3",
+                        "folder":  "Pad",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/CM Diddly.helm",
+                        "name":  "CM Diddly",
+                        "folder":  "Bass",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/CM Electro Bass.helm",
+                        "name":  "CM Electro Bass",
+                        "folder":  "Bass",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/CM Grit Bass.helm",
+                        "name":  "CM Grit Bass",
+                        "folder":  "Bass",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/CM Subsine.helm",
+                        "name":  "CM Subsine",
+                        "folder":  "Bass",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Hard Bass 1.helm",
+                        "name":  "hard bass 1",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Hard Bass 11.helm",
+                        "name":  "hard bass 11",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Hard Bass 2.helm",
+                        "name":  "hard bass 2",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Hard Bass 3.helm",
+                        "name":  "hard bass 3",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Hard Bass 4.helm",
+                        "name":  "hard bass 4",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Hard Bass 5.helm",
+                        "name":  "hard bass 5",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Hard Bass 6.helm",
+                        "name":  "hard bass 6",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Hard Bass 7.helm",
+                        "name":  "hard bass 7",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Hard Bass 8.helm",
+                        "name":  "hard bass 8",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Hard Bass 9.helm",
+                        "name":  "hard bass 9",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Killer Chipsound Pluck 1.helm",
+                        "name":  "killer chipsound pluck 1",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Killer Chipsound Pluck 2.helm",
+                        "name":  "killer chipsound pluck 2",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Scary Rotten DNB.helm",
+                        "name":  "scary rotten dnb",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Stab Bass Vocal Sound.helm",
+                        "name":  "stab bass vocal sound",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Stab Bass.helm",
+                        "name":  "stab bass",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Sub-Layer for Trap Kick 1.helm",
+                        "name":  "sub-layer for trap kick 1",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Sub-Layer for Trap Kick 2.helm",
+                        "name":  "sub-layer for trap kick 2",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Sub-Layer for Trap Kick 3.helm",
+                        "name":  "sub-layer for trap kick 3",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Sub-Layer for Trap Kick 4.helm",
+                        "name":  "sub-layer for trap kick 4",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Terror Bass 1.helm",
+                        "name":  "terror bass 1",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Terror Bass 2.helm",
+                        "name":  "terror bass 2",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Terror Bass 3.helm",
+                        "name":  "terror bass 3",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Terror Bass 4.helm",
+                        "name":  "terror bass 4",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Timpani Digital Bass.helm",
+                        "name":  "timpani digital bass",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Trap Bass 1.helm",
+                        "name":  "trap bass 1",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Trap Bass 2.helm",
+                        "name":  "trap bass 2",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Trap Bass 3.helm",
+                        "name":  "trap bass 3",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Trap Bass 4.helm",
+                        "name":  "trap bass 4",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Trap Bass 5.helm",
+                        "name":  "trap bass 5",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/COA Trap Bass 6.helm",
+                        "name":  "trap bass 6",
+                        "folder":  "BASS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/MT Cracklette.helm",
+                        "name":  "Bass0",
+                        "folder":  "Bass",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/MT Filtered Bass 1.helm",
+                        "name":  "filtered bass 1",
+                        "folder":  "Bass",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/MT Filtered Bass 2.helm",
+                        "name":  "filtered bass 2",
+                        "folder":  "Bass",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/MT Spectrum.helm",
+                        "name":  "Bass1",
+                        "folder":  "Bass",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/MT Stinky Bass 1.helm",
+                        "name":  "stinky bass 1",
+                        "folder":  "Bass",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/MT Stinky Bass 2.helm",
+                        "name":  "stinky bass 2",
+                        "folder":  "Bass",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/MT Stinky Bass 3.helm",
+                        "name":  "stinky bass 3",
+                        "folder":  "Bass",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/SF Bass Formant.helm",
+                        "name":  "Bass_Formant",
+                        "folder":  "Bass",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/SF Bass Picked.helm",
+                        "name":  "SF_Bass_Picked",
+                        "folder":  "Bass",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/SF Bass.helm",
+                        "name":  "Bass",
+                        "folder":  "Bass",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/SF Contrabass.helm",
+                        "name":  "Contrabass",
+                        "folder":  "Bass",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Bass/SF Double Bass.helm",
+                        "name":  "Double_Bass",
+                        "folder":  "Bass",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Chip/COA Insane Gamer.helm",
+                        "name":  "insane gamer",
+                        "folder":  "ARP",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Chip/COA Random Chip Bass.helm",
+                        "name":  "random chip bass",
+                        "folder":  "ARP",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Chip/MT Bounce.helm",
+                        "name":  "Bounce",
+                        "folder":  "Chip",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Chip/MT Chip Waltz.helm",
+                        "name":  "chip waltz",
+                        "folder":  "SFX",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Chip/MT Easy Vibrato.helm",
+                        "name":  "EasyVibrato",
+                        "folder":  "Chip",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Chip/MT Octaves.helm",
+                        "name":  "Octaves0",
+                        "folder":  "Chip",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Chip/MT Punch.helm",
+                        "name":  "Punch",
+                        "folder":  "Chip",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Chip/MT Wind Up.helm",
+                        "name":  "WindUp",
+                        "folder":  "Chip",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Harsh/CM Hard (Style).helm",
+                        "name":  "CM Hard (Style)",
+                        "folder":  "Harsh",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Harsh/CM Skreech Bass.helm",
+                        "name":  "CM Skreech Bass",
+                        "folder":  "Harsh",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Harsh/CM Ugly Mess.helm",
+                        "name":  "CM Ugly Mess",
+                        "folder":  "Harsh",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/CM Bells.helm",
+                        "name":  "CM Bells",
+                        "folder":  "Keys",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/CM Pluck Time.helm",
+                        "name":  "PL Pluck Time",
+                        "folder":  "Mikolis",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.7.1"
+                    },
+                    {
+                        "path":  "Keys/CM Xylo.helm",
+                        "name":  "CM Xylo",
+                        "folder":  "Keys",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/COA 90 Videogame Pluck.helm",
+                        "name":  "90 videogame pluck",
+                        "folder":  "KEYS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/COA Alien Ocarina 1.helm",
+                        "name":  "alien ocarina",
+                        "folder":  "KEYS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/COA Alien Ocarina 2.helm",
+                        "name":  "alien ocarina 2",
+                        "folder":  "KEYS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/COA Broken Digital Organ.helm",
+                        "name":  "broken digital organ",
+                        "folder":  "KEYS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/COA Pluck Digital String 1.helm",
+                        "name":  "pluck digital string",
+                        "folder":  "KEYS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/COA Pluck Digital String 2.helm",
+                        "name":  "pluck digital string 2",
+                        "folder":  "KEYS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/COA Pluck Digital String 3.helm",
+                        "name":  "pluck digital string 3",
+                        "folder":  "KEYS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/COA Plucked Digital String.helm",
+                        "name":  "plucked digital string",
+                        "folder":  "KEYS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/COA Post Funk Keys 1.helm",
+                        "name":  "post funk keys",
+                        "folder":  "KEYS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/COA Post Funk Keys 2.helm",
+                        "name":  "post funk keys 2",
+                        "folder":  "KEYS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/COA Steampunk Phantom of the Opera.helm",
+                        "name":  "steampunk phantom of the opera",
+                        "folder":  "KEYS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/MT Duper Saw.helm",
+                        "name":  "SuperSaw0",
+                        "folder":  "Keys",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/MT Eighties Science Movie.helm",
+                        "name":  "Key0",
+                        "folder":  "Keys",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/MT Organ 1.helm",
+                        "name":  "organ 0",
+                        "folder":  "Keys",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/MT Organ 2.helm",
+                        "name":  "organ 1",
+                        "folder":  "Keys",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/MT Striking Discovery.helm",
+                        "name":  "striking discovery",
+                        "folder":  "Keys",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/MT Stuttering Organ.helm",
+                        "name":  "stuttering organ",
+                        "folder":  "Keys",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/MT Toy Piano.helm",
+                        "name":  "toy piano",
+                        "folder":  "Keys",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/OZ Drifter 1.helm",
+                        "name":  "drifter",
+                        "folder":  "Keys",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/OZ Drifter 2.helm",
+                        "name":  "drifter2",
+                        "folder":  "Keys",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/OZ Drifter 3.helm",
+                        "name":  "drifter3",
+                        "folder":  "Keys",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/OZ Homebase.helm",
+                        "name":  "homebase",
+                        "folder":  "Keys",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/OZ Natures Best.helm",
+                        "name":  "natures best",
+                        "folder":  "Keys",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/OZ Portamento One.helm",
+                        "name":  "portamento one",
+                        "folder":  "Keys",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/OZ Prarie.helm",
+                        "name":  "prarie",
+                        "folder":  "Keys",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/OZ Skewd with Noise.helm",
+                        "name":  "skewd with noise",
+                        "folder":  "Keys",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/OZ Skewd.helm",
+                        "name":  "skewd",
+                        "folder":  "Keys",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/SF Brass CC2 A.helm",
+                        "name":  "Brass_CC2_A",
+                        "folder":  "Keys",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/SF Brass CC2.helm",
+                        "name":  "Brass_CC2",
+                        "folder":  "Keys",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/SF Brass Soft Stutter.helm",
+                        "name":  "Brass_Soft_Stutter",
+                        "folder":  "Keys",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/SF Brass Soft.helm",
+                        "name":  "Brass_Soft",
+                        "folder":  "Keys",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/SF Celesta.helm",
+                        "name":  "celesta",
+                        "folder":  "Keys",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/SF Formant 1.helm",
+                        "name":  "Formant_01",
+                        "folder":  "Formant",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/SF Formant 2.helm",
+                        "name":  "Formant_02",
+                        "folder":  "Formant",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/SF Piano 1.helm",
+                        "name":  "Piano_01",
+                        "folder":  "Keys",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/SF Piano 2.helm",
+                        "name":  "Piano_02",
+                        "folder":  "Keys",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/SF Piano 3.helm",
+                        "name":  "Piano_03",
+                        "folder":  "Keys",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/SF Piano 4.helm",
+                        "name":  "Piano_04",
+                        "folder":  "Keys",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/SF Piano Tremolo 1.helm",
+                        "name":  "Piano_Tremolo",
+                        "folder":  "Keys",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Keys/SF Piano Tremolo 2.helm",
+                        "name":  "Piano_tremolo_desc",
+                        "folder":  "Keys",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/CM Hoboe.helm",
+                        "name":  "CM Hoboe",
+                        "folder":  "Lead",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/CM Monstah Lead.helm",
+                        "name":  "CM Monstah Lead",
+                        "folder":  "Lead",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/CM Super(er) Saw.helm",
+                        "name":  "CM Super(er) Saw",
+                        "folder":  "Lead",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/CM Supersaw Gate.helm",
+                        "name":  "CM Supersaw Gate",
+                        "folder":  "Lead",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/CM Supersaw.helm",
+                        "name":  "CM Supersaw",
+                        "folder":  "Lead",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Acid Distorted Lead.helm",
+                        "name":  "acid distorted lead",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Alien Lead Guitar.helm",
+                        "name":  "alien lead guitar",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Arabian Android Flute.helm",
+                        "name":  "arabian android flute",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Convolution.helm",
+                        "name":  "convolution",
+                        "folder":  "Lead",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Digital Reflected Glass 1.helm",
+                        "name":  "digital reflected glass 1",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Digital Reflected Glass 2.helm",
+                        "name":  "digital reflected glass 2",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Digital Reflected Glass 3.helm",
+                        "name":  "digital reflected glass 3",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Electro Bell.helm",
+                        "name":  "electro bell",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Hard Lead 1.helm",
+                        "name":  "hard lead 1",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Hard Lead 2.helm",
+                        "name":  "hard lead 2",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Hard Lead 3.helm",
+                        "name":  "hard lead 3",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Hard Terror Lead.helm",
+                        "name":  "hard terror lead",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Leadgun.helm",
+                        "name":  "leadgun",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Tension 1.helm",
+                        "name":  "tension",
+                        "folder":  "Lead",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Tension 2.helm",
+                        "name":  "tension2",
+                        "folder":  "Lead",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Tension 3.helm",
+                        "name":  "tension3",
+                        "folder":  "Lead",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Tension 4.helm",
+                        "name":  "tension4",
+                        "folder":  "Lead",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Trumpet.helm",
+                        "name":  "trumpet",
+                        "folder":  "Lead",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Witchy Lead 1.helm",
+                        "name":  "witchy lead",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Witchy Lead 2.helm",
+                        "name":  "witchy lead 2",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Witchy Lead 3.helm",
+                        "name":  "witchy lead 3",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/COA Zap Hard.helm",
+                        "name":  "zap hard",
+                        "folder":  "LEAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/MT Formantish.helm",
+                        "name":  "Formantish0",
+                        "folder":  "Lead",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/OZ Freedom.helm",
+                        "name":  "freedom",
+                        "folder":  "Lead",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/OZ Gold.helm",
+                        "name":  "gold",
+                        "folder":  "Lead",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/OZ Platinum Poly.helm",
+                        "name":  "platinum poly",
+                        "folder":  "Lead",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/OZ Platinum.helm",
+                        "name":  "platinum",
+                        "folder":  "Lead",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/OZ Silverrr.helm",
+                        "name":  "silverrr",
+                        "folder":  "Lead",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/SF Brass_Portamento.helm",
+                        "name":  "Brass_Portamento",
+                        "folder":  "Lead",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/SF Clarinet.helm",
+                        "name":  "Clarinet",
+                        "folder":  "Lead",
+                        "author":  "Sf",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/SF Nasty.helm",
+                        "name":  "Nasty_High",
+                        "folder":  "Lead",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Lead/SF Pizz.helm",
+                        "name":  "Pizz",
+                        "folder":  "Lead",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/CM Epic.helm",
+                        "name":  "CM Epic",
+                        "folder":  "Pad",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/CM Soothing.helm",
+                        "name":  "CM Soothing",
+                        "folder":  "Pad",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/CM Stars.helm",
+                        "name":  "CM Stars",
+                        "folder":  "Pad",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Ambient Metallic.helm",
+                        "name":  "ambient metallic",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Broken Old Analog.helm",
+                        "name":  "broken old analog",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Crispy Pad Organ.helm",
+                        "name":  "crispy pad organ",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Digital Enigma.helm",
+                        "name":  "digital enigma",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Digital Wind Ensemble 1.helm",
+                        "name":  "digital wind ensemble 1",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Digital Wind Ensemble 2.helm",
+                        "name":  "digital wind ensemble 2",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Hard Brass Synth Ensemble.helm",
+                        "name":  "hard brass synth ensemble",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Lofi Soft Pad 1.helm",
+                        "name":  "lofi soft pad",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Lofi Soft Pad 2.helm",
+                        "name":  "lofi soft pad 2",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Lofi Soft Pad 3.helm",
+                        "name":  "lofi soft pad 3",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Pulsating Pad.helm",
+                        "name":  "pulsating pad",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Resonant Pad.helm",
+                        "name":  "resonant pad",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Sad Scifi Strings 1.helm",
+                        "name":  "sad scifi strings",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Sad Scifi Strings 2.helm",
+                        "name":  "sad scifi strings 2",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Sad Scifi Strings 3.helm",
+                        "name":  "sad scifi strings 3",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Scifi Interference.helm",
+                        "name":  "scifi interference",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Soft Neo Church Organ.helm",
+                        "name":  "soft neo church organ",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Soft Scifi Pad 1.helm",
+                        "name":  "soft scifi pad",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Soft Scifi Pad 2.helm",
+                        "name":  "soft scifi pad 2",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Soft Scifi Pad 3.helm",
+                        "name":  "soft scifi pad 3",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Soft Scifi Pad 4.helm",
+                        "name":  "soft scifi pad 4",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Soft Scifi Pad 5.helm",
+                        "name":  "soft scifi pad 5",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/COA Soft Scifi Pad 6.helm",
+                        "name":  "soft scifi pad 6",
+                        "folder":  "PAD",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/MT Chamber Chatter.helm",
+                        "name":  "chamber chatter",
+                        "folder":  "Pad",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/MT Electrobike Cruise.helm",
+                        "name":  "electrobike cruise",
+                        "folder":  "Pad",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/MT Fluffy Landscape.helm",
+                        "name":  "fluffy landscape",
+                        "folder":  "Pad",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/MT Hypnotizing Pulse.helm",
+                        "name":  "hypnotizing pulse",
+                        "folder":  "Pad",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/MT Pulsing Daisies.helm",
+                        "name":  "pulsing daisies",
+                        "folder":  "Pad",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/MT Stuck in the Basement.helm",
+                        "name":  "stuck in the basement",
+                        "folder":  "Pad",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/MT Talk Radio.helm",
+                        "name":  "talk radio",
+                        "folder":  "Pad",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/MT Waiting for Takeoff.helm",
+                        "name":  "waiting for takeoff",
+                        "folder":  "Pad",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/MT Wandering Lost.helm",
+                        "name":  "wandering lost",
+                        "folder":  "Pad",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/MT Watching the Clock.helm",
+                        "name":  "watching the clock",
+                        "folder":  "Pad",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/SF Mandolin.helm",
+                        "name":  "Mandolin_Final",
+                        "folder":  "Pad",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/SF OSC 2.helm",
+                        "name":  "OSC 2",
+                        "folder":  "Pad",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/SF Soft Pulse 1.helm",
+                        "name":  "Soft_Pulse",
+                        "folder":  "Pad",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Pad/SF Soft Pulse 2.helm",
+                        "name":  "Soft_Pulse_OSC2",
+                        "folder":  "Pad",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/CM House Pluck.helm",
+                        "name":  "CM House Pluck",
+                        "folder":  "Percussion",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/CM Lo-Fi Pluck.helm",
+                        "name":  "CM Lo-Fi Pluck",
+                        "folder":  "Percussion",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Broken Digital Snare.helm",
+                        "name":  "broken digital snare",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Cinematic Hit.helm",
+                        "name":  "cinematic hit",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Closed Hat.helm",
+                        "name":  "closed hat",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Dark Perc 1.helm",
+                        "name":  "dark perc 1",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Dark Perc 2.helm",
+                        "name":  "dark perc 2",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Electro Clsd HH.helm",
+                        "name":  "electro clsd hh",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Electro Crash Ride.helm",
+                        "name":  "electro crash ride",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Electro Kick 1.helm",
+                        "name":  "electro kick 1",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Electro Kick 2.helm",
+                        "name":  "electro kick 2",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Electro Kick 3.helm",
+                        "name":  "electro kick 3",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Electro Kick 4.helm",
+                        "name":  "electro kick 4",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Electro Metal Perc 1.helm",
+                        "name":  "electro metal perc",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Electro Metal Perc 2.helm",
+                        "name":  "electro metal perc 2",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Electro Open HH.helm",
+                        "name":  "electro open hh",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Electro Semiopen HH.helm",
+                        "name":  "electro semiopen hh",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Electro Tom 1.helm",
+                        "name":  "electro tom 1",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Electro Tom 2.helm",
+                        "name":  "electro tom 2",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Fat HH Clsd.helm",
+                        "name":  "fat hh clsd",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Kung Fu Crash.helm",
+                        "name":  "kung fu crash 2",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Kung Fu Fight Crash.helm",
+                        "name":  "kung fu fight crash",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Pluck Tom.helm",
+                        "name":  "pluck tom",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Toy Snare 1.helm",
+                        "name":  "toy snare",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/COA Toy Snare 2.helm",
+                        "name":  "toy snare 2",
+                        "folder":  "DRUMS",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/OZ Bass 1.helm",
+                        "name":  "OZ Bass 1",
+                        "folder":  "Percussion",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/OZ Hat 1.helm",
+                        "name":  "OZ Hat 1",
+                        "folder":  "Percussion",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/OZ Hat 2.helm",
+                        "name":  "OZ Hat 2",
+                        "folder":  "Percussion",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/OZ Kick 1.helm",
+                        "name":  "OZ Kick 1",
+                        "folder":  "Percussion",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/OZ Kick 2.helm",
+                        "name":  "OZ Kick 2",
+                        "folder":  "Percussion",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/OZ Snare 1.helm",
+                        "name":  "OZ Snare 1",
+                        "folder":  "Percussion",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/OZ Some Kind of Percussion.helm",
+                        "name":  "OZ Some Kind of Percussion",
+                        "folder":  "Percussion",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/OZ Some Kinda Dubby Cycle.helm",
+                        "name":  "OZ Some Kinda Dubby Cycle",
+                        "folder":  "Percussion",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/OZ Some Kinda Stab.helm",
+                        "name":  "OZ Some Kinda Stab",
+                        "folder":  "Percussion",
+                        "author":  "Ones \u0026 Zeros",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF AD2 4 Toms.helm",
+                        "name":  "AD2_4_Toms",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Cowbell 1.helm",
+                        "name":  "Cowbell_01",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Cowbell 2.helm",
+                        "name":  "Cowbell_03",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF HH High.helm",
+                        "name":  "HH_High",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF HH Low Eco 1.helm",
+                        "name":  "HH_Low_Eco_01",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF HH Low Eco 2.helm",
+                        "name":  "HH_Low_Eco_02",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF HH Low.helm",
+                        "name":  "HH_low",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF HH Silver.helm",
+                        "name":  "HH_Silver",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Horse 1.helm",
+                        "name":  "Horse",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Horse 2.helm",
+                        "name":  "Horse_01",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Kick 1.helm",
+                        "name":  "SF_Kick_3",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Kick 3.helm",
+                        "name":  "Kick_01",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Nocky.helm",
+                        "name":  "SF_Nocky_01",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Snare 1.helm",
+                        "name":  "Snare_01",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Snare 2.helm",
+                        "name":  "Snare_02",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Snare 3.helm",
+                        "name":  "Snare_03",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Snare 4.helm",
+                        "name":  "Snare_o2",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Snare Brush.helm",
+                        "name":  "Snare_Brush",
+                        "folder":  "Drums",
+                        "author":  "Sf",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Tom 1.helm",
+                        "name":  "SF_Tom_01",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Tom 2.helm",
+                        "name":  "SF_Tom_02",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Tom 3.helm",
+                        "name":  "SF_Toms_03",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Toms Nock 1.helm",
+                        "name":  "Toms_Nock_1",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "Percussion/SF Toms Nock 2.helm",
+                        "name":  "Toms_Nock_2",
+                        "folder":  "Drums",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/CM Downfall.helm",
+                        "name":  "CM Downfall",
+                        "folder":  "SFX",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/CM Riser.helm",
+                        "name":  "CM Riser",
+                        "folder":  "SFX",
+                        "author":  "Mikolis",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/COA Alien Creature Crying.helm",
+                        "name":  "alien creature crying",
+                        "folder":  "FX",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/COA Alien Radio Interferences.helm",
+                        "name":  "alien radio interferences",
+                        "folder":  "FX",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/COA Another Angry Robot.helm",
+                        "name":  "another angry robot",
+                        "folder":  "FX",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/COA Chiptune Automatic Gun 1.helm",
+                        "name":  "chiptune automatic gun 1",
+                        "folder":  "FX",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/COA Chiptune Automatic Gun 2.helm",
+                        "name":  "chiptune automatic gun 2",
+                        "folder":  "FX",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/COA Digital Cello Arp.helm",
+                        "name":  "digital cello arp",
+                        "folder":  "FX",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/COA Digital Waterdrops.helm",
+                        "name":  "digital waterdrops",
+                        "folder":  "FX",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/COA Lasersword.helm",
+                        "name":  "lasersword",
+                        "folder":  "FX",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/COA Satan in Your Headphones 1.helm",
+                        "name":  "Satan in your headphones 1",
+                        "folder":  "FX",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/COA Satan in Your Headphones 2.helm",
+                        "name":  "Satan in your headphones 2",
+                        "folder":  "FX",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/COA Scifi Gunshot.helm",
+                        "name":  "scifi gunshot",
+                        "folder":  "FX",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/COA Sinister Ambient 1.helm",
+                        "name":  "sinister ambient 1",
+                        "folder":  "FX",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/COA Sinister Ambient 2.helm",
+                        "name":  "sinister ambient 2",
+                        "folder":  "FX",
+                        "author":  "Cris Owl Alvarez",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/MT Elven Door Stop.helm",
+                        "name":  "elven door stop",
+                        "folder":  "SFX",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/MT Game Show Clock.helm",
+                        "name":  "game show clock",
+                        "folder":  "SFX",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/MT Glitch Power.helm",
+                        "name":  "glitch power",
+                        "folder":  "SFX",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/MT Powering On 1.helm",
+                        "name":  "powering on 1",
+                        "folder":  "SFX",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/MT Powering On 2.helm",
+                        "name":  "powering on 2",
+                        "folder":  "SFX",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/MT Pulse Alarm.helm",
+                        "name":  "Pulse Alarm",
+                        "folder":  "SFX",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/MT Rotary Slingshot.helm",
+                        "name":  "rotary slingshot",
+                        "folder":  "SFX",
+                        "author":  "Matt Tytel",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/SF Stutter Teeth.helm",
+                        "name":  "STUTTER_Teeth",
+                        "folder":  "SFX",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    },
+                    {
+                        "path":  "SFX/SF Whistle 1.helm",
+                        "name":  "Brass_Soft_Stutter",
+                        "folder":  "Keys",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.8.6"
+                    },
+                    {
+                        "path":  "SFX/SF Whistle 2.helm",
+                        "name":  "Whistle_1",
+                        "folder":  "SFX",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.8.6"
+                    },
+                    {
+                        "path":  "SFX/SF Whistle 3.helm",
+                        "name":  "Whistle_2",
+                        "folder":  "SFX",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.8.6"
+                    },
+                    {
+                        "path":  "SFX/SF Wind.helm",
+                        "name":  "Wind",
+                        "folder":  "SFX",
+                        "author":  "SF",
+                        "license":  "CC-BY-4.0",
+                        "synth_version":  "0.9.0"
+                    }
+                ]
+}

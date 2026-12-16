@@ -102,7 +102,8 @@ The reviewed changes are:
 - **Open H2 work.** Mono note-priority details, the full step/pyramid alias table and per-voice
   waveform/LFO views remain open. The modulation-source readback, feedback transpose/tune,
   polyphony limit, velocity track, portamento type and LFO/step/arp/effect tempo sync are
-  delivered.
+  delivered; the mod-wheel, raw pitch-wheel and per-voice random matrix sources landed after
+  the 0.5.2 review.
 - **Hosting deferred, and no hardware MIDI capture.** The second follow-up delivers the step
   sequencer, arpeggiator, local patch bank, MIDI/MPE parser/router, pitch-bend range and an
   operating-system MIDI input adapter on the worker. Plugin hosting is deferred on request,
@@ -180,8 +181,9 @@ Analysis card for the selected voice's amplitude, filter and modulation timeline
 moves the keyboard into a narrower right-hand card beside a new Voice · Dynamics card, and the
 knob widget adds eight logical pixels above its circle. The Helm study is re-audited against
 the pinned source: the Analysis, Voice policy and Tempo sync rows close, the Host row is
-deferred, and section 9 records the remaining gaps (extra modulation sources, formant tuning,
-patch-browser features and per-voice waveform/LFO views).
+deferred, and section 9 records the remaining gaps at that moment (extra modulation sources,
+formant tuning, patch-browser features and per-voice waveform/LFO views). The modulation-source
+gap was closed after this review.
 
 **Verification.** `vn-audio` asserts the amplitude-envelope readback in the full-template
 test; `vn-core-demo` tests the bounded envelope history and the reset on voice selection, and

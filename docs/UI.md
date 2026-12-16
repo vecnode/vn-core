@@ -224,7 +224,7 @@ The reference application's Audio page has three tabs in 0.5.2:
 **Synth** (the Helm-shaped surface over a 32-voice prepared voice graph with a live 1–32
 polyphony limit), **Signal & mixer** (the
 existing engine page) and **Analysis** (spectrum, device, latency and diagnostics). The Synth
-tab's keyboard, allocator, two shared LFOs plus one per-voice LFO, three envelopes, sixteen-row
+tab's keyboard, allocator, two shared LFOs plus one per-voice LFO, three envelopes, nineteen-row
 modulation matrix with source chips and live source meters, oscillator (with noise, sub octave
 and feedback amount/transpose/tune), envelopes (with delay/hold/curve and draggable ADSR),
 per-voice filter (with 12/24 dB and shelf types, pass blend, shelf gain, drive, invertible

@@ -2,6 +2,29 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased
+
+### Added
+
+- **Helm modulation sources** — `VoiceSignal` gains mod-wheel, raw pitch-wheel and per-voice
+  random channels. `ModulationReadback` gains slots for all three (source count 15), the default
+  synth template grows to 19 matrix rows with the raw pitch wheel, mod wheel and random routed
+  into cutoff, and the reference application sends the raw pitch wheel with the performance
+  bend, routes CC1 to the mod wheel, adds a mod-wheel control, expands the source chips and
+  meters, and covers the new sources in engine and UI tests. The **Modulation sources** row in
+  `docs/AUDIO-HELM.md` is now **(DONE)**; the audit retains its remaining-work inventory.
+- **Helm factory preset seed collection** — `presets/helm` now carries 268 CC-BY 4.0 Helm
+  factory patches with their original folder layout, author and licence fields, the CC-BY 4.0
+  licence text, a generated manifest and attribution notes. Six factory files are excluded:
+  five are GPL-3.0-or-later and one CC-BY file has no author attribution. The collection is
+  raw `.helm` data; conversion and the patch-browser import remain open. The repository
+  `NOTICE` records the exception.
+- **Helm-style mockup refresh** — `docs/mockups/audio-helm.html` is now a four-column,
+  Helm-proportioned instrument reference with a neutral iron palette, the factory patch header,
+  the extra modulation source buttons, LFO/step/matrix columns, a vertical effects rail and the
+  keyboard. The proposal hero, page chrome and in-mockup tab switcher were removed, and
+  `audio-helm.png` was regenerated.
+
 ## 0.5.2 — Helm-style synth parity: modulation, pattern, voice policy and tempo sync (2026-12-16)
 
 ### Added

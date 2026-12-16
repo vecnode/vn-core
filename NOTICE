@@ -21,4 +21,8 @@ the reference application and the assets, except where a file says otherwise:
 - the typefaces in assets/fonts are under the SIL Open Font License 1.1, and their licence
   texts sit beside them;
 - the third-party crates in Cargo.lock keep their own licences, listed in
-  THIRD-PARTY-NOTICES.md.
+  THIRD-PARTY-NOTICES.md;
+- the Helm factory presets collected under `presets/helm` are Creative Commons Attribution
+  4.0 International patches, with their per-file `author` and `license` fields preserved and
+  the licence text in `presets/helm/Factory Presets/LICENSE`; Helm's source and its
+  GPL-licensed presets are not included.

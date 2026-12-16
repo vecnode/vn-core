@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1452 tests" src="https://img.shields.io/badge/tests-1452-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1455 tests" src="https://img.shields.io/badge/tests-1455-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -101,13 +101,13 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,452 tests** — 1,344 unit, 102 integration and 6
-doctests. The default workspace run is 1,448; the feature-gated tests account for the
+The all-features workspace suite is **1,455 tests** — 1,347 unit, 102 integration and 6
+doctests. The default workspace run is 1,451; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
-| Audio engine | 237 |
+| Audio engine | 239 |
 | Audio device | 48 |
 | Audio file, rate and session | 34 |
 | Audio analysis | 14 |
@@ -116,9 +116,9 @@ difference.
 | Graph | 77 |
 | Network and media | 125 |
 | Platform and system | 110 |
-| Shell and reference app | 181 |
+| Shell and reference app | 182 |
 | UI kit and headless | 174 |
-| **Total** | **1,452** |
+| **Total** | **1,455** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
@@ -154,12 +154,12 @@ The full inventory, per-crate breakdown and improvement targets are in
   `VoiceSignal` sources, the `Distortion`, `Delay`, `Reverb`, `Formant` and `Stutter` master
   effects, a lock-free `ModulationReadback`, and `VoiceBuilder`/`VoiceAtlas` for stable-key
   voice chains with up to three shared LFOs, an optional per-voice LFO, optional
-  filter/modulation envelopes, a per-voice filter, a sixteen-row matrix, an optional effects
+  filter/modulation envelopes, a per-voice filter, a nineteen-row matrix, an optional effects
   chain, gate/frequency events and an optional live readback. The 0.5.2 release adds a
   Helm-shaped **Synth** Audio tab over its own 32-voice prepared graph with a live
   1–32 polyphony limit (default 16): the
   playable `KeyboardView` drives the voice allocator, two shared LFOs plus one per-voice LFO,
-  three envelopes, the sixteen-row matrix and the five-node effects chain are live, the
+  three envelopes, the nineteen-row matrix and the five-node effects chain are live, the
   feedback and aftertouch controls are wired, source chips highlight matrix rows and live
   source meters read the readback, and oscillator, envelope, per-voice filter and effects
   controls broadcast to every voice. The H2 slices add envelope delay/hold/curve with
@@ -168,18 +168,22 @@ The full inventory, per-crate breakdown and improvement targets are in
   bidirectional cross modulation, integrated osc1/osc2/sub/noise levels, 12/24 dB
   low/high/band, blended-pass and low/band/high shelf filters with drive, invertible keytrack
   and envelope depth, and a harmonic/alias profile at 44.1/48/96 kHz. A tempo-synced step
-  sequencer feeds matrix row 16, a held-note arpeggiator schedules through the allocator, a
+  sequencer feeds matrix row 19, a held-note arpeggiator schedules through the allocator, a
   versioned patch strip saves and loads the Synth controls, and the page has pitch-bend range,
   channel aftertouch, a MIDI/MPE byte parser/router and a MIDI input selector that opens an
   operating-system port on the worker. A Voice · Analysis card traces the selected voice's
   amplitude, filter and modulation envelopes from the lock-free readback, and the keyboard sits
   beside Voice · Dynamics on the right rather than spanning the page. Voice · Dynamics adds the
-  polyphony limit, global velocity track and Off/Auto/On portamento type, while each LFO, the
-  step sequencer, arpeggiator, delay and stutter select Seconds/Tempo/Dotted/Triplets with free
-  or synced divisions and retrigger/playhead choices. The Oscillators, Sub, Mixer, Filter,
-  Envelopes, LFOs, Modulation, Feedback, Effects, Time/pattern, Presets, Input, Analysis, Voice
-  policy and Tempo sync comparison rows are marked done in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md); a
-  hardware MIDI capture is not part of the automated tests, and plugin hosting is deferred.
+  polyphony limit, global velocity track and Off/Auto/On portamento type, while the matrix adds
+  mod-wheel (CC1), raw-pitch-wheel and per-voice random sources; each LFO, the step sequencer,
+  arpeggiator, delay and stutter select Seconds/Tempo/Dotted/Triplets with free or synced
+  divisions and retrigger/playhead choices. The Oscillators, Sub, Mixer, Filter, Envelopes,
+  LFOs, Modulation, Modulation sources, Feedback, Effects, Time/pattern, Presets, Input,
+  Analysis, Voice policy and Tempo sync comparison rows are marked done in
+  [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md); a
+  licensed seed collection of 268 CC-BY 4.0 Helm factory presets lives under
+  [`presets/helm`](presets/helm/README.md), with conversion into the patch browser still open.
+  A hardware MIDI capture is not part of the automated tests, and plugin hosting is deferred.
   The remaining synthesizer plan is in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the
   Helm front-end study and gap audit are in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
 - **The engine describes its own parameters.** Each reference node declares names, units,

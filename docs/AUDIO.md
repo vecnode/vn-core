@@ -35,7 +35,7 @@ allocator, two shared mono LFOs plus one per-voice LFO, amplitude, filter and mo
 envelopes with delay/hold/curve and draggable ADSR editing, envelope-time targets, a filter
 with 12/24 dB low/high/band, blended-pass and low/band/high shelf responses, drive, invertible
 keytrack and envelope depth, oscillator/sub/noise levels, per-oscillator
-transpose/tune/unison/harmonize, bidirectional cross modulation, the sixteen-row matrix with
+transpose/tune/unison/harmonize, bidirectional cross modulation, the nineteen-row matrix with
 aftertouch and live source readback, feedback with transpose/tune, the five-node master
 effects chain, a tempo-synced step sequencer, a held-note arpeggiator, a local versioned patch
 bank, a control-side MIDI/MPE parser and pitch-bend path, and a selected-voice envelope trace
@@ -248,7 +248,7 @@ prepared-graph transition. The page is implemented since 0.4.8 for A2. 0.5.0 add
 512–4096-frame Hann windows and 0/50/75/90% power smoothing; 0.5.2
 adds the **Synth** tab first, over a separate 32-voice prepared graph whose allocation limit
 defaults to 16 (keyboard/allocator,
-two shared LFOs plus one per-voice LFO, three envelopes, a sixteen-row matrix, oscillator stack,
+two shared LFOs plus one per-voice LFO, three envelopes, a nineteen-row matrix, oscillator stack,
 per-voice filter and the master effects chain). The design record
 is [`AUDIO-UI.md`](AUDIO-UI.md) with [`mockups/audio-studio.html`](mockups/audio-studio.html).
 The spectrum is computed by the separate [`vn-audio-analysis`](../crates/vn-audio-analysis)

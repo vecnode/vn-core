@@ -8,22 +8,22 @@ of code.
 
 Measured on 2026-12-16 with the workspace at `0.5.2` plus the H1 Synth surface, the H2
 voice-parity slices through Filter, Envelopes and LFOs, the Modulation/Feedback/Effects parity
-change, and the Voice policy/Tempo sync parity change:
+change, the Voice policy/Tempo sync parity change and the modulation-source parity change:
 
 ```text
 cargo test --workspace --all-features -- --list
 ```
 
-The all-features workspace is **1,452 tests**:
+The all-features workspace is **1,455 tests**:
 
 | Type | Count |
 | --- | --- |
-| Unit tests (`#[test]` in libraries and the reference application) | 1,344 |
+| Unit tests (`#[test]` in libraries and the reference application) | 1,347 |
 | Integration tests (`crates/*/tests/*.rs`) | 102 |
 | Doctests | 6 |
-| **Total** | **1,452** |
+| **Total** | **1,455** |
 
-The default workspace run is 1,448 tests; the feature-gated tests account for the difference.
+The default workspace run is 1,451 tests; the feature-gated tests account for the difference.
 The gate runs the default workspace suite and the all-features suites for `vn-ui`,
 `vn-core-demo`, `vn-audio-file` and `vn-audio-session`.
 
@@ -33,7 +33,7 @@ The categories are assigned by test binary so a test is counted once.
 
 | Category | Tests | What it protects |
 | --- | ---: | --- |
-| Audio engine | 237 | Planning, graph install/fade, events, targets, parameter metadata, offline rendering, DSP quality, voice allocation (including the live polyphony limit and portamento type), the velocity-track curve and tempo-sync arithmetic, thirteen-code LFO generation and reset, two full oscillators (unison, transpose/tune, harmonize, bidirectional cross mod, noise, sub octave, feedback amount/transpose/tune, mixer levels and measured harmonics), three envelopes with delay/hold/curve and time inputs, envelope-time targets, filter blend/shelf/drive/keytrack/envelope-depth modes, modulation matrix, feedback loop, modulation-source readback, the five effects, the step sequencer (with its reset trigger and widened timing ranges) and arpeggiator, MIDI parsing, pitch bend, voice builder, pure waveform/filter-response previews and allocation-free render paths. |
+| Audio engine | 239 | Planning, graph install/fade, events, targets, parameter metadata, offline rendering, DSP quality, voice allocation (including the live polyphony limit and portamento type), the velocity-track curve and tempo-sync arithmetic, thirteen-code LFO generation and reset, two full oscillators (unison, transpose/tune, harmonize, bidirectional cross mod, noise, sub octave, feedback amount/transpose/tune, mixer levels and measured harmonics), three envelopes with delay/hold/curve and time inputs, envelope-time targets, filter blend/shelf/drive/keytrack/envelope-depth modes, modulation matrix (including mod-wheel, raw pitch-wheel and random channels), feedback loop, modulation-source readback, the five effects, the step sequencer (with its reset trigger and widened timing ranges) and arpeggiator, MIDI parsing, pitch bend, voice builder, pure waveform/filter-response previews and allocation-free render paths. |
 | Audio device | 48 | Device/format selection, cpal callback paths, bounded input/output rings, the output tap, overload counters, capture, classification and recovery advice. |
 | Audio file, rate and session | 34 | WAV RIFF/codec tests, FLAC feature tests, file/live rings, rate profiles, adaptive feeding and latency aggregation. |
 | Audio analysis | 14 | Spectrum calculation: sine/two-tone/DC calibration, silence floor, streaming parity, window sizes, power smoothing, reset, no-allocation push, configuration and non-finite input. |
@@ -42,15 +42,15 @@ The categories are assigned by test binary so a test is counted once.
 | Graph | 77 | Value graph compilation, cycles, budgets, evaluation, memoization and the versioned graph document. |
 | Network and media | 125 | Bounded HTTP, downloads, cache, Ollama data, HTML/HLS/media parsing and network failure paths. |
 | Platform and system | 110 | Files, locks, processes, paths, jobs, hashing, autostart, watches, git, machine inventory. |
-| Shell and reference app | 181 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests, including the Synth surface, its allocator and graph switch, the polyphony/velocity-track/portamento controls, tempo-sync target mapping, pattern controls, patch bank, MIDI byte router and selected-voice envelope history. |
+| Shell and reference app | 182 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests, including the Synth surface, its allocator and graph switch, the polyphony/velocity-track/portamento controls, tempo-sync target mapping, mod-wheel CC1, pattern controls, patch bank, MIDI byte router and selected-voice envelope history. |
 | UI kit and headless | 174 | Palette/contrast, widgets, charts (including the spectrum chart and peak label), the pure audio-instrument views including the playable keyboard and draggable envelope editor, document painting, node canvas and the headless egui harness. |
-| **Total** | **1,452** | |
+| **Total** | **1,455** | |
 
 Audio subcategory detail:
 
 | Subcategory | Tests | Where |
 | --- | ---: | --- |
-| Engine unit and integration | 237 | `vn-audio` (including the voice allocator with its live polyphony limit and portamento type, the velocity-track curve and tempo-sync arithmetic, LFO waveforms/reset, two oscillators with unison/transpose/tune/harmonize/cross mod, noise, sub octave, feedback amount/transpose/tune and mixer levels, measured harmonics, three envelopes and time inputs, amplitude envelope-time targets, filter blend/shelf/drive/keytrack/envelope-depth modes, modulation matrix, readback, effects, step sequencer with reset, arpeggiator, MIDI parser, pitch bend, voice builder, preview helpers and their allocation guard) |
+| Engine unit and integration | 239 | `vn-audio` (including the voice allocator with its live polyphony limit and portamento type, the velocity-track curve and tempo-sync arithmetic, LFO waveforms/reset, two oscillators with unison/transpose/tune/harmonize/cross mod, noise, sub octave, feedback amount/transpose/tune and mixer levels, measured harmonics, three envelopes and time inputs, amplitude envelope-time targets, filter blend/shelf/drive/keytrack/envelope-depth modes, modulation matrix and its mod-wheel/raw-pitch-wheel/random channels, readback, effects, step sequencer with reset, arpeggiator, MIDI parser, pitch bend, voice builder, preview helpers and their allocation guard) |
 | Device layer | 48 | `vn-audio-io` (including the output tap and stereo order) |
 | File codec and live rings | 25 | `vn-audio-file` (including the `no_alloc_live` integration and doctest) |
 | Rate adapter | 5 | `vn-audio-rate` |
@@ -69,7 +69,8 @@ Audio subcategory detail:
   is tested for free-voice selection, retrigger, released-before-held stealing, sustain, mono and
   legato, all-off, reset, clamps, note-to-frequency mapping, portamento, the live polyphony limit
   and portamento-type gating; the velocity-track curve and the twelve-division tempo arithmetic
-  are tested directly; the LFO is tested for
+  are tested directly; `VoiceSignal` covers the mod-wheel and raw pitch-wheel channels and the
+  per-voice random retrigger; the LFO is tested for
   all thirteen waveform codes, rate, depth, phase, waveform changes, deterministic random state,
   reset and invalid events; `OscStack` is tested for all twelve waveforms, the sub-shuffle warp,
   the seeded noise source, the two sub-octave choices, both unison banks, per-oscillator
@@ -85,8 +86,9 @@ Audio subcategory detail:
   tested by stretching the attack. The modulation matrix and voice builder are tested for
   bounded rows, live signed depth parameters, inversion, clamping, audio-rate source/target
   behaviour, stable keys, a 16-voice render, default filter and velocity amplitude, shared and
-  per-voice LFOs reaching the cutoff, retrigger and sustain event order, the sixteen-row
-  template with live readback, the effects chain, and a complete per-voice modulated graph.
+  per-voice LFOs reaching the cutoff, retrigger and sustain event order, the nineteen-row
+  template with live readback (including the new expression sources), the effects chain, and a
+  complete per-voice modulated graph.
   The allocation guard also runs all of those paths, including a full effects-plus-readback
   graph.
 - **The spectrum path has its own tests at both edges.** The analyzer's calibration, streaming

@@ -328,7 +328,7 @@ value, reset and position readback), `Arpeggiator` (held-note order and octave p
 `VoiceBuilder`/`VoiceAtlas` (templated voice chains with stable keys, up to three shared LFOs,
 an optional per-voice LFO, optional filter and modulation envelopes, an optional master filter,
 an optional effects chain, optional step sequencer, optional modulation-source readback,
-amplitude envelope-time targets, and a sixteen-row matrix plus allocation-free note-event
+amplitude envelope-time targets, and a nineteen-row matrix plus allocation-free note-event
 mapping). The allocation test also
 runs a complete modulated voice graph. The ABI-shaped guarantees are checked by
 the `assert_no_alloc` test binary, including the full two-voice chain, the target path and the
@@ -337,7 +337,7 @@ deliberately does not depend on `vn-graph`: the value graph is an authoring mode
 scheduler. The reference application exposes the Helm-shaped Synth surface over its own
 32-voice prepared graph with a live 1–32 allocation limit: a playable `KeyboardView` feeds the
 allocator, two shared LFOs and
-one per-voice LFO, three envelopes, the sixteen-row matrix, aftertouch, pitch bend, the
+one per-voice LFO, three envelopes, the nineteen-row matrix, aftertouch, pitch bend, the
 five-node effects chain, the tempo-synced step sequencer and live modulation-source meters are
 wired, the arpeggiator schedules held notes, a Voice · Analysis card traces the selected
 voice's envelope readback, and a versioned `SynthPatch` bank saves and loads the Synth controls

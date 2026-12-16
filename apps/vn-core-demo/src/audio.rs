@@ -120,7 +120,7 @@ pub const SYNTH_LFOS: usize = SYNTH_SHARED_LFOS + 1;
 /// Matrix rows the Synth page exposes: the original eight routes plus aftertouch, note and gate
 /// rows, a second envelope-time pair and two more amplitude-envelope time routes. The Synth
 /// graph is built with all of the features those rows need.
-pub const SYNTH_MATRIX_ROWS: usize = 16;
+pub const SYNTH_MATRIX_ROWS: usize = 19;
 /// Frames between the control side's queued note event and its intended frame.
 ///
 /// The event must still be in the future when the callback receives it, so the lead is larger
@@ -702,6 +702,8 @@ pub struct SynthUi {
     pub aftertouch: f64,
     /// The pitch-wheel value, `-1..=1`, for the keyboard and channel 1 MIDI.
     pub pitch_bend: f64,
+    /// The mod wheel, `0..=1`, for channel 1/CC1.
+    pub mod_wheel: f64,
     /// The bend range in semitones for a full-scale pitch bend.
     pub pitch_bend_range: f64,
     /// Whether the sustain pedal is down.
@@ -753,6 +755,7 @@ impl Default for SynthUi {
             velocity: DEFAULT_NOTE_VELOCITY,
             aftertouch: 0.0,
             pitch_bend: 0.0,
+            mod_wheel: 0.0,
             pitch_bend_range: 2.0,
             sustain: false,
             pressed: [false; 128],
@@ -1257,6 +1260,8 @@ pub struct AudioUi {
     midi_channel_notes: [Option<u8>; 16],
     /// The latest pitch bend on each MIDI channel, normalized to `-1..=1`.
     midi_channel_bend: [f64; 16],
+    /// The latest mod wheel on each MIDI channel, normalized to `0..=1`.
+    midi_channel_mod_wheel: [f64; 16],
     /// The latest channel pressure on each MIDI channel.
     midi_channel_pressure: [f64; 16],
     /// The selected Audio-page tab.
@@ -1331,6 +1336,7 @@ impl Default for AudioUi {
             midi_parser: MidiParser::new(),
             midi_channel_notes: [None; 16],
             midi_channel_bend: [0.0; 16],
+            midi_channel_mod_wheel: [0.0; 16],
             midi_channel_pressure: [0.0; 16],
             tab: AudioTab::Synth,
             spectrum_channel: SpectrumChannel::Left,
@@ -1895,6 +1901,18 @@ impl AudioUi {
                 let _ = handle.send_event(*event);
             }
         }
+        for event in layout
+            .mod_wheel(assignment.voice, self.synth.mod_wheel, frame)
+            .as_slice()
+        {
+            let _ = handle.send_event(*event);
+        }
+        for event in layout
+            .pitch_wheel(assignment.voice, self.synth.pitch_bend, frame)
+            .as_slice()
+        {
+            let _ = handle.send_event(*event);
+        }
         self.trigger_shared_retriggers(handle, layout, frame);
     }
 
@@ -1968,6 +1986,44 @@ impl AudioUi {
             {
                 let _ = handle.send_event(*event);
             }
+            for event in layout.pitch_wheel(voice, value, frame).as_slice() {
+                let _ = handle.send_event(*event);
+            }
+        }
+    }
+
+    /// Set the channel mod wheel sent to every sounding Synth voice.
+    ///
+    /// The value is clamped to `0..=1` and also becomes the value applied to the next note-on.
+    /// A non-finite value is ignored.
+    pub fn set_synth_mod_wheel(&mut self, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+        let value = value.clamp(0.0, 1.0);
+        self.synth.mod_wheel = value;
+        if !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        for voice in 0..layout.voice_count() {
+            let sounding = self
+                .synth
+                .allocator
+                .voice_state(voice)
+                .is_some_and(|state| state.phase != VoicePhase::Idle);
+            if !sounding {
+                continue;
+            }
+            for event in layout.mod_wheel(voice, value, frame).as_slice() {
+                let _ = handle.send_event(*event);
+            }
         }
     }
 
@@ -2028,8 +2084,17 @@ impl AudioUi {
                 controller,
                 value,
             } => {
-                let _ = channel;
+                let channel = usize::from(channel.min(15));
                 match controller {
+                    1 => {
+                        let mod_wheel = f64::from(value) / 127.0;
+                        self.midi_channel_mod_wheel[channel] = mod_wheel;
+                        if channel == 0 {
+                            self.set_synth_mod_wheel(mod_wheel);
+                        } else {
+                            self.apply_channel_expression(channel);
+                        }
+                    }
                     64 => self.set_synth_sustain(value >= 64),
                     120 | 123 => self.synth_all_off(),
                     _ => {}
@@ -2052,12 +2117,22 @@ impl AudioUi {
             return;
         };
         let frame = self.note_frame();
-        let bend = self.midi_channel_bend.get(channel).copied().unwrap_or(0.0) * self.synth.pitch_bend_range;
+        let bend = self.midi_channel_bend.get(channel).copied().unwrap_or(0.0);
         let pressure = self.midi_channel_pressure.get(channel).copied().unwrap_or(0.0);
-        for event in layout.pitch_bend(voice, bend, frame).as_slice() {
+        let mod_wheel = self.midi_channel_mod_wheel.get(channel).copied().unwrap_or(0.0);
+        for event in layout
+            .pitch_bend(voice, bend * self.synth.pitch_bend_range, frame)
+            .as_slice()
+        {
+            let _ = handle.send_event(*event);
+        }
+        for event in layout.pitch_wheel(voice, bend, frame).as_slice() {
             let _ = handle.send_event(*event);
         }
         for event in layout.aftertouch(voice, pressure, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+        for event in layout.mod_wheel(voice, mod_wheel, frame).as_slice() {
             let _ = handle.send_event(*event);
         }
     }
@@ -2516,6 +2591,18 @@ impl AudioUi {
             {
                 let _ = handle.send_event(*event);
             }
+        }
+        for event in layout
+            .mod_wheel(assignment.voice, self.synth.mod_wheel, on_frame)
+            .as_slice()
+        {
+            let _ = handle.send_event(*event);
+        }
+        for event in layout
+            .pitch_wheel(assignment.voice, self.synth.pitch_bend, on_frame)
+            .as_slice()
+        {
+            let _ = handle.send_event(*event);
         }
         self.trigger_shared_retriggers(&handle, &layout, on_frame);
         let gate_frames = (step * self.synth.arp.gate_percent / 100.0)
@@ -3314,8 +3401,24 @@ mod tests {
         assert_eq!(audio.inject_midi_hex(), Some(3));
         assert!(!audio.synth.pressed[60]);
         assert_eq!(audio.midi_channel_notes[0], None);
+        audio.midi_hex = "B0 01 40".to_owned();
+        assert_eq!(audio.inject_midi_hex(), Some(3));
+        assert!((audio.synth.mod_wheel - 64.0 / 127.0).abs() < 1e-12);
+        assert!((audio.midi_channel_mod_wheel[0] - 64.0 / 127.0).abs() < 1e-12);
         audio.midi_hex.clear();
         assert_eq!(audio.inject_midi_hex(), None);
+    }
+
+    #[test]
+    fn the_mod_wheel_is_clamped_and_keeps_the_last_valid_value() {
+        let mut audio = AudioUi::default();
+        audio.set_synth_mod_wheel(2.0);
+        assert_eq!(audio.synth.mod_wheel, 1.0);
+        audio.set_synth_mod_wheel(-1.0);
+        assert_eq!(audio.synth.mod_wheel, 0.0);
+        audio.set_synth_mod_wheel(0.25);
+        audio.set_synth_mod_wheel(f64::NAN);
+        assert_eq!(audio.synth.mod_wheel, 0.25);
     }
 
     #[test]
