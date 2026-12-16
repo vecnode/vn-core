@@ -1,0 +1,129 @@
+# Tests
+
+A categorized inventory of the suite's tests, measured to show where coverage is strong and
+where the next improvement should go. The counts are of test functions and doctests, not lines
+of code.
+
+## Measurement
+
+Measured on 2026-12-16 with the workspace at `0.5.0`:
+
+```text
+cargo test --workspace --all-features -- --list
+```
+
+The all-features workspace is **1,365 tests**:
+
+| Type | Count |
+| --- | --- |
+| Unit tests (`#[test]` in libraries and the reference application) | 1,258 |
+| Integration tests (`crates/*/tests/*.rs`) | 101 |
+| Doctests | 6 |
+| **Total** | **1,365** |
+
+The default workspace run is 1,361 tests; the feature-gated tests account for the difference.
+The gate runs the default workspace suite and the all-features suites for `vn-ui`,
+`vn-core-demo`, `vn-audio-file` and `vn-audio-session`.
+
+## Categories
+
+The categories are assigned by test binary so a test is counted once.
+
+| Category | Tests | What it protects |
+| --- | ---: | --- |
+| Audio engine | 172 | Planning, graph install/fade, events, targets, parameter metadata, offline rendering, DSP quality, voice allocation, LFO generation, oscillator stack, modulation matrix, voice builder and allocation-free render paths. |
+| Audio device | 48 | Device/format selection, cpal callback paths, bounded input/output rings, the output tap, overload counters, capture, classification and recovery advice. |
+| Audio file, rate and session | 34 | WAV RIFF/codec tests, FLAC feature tests, file/live rings, rate profiles, adaptive feeding and latency aggregation. |
+| Audio analysis | 14 | Spectrum calculation: sine/two-tone/DC calibration, silence floor, streaming parity, window sizes, power smoothing, reset, no-allocation push, configuration and non-finite input. |
+| Core primitives | 252 | Pure values, parsing, formatting, notices, jobs, targets, hashing and the small binary/signature parsers. |
+| Documents and parsers | 200 | Markdown/PDF/document encoding and parsing, Docker argv/JSON, fuzz tests and the bounded PDF text reader. |
+| Graph | 77 | Value graph compilation, cycles, budgets, evaluation, memoization and the versioned graph document. |
+| Network and media | 125 | Bounded HTTP, downloads, cache, Ollama data, HTML/HLS/media parsing and network failure paths. |
+| Platform and system | 110 | Files, locks, processes, paths, jobs, hashing, autostart, watches, git, machine inventory. |
+| Shell and reference app | 164 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests. |
+| UI kit and headless | 169 | Palette/contrast, widgets, charts (including the spectrum chart and peak label), document painting, node canvas and the headless egui harness. |
+| **Total** | **1,365** | |
+
+Audio subcategory detail:
+
+| Subcategory | Tests | Where |
+| --- | ---: | --- |
+| Engine unit and integration | 172 | `vn-audio` (including the voice allocator, LFO, oscillator stack, modulation matrix, voice builder and their allocation guard) |
+| Device layer | 48 | `vn-audio-io` (including the output tap and stereo order) |
+| File codec and live rings | 25 | `vn-audio-file` (including the `no_alloc_live` integration and doctest) |
+| Rate adapter | 5 | `vn-audio-rate` |
+| Session composition | 4 | `vn-audio-session` |
+| Spectrum analysis | 14 | `vn-audio-analysis` |
+
+## What is already strong
+
+- **The audio engine has the deepest defense in depth.** Partition invariance, direct/split/
+  offline equivalence, event ordering, target semantics, tail/latency compensation, DSP
+  quality measurements and `assert_no_alloc` guards all exist.
+- **The audio device layer tests its callback boundaries without pretending they are hardware.**
+  Overloads, formats, rings, the output tap, classification and recovery advice are covered;
+  the missing part is recorded hardware evidence, not a unit test.
+- **The synth core has tested policy, modulation and oscillator machinery.** The voice allocator
+  is tested for free-voice selection, retrigger, released-before-held stealing, sustain, mono and
+  legato, all-off, reset, clamps, note-to-frequency mapping and portamento; the LFO is tested for
+  all five waveforms, rate, depth, phase, waveform changes, deterministic sample-and-hold, reset
+  and invalid events; `OscStack` is tested for all six waveforms, unison level normalisation,
+  detune/spread stereo separation, FM, feedback, saturation, sync, portamento, reset and bounded
+  output. The modulation matrix and voice builder are tested for bounded rows, live signed
+  depth parameters, inversion, clamping, audio-rate source/target behaviour, stable keys, a
+  16-voice render, default filter and velocity amplitude, the shared LFO reaching the filter
+  cutoff, retrigger and sustain event order, and a complete per-voice modulated graph. The
+  allocation guard also runs all of those paths.
+- **The spectrum path has its own tests at both edges.** The analyzer's calibration, streaming
+  parity, window sizes, smoothing, silence, stereo order and no-allocation push are tested;
+  the tap's whole-frame drops and the callback copy are tested under the allocation guard; the
+  chart has headless draw/bounds tests; the demo tests L/R selection and the window/smoothing
+  controls.
+- **Core primitives and document/parsers carry the largest test counts.** The foundation and
+  the parsers are well protected by unit tests.
+- **UI is tested headlessly.** The suite asserts what the egui kit draws and the Audio page's
+  controls/transitions without a window or a device.
+
+## What is missing or should be improved
+
+1. **Real device evidence remains the biggest gap (A3).** Hardware rows, the real
+   input-callback allocation guard, measured loopback rows and the 24-hour soak are not unit
+   tests and cannot be invented by them.
+2. **The session's device path is compiled but not opened by an automated test.** The feeder
+   and latency logic are tested offline; a real-device session test would be the next
+   integration layer.
+3. **Codec tests are deterministic, not fuzzed.** WAV and FLAC have malformed/truncated tests,
+   but a generated corruption/fuzz corpus would improve confidence in header scanning and
+   codec error mapping.
+4. **Only FLAC is delivered as a compressed codec.** Other formats remain deferred; a new
+   codec needs its own licence/streaming review and tests.
+5. **The sample corpus is not committed.** Fixtures are synthetic; a small CC0/public-domain
+   corpus with provenance would strengthen content tests.
+6. **The spectrum has L/R, window and smoothing controls, not a full analyser.** Mid/Side,
+   dual traces, overlap/zero-padding, a window-shape choice and a calibrated measurement claim
+   are not implemented. Those are extension work, not hidden behavior.
+7. **The UI test suite is headless and behavioral, not visual.** The two-tab Audio page is
+   implemented and its dark-theme screenshots are captured from the running window in
+   [`AUDIO-UI.md`](AUDIO-UI.md); pixel/visual-regression review and a complete accessibility
+   review of the tab strip are still open.
+8. **Property tests are light outside audio.** The graph, parsers and codecs would benefit
+   from small randomized/property suites; the existing fuzz tests are concentrated in the PDF
+   reader.
+9. **Hardware, network and timing tests have environment limits.** They must remain explicit
+   about what was not run; a green suite is not a hardware row.
+10. **The A7 synthesizer core is at A7.1/A7.2/A7.3/A7.6 and the first A7.4 stack.** Live
+   matrix source/target editing, envelope-time targets, a second shared/per-voice LFO, wider
+   oscillator/filter expansions, effects/presets and the MIDI/host path remain planned in
+   [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); their tests do not exist until those slices land.
+
+## How to keep the counts current
+
+1. Run `cargo test --workspace --all-features -- --list`.
+2. Count lines ending in `: test`.
+3. Attribute each binary to one of the categories above. For an integration binary, use the
+   crate whose `tests/` folder it belongs to.
+4. Update the badge and category table when the count changes deliberately.
+
+The category table is a coverage map, not a quality score. A large count in a category is not
+proof that its behavior is correct; the `Audio engine` row is strong because its tests measure
+behavior and allocation, not because it has many tests.

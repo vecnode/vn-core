@@ -10,11 +10,13 @@ pub const GAIN: ParameterId = ParameterId::new(0);
 
 /// The widest linear gain the node accepts, about +24 dB. The editor range is narrower.
 const MAX_GAIN: f64 = 16.0;
+/// The gain modulation input's range, in octaves around the base gain.
+pub const GAIN_MODULATION_OCTAVES: f64 = 2.0;
 
 /// The parameters this node declares.
 pub const PARAMETERS: &[ParameterDescriptor] = &[ParameterDescriptor {
     id: GAIN,
-    name: "Ganho",
+    name: "Gain",
     unit: "",
     default: 1.0,
     min: 0.0,
@@ -35,6 +37,8 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[ParameterDescriptor {
 #[derive(Debug)]
 pub struct Gain {
     channels: usize,
+    gain_modulation: bool,
+    linear_modulation: bool,
     smoothing_seconds: f64,
     coefficient: f64,
     current: Vec<f64>,
@@ -61,6 +65,8 @@ impl Gain {
         let channels = channels.max(1);
         Self {
             channels,
+            gain_modulation: false,
+            linear_modulation: false,
             smoothing_seconds: 0.010,
             coefficient: 1.0,
             current: Vec::new(),
@@ -74,11 +80,33 @@ impl Gain {
         self.smoothing_seconds = seconds.max(0.0);
         self
     }
+
+    /// Add an audio-rate amplitude modulation input after the audio channels.
+    ///
+    /// The modulation channel is normalised to `-1..=1` and multiplies the base gain by
+    /// `2^(modulation * GAIN_MODULATION_OCTAVES)`. The base gain still comes from the
+    /// [`GAIN`] parameter or event.
+    #[must_use]
+    pub fn with_gain_modulation(mut self) -> Self {
+        self.gain_modulation = true;
+        self
+    }
+
+    /// Use a linear modulation law instead of the default octave law.
+    ///
+    /// The modulation channel is clamped to `0..=1` and multiplies the base gain directly; this
+    /// is the law a velocity-to-amplitude row wants. The default law remains
+    /// `2^(modulation * GAIN_MODULATION_OCTAVES)`, which is bipolar and musical for tremolo.
+    #[must_use]
+    pub fn with_linear_modulation(mut self) -> Self {
+        self.linear_modulation = true;
+        self
+    }
 }
 
 impl Processor for Gain {
     fn input_channels(&self) -> usize {
-        self.channels
+        self.channels + usize::from(self.gain_modulation)
     }
 
     fn output_channels(&self) -> usize {
@@ -115,6 +143,11 @@ impl Processor for Gain {
         events: &[Event],
     ) {
         let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        let modulation = if self.gain_modulation {
+            inputs.channel(self.channels)
+        } else {
+            None
+        };
         for channel in 0..channels {
             let Some(input) = inputs.channel(channel) else {
                 continue;
@@ -146,7 +179,18 @@ impl Processor for Gain {
                     }
                     event_index += 1;
                 }
-                *slot = input.get(frame).copied().unwrap_or(0.0) * state;
+                let modulation = modulation
+                    .and_then(|channel| channel.get(frame).copied())
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.0)
+                    .clamp(-1.0, 1.0);
+                let gain = if self.linear_modulation {
+                    state * modulation.clamp(0.0, 1.0)
+                } else {
+                    state * 2.0_f64.powf(modulation * GAIN_MODULATION_OCTAVES)
+                }
+                .clamp(0.0, MAX_GAIN);
+                *slot = input.get(frame).copied().unwrap_or(0.0) * gain;
                 state += (target - state) * self.coefficient;
             }
             *current = state;
@@ -214,6 +258,28 @@ mod tests {
             &events,
         );
         assert!(output.iter().all(|sample| *sample == 0.5));
+    }
+
+    #[test]
+    fn linear_modulation_scales_the_base_gain_directly() {
+        let mut gain = Gain::new(1, 1.0)
+            .with_smoothing_seconds(0.0)
+            .with_gain_modulation()
+            .with_linear_modulation();
+        gain.prepare(&PrepareContext {
+            sample_rate: 48_000.0,
+            max_block_frames: 4,
+        });
+        let input = [1.0, 1.0, 1.0, 1.0, 0.5, 0.5, 0.5, 0.5];
+        let mut output = [0.0; 4];
+        let event = Event::parameter(crate::NodeId::new(0), GAIN, 2, 0.5);
+        gain.process(
+            &context(),
+            InputBlock::new(&input, 2, 4, 4),
+            OutputBlock::new(&mut output, 1, 4, 4),
+            &[event],
+        );
+        assert_eq!(output, [0.5, 0.5, 0.25, 0.25]);
     }
 
     #[test]

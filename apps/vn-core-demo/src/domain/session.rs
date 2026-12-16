@@ -117,7 +117,7 @@ impl StoredSession {
         SessionSummary {
             id: self.id.clone(),
             title: if self.title.is_empty() {
-                "Conversa sem título".to_owned()
+                "Untitled conversation".to_owned()
             } else {
                 self.title.clone()
             },
@@ -292,15 +292,15 @@ mod tests {
     #[test]
     fn a_session_takes_its_title_from_the_first_question() {
         let turns = [
-            a_turn(ChatRole::User, "  Explica este erro  "),
-            a_turn(ChatRole::Assistant, "Claro."),
+            a_turn(ChatRole::User, "  Explain this error  "),
+            a_turn(ChatRole::Assistant, "Of course."),
         ];
-        assert_eq!(StoredSession::title_from(&turns), "Explica este erro");
+        assert_eq!(StoredSession::title_from(&turns), "Explain this error");
         assert_eq!(
-            StoredSession::title_from(&[a_turn(ChatRole::Assistant, "Olá")]),
+            StoredSession::title_from(&[a_turn(ChatRole::Assistant, "Hello")]),
             ""
         );
-        let long = format!("{} {}", "palavra".repeat(12), "fim");
+        let long = format!("{} {}", "sentence".repeat(12), "end");
         let title = StoredSession::title_from(&[a_turn(ChatRole::User, &long)]);
         assert!(title.chars().count() <= TITLE_LEN + 1, "{title}");
         assert!(title.ends_with('…'), "{title}");
@@ -338,16 +338,16 @@ mod tests {
     #[test]
     fn a_summary_counts_questions_and_never_has_an_empty_title() {
         let mut session = StoredSession::blank("s1", "2026-12-10T22:00:00Z");
-        session.turns.push(a_turn(ChatRole::User, "Olá"));
-        session.turns.push(a_turn(ChatRole::Assistant, "Olá!"));
+        session.turns.push(a_turn(ChatRole::User, "Hello"));
+        session.turns.push(a_turn(ChatRole::Assistant, "Hello!"));
         session.title = StoredSession::title_from(&session.turns);
         let summary = session.summary(true);
         assert_eq!(summary.turns, 1);
-        assert_eq!(summary.title, "Olá");
+        assert_eq!(summary.title, "Hello");
         assert!(summary.current);
         assert_eq!(
             StoredSession::blank("s2", "t").summary(false).title,
-            "Conversa sem título"
+            "Untitled conversation"
         );
     }
 
@@ -364,7 +364,7 @@ mod tests {
             tools: vec![ToolCallView {
                 name: "system_info".to_owned(),
                 arguments: "{}".to_owned(),
-                outcome: Some(ToolOutcome::Done("memória".to_owned())),
+                outcome: Some(ToolOutcome::Done("memory".to_owned())),
                 running: false,
             }],
             at: "2026-12-10T22:00:00Z".to_owned(),
@@ -374,7 +374,7 @@ mod tests {
         assert_eq!(back, session);
         assert_eq!(
             back.turns[0].tools[0].outcome,
-            Some(ToolOutcome::Done("memória".to_owned()))
+            Some(ToolOutcome::Done("memory".to_owned()))
         );
     }
 
@@ -383,7 +383,7 @@ mod tests {
         let mut book = SessionFile::default();
         book.new_session("s1", "t1");
         let session = book.current_mut().expect("the session");
-        session.turns.push(a_turn(ChatRole::User, "Olá"));
+        session.turns.push(a_turn(ChatRole::User, "Hello"));
         session.set_usage(ChatUsage {
             tokens: 12,
             generated: 7,

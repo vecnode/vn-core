@@ -317,7 +317,7 @@ pub struct Furniture<'a> {
     pub header: Option<&'a str>,
     /// Draw the page number in the footer.
     pub numbers: bool,
-    /// Write «3 de 12» rather than «3».
+    /// Write "3 of 12" rather than "3".
     pub total: bool,
 }
 
@@ -391,7 +391,7 @@ pub fn furnish(
                 index + 1
             };
             let text = if furniture.total {
-                format!("{number} de {total}")
+                format!("{number} of {total}")
             } else {
                 number.to_string()
             };
@@ -1166,7 +1166,7 @@ impl Engine<'_> {
         let size = self.scale.body;
         let row = size * 1.75;
         let measure = self.measure() - indent;
-        let title = "Índice";
+        let title = "Contents";
         let title_size = self.scale.h1;
         self.require(title_size * 1.4 + row);
         self.page.runs.push(Placed {
@@ -1627,7 +1627,7 @@ mod tests {
             .iter()
             .map(|page| page.runs.last().map_or("", |run| run.text.as_str()))
             .collect();
-        assert_eq!(numbers, ["1 de 2", "2 de 2"]);
+        assert_eq!(numbers, ["1 of 2", "2 of 2"]);
         // The section on the second page is still the one the first page opened.
         let second: Vec<&str> = document.pages[1]
             .runs

@@ -156,7 +156,7 @@ fn inspect(path: &Path, name: &str) -> Option<BibLibrary> {
             path: path_text,
             kind: BibLibraryKind::Database,
             entries: None,
-            note: "Base de dados do Zotero. Esta janela lê o .bib, não o SQLite.".to_owned(),
+            note: "Zotero database. This window reads the .bib, not the SQLite.".to_owned(),
         });
     }
     if lower == "mendeley.sqlite" {
@@ -165,7 +165,7 @@ fn inspect(path: &Path, name: &str) -> Option<BibLibrary> {
             path: path_text,
             kind: BibLibraryKind::Database,
             entries: None,
-            note: "Base de dados do Mendeley. Esta janela lê o .bib, não o SQLite.".to_owned(),
+            note: "Mendeley database. This window reads the .bib, not the SQLite.".to_owned(),
         });
     }
     match extension.as_str() {
@@ -177,8 +177,8 @@ fn inspect(path: &Path, name: &str) -> Option<BibLibrary> {
                 kind: BibLibraryKind::Bib,
                 entries,
                 note: match entries {
-                    Some(count) => format!("{count} entrada(s). Esta janela pode lê-lo."),
-                    None => "Não consegui ler o ficheiro.".to_owned(),
+                    Some(count) => format!("{count} entry(ies). This window can read it."),
+                    None => "Could not read the file.".to_owned(),
                 },
             })
         }
@@ -194,8 +194,8 @@ fn inspect(path: &Path, name: &str) -> Option<BibLibrary> {
                 kind: BibLibraryKind::Ris,
                 entries,
                 note: match entries {
-                    Some(count) => format!("{count} registo(s) no .ris."),
-                    None => "Não consegui ler o ficheiro.".to_owned(),
+                    Some(count) => format!("{count} record(s) in the .ris."),
+                    None => "Could not read the file.".to_owned(),
                 },
             })
         }
@@ -204,7 +204,7 @@ fn inspect(path: &Path, name: &str) -> Option<BibLibrary> {
             path: path_text,
             kind: BibLibraryKind::EndNote,
             entries: None,
-            note: "Biblioteca do EndNote. Esta janela ainda não a lê; exporta um .bib.".to_owned(),
+            note: "EndNote library. This window does not read it yet; export a .bib.".to_owned(),
         }),
         _ => None,
     }
@@ -239,13 +239,13 @@ mod tests {
     fn a_bib_and_a_ris_are_found_counted_and_sorted() {
         let directory = a_folder();
         std::fs::write(
-            directory.path().join("referencias.bib"),
-            "@article{a, title={Um}}\n@book{b, title={Dois}}\n",
+            directory.path().join("references.bib"),
+            "@article{a, title={One}}\n@book{b, title={Two}}\n",
         )
         .expect("a bib");
         std::fs::write(
             directory.path().join("export.ris"),
-            "TY  - JOUR\nTI  - Um\nER  - \nTY  - BOOK\nER  - \n",
+            "TY  - JOUR\nTI  - One\nER  - \nTY  - BOOK\nER  - \n",
         )
         .expect("a ris");
         let found = scan_roots(&[directory.path().to_path_buf()]);
@@ -278,7 +278,7 @@ mod tests {
         let directory = a_folder();
         let hidden = directory.path().join(".cache");
         std::fs::create_dir(&hidden).expect("the hidden folder");
-        std::fs::write(hidden.join("x.bib"), "@book{a, title={Um}}\n").expect("a bib");
+        std::fs::write(hidden.join("x.bib"), "@book{a, title={One}}\n").expect("a bib");
         assert!(scan_roots(&[directory.path().to_path_buf()]).is_empty());
     }
 }

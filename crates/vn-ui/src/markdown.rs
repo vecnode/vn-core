@@ -695,7 +695,7 @@ fn code(
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(language.unwrap_or("código"))
+                    RichText::new(language.unwrap_or("code"))
                         .size(theme::MICRO)
                         .monospace()
                         .color(palette.text_4),
@@ -703,8 +703,8 @@ fn code(
                 ui.with_layout(Layout::right_to_left(LayoutAlign::Center), |ui| {
                     copy_button(ui, text);
                     if can_open
-                        && widgets::button_with(ui, ButtonKind::Ghost, None, "abrir", true)
-                            .on_hover_text("Abrir este bloco no editor")
+                        && widgets::button_with(ui, ButtonKind::Ghost, None, "open", true)
+                            .on_hover_text("Open this block in the editor")
                             .clicked()
                     {
                         requested = true;

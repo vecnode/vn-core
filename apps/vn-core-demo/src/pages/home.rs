@@ -21,7 +21,7 @@ pub fn overview(_window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action>
             ui.horizontal(|ui| {
                 widgets::severity(ui, "config", Tone::Warn);
                 ui.label(
-                    RichText::new("A configuração precisou de atenção")
+                    RichText::new("The configuration needed attention")
                         .size(theme::BODY)
                         .strong(),
                 );
@@ -34,14 +34,13 @@ pub fn overview(_window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action>
     if world.paths.repo.is_none() {
         widgets::accented_card(ui, Tone::Warn, |ui| {
             ui.label(
-                RichText::new("Não encontrei o repositório")
+                RichText::new("Could not find the repository")
                     .size(theme::BODY)
                     .strong(),
             );
             widgets::caption(
                 ui,
-                "A biblioteca vive num repositório com library/. Abre a aplicação a partir \
-                 dessa pasta, ou define VN_PERSONAL_REPO_ROOT.",
+                "The library lives in a repository with library/. Start the application from that folder, or set VN_PERSONAL_REPO_ROOT.",
             );
         });
         ui.add_space(14.0);
@@ -62,56 +61,56 @@ pub fn overview(_window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action>
         ui,
         &[
             Kpi {
-                label: "Documentos",
+                label: "Documents",
                 value: &library.to_string(),
                 text: false,
-                support: Some("PDFs na biblioteca"),
+                support: Some("PDFs in the library"),
                 foot: world.paths.library.as_deref(),
             },
             Kpi {
-                label: "Transferências",
+                label: "Downloads",
                 value: &downloads.to_string(),
                 text: false,
-                support: Some("ficheiros em downloads/"),
+                support: Some("files in downloads/"),
                 foot: Some(&world.paths.downloads),
             },
             Kpi {
-                label: "Modelos",
+                label: "Models",
                 value: &models.to_string(),
                 text: false,
-                support: Some("instalados"),
+                support: Some("installed"),
                 foot: world.active_model(),
             },
             Kpi {
-                label: "Disco livre",
+                label: "Free disk",
                 value: &format_bytes(disk_free),
                 text: false,
-                support: Some("livres"),
-                foot: Some(&format!("de {}", format_bytes(disk_total))),
+                support: Some("free"),
+                foot: Some(&format!("of {}", format_bytes(disk_total))),
             },
         ],
         4,
     );
 
     ui.add_space(18.0);
-    widgets::section(ui, "Atividade recente", None, None);
+    widgets::section(ui, "Recent activity", None, None);
     widgets::card(ui, |ui| {
         let entries: Vec<&LogEntry> = world.output.entries.iter().rev().take(8).collect();
         if entries.is_empty() {
-            widgets::caption(ui, "Ainda não há nada nesta sessão.");
+            widgets::caption(ui, "Nothing yet in this session.");
         } else {
             for entry in entries.into_iter().rev() {
                 entry_line(ui, entry);
             }
         }
         ui.add_space(6.0);
-        if widgets::chip(ui, false, "ver tudo").clicked() {
+        if widgets::chip(ui, false, "view all").clicked() {
             actions.push(Action::SetPage(Page::Activity));
         }
     });
 
     ui.add_space(12.0);
-    widgets::footnote(ui, "Dados só neste computador · sem telemetria · sem servidores");
+    widgets::footnote(ui, "Data only on this computer · no telemetry · no servers");
     actions
 }
 
@@ -119,17 +118,17 @@ pub fn overview(_window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action>
 pub fn activity(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
     ui.horizontal(|ui| {
-        if widgets::chip(ui, window.follow, "seguir").clicked() {
+        if widgets::chip(ui, window.follow, "follow").clicked() {
             window.follow = !window.follow;
         }
-        if widgets::chip(ui, false, "limpar").clicked() {
+        if widgets::chip(ui, false, "clear").clicked() {
             actions.push(Action::ClearOutput);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             widgets::caption(
                 ui,
                 &format!(
-                    "{} linha(s) em memória · {}{}logs{}vn-personal.log",
+                    "{} line(s) in memory · {}{}logs{}vn-personal.log",
                     world.output.entries.len(),
                     world.paths.data,
                     std::path::MAIN_SEPARATOR,
@@ -144,8 +143,8 @@ pub fn activity(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> 
     if visible.is_empty() {
         widgets::empty(
             ui,
-            "Nada para mostrar",
-            "A atividade aparece aqui à medida que abres documentos, descarregas ficheiros ou falas com o modelo.",
+            "Nothing to show",
+            "Activity appears here as you open documents, download files or talk to the model.",
         );
         return actions;
     }
@@ -160,7 +159,7 @@ pub fn activity(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> 
     widgets::footnote(
         ui,
         &format!(
-            "São mostradas as últimas {} de {} linhas; o ficheiro de log guarda tudo.",
+            "Showing the last {} of {} lines; the log file keeps everything.",
             visible.len() - start,
             visible.len()
         ),

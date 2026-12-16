@@ -2,6 +2,127 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.5.0 — audio A7 synthesizer core, English application and the mockup Audio screen (2026-12-16)
+
+### Added
+
+- **Optional lossless FLAC** — the new `flac` feature on `vn-audio-file` adds
+  `FlacDecoder` / `FlacEncoder` for integer PCM 8/16/24/32-bit through `flac-codec`
+  (MIT/Apache-2.0, `#![forbid(unsafe_code)]`), with streaming decode/encode, typed errors,
+  file adapters, WAV/FLAC player-contract parity and an external `ffprobe`-checked example.
+- **`vn-audio-session`** — a new MIT composition crate for file → optional rate adapter →
+  engine → device playback. `FileFeeder` pumps bounded control-side work, `PlaybackSession`
+  opens the `vn-audio-io` output path, and `SessionLatency` keeps declared engine/adapter
+  latency separate from a measured device report. Offline tests cover direct and
+  44.1→48 kHz feeding; no automation opens a real device.
+- **Test inventory and gate coverage** — [`docs/TESTS.md`](docs/TESTS.md) adds a categorized
+  view of the 1,365-test all-features suite and the improvement targets. The gate's
+  all-features run now includes `vn-audio-file` and `vn-audio-session`, so the optional FLAC
+  tests run in CI.
+- **A7 synthesizer-core start** — `vn-audio` adds `poly::VoiceAllocator` with a fixed voice
+  table, note on/off, same-note retrigger, released-before-held stealing, a sustain pedal,
+  mono/legato modes, all-off, reset, clamped velocity, equal-temperament `note_to_hz` and a
+  copyable `Portamento` glide; `Lfo`, an allocation-free generator node with sine, triangle,
+  square, sawtooth and deterministic sample-and-hold waveforms, smoothed rate/depth/phase,
+  waveform crossfading, stable parameters and a reset; and `OscStack`, a generator node with a
+  15-voice unison bank (detune and stereo spread), a second oscillator with FM and hard sync,
+  a half-frequency sub oscillator, feedback, saturation, pulse width, portamento and six
+  band-limited periodic waveforms.
+- **A7.3 modulation matrix and audio-rate targets** — `ModulationMatrix` is a bounded,
+  allocation-free node with a fixed row table (source channel, target channel, depth and
+  inversion) and clamped outputs; its 16 row depths are live parameter descriptors, signed so
+  a negative depth inverts the row. `VoiceSignal` provides velocity, key, aftertouch and gate
+  on four audio-rate channels. `OscStack` frequency, `Filter` cutoff/Q, `Gain` amplitude and
+  `ChannelStrip` pan accept optional modulation inputs; `Gain` also offers a linear `0..=1`
+  law. A direct event or target sets the base value; the matrix adds its contribution and the
+  target applies its own bounded scale. Tests cover an LFO cutoff sweep, velocity/gain
+  inversion, envelope/gain, Q modulation, pan modulation, a per-voice
+  velocity→pitch/cutoff template and live row-depth edits.
+- **A7.6 voice builder and note-event atlas** — `VoiceBuilder` builds one voice per slot from a
+  `VoiceTemplate` (the default `SimpleVoice` is `VoiceSignal + velocity/shared-LFO
+  ModulationMatrix + OscStack + Envelope + low-pass Filter + linear velocity Gain +
+  ChannelStrip`), adds one shared `Lfo` before the voices, sums them through a shared `Mixer`
+  and `DcBlocker`, and exposes stable `VoiceKeySpace` keys plus the per-voice
+  matrix/filter/gain/strip keys. The default matrix's second row wires the shared LFO into the
+  filter cutoff at depth `0`, ready for the live row-2 depth parameter. `VoiceAtlas` turns
+  `VoiceAssignment`/`VoiceRelease` into fixed-size `VoiceEvents`: frequency and gate changes,
+  same-frame gate-off/gate-on retrigger pairs, sustain-deferred releases, explicit `gate_off`
+  and an `aftertouch` hook for the future MIDI/MPE source. Tests cover a 16-voice render, one
+  voice matching the same voice in a two-voice graph, stable keys, velocity amplitude,
+  retrigger/sustain event order and the plan-install retirement path.
+- **No-allocation guard for the new graph** — the `no_alloc` test also runs a complete
+  per-voice graph with `VoiceSignal`, `ModulationMatrix`, `OscStack`, `Envelope`, `Gain`,
+  `Filter`, `ChannelStrip`, `Mixer` and `DcBlocker`.
+  The Helm comparison, gaps and remaining A7.3–A7.8 plan are in
+  [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md); the open items inside the delivered A7.3/A7.6
+  slices are listed there (live matrix source/target editing, envelope-time targets, a second
+  LFO, master effects, aftertouch/MIDI input, presets and the host path).
+- **Two-tab Audio page and live spectrum** — the Audio page now has the existing
+  **Signal & mixer** tab and a compact **Analysis** tab. `vn-audio-analysis` (MIT) computes a
+  fixed-window Hann spectrum over `rustfft` with preallocated scratch and no allocation in
+  `push`; `vn-audio-io` adds the bounded `Output::start_with_tap` / `OutputTapHandle` SPSC tap
+  whose callback only copies engine output; `vn-ui` adds `chart::SpectrumChart`; and the demo
+  drains the tap on the control side, analyzes both channels and offers L/R selection,
+  512–4096-frame Hann windows and 0/50/75/90% power smoothing. [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md)
+  and [`docs/mockups/audio-studio.html`](docs/mockups/audio-studio.html) are updated with the
+  implementation status and renders. No hardware measurement is claimed, and the spectrum
+  still does not enter `Engine::process`.
+
+### Changed
+
+- **`VoiceAssignment::retrigger` is explicit for reused and stolen voices** — the allocator now
+  reports `retrigger: true` whenever a released or held voice is reused for a new note in poly
+  mode, as well as for a same-note retrigger; `VoiceMode::Legato` stays `false`. `VoiceAtlas`
+  uses that flag to emit a gate-off/gate-on pair at one frame. A caller that ignores the flag
+  will not restart an already-open envelope on a stolen voice.
+- **Audio page matches the mockup** — the Audio page now uses the mockup's two-line tab
+  kickers and raised active tab, the voice/level columns, and the analysis session, latency,
+  spectrum-path and honesty cards. The engine facts in **Audio engine** are one-line rows
+  (device, rate/block, declared latency, graph or drops) inside a compact card, with the
+  supporting sentence on hover instead of a second text line. The page header carries the live
+  rate, channel layout, buffer and stream state; the spectrum controls
+  are compact inline dropdowns; the chart labels stay inside the plot and the peak marker
+  carries its label; and the type across both tabs is smaller. No hardware measurement is
+  claimed. The test inventory is now 1,365 all-features (1,361 default), and the shipped
+  window's dark-theme captures are in [`docs/screenshots/`](docs/screenshots/).
+- **The demo application speaks English** — the reference application's screens, labels,
+  subtitles, notices, help copy, errors, tool descriptions and log lines are English; the
+  shared `vn-audio` parameter labels, `vn-doc` template/alignment/orientation labels and
+  specimen, `vn-sys` device kinds, `vn-media` track kinds and `vn-ui` code labels follow. The
+  generated multi-file PDF suffix and the page-total footer are English too. Screen slugs,
+  serialized keys, paths and commands are unchanged.
+
+### Known limits
+
+- **The A7 synthesizer core is a foundation, not a complete Helm clone.** The bounded matrix,
+  voice builder and audio-rate targets are present, but matrix source/target wiring is fixed at
+  build time, envelope-time modulation, a second LFO, master effects and presets are open.
+  A5 MIDI/MPE and A7.8 CLAP are not in this release.
+- **The reference Audio page still has two fixed `Signal` voices.** `VoiceBuilder`, `VoiceAtlas`
+  and `OscStack` are library machinery for a polyphonic page; the page itself is not yet that
+  instrument.
+- **A3 hardware evidence remains open.** Recorded device rows, measured loopback rows and the
+  24-hour soak are not claimed by this release.
+- **Effects and presets remain deferred.** `docs/AUDIO-SYNTH.md` records the remaining A7.3–A7.8
+  gaps.
+
+### Upgrading
+
+- `VoiceNodes` gained `matrix`, `filter`, `gain` and `strip` fields. A custom `VoiceTemplate`
+  that builds a struct literal must name them (`None` when the voice does not carry that node).
+- `VoiceAssignment::retrigger` now reports `true` for any reused released or held voice in poly
+  mode, not only for a same-note retrigger; `VoiceMode::Legato` stays `false`. Use the flag to
+  emit a gate-off/gate-on pair, as `VoiceAtlas` does.
+- `ModulationMatrix` now holds at most 16 rows and exposes 16 signed depth parameters; negative
+  depth inverts the row. Source and target channels stay fixed when the row is added.
+- `VoiceBuilder` now adds a shared LFO and a per-voice filter/velocity gain by default. The
+  default `SimpleVoice` key layout is `VoiceSignal`, matrix, oscillator, envelope, filter, gain,
+  strip; custom templates with their own keys are unchanged apart from the new `VoiceNodes`
+  fields. Disable the shared LFO with `VoiceBuilder::with_shared_lfo(false)`.
+- The generated multi-file PDF suffix is now `-sequence.pdf` instead of `-sequencia.pdf`.
+- The reference application's copy is English; screen slugs, serialized keys, environment
+  variables and commands are unchanged.
+
 ## 0.4.9 — audio A4 file and rate adapters (2026-12-15)
 
 ### Added

@@ -22,7 +22,7 @@ pub fn documents(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action>
             widgets::card(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    widgets::caption(ui, "A abrir o documento…");
+                    widgets::caption(ui, "Opening the document…");
                 });
             });
             return Vec::new();
@@ -31,13 +31,13 @@ pub fn documents(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action>
             let mut actions = Vec::new();
             widgets::accented_card(ui, Tone::Danger, |ui| {
                 ui.label(
-                    RichText::new("O documento não pôde ser aberto")
+                    RichText::new("The document could not be opened")
                         .size(theme::BODY)
                         .strong(),
                 );
                 widgets::caption(ui, reason);
                 ui.add_space(6.0);
-                if widgets::button(ui, "Voltar à biblioteca").clicked() {
+                if widgets::button(ui, "Back to the library").clicked() {
                     actions.push(Action::ReaderClose);
                 }
             });
@@ -49,13 +49,13 @@ pub fn documents(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action>
     let mut actions = Vec::new();
     match &world.library {
         Load::Unknown | Load::Loading => {
-            widgets::caption(ui, "A ler a biblioteca…");
+            widgets::caption(ui, "Reading the library…");
             return actions;
         }
         Load::Failed(reason) => {
             widgets::accented_card(ui, Tone::Danger, |ui| {
                 ui.label(
-                    RichText::new("A biblioteca não pôde ser lida")
+                    RichText::new("The library could not be read")
                         .size(theme::BODY)
                         .strong(),
                 );
@@ -81,22 +81,22 @@ pub fn documents(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action>
                 widgets::empty(
                     ui,
                     if needle.is_empty() {
-                        "A biblioteca está vazia"
+                        "The library is empty"
                     } else {
-                        "Nada corresponde à procura"
+                        "Nothing matches your search"
                     },
-                    "Coloca PDFs em library/; esta página lê-os sem os alterar.",
+                    "Put PDFs in library/; this page reads them without changing them.",
                 );
                 return actions;
             }
             let columns = [
-                Column::new("Título"),
-                Column::new("Autor").optional(),
-                Column::at("Ano", 64.0),
-                Column::at("Páginas", 76.0).right(),
-                Column::new("Etiquetas").optional(),
-                Column::at("Tamanho", 92.0).right(),
-                Column::new("Pasta").optional(),
+                Column::new("Title"),
+                Column::new("Author").optional(),
+                Column::at("Year", 64.0),
+                Column::at("Pages", 76.0).right(),
+                Column::new("Tags").optional(),
+                Column::at("Size", 92.0).right(),
+                Column::new("Folder").optional(),
                 Column::at("", 90.0),
             ];
             widgets::table(
@@ -120,12 +120,12 @@ pub fn documents(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action>
                     cells.muted(&tags);
                     cells.total(&format_bytes(doc.size));
                     cells.muted(if doc.folder.is_empty() {
-                        "raiz"
+                        "root"
                     } else {
                         &doc.folder
                     });
                     cells.custom(|ui| {
-                        if widgets::chip(ui, false, "ler").clicked() {
+                        if widgets::chip(ui, false, "read").clicked() {
                             actions.push(Action::OpenDocument(doc.rel.clone()));
                         }
                     });
@@ -134,8 +134,7 @@ pub fn documents(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action>
             ui.add_space(8.0);
             widgets::footnote(
                 ui,
-                "O leitor abre o PDF dentro da janela: o texto vem do vn-pdf e a página é \
-                 desenhada pelo hayro. Nada é escrito no ficheiro.",
+                "The reader opens the PDF inside the window: the text comes from vn-pdf and the page is drawn by hayro. Nothing is written to the file.",
             );
         }
     }
@@ -146,16 +145,16 @@ fn library_header(ui: &mut Ui, world: &World, library: &LibraryState, actions: &
     widgets::card(ui, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                widgets::micro_label(ui, "Biblioteca", theme::palette(ui.ctx()).text_4);
+                widgets::micro_label(ui, "Library", theme::palette(ui.ctx()).text_4);
                 widgets::path(ui, library.folder.as_deref().unwrap_or("—"));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(folder) = &world.paths.library
-                    && widgets::button(ui, "Abrir pasta").clicked()
+                    && widgets::button(ui, "Open folder").clicked()
                 {
                     actions.push(Action::OpenPath(folder.clone()));
                 }
-                if widgets::button(ui, "Atualizar").clicked() {
+                if widgets::button(ui, "Update").clicked() {
                     actions.push(Action::RefreshAll);
                 }
             });
@@ -176,14 +175,14 @@ fn reader(
     let zoom = world.reader.zoom;
     widgets::card(ui, |ui| {
         ui.horizontal(|ui| {
-            if widgets::button(ui, "Biblioteca").clicked() {
+            if widgets::button(ui, "Library").clicked() {
                 actions.push(Action::ReaderClose);
             }
             ui.vertical(|ui| {
                 ui.label(RichText::new(&doc.title).size(theme::BODY).strong());
                 widgets::caption(
                     ui,
-                    &format!("página {} de {total} · {:.0}%", page + 1, zoom * 100.0),
+                    &format!("page {} of {total} · {:.0}%", page + 1, zoom * 100.0),
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -193,14 +192,14 @@ fn reader(
                 if widgets::button(ui, "+").clicked() {
                     actions.push(Action::ReaderZoom(((zoom + 0.25).min(3.0) * 100.0).round() as u16));
                 }
-                if widgets::chip(ui, window.reader_text, "texto").clicked() {
+                if widgets::chip(ui, window.reader_text, "text").clicked() {
                     window.reader_text = !window.reader_text;
                 }
             });
         });
         if !doc.problems.is_empty() {
             ui.add_space(4.0);
-            widgets::caption(ui, &format!("O leitor avisou: {}", doc.problems.join("; ")));
+            widgets::caption(ui, &format!("The reader reported: {}", doc.problems.join("; ")));
         }
     });
 
@@ -214,7 +213,7 @@ fn reader(
                     ui.add(
                         egui::Label::new(
                             RichText::new(if page_text.text.trim().is_empty() {
-                                "Esta página não tem texto; é uma imagem."
+                                "This page has no text; it is an image."
                             } else {
                                 &page_text.text
                             })
@@ -253,42 +252,42 @@ fn reader(
                             );
                         });
                 } else {
-                    widgets::caption(ui, "A página não pôde ser desenhada.");
+                    widgets::caption(ui, "The page could not be drawn.");
                 }
             }
             Load::Loading => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    widgets::caption(ui, "A desenhar a página…");
+                    widgets::caption(ui, "Drawing the page…");
                 });
             }
             Load::Failed(reason) => {
                 widgets::accented_card(ui, Tone::Warn, |ui| {
-                    ui.label(RichText::new("A página não pôde ser desenhada").strong());
+                    ui.label(RichText::new("The page could not be drawn").strong());
                     widgets::caption(ui, reason);
                     if let Some(page_text) = doc.pages.get(page)
                         && !page_text.text.trim().is_empty()
                     {
-                        widgets::caption(ui, "O texto da página está disponível no botão «texto».");
+                        widgets::caption(ui, "The page text is available in the text button.");
                     }
                 });
             }
             Load::Unknown => {
-                widgets::caption(ui, "Ainda não há página desenhada.");
+                widgets::caption(ui, "No page drawn yet.");
             }
         }
     }
 
     ui.add_space(10.0);
     ui.horizontal(|ui| {
-        if widgets::button_enabled(ui, "← Anterior", page > 0).clicked() {
+        if widgets::button_enabled(ui, "← Previous", page > 0).clicked() {
             actions.push(Action::ReaderPage(page.saturating_sub(1)));
         }
-        if widgets::button_enabled(ui, "Seguinte →", page + 1 < total).clicked() {
+        if widgets::button_enabled(ui, "Next →", page + 1 < total).clicked() {
             actions.push(Action::ReaderPage(page + 1));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            widgets::caption(ui, &format!("{} página(s)", total));
+            widgets::caption(ui, &format!("{} page(s)", total));
         });
     });
     actions
@@ -336,7 +335,7 @@ fn folder_prompt(
 ) {
     widgets::accented_card(ui, Tone::Warn, |ui| {
         ui.label(
-            RichText::new("O Windows recusou a pasta dos PDFs")
+            RichText::new("Windows refused the PDF folder")
                 .size(theme::BODY)
                 .strong(),
         );
@@ -344,7 +343,7 @@ fn folder_prompt(
         ui.add_space(6.0);
         widgets::caption(
             ui,
-            "Escolhe outra pasta na janela: os PDFs ficam lá, numa pasta nova.",
+            "Choose another folder in the window: the PDFs go there, in a new folder.",
         );
     });
 
@@ -363,28 +362,27 @@ fn folder_prompt(
     }
 
     let labels = vn_ui::labels::Labels {
-        close: "fechar",
+        close: "close",
         ..vn_ui::labels::Labels::ENGLISH
     };
     let shown = vn_ui::modal::show_with(
         ui.ctx(),
         "docproc-folder",
-        "Escolher a pasta dos PDFs",
+        "Choose the PDF folder",
         vn_ui::modal::Size::width(560.0),
         &labels,
         |ui| {
             widgets::caption(
                 ui,
                 &format!(
-                    "Não consegui escrever em {}. {}. Indica uma pasta onde esta janela possa \
-                     escrever; os PDFs ficam lá, dentro de uma pasta nova.",
+                    "Could not write to {}. {}. Pick a folder this window can write to; the PDFs go there, in a new folder.",
                     prompt.refused, prompt.reason
                 ),
             );
             ui.add_space(8.0);
             ui.add(
                 egui::TextEdit::singleline(&mut window.docproc_output)
-                    .hint_text("uma pasta, por exemplo C:\\Users\\…\\Documents")
+                    .hint_text("a folder, for example C:\\Users\\…\\Documents")
                     .desired_width(f32::INFINITY)
                     .margin(egui::Margin::symmetric(9, 6)),
             );
@@ -402,14 +400,14 @@ fn folder_prompt(
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 let chosen = window.docproc_output.trim().to_owned();
-                if widgets::primary_button_enabled(ui, "Guardar aqui", !chosen.is_empty()).clicked() {
+                if widgets::primary_button_enabled(ui, "Save here", !chosen.is_empty()).clicked() {
                     actions.push(Action::ConvertMarkdown {
                         inputs: prompt.sources.clone(),
                         options: prompt.options.clone(),
                         output: Some(chosen),
                     });
                 }
-                if widgets::button(ui, "Cancelar").clicked() {
+                if widgets::button(ui, "Cancel").clicked() {
                     actions.push(Action::DismissConvertPrompt);
                 }
             });
@@ -443,7 +441,7 @@ fn accept_drop(window: &mut Window, dropped: &[PathBuf]) {
     }
     if accepted.is_empty() {
         window.docproc_drop_note = Some(format!(
-            "Só aceito Markdown: {} não é .md nem uma pasta.",
+            "Only Markdown is accepted: {} is not .md or a folder.",
             refused.join(", ")
         ));
         return;
@@ -454,7 +452,7 @@ fn accept_drop(window: &mut Window, dropped: &[PathBuf]) {
         }
     }
     window.docproc_drop_note =
-        (!refused.is_empty()).then(|| format!("Ficou de fora: {} — só Markdown.", refused.join(", ")));
+        (!refused.is_empty()).then(|| format!("Left out: {} — only Markdown.", refused.join(", ")));
 }
 
 /// Whether a path ends in one of the Markdown extensions, in any case.
@@ -485,15 +483,13 @@ fn download_form(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut 
         widgets::micro_label(ui, "Link", theme::palette(ui.ctx()).text_4);
         ui.add(
             egui::TextEdit::singleline(&mut window.download_url)
-                .hint_text("https://…/video.mp4, .m3u8, ou uma página com <video>")
+                .hint_text("https://…/video.mp4, .m3u8, or a page with <video>")
                 .desired_width(f32::INFINITY)
                 .margin(egui::Margin::symmetric(9, 6)),
         );
         widgets::caption(
             ui,
-            "Liga directamente à fonte: sem yt-dlp, sem ffmpeg e sem conversão. \
-             «Analisar» lê o contentor antes de gastares o tráfego; «Descarregar» guarda o \
-             ficheiro em downloads/, ao lado do executável.",
+            "Links directly to the source: no yt-dlp, no ffmpeg and no conversion. Analyse reads the container before you spend traffic; Download saves the file in downloads/, beside the executable.",
         );
         ui.add_space(10.0);
         let url = window.download_url.trim().to_owned();
@@ -503,12 +499,12 @@ fn download_form(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut 
         );
         let probing = matches!(world.probe, Load::Loading);
         ui.horizontal(|ui| {
-            if widgets::button(ui, "Analisar").clicked() && !url.is_empty() && !probing {
+            if widgets::button(ui, "Analyse").clicked() && !url.is_empty() && !probing {
                 window.download_variant = None;
                 actions.push(Action::ProbeMedia(url.clone()));
             }
             let ready = !url.is_empty() && !world.download.running && !refused;
-            if widgets::primary_button_enabled(ui, "Descarregar", ready).clicked() {
+            if widgets::primary_button_enabled(ui, "Download", ready).clicked() {
                 actions.push(Action::DownloadMedia {
                     url: url.clone(),
                     variant: window.download_variant,
@@ -525,10 +521,7 @@ fn download_form(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut 
                             .show_percentage(),
                     );
                 } else {
-                    widgets::caption(
-                        ui,
-                        &format!("{} recebidos", format_bytes(world.download.received)),
-                    );
+                    widgets::caption(ui, &format!("{} received", format_bytes(world.download.received)));
                 }
             }
         });
@@ -536,8 +529,7 @@ fn download_form(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut 
             ui.add_space(6.0);
             widgets::caption(
                 ui,
-                "O inspector recusa este link (DRM ou segmentos por intervalos); \
-                 «Descarregar» fica desligado.",
+                "The inspector refuses this link (DRM or byte-range segments); download stays off.",
             );
         }
         if let Some(error) = &world.download.error {
@@ -547,18 +539,18 @@ fn download_form(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut 
         if let Some(file) = &world.download.file {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                widgets::caption(ui, "Guardado em");
+                widgets::caption(ui, "Saved to");
                 widgets::path(ui, file);
-                if widgets::chip(ui, false, "abrir").clicked() {
+                if widgets::chip(ui, false, "open").clicked() {
                     actions.push(Action::OpenPath(file.clone()));
                 }
-                if widgets::chip(ui, false, "mostrar").clicked() {
+                if widgets::chip(ui, false, "show").clicked() {
                     actions.push(Action::RevealPath(file.clone()));
                 }
             });
         }
         ui.add_space(6.0);
-        if widgets::button(ui, "Info do descarregador").clicked() {
+        if widgets::button(ui, "Downloader info").clicked() {
             window.download_info = true;
         }
     });
@@ -570,20 +562,20 @@ fn inspector(window: &mut Window, ui: &mut Ui, world: &World, _actions: &mut Vec
         Load::Unknown => {
             widgets::caption(
                 ui,
-                "Analisa o link para ver o contentor, os codecs, o tamanho e a duração — \
-                 um intervalo de cada vez, sem descarregar o ficheiro.",
+                "Inspect the link to see the container, codecs, size and duration — \
+                 one range at a time, without downloading the file.",
             );
         }
         Load::Loading => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                widgets::caption(ui, "A analisar o link…");
+                widgets::caption(ui, "Analysing the link…");
             });
         }
         Load::Failed(reason) => {
             widgets::accented_card(ui, Tone::Warn, |ui| {
                 ui.label(
-                    RichText::new("Não consegui analisar este link")
+                    RichText::new("Could not analyse this link")
                         .size(theme::BODY)
                         .strong(),
                 );
@@ -593,13 +585,13 @@ fn inspector(window: &mut Window, ui: &mut Ui, world: &World, _actions: &mut Vec
         Load::Ready(report) => {
             widgets::card(ui, |ui| {
                 ui.horizontal(|ui| {
-                    widgets::micro_label(ui, "Inspeção", theme::palette(ui.ctx()).text_4);
+                    widgets::micro_label(ui, "Inspection", theme::palette(ui.ctx()).text_4);
                     widgets::path(ui, &report.host);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if report.refused {
-                            widgets::pill(ui, "recusado", Tone::Danger);
+                            widgets::pill(ui, "refused", Tone::Danger);
                         } else {
-                            widgets::pill(ui, "legível", Tone::Ok);
+                            widgets::pill(ui, "readable", Tone::Ok);
                         }
                         widgets::caption(ui, &report.container);
                     });
@@ -607,22 +599,22 @@ fn inspector(window: &mut Window, ui: &mut Ui, world: &World, _actions: &mut Vec
                 ui.add_space(8.0);
                 fact(
                     ui,
-                    "Tamanho",
+                    "Size",
                     &report.size.map_or_else(|| "—".to_owned(), format_bytes),
                 );
-                fact(ui, "Duração", report.duration.as_deref().unwrap_or("—"));
+                fact(ui, "Duration", report.duration.as_deref().unwrap_or("—"));
                 if report.tracks.is_empty() {
-                    fact(ui, "Faixas", "—");
+                    fact(ui, "Tracks", "—");
                 } else {
                     for track in &report.tracks {
-                        fact(ui, "Faixa", track);
+                        fact(ui, "Track", track);
                     }
                 }
                 if !report.variants.is_empty() {
                     ui.add_space(8.0);
-                    widgets::micro_label(ui, "Variantes", theme::palette(ui.ctx()).text_4);
+                    widgets::micro_label(ui, "Variants", theme::palette(ui.ctx()).text_4);
                     ui.horizontal_wrapped(|ui| {
-                        if widgets::chip(ui, window.download_variant.is_none(), "melhor").clicked() {
+                        if widgets::chip(ui, window.download_variant.is_none(), "best").clicked() {
                             window.download_variant = None;
                         }
                         for (index, summary) in report.variants.iter().enumerate() {
@@ -667,23 +659,21 @@ fn destination(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Ve
     widgets::card(ui, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                widgets::micro_label(ui, "Destino", theme::palette(ui.ctx()).text_4);
+                widgets::micro_label(ui, "Destination", theme::palette(ui.ctx()).text_4);
                 widgets::path(ui, &world.paths.downloads);
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::button(ui, "Abrir pasta").clicked() {
+                if widgets::button(ui, "Open folder").clicked() {
                     actions.push(Action::OpenPath(world.paths.downloads.clone()));
                 }
-                if widgets::switch(ui, window.download_open_after, "abrir no fim") {
+                if widgets::switch(ui, window.download_open_after, "open at end") {
                     window.download_open_after = !window.download_open_after;
                 }
             });
         });
         widgets::caption(
             ui,
-            "O nome vem do servidor; um nome já existente ganha um sufixo em vez de ser \
-             substituído. O ficheiro só aparece com o nome final quando a transferência \
-             termina.",
+            "The name comes from the server; an existing name gets a suffix instead of being replaced. The file appears with its final name only when the transfer finishes.",
         );
     });
 }
@@ -691,18 +681,17 @@ fn destination(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Ve
 /// The downloader's rules. They are reference material, so they live behind a button
 /// instead of taking the page's height.
 const DOWNLOADER_RULES: [&str; 7] = [
-    "· Só http e https: nenhum file://, ftp:// ou data: chega a um socket.",
-    "· Só endereços públicos: um redireccionamento é um host novo e é verificado outra vez.",
-    "· Um tecto em cada corpo: 4 MiB por página ou lista, 256 MiB por segmento, 4 GiB no total.",
-    "· Escreve num ficheiro .part e só o renomeia quando a transferência termina.",
-    "· Sem JavaScript, sem assinaturas e sem DRM; um stream cifrado é recusado, não decifrado.",
-    "· Nada é executado: o downloader escreve bytes e não os abre.",
-    "· O inspector lê no máximo 12 pedidos, com um intervalo por pedido.",
+    "· Only http and https: no file://, ftp:// or data: reaches a socket.",
+    "· Public addresses only: a redirect is a new host and is checked again.",
+    "· A ceiling on every body: 4 MiB per page or list, 256 MiB per segment, 4 GiB in total.",
+    "· Writes to a .part file and renames it only when the transfer ends.",
+    "· No JavaScript, no signatures and no DRM; an encrypted stream is refused, not decrypted.",
+    "· Nothing is executed: the downloader writes bytes and does not open them.",
+    "· The inspector reads at most 12 requests, with one range per request.",
 ];
 
 /// Where the origin column comes from.
-const ORIGINS_NOTE: &str = "A origem fica registada em downloads/.origins.json: um ficheiro \
-     chamado aula-07.m3u8.mp4 não diz de onde veio.";
+const ORIGINS_NOTE: &str = "The origin is recorded in downloads/.origins.json: a file called aula-07.m3u8.mp4 does not say where it came from.";
 
 /// The downloader's rules, in a modal.
 fn downloader_info_modal(window: &mut Window, ctx: &egui::Context) {
@@ -710,20 +699,20 @@ fn downloader_info_modal(window: &mut Window, ctx: &egui::Context) {
         return;
     }
     let labels = vn_ui::labels::Labels {
-        close: "fechar",
+        close: "close",
         ..vn_ui::labels::Labels::ENGLISH
     };
     let mut close = false;
     let shown = vn_ui::modal::show_with(
         ctx,
         "downloader-info",
-        "O descarregador",
+        "The downloader",
         vn_ui::modal::Size::width(620.0),
         &labels,
         |ui| {
             widgets::caption(
                 ui,
-                "O que a janela aceita e o que recusa ao analisar ou descarregar um link.",
+                "What the window accepts and refuses when analysing or downloading a link.",
             );
             ui.add_space(10.0);
             for rule in DOWNLOADER_RULES {
@@ -732,7 +721,7 @@ fn downloader_info_modal(window: &mut Window, ctx: &egui::Context) {
             ui.add_space(12.0);
             widgets::footnote(ui, ORIGINS_NOTE);
             ui.add_space(14.0);
-            if widgets::button(ui, "Fechar").clicked() {
+            if widgets::button(ui, "Close").clicked() {
                 close = true;
             }
         },
@@ -745,15 +734,15 @@ fn downloader_info_modal(window: &mut Window, ctx: &egui::Context) {
 /// The files already downloaded, with where each came from.
 fn history(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
     ui.add_space(12.0);
-    widgets::section(ui, "Histórico", None, None);
+    widgets::section(ui, "History", None, None);
     match &world.downloads {
         Load::Unknown | Load::Loading => {
-            widgets::caption(ui, "A ler a pasta…");
+            widgets::caption(ui, "Reading the folder…");
         }
         Load::Failed(reason) => {
             widgets::accented_card(ui, Tone::Danger, |ui| {
                 ui.label(
-                    RichText::new("Não consegui ler a pasta")
+                    RichText::new("Could not read the folder")
                         .size(theme::BODY)
                         .strong(),
                 );
@@ -762,15 +751,15 @@ fn history(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
         }
         Load::Ready(downloads) => {
             ui.horizontal(|ui| {
-                widgets::caption(ui, "Pasta");
+                widgets::caption(ui, "Folder");
                 widgets::path(ui, downloads.folder.as_deref().unwrap_or("—"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(folder) = &downloads.folder
-                        && widgets::button(ui, "Abrir pasta").clicked()
+                        && widgets::button(ui, "Open folder").clicked()
                     {
                         actions.push(Action::OpenPath(folder.clone()));
                     }
-                    if widgets::button(ui, "Atualizar").clicked() {
+                    if widgets::button(ui, "Update").clicked() {
                         actions.push(Action::RefreshAll);
                     }
                 });
@@ -779,18 +768,17 @@ fn history(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
             if downloads.files.is_empty() {
                 widgets::empty(
                     ui,
-                    "Ainda não há transferências",
-                    "Cola um link acima. O ficheiro original fica em downloads/, ao lado do \
-                     executável, sem conversão e sem serviços pelo meio.",
+                    "No downloads yet",
+                    "Paste a link above. The original file stays in downloads/, beside the executable, with no conversion and no services in between.",
                 );
                 return;
             }
             let columns = [
-                Column::new("Ficheiro"),
-                Column::at("Origem", 160.0),
-                Column::at("Tipo", 70.0),
-                Column::at("Tamanho", 100.0).right(),
-                Column::at("Modificado", 150.0).optional(),
+                Column::new("File"),
+                Column::at("Origin", 160.0),
+                Column::at("Type", 70.0),
+                Column::at("Size", 100.0).right(),
+                Column::at("Modified", 150.0).optional(),
                 Column::at("", 130.0),
             ];
             widgets::table(
@@ -810,14 +798,14 @@ fn history(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
                     cells.date(&file.modified);
                     cells.custom(|ui| {
                         ui.horizontal(|ui| {
-                            if widgets::chip(ui, false, "abrir").clicked()
+                            if widgets::chip(ui, false, "open").clicked()
                                 && let Some(folder) = &downloads.folder
                             {
                                 actions.push(Action::OpenPath(
                                     Path::new(folder).join(&file.name).display().to_string(),
                                 ));
                             }
-                            if widgets::chip(ui, false, "mostrar").clicked()
+                            if widgets::chip(ui, false, "show").clicked()
                                 && let Some(folder) = &downloads.folder
                             {
                                 actions.push(Action::RevealPath(

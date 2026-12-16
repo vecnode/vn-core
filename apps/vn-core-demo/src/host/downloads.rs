@@ -59,7 +59,7 @@ pub fn scan(paths: &Paths) -> DownloadsState {
         }
         Err(error) => {
             if folder.is_dir() {
-                problem = Some(format!("Não consegui ler {}: {error}", folder.display()));
+                problem = Some(format!("Could not read {}: {error}", folder.display()));
             }
         }
     }
@@ -132,10 +132,10 @@ mod tests {
         let mut paths = Paths::resolve(None, None);
         let folder = a_folder();
         paths.downloads_dir = folder.path().to_path_buf();
-        let file = folder.path().join("aula.mp4");
+        let file = folder.path().join("lecture.mp4");
         std::fs::write(&file, b"video").expect("the file");
 
-        remember_origin(&paths, &file, "https://cdn.example.com/media/aula.mp4");
+        remember_origin(&paths, &file, "https://cdn.example.com/media/lecture.mp4");
 
         let state = scan(&paths);
         assert_eq!(state.files.len(), 1);
@@ -148,7 +148,7 @@ mod tests {
         let mut paths = Paths::resolve(None, None);
         let folder = a_folder();
         paths.downloads_dir = folder.path().to_path_buf();
-        std::fs::write(folder.path().join("aula.mp4"), b"video").expect("the file");
+        std::fs::write(folder.path().join("lecture.mp4"), b"video").expect("the file");
 
         let state = scan(&paths);
         assert_eq!(state.files[0].source, "");

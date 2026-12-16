@@ -28,9 +28,11 @@ and a `Brand`. Nothing domain-specific belongs here.
 ```
 crates/
   vn-audio/       pure real-time audio engine — blocks, processors, graph, no I/O (MIT)
-  vn-audio-file/  bounded WAV codec and file/live adapters through the engine (MIT)
-  vn-audio-io/    cpal output layer — the only crate that opens an audio device (MIT)
+  vn-audio-file/  bounded WAV/FLAC codecs and file/live adapters through the engine (MIT)
+  vn-audio-io/    cpal output layer, capture/duplex and the bounded output tap (MIT)
   vn-audio-rate/  explicit streaming sample-rate adapter with a latency report (MIT)
+  vn-audio-session/ file+rate+device playback composition and latency aggregation (MIT)
+  vn-audio-analysis/ fixed-window control-side spectrum analysis, no I/O or engine FFT (MIT)
   vn-core/        pure primitives — no I/O, no clock, no threads
   vn-docker/      Docker as data — identifiers, argv, JSON parsers, no I/O
   vn-graph/       the headless dataflow graph — nodes, typed pins, links, no I/O
@@ -73,10 +75,10 @@ xtask/            the repository's own commands
   may not name the first three. `xtask audit` enforces it; do not add a check that only the
   audit would miss. `vn-audio-io` is the only crate that opens an audio device; keep `cpal`
   behind it rather than making the engine depend on it.
-- **Audio's licence exception is intentional.** `vn-audio`, `vn-audio-file`, `vn-audio-io`
-  and `vn-audio-rate` are MIT while the rest of the workspace is AGPL-3.0-only. Keep new audio
-  crates MIT unless a deliberate licence review says otherwise, and do not link a
-  copyleft-only audio dependency into them by accident. The reason, the risks and the non-goals are in [`docs/AUDIO.md`](docs/AUDIO.md).
+- **Audio's licence exception is intentional.** `vn-audio`, `vn-audio-file`, `vn-audio-io`,
+  `vn-audio-rate`, `vn-audio-session` and `vn-audio-analysis` are MIT while the rest of the
+  workspace is AGPL-3.0-only. Keep new audio crates MIT unless a deliberate licence review says
+  otherwise, and do not link a copyleft-only audio dependency into them by accident. The reason, the risks and the non-goals are in [`docs/AUDIO.md`](docs/AUDIO.md).
 - **An audio render path must not allocate, lock, log or block.** The engine's contract and its
   `assert_no_alloc` test are the check; a processor that can call the allocator, a mutex or a
   file belongs off the audio callback. A device callback is not a place for error recovery:

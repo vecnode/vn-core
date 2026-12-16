@@ -38,7 +38,7 @@ pub fn open_url(url: &str, preference: BrowserPreference) -> anyhow::Result<()> 
 /// The path does not exist, or no handler could be started.
 pub fn open_path(path: &Path) -> anyhow::Result<()> {
     if !path.exists() {
-        anyhow::bail!("Não encontrei {}.", path.display());
+        anyhow::bail!("Could not find {}.", path.display());
     }
     vn_platform::open::open_path(path).map_err(anyhow::Error::from)
 }

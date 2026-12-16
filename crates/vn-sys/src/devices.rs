@@ -42,13 +42,13 @@ impl Kind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Monitor => "Monitor",
-            Self::Mouse => "Rato",
-            Self::Keyboard => "Teclado",
-            Self::Camera => "Câmara",
-            Self::Audio => "Áudio",
-            Self::Printer => "Impressora",
+            Self::Mouse => "Mouse",
+            Self::Keyboard => "Keyboard",
+            Self::Camera => "Camera",
+            Self::Audio => "Audio",
+            Self::Printer => "Printer",
             Self::Bluetooth => "Bluetooth",
-            Self::Storage => "Armazenamento",
+            Self::Storage => "Storage",
             Self::Usb => "USB",
         }
     }

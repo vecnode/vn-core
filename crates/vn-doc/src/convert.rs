@@ -353,7 +353,7 @@ mod tests {
             "the cover carries no body: {}",
             pages[0]
         );
-        assert!(pages[1].contains("Índice"), "{}", pages[1]);
+        assert!(pages[1].contains("Contents"), "{}", pages[1]);
     }
 
     #[test]
@@ -428,7 +428,7 @@ mod tests {
             pages[0]
         );
         assert!(
-            !pages.iter().any(|page| page.contains("Índice")),
+            !pages.iter().any(|page| page.contains("Contents")),
             "and has no contents page"
         );
     }

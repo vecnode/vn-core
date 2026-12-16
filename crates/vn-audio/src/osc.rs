@@ -1,0 +1,949 @@
+//! A synthesizer oscillator stack: unison, sub, modulation, sync, feedback and saturation.
+//!
+//! This is the first Helm-like oscillator section for A7. It is an ordinary generator node: no
+//! inputs, one output per requested channel, fixed capacity and no allocation in
+//! [`Processor::process`]. The primary bank has a bounded unison count, cents detune and stereo
+//! spread; a second oscillator provides cross modulation/FM and hard sync; a half-frequency
+//! sub oscillator adds weight; feedback and a soft-clip stage provide the wave shaping.
+//!
+//! The periodic waveforms are band-limited with the same PolyBLEP/PolyBLAMP kernels as the
+//! reference [`crate::Signal`]. The output is normalised by the unison count and soft-clipped
+//! to `-1..=1` at the end, so a bad parameter value cannot produce a non-finite sample.
+
+use std::f64::consts::TAU;
+
+use crate::block::{InputBlock, OutputBlock};
+use crate::event::{Event, ParameterId};
+use crate::parameter::{
+    ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale,
+};
+use crate::poly::Portamento;
+use crate::processor::{PrepareContext, ProcessContext, Processor};
+use crate::signal::{poly_blep, sawtooth, square, triangle};
+use crate::smooth;
+
+/// The primary waveform parameter, a [`OscWaveform::code`].
+pub const WAVEFORM: ParameterId = ParameterId::new(0);
+/// The base frequency parameter, in hertz.
+pub const FREQUENCY: ParameterId = ParameterId::new(1);
+/// The unison voice count, clamped to `1..=MAX_UNISON`.
+pub const UNISON: ParameterId = ParameterId::new(2);
+/// The unison detune spread, in cents, from `-DETUNE` to `+DETUNE`.
+pub const DETUNE: ParameterId = ParameterId::new(3);
+/// The unison stereo spread, in percent.
+pub const SPREAD: ParameterId = ParameterId::new(4);
+/// The sub oscillator level, in percent.
+pub const SUB_LEVEL: ParameterId = ParameterId::new(5);
+/// The sub oscillator waveform, a [`OscWaveform::code`].
+pub const SUB_WAVEFORM: ParameterId = ParameterId::new(6);
+/// The second oscillator waveform, a [`OscWaveform::code`].
+pub const B_WAVEFORM: ParameterId = ParameterId::new(7);
+/// The second oscillator's frequency ratio to the base frequency.
+pub const B_RATIO: ParameterId = ParameterId::new(8);
+/// The second oscillator's output level, in percent.
+pub const B_LEVEL: ParameterId = ParameterId::new(9);
+/// The second oscillator's phase-modulation depth into the primary bank, in percent.
+pub const FM_AMOUNT: ParameterId = ParameterId::new(10);
+/// Hard-sync the second oscillator to the primary bank's wrap.
+pub const SYNC: ParameterId = ParameterId::new(11);
+/// The output feedback into the primary phase, in percent.
+pub const FEEDBACK: ParameterId = ParameterId::new(12);
+/// The output soft-clip drive, in percent.
+pub const SATURATION: ParameterId = ParameterId::new(13);
+/// The pulse width for [`OscWaveform::Pulse`], in percent.
+pub const PULSE_WIDTH: ParameterId = ParameterId::new(14);
+/// The frequency glide time, in milliseconds.
+pub const PORTAMENTO_MS: ParameterId = ParameterId::new(15);
+
+/// The most unison voices one stack can render.
+pub const MAX_UNISON: usize = 15;
+const PARAM_COUNT: usize = 16;
+const DEFAULT_FREQUENCY: f64 = 440.0;
+const MAX_FREQUENCY: f64 = 20_000.0;
+const SMOOTHING_SECONDS: f64 = 0.005;
+
+const WAVEFORM_CHOICES: &[ParameterChoice] = &[
+    ParameterChoice {
+        value: 0.0,
+        label: "Sine",
+    },
+    ParameterChoice {
+        value: 1.0,
+        label: "Triangle",
+    },
+    ParameterChoice {
+        value: 2.0,
+        label: "Square",
+    },
+    ParameterChoice {
+        value: 3.0,
+        label: "Sawtooth",
+    },
+    ParameterChoice {
+        value: 4.0,
+        label: "Saw down",
+    },
+    ParameterChoice {
+        value: 5.0,
+        label: "Pulse",
+    },
+];
+
+const SWITCH_CHOICES: &[ParameterChoice] = &[
+    ParameterChoice {
+        value: 0.0,
+        label: "Off",
+    },
+    ParameterChoice {
+        value: 1.0,
+        label: "On",
+    },
+];
+
+const DEFAULT_TARGETS: [f64; PARAM_COUNT] = [
+    0.0,
+    DEFAULT_FREQUENCY,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    50.0,
+    0.0,
+];
+
+/// The parameters this node declares.
+pub const PARAMETERS: &[ParameterDescriptor] = &[
+    ParameterDescriptor {
+        id: WAVEFORM,
+        name: "Waveform",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 5.0,
+        kind: ParameterKind::Choice,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: WAVEFORM_CHOICES,
+    },
+    ParameterDescriptor {
+        id: FREQUENCY,
+        name: "Frequency",
+        unit: "Hz",
+        default: DEFAULT_FREQUENCY,
+        min: 20.0,
+        max: MAX_FREQUENCY,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Logarithmic,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: UNISON,
+        name: "Unison",
+        unit: "voices",
+        default: 1.0,
+        min: 1.0,
+        max: MAX_UNISON as f64,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: DETUNE,
+        name: "Detune",
+        unit: "cents",
+        default: 0.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 1,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: SPREAD,
+        name: "Stereo spread",
+        unit: "%",
+        default: 0.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: SUB_LEVEL,
+        name: "Sub level",
+        unit: "%",
+        default: 0.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: SUB_WAVEFORM,
+        name: "Sub waveform",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 5.0,
+        kind: ParameterKind::Choice,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: WAVEFORM_CHOICES,
+    },
+    ParameterDescriptor {
+        id: B_WAVEFORM,
+        name: "B waveform",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 5.0,
+        kind: ParameterKind::Choice,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: WAVEFORM_CHOICES,
+    },
+    ParameterDescriptor {
+        id: B_RATIO,
+        name: "B ratio",
+        unit: "×",
+        default: 1.0,
+        min: 0.25,
+        max: 8.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Logarithmic,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: B_LEVEL,
+        name: "B level",
+        unit: "%",
+        default: 0.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FM_AMOUNT,
+        name: "FM amount",
+        unit: "%",
+        default: 0.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: SYNC,
+        name: "Sync",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Switch,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: SWITCH_CHOICES,
+    },
+    ParameterDescriptor {
+        id: FEEDBACK,
+        name: "Feedback",
+        unit: "%",
+        default: 0.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: SATURATION,
+        name: "Saturation",
+        unit: "%",
+        default: 0.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: PULSE_WIDTH,
+        name: "Pulse width",
+        unit: "%",
+        default: 50.0,
+        min: 10.0,
+        max: 90.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: PORTAMENTO_MS,
+        name: "Portamento",
+        unit: "ms",
+        default: 0.0,
+        min: 0.0,
+        max: 2_000.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+];
+
+/// The periodic waveforms the stack can generate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum OscWaveform {
+    /// A sine from `-1` to `+1`.
+    #[default]
+    Sine,
+    /// A band-limited triangle.
+    Triangle,
+    /// A band-limited square with a 50% duty cycle.
+    Square,
+    /// A rising band-limited sawtooth.
+    Sawtooth,
+    /// A falling band-limited sawtooth.
+    SawDown,
+    /// A band-limited pulse with the width given by [`PULSE_WIDTH`].
+    Pulse,
+}
+
+impl OscWaveform {
+    /// Every waveform, in the order of its [`code`](Self::code).
+    pub const ALL: [Self; 6] = [
+        Self::Sine,
+        Self::Triangle,
+        Self::Square,
+        Self::Sawtooth,
+        Self::SawDown,
+        Self::Pulse,
+    ];
+
+    /// The numeric value a waveform parameter uses for this shape.
+    #[must_use]
+    pub const fn code(self) -> f64 {
+        match self {
+            Self::Sine => 0.0,
+            Self::Triangle => 1.0,
+            Self::Square => 2.0,
+            Self::Sawtooth => 3.0,
+            Self::SawDown => 4.0,
+            Self::Pulse => 5.0,
+        }
+    }
+
+    /// Decode a waveform parameter value; fractions round to the nearest shape.
+    ///
+    /// A non-finite value or a value outside the declared range is refused, so a bad event
+    /// leaves the current shape alone.
+    #[must_use]
+    pub fn from_code(value: f64) -> Option<Self> {
+        if !value.is_finite() {
+            return None;
+        }
+        let index = value.round();
+        if !(0.0..=5.0).contains(&index) {
+            return None;
+        }
+        Self::ALL.get(index as usize).copied()
+    }
+}
+
+/// A synthesizer oscillator stack with a bounded unison bank, second oscillator, sub oscillator,
+/// sync, feedback and saturation.
+#[derive(Debug)]
+pub struct OscStack {
+    channels: usize,
+    frequency_modulation: bool,
+    targets: [f64; PARAM_COUNT],
+    currents: [f64; PARAM_COUNT],
+    phases: [f64; MAX_UNISON],
+    b_phase: f64,
+    sub_phase: f64,
+    last_output: f64,
+    sample_rate: f64,
+    maximum_frequency: f64,
+    smoothing_coefficient: f64,
+    portamento: Portamento,
+}
+
+impl OscStack {
+    /// The parameters this node declares.
+    pub const PARAMETERS: &'static [ParameterDescriptor] = PARAMETERS;
+
+    /// A stack over `channels` channels (at least one), silent on its sub and second oscillator.
+    #[must_use]
+    pub fn new(channels: usize) -> Self {
+        Self {
+            channels: channels.max(1),
+            frequency_modulation: false,
+            targets: DEFAULT_TARGETS,
+            currents: DEFAULT_TARGETS,
+            phases: [0.0; MAX_UNISON],
+            b_phase: 0.0,
+            sub_phase: 0.0,
+            last_output: 0.0,
+            sample_rate: 0.0,
+            maximum_frequency: 0.0,
+            smoothing_coefficient: 1.0,
+            portamento: Portamento::new(0.0, 0.0, DEFAULT_FREQUENCY),
+        }
+    }
+
+    /// Add an audio-rate frequency modulation input before the output channels.
+    ///
+    /// The modulation channel is normalised to `-1..=1` and multiplies the base frequency by
+    /// `2^(modulation * FREQUENCY_MODULATION_OCTAVES)`. The base frequency still comes from the
+    /// [`FREQUENCY`] parameter or event.
+    #[must_use]
+    pub fn with_frequency_modulation(mut self) -> Self {
+        self.frequency_modulation = true;
+        self
+    }
+
+    /// Set a parameter target before the graph is prepared.
+    ///
+    /// This is the builder-side convenience for a fixed voice; a live change should use a
+    /// [`FREQUENCY`]/[`WAVEFORM`]/... event through the engine. Returns `false` for an unknown
+    /// parameter id.
+    pub fn set_parameter(&mut self, parameter: ParameterId, value: f64) -> bool {
+        let index = parameter.get() as usize;
+        if index >= PARAM_COUNT {
+            return false;
+        }
+        self.targets[index] = clamp_parameter(index, value);
+        self.currents[index] = self.targets[index];
+        if index == FREQUENCY_INDEX && self.maximum_frequency > 0.0 {
+            self.targets[index] = self.targets[index].min(self.maximum_frequency);
+            self.currents[index] = self.targets[index];
+        }
+        if index == FREQUENCY_INDEX {
+            self.portamento.set_target(self.targets[index]);
+        }
+        if index == PORTAMENTO_MS_INDEX {
+            self.portamento.set_seconds(self.targets[index] / 1_000.0);
+        }
+        true
+    }
+
+    fn wave(&self, waveform: OscWaveform, phase: f64, dt: f64, pulse_width: f64) -> f64 {
+        sample_waveform(waveform, phase, dt, pulse_width)
+    }
+}
+
+/// The frequency modulation input's range, in octaves around the base frequency.
+pub const FREQUENCY_MODULATION_OCTAVES: f64 = 4.0;
+
+impl Processor for OscStack {
+    fn input_channels(&self) -> usize {
+        usize::from(self.frequency_modulation)
+    }
+
+    fn output_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn parameters(&self) -> &'static [ParameterDescriptor] {
+        PARAMETERS
+    }
+
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        let index = parameter.get() as usize;
+        if index < PARAM_COUNT {
+            Some(self.targets[index])
+        } else {
+            None
+        }
+    }
+
+    fn prepare(&mut self, context: &PrepareContext) {
+        self.sample_rate = if context.sample_rate.is_finite() && context.sample_rate > 0.0 {
+            context.sample_rate
+        } else {
+            0.0
+        };
+        self.maximum_frequency = if self.sample_rate > 0.0 {
+            (self.sample_rate * 0.45).min(MAX_FREQUENCY)
+        } else {
+            0.0
+        };
+        self.smoothing_coefficient = smooth::coefficient(SMOOTHING_SECONDS, self.sample_rate);
+        for (index, target) in self.targets.iter_mut().enumerate() {
+            *target = clamp_parameter(index, *target);
+        }
+        self.targets[FREQUENCY.get() as usize] =
+            self.targets[FREQUENCY.get() as usize].min(self.maximum_frequency);
+        self.currents = self.targets;
+        self.portamento.set_sample_rate(self.sample_rate);
+        self.portamento
+            .set_seconds(self.targets[PORTAMENTO_MS.get() as usize] / 1_000.0);
+        self.portamento.reset(self.targets[FREQUENCY.get() as usize]);
+        self.phases = [0.0; MAX_UNISON];
+        self.b_phase = 0.0;
+        self.sub_phase = 0.0;
+        self.last_output = 0.0;
+    }
+
+    fn reset(&mut self) {
+        self.currents = self.targets;
+        self.portamento
+            .set_seconds(self.targets[PORTAMENTO_MS.get() as usize] / 1_000.0);
+        self.portamento.reset(self.targets[FREQUENCY.get() as usize]);
+        self.phases = [0.0; MAX_UNISON];
+        self.b_phase = 0.0;
+        self.sub_phase = 0.0;
+        self.last_output = 0.0;
+    }
+
+    fn process(
+        &mut self,
+        context: &ProcessContext,
+        inputs: InputBlock<'_>,
+        mut outputs: OutputBlock<'_>,
+        events: &[Event],
+    ) {
+        if !context.sample_rate.is_finite() || context.sample_rate <= 0.0 {
+            return;
+        }
+        let frequency_modulation = if self.frequency_modulation {
+            inputs.channel(0)
+        } else {
+            None
+        };
+        let channels = self.channels.min(outputs.channels());
+        let starting_targets = self.targets;
+        let starting_currents = self.currents;
+        let starting_phases = self.phases;
+        let starting_b_phase = self.b_phase;
+        let starting_sub_phase = self.sub_phase;
+        let starting_last_output = self.last_output;
+        let starting_portamento = self.portamento;
+        for channel in 0..channels {
+            let Some(output) = outputs.channel_mut(channel) else {
+                continue;
+            };
+            let mut targets = starting_targets;
+            let mut currents = starting_currents;
+            let mut phases = starting_phases;
+            let mut b_phase = starting_b_phase;
+            let mut sub_phase = starting_sub_phase;
+            let mut last_output = starting_last_output;
+            let mut portamento = starting_portamento;
+            let mut event_index = 0_usize;
+            for (frame, slot) in output.iter_mut().enumerate() {
+                while let Some(event) = events.get(event_index) {
+                    if event.frame() as usize > frame {
+                        break;
+                    }
+                    if let Event::Parameter { parameter, value, .. } = *event
+                        && value.is_finite()
+                    {
+                        let index = parameter.get() as usize;
+                        if index < PARAM_COUNT {
+                            let value = clamp_parameter(index, value);
+                            targets[index] = value;
+                            match index {
+                                FREQUENCY_INDEX => {
+                                    let frequency = value.min(self.maximum_frequency).max(0.0);
+                                    targets[index] = frequency;
+                                    portamento.set_target(frequency);
+                                }
+                                PORTAMENTO_MS_INDEX => {
+                                    currents[index] = value;
+                                    portamento.set_seconds(value / 1_000.0);
+                                }
+                                WAVEFORM_INDEX | UNISON_INDEX | SUB_WAVEFORM_INDEX | B_WAVEFORM_INDEX
+                                | SYNC_INDEX => {
+                                    currents[index] = value;
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    event_index += 1;
+                }
+                for index in SMOOTHED {
+                    currents[index] += (targets[index] - currents[index]) * self.smoothing_coefficient;
+                }
+                let base_frequency = portamento.advance();
+                let modulation = frequency_modulation
+                    .and_then(|channel| channel.get(frame).copied())
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.0)
+                    .clamp(-1.0, 1.0);
+                let frequency = (base_frequency * 2.0_f64.powf(modulation * FREQUENCY_MODULATION_OCTAVES))
+                    .clamp(0.0, self.maximum_frequency);
+                let unison = (currents[UNISON_INDEX].round() as usize).clamp(1, MAX_UNISON);
+                let detune = currents[DETUNE_INDEX];
+                let spread = currents[SPREAD_INDEX] / 100.0;
+                let pulse_width = (currents[PULSE_WIDTH_INDEX] / 100.0).clamp(0.05, 0.95);
+                let waveform = OscWaveform::from_code(currents[WAVEFORM_INDEX]).unwrap_or_default();
+                let sub_waveform = OscWaveform::from_code(currents[SUB_WAVEFORM_INDEX]).unwrap_or_default();
+                let b_waveform = OscWaveform::from_code(currents[B_WAVEFORM_INDEX]).unwrap_or_default();
+                let sub_level = currents[SUB_LEVEL_INDEX] / 100.0;
+                let b_level = currents[B_LEVEL_INDEX] / 100.0;
+                let fm_amount = currents[FM_AMOUNT_INDEX] / 100.0;
+                let feedback = currents[FEEDBACK_INDEX] / 100.0;
+                let saturation = currents[SATURATION_INDEX] / 100.0;
+                let sync = currents[SYNC_INDEX] >= 0.5;
+                let base_dt = (frequency / context.sample_rate).clamp(0.0, 0.45);
+                let mut detune_ratios = [1.0; MAX_UNISON];
+                let mut pans = [0.0; MAX_UNISON];
+                for index in 0..unison {
+                    let factor = if unison > 1 {
+                        2.0 * index as f64 / (unison - 1) as f64 - 1.0
+                    } else {
+                        0.0
+                    };
+                    detune_ratios[index] = 2.0_f64.powf(detune * factor / 1_200.0);
+                    pans[index] = spread * factor;
+                }
+                let mut master_wrap = false;
+                for index in 0..unison {
+                    let dt = (base_dt * detune_ratios[index]).clamp(0.0, 0.45);
+                    let advanced = phases[index] + dt;
+                    if index == 0 && advanced >= 1.0 {
+                        master_wrap = true;
+                    }
+                    phases[index] = advanced - advanced.floor();
+                }
+                if sync && master_wrap {
+                    b_phase = 0.0;
+                }
+                let b_dt = (frequency * currents[B_RATIO_INDEX] / context.sample_rate).clamp(0.0, 0.45);
+                b_phase = (b_phase + b_dt).fract();
+                let sub_dt = (frequency * 0.5 / context.sample_rate).clamp(0.0, 0.45);
+                sub_phase = (sub_phase + sub_dt).fract();
+                let b_sample = self.wave(b_waveform, b_phase, b_dt, pulse_width);
+                let sub_sample = self.wave(sub_waveform, sub_phase, sub_dt, pulse_width);
+                let fm_phase = fm_amount * b_sample;
+                let feedback_phase = feedback * 0.5 * last_output;
+                let unison_gain = 1.0 / unison as f64;
+                let mut channel_sum = 0.0;
+                let mut mono_sum = 0.0;
+                for index in 0..unison {
+                    let dt = (base_dt * detune_ratios[index]).clamp(0.0, 0.45);
+                    let shape_phase = (phases[index] + fm_phase + feedback_phase).fract();
+                    let sample = self.wave(waveform, shape_phase, dt, pulse_width);
+                    mono_sum += sample * unison_gain;
+                    channel_sum += sample * unison_gain * pan_gain(pans[index], channel, channels);
+                }
+                mono_sum += b_level * b_sample + sub_level * sub_sample;
+                channel_sum += b_level * b_sample + sub_level * sub_sample;
+                last_output = saturate(mono_sum, saturation).clamp(-1.0, 1.0);
+                *slot = saturate(channel_sum, saturation).clamp(-1.0, 1.0);
+            }
+            self.targets = targets;
+            self.currents = currents;
+            self.phases = phases;
+            self.b_phase = b_phase;
+            self.sub_phase = sub_phase;
+            self.last_output = last_output;
+            self.portamento = portamento;
+        }
+    }
+}
+
+const WAVEFORM_INDEX: usize = 0;
+const FREQUENCY_INDEX: usize = 1;
+const UNISON_INDEX: usize = 2;
+const DETUNE_INDEX: usize = 3;
+const SPREAD_INDEX: usize = 4;
+const SUB_LEVEL_INDEX: usize = 5;
+const SUB_WAVEFORM_INDEX: usize = 6;
+const B_WAVEFORM_INDEX: usize = 7;
+const B_RATIO_INDEX: usize = 8;
+const B_LEVEL_INDEX: usize = 9;
+const FM_AMOUNT_INDEX: usize = 10;
+const SYNC_INDEX: usize = 11;
+const FEEDBACK_INDEX: usize = 12;
+const SATURATION_INDEX: usize = 13;
+const PULSE_WIDTH_INDEX: usize = 14;
+const PORTAMENTO_MS_INDEX: usize = 15;
+
+const SMOOTHED: [usize; 9] = [
+    DETUNE_INDEX,
+    SPREAD_INDEX,
+    SUB_LEVEL_INDEX,
+    B_RATIO_INDEX,
+    B_LEVEL_INDEX,
+    FM_AMOUNT_INDEX,
+    FEEDBACK_INDEX,
+    SATURATION_INDEX,
+    PULSE_WIDTH_INDEX,
+];
+
+fn clamp_parameter(index: usize, value: f64) -> f64 {
+    let Some(descriptor) = PARAMETERS.get(index) else {
+        return 0.0;
+    };
+    if value.is_finite() {
+        value.clamp(descriptor.min, descriptor.max)
+    } else {
+        descriptor.default
+    }
+}
+
+fn sample_waveform(waveform: OscWaveform, phase: f64, dt: f64, pulse_width: f64) -> f64 {
+    match waveform {
+        OscWaveform::Sine => (TAU * phase).sin(),
+        OscWaveform::Triangle => triangle(phase, dt),
+        OscWaveform::Square => square(phase, dt),
+        OscWaveform::Sawtooth => sawtooth(phase, dt),
+        OscWaveform::SawDown => -sawtooth(phase, dt),
+        OscWaveform::Pulse => {
+            let width = pulse_width.clamp(0.05, 0.95);
+            let naive = if phase < width { 1.0 } else { -1.0 };
+            let shifted = (phase - width).rem_euclid(1.0);
+            naive + poly_blep(phase, dt) - poly_blep(shifted, dt)
+        }
+    }
+}
+
+fn pan_gain(pan: f64, channel: usize, channels: usize) -> f64 {
+    if channels != 2 {
+        return 1.0;
+    }
+    let pan = pan.clamp(-1.0, 1.0);
+    if channel == 0 {
+        if pan > 0.0 { 1.0 - pan } else { 1.0 }
+    } else if pan < 0.0 {
+        1.0 + pan
+    } else {
+        1.0
+    }
+}
+
+fn saturate(sample: f64, amount: f64) -> f64 {
+    if amount <= 0.0 {
+        return sample;
+    }
+    let drive = 1.0 + amount * 9.0;
+    (sample * drive).tanh() / drive.tanh()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event::NodeId;
+
+    fn prepared(channels: usize) -> OscStack {
+        let mut stack = OscStack::new(channels);
+        stack.prepare(&PrepareContext {
+            sample_rate: 48_000.0,
+            max_block_frames: 256,
+        });
+        stack
+    }
+
+    fn render(stack: &mut OscStack, output: &mut [f64], events: &[Event]) {
+        let frames = output.len();
+        stack.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::empty(frames),
+            OutputBlock::new(output, 1, frames, frames),
+            events,
+        );
+    }
+
+    fn render_stereo(stack: &mut OscStack, frames: usize, events: &[Event]) -> (Vec<f64>, Vec<f64>) {
+        let mut data = vec![0.0; frames * 2];
+        stack.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::empty(frames),
+            OutputBlock::new(&mut data, 2, frames, frames),
+            events,
+        );
+        let left = data[..frames].to_vec();
+        let right = data[frames..].to_vec();
+        (left, right)
+    }
+
+    #[test]
+    fn a_single_voice_is_finite_and_bounded() {
+        let mut stack = prepared(1);
+        let mut output = [0.0; 4_096];
+        render(&mut stack, &mut output, &[]);
+        assert!(output.iter().all(|sample| sample.is_finite()));
+        assert!(output.iter().all(|sample| sample.abs() <= 1.0));
+    }
+
+    #[test]
+    fn every_waveform_stays_finite_and_bounded() {
+        for waveform in OscWaveform::ALL {
+            let mut stack = prepared(1);
+            let event = Event::parameter(NodeId::new(0), WAVEFORM, 0, waveform.code());
+            let mut output = [0.0; 1_024];
+            render(&mut stack, &mut output, &[event]);
+            assert!(output.iter().all(|sample| sample.is_finite()));
+            assert!(output.iter().all(|sample| sample.abs() <= 1.0));
+        }
+    }
+
+    #[test]
+    fn unison_at_zero_detune_is_the_same_level_as_one_voice() {
+        let mut single = prepared(1);
+        let mut many = prepared(1);
+        let event = Event::parameter(NodeId::new(0), UNISON, 0, 15.0);
+        let mut a = [0.0; 512];
+        let mut b = [0.0; 512];
+        render(&mut single, &mut a, &[]);
+        render(&mut many, &mut b, &[event]);
+        for (left, right) in a.iter().zip(b.iter()) {
+            assert!((left - right).abs() < 1e-12, "{left} != {right}");
+        }
+    }
+
+    #[test]
+    fn detune_and_spread_separate_the_stereo_channels() {
+        let mut stack = prepared(2);
+        let events = [
+            Event::parameter(NodeId::new(0), UNISON, 0, 2.0),
+            Event::parameter(NodeId::new(0), DETUNE, 0, 50.0),
+            Event::parameter(NodeId::new(0), SPREAD, 0, 100.0),
+        ];
+        let (left, right) = render_stereo(&mut stack, 1_024, &events);
+        assert!(left.iter().any(|sample| sample.is_finite()));
+        assert!(
+            left != right,
+            "the detuned unison did not spread across the channels"
+        );
+    }
+
+    #[test]
+    fn fm_and_feedback_change_the_output() {
+        let mut plain = prepared(1);
+        let mut modulated = prepared(1);
+        let mut a = [0.0; 256];
+        let mut b = [0.0; 256];
+        render(&mut plain, &mut a, &[]);
+        let events = [
+            Event::parameter(NodeId::new(0), B_LEVEL, 0, 50.0),
+            Event::parameter(NodeId::new(0), FM_AMOUNT, 0, 50.0),
+            Event::parameter(NodeId::new(0), FEEDBACK, 0, 50.0),
+            Event::parameter(NodeId::new(0), SATURATION, 0, 50.0),
+        ];
+        render(&mut modulated, &mut b, &events);
+        assert_ne!(a, b);
+        assert!(b.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
+    fn sub_and_sync_are_finite_under_extreme_settings() {
+        let mut stack = prepared(1);
+        let events = [
+            Event::parameter(NodeId::new(0), WAVEFORM, 0, OscWaveform::Sawtooth.code()),
+            Event::parameter(NodeId::new(0), UNISON, 0, 15.0),
+            Event::parameter(NodeId::new(0), DETUNE, 0, 100.0),
+            Event::parameter(NodeId::new(0), SPREAD, 0, 100.0),
+            Event::parameter(NodeId::new(0), SUB_LEVEL, 0, 100.0),
+            Event::parameter(NodeId::new(0), B_WAVEFORM, 0, OscWaveform::Pulse.code()),
+            Event::parameter(NodeId::new(0), B_RATIO, 0, 8.0),
+            Event::parameter(NodeId::new(0), B_LEVEL, 0, 100.0),
+            Event::parameter(NodeId::new(0), FM_AMOUNT, 0, 100.0),
+            Event::parameter(NodeId::new(0), SYNC, 0, 1.0),
+            Event::parameter(NodeId::new(0), FEEDBACK, 0, 100.0),
+            Event::parameter(NodeId::new(0), SATURATION, 0, 100.0),
+            Event::parameter(NodeId::new(0), PULSE_WIDTH, 0, 90.0),
+        ];
+        let mut output = [0.0; 4_096];
+        render(&mut stack, &mut output, &events);
+        assert!(output.iter().all(|sample| sample.is_finite()));
+        assert!(output.iter().all(|sample| sample.abs() <= 1.0));
+    }
+
+    #[test]
+    fn portamento_changes_the_glide_not_the_target_readback() {
+        let mut stack = prepared(1);
+        let events = [
+            Event::parameter(NodeId::new(0), PORTAMENTO_MS, 0, 100.0),
+            Event::parameter(NodeId::new(0), FREQUENCY, 0, 880.0),
+        ];
+        let mut output = [0.0; 256];
+        render(&mut stack, &mut output, &events);
+        assert_eq!(stack.parameter_value(FREQUENCY), Some(880.0));
+        assert_eq!(stack.parameter_value(PORTAMENTO_MS), Some(100.0));
+        assert!(output.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
+    fn reset_repeats_the_first_block() {
+        let mut stack = prepared(1);
+        let mut first = [0.0; 128];
+        let mut second = [0.0; 128];
+        render(&mut stack, &mut first, &[]);
+        stack.reset();
+        render(&mut stack, &mut second, &[]);
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn parameter_ids_are_contiguous_and_read_back() {
+        for (index, descriptor) in PARAMETERS.iter().enumerate() {
+            assert_eq!(descriptor.id.get() as usize, index);
+        }
+        let stack = prepared(1);
+        assert_eq!(stack.parameter_value(WAVEFORM), Some(0.0));
+        assert_eq!(stack.parameter_value(UNISON), Some(1.0));
+        assert_eq!(stack.parameter_value(ParameterId::new(99)), None);
+    }
+
+    #[test]
+    fn waveform_codes_round_trip_and_reject_unknown_values() {
+        for waveform in OscWaveform::ALL {
+            assert_eq!(OscWaveform::from_code(waveform.code()), Some(waveform));
+        }
+        assert_eq!(OscWaveform::from_code(f64::NAN), None);
+        assert_eq!(OscWaveform::from_code(-1.0), None);
+        assert_eq!(OscWaveform::from_code(6.0), None);
+    }
+}

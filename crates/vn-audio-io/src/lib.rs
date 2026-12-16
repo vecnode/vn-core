@@ -94,6 +94,7 @@ mod error;
 mod latency;
 mod output;
 mod status;
+mod tap;
 mod targets;
 
 pub use capture::{Capture, CaptureHandle, CaptureInfo, CaptureRequest};
@@ -105,3 +106,4 @@ pub use error::{Error, PublishError, StreamError, StreamFailure, StreamSource};
 pub use latency::{LatencyReport, measure_round_trip};
 pub use output::{Output, OutputHandle, OutputInfo, Request};
 pub use status::{InputTiming, OutputStatus, OutputTiming};
+pub use tap::OutputTapHandle;

@@ -377,7 +377,7 @@ impl State {
         let _ = self.events.send(Event::Downloads(Load::Loading));
         let library = library::scan(&self.paths);
         self.line(LogEntry::Info(format!(
-            "[LIBRARY] {} documento(s) em {}",
+            "[LIBRARY] {} document(s) in {}",
             library.docs.len(),
             library.folder.as_deref().unwrap_or("—")
         )));
@@ -386,7 +386,7 @@ impl State {
         {
             let downloads = downloads::scan(&self.paths);
             self.line(LogEntry::Info(format!(
-                "[DOWNLOADS] {} ficheiro(s) de mídia em downloads/",
+                "[DOWNLOADS] {} media file(s) in downloads/",
                 downloads.files.len()
             )));
             let _ = self.events.send(Event::Downloads(Load::Ready(downloads)));
@@ -396,7 +396,7 @@ impl State {
             let bib_state = bib::status(&self.config, &self.paths);
             if let BibState::Ready(report) = &bib_state {
                 self.line(LogEntry::Info(format!(
-                    "[BIB] {} entrada(s); {} citekey(s)",
+                    "[BIB] {} entry(ies); {} citekey(s)",
                     report.entries, report.citekeys
                 )));
             }
@@ -422,7 +422,7 @@ impl State {
             let _ = events.send(Event::Git(match report {
                 Ok(report) => {
                     let _ = events.send(Event::Line(LogEntry::Info(format!(
-                        "[GIT] {} repositório(s) em {}",
+                        "[GIT] {} repository(ies) in {}",
                         report.repos.len(),
                         report.root
                     ))));
@@ -449,10 +449,7 @@ impl State {
         let devices = match vn_audio_io::output_devices() {
             Ok(devices) => devices,
             Err(error) => {
-                self.notice(
-                    format!("Não foi possível listar os dispositivos de áudio: {error}"),
-                    Tone::Danger,
-                );
+                self.notice(format!("Could not list the audio devices: {error}"), Tone::Danger);
                 Vec::new()
             }
         };
@@ -474,10 +471,7 @@ impl State {
         let engine = match crate::audio::test_signal_engine(sample_rate) {
             Ok(engine) => engine,
             Err(error) => {
-                self.notice(
-                    format!("Não foi possível construir o motor de áudio: {error}"),
-                    Tone::Danger,
-                );
+                self.notice(format!("Could not build the audio engine: {error}"), Tone::Danger);
                 return;
             }
         };
@@ -487,22 +481,28 @@ impl State {
             buffer_frames,
         };
         let graph = crate::audio::GraphSummary::of_engine(&engine);
-        match Output::start(request, engine) {
-            Ok(output) => {
+        match Output::start_with_tap(request, engine, Some(crate::audio::SPECTRUM_TAP_FRAMES)) {
+            Ok((output, tap)) => {
                 let handle = output.handle();
                 let info = handle.info().clone();
+                let tap_attached = tap.is_some();
                 self.audio = Some(output);
                 let _ = self.events.send(Event::AudioReady(Some(crate::audio::AudioReady {
                     handle,
                     graph,
+                    tap,
                 })));
                 self.line(LogEntry::Info(format!(
-                    "[AUDIO] {} · {} Hz · {} canal(is) · {}",
-                    info.device, info.sample_rate, info.channels, info.sample_format
+                    "[AUDIO] {} · {} Hz · {} channel(s) · {} · analysis {}",
+                    info.device,
+                    info.sample_rate,
+                    info.channels,
+                    info.sample_format,
+                    if tap_attached { "on" } else { "no tap" }
                 )));
             }
             Err(error) => {
-                self.notice(format!("Não foi possível iniciar o áudio: {error}"), Tone::Danger);
+                self.notice(format!("Could not start the audio: {error}"), Tone::Danger);
             }
         }
     }
@@ -572,7 +572,7 @@ impl State {
                 if let Err(error) = browser::reveal(std::path::Path::new(&path)) {
                     self.notice(error.to_string(), Tone::Danger);
                 } else {
-                    self.notice(format!("Mostrei {}.", name_of(&path)), Tone::Ok);
+                    self.notice(format!("Revealed {}.", name_of(&path)), Tone::Ok);
                 }
             }
             Action::OpenUrl(url) => {
@@ -669,21 +669,21 @@ impl State {
             Ok(path) => {
                 let _ = self.events.send(Event::Config(Box::new(self.config.clone())));
                 if path == self.paths.config_file {
-                    self.notice("Configuração guardada.", Tone::Ok);
+                    self.notice("Configuration saved.", Tone::Ok);
                 } else {
                     // The file moved because the usual folder refused the write; saying
                     // "saved" without saying where would hide a setting that is not in
                     // the place the Settings page names.
                     self.notice(
                         format!(
-                            "Configuração guardada em {} porque a pasta habitual não é gravável.",
+                            "Configuration saved to {} because the usual folder is not writable.",
                             path.display()
                         ),
                         Tone::Slate,
                     );
                 }
             }
-            Err(error) => self.notice(format!("A configuração não foi guardada: {error}"), Tone::Danger),
+            Err(error) => self.notice(format!("The configuration was not saved: {error}"), Tone::Danger),
         }
     }
 
@@ -701,7 +701,7 @@ impl State {
         });
         let paths = self.paths.clone();
         let events = self.events.clone();
-        let label = format!("Abrir {rel}");
+        let label = format!("Open {rel}");
         self.spawn_job(label, move |cancel, report| {
             if cancel.load(Ordering::Relaxed) {
                 return;
@@ -709,7 +709,7 @@ impl State {
             match reader::open(&paths, &rel) {
                 Ok(document) => {
                     report(LogEntry::Info(format!(
-                        "[LIBRARY] {} · {} página(s)",
+                        "[LIBRARY] {} · {} page(s)",
                         document.title,
                         document.pages.len()
                     )));
@@ -757,7 +757,7 @@ impl State {
         let paths = self.paths.clone();
         let events = self.events.clone();
         let url = url.to_owned();
-        let label = "Descarregar".to_owned();
+        let label = "Download".to_owned();
         let _ = events.send(Event::DownloadStarted);
         self.spawn_job(label, move |cancel, report| {
             let result = media::download(&url, &folder, variant, cancel, &mut |received, total| {
@@ -766,10 +766,7 @@ impl State {
             match result {
                 Ok(path) => {
                     downloads::remember_origin(&paths, &path, &url);
-                    report(LogEntry::Info(format!(
-                        "[DOWNLOADS] guardado em {}",
-                        path.display()
-                    )));
+                    report(LogEntry::Info(format!("[DOWNLOADS] saved to {}", path.display())));
                     if open_after {
                         let _ = browser::open_path(&path);
                     }
@@ -796,13 +793,13 @@ impl State {
         let events = self.events.clone();
         let url = url.to_owned();
         let _ = events.send(Event::Probe(Load::Loading));
-        self.spawn_job("Analisar".to_owned(), move |cancel, report| {
+        self.spawn_job("Analyze".to_owned(), move |cancel, report| {
             match media::probe(&url, cancel) {
                 Ok(report) => {
                     let _ = events.send(Event::Probe(Load::Ready(report)));
                 }
                 Err(error) => {
-                    report(LogEntry::Error(format!("[ANALISAR] {error}")));
+                    report(LogEntry::Error(format!("[ANALYZE] {error}")));
                     let _ = events.send(Event::Probe(Load::Failed(error.to_string())));
                 }
             }
@@ -869,7 +866,7 @@ impl State {
                     let folder = result.folder.clone();
                     let _ = events.send(Event::DocProc(Load::Ready(result)));
                     let _ = events.send(Event::Notice(
-                        format!("{count} PDF(s) criados; {warnings} aviso(s)."),
+                        format!("{count} PDF(s) created; {warnings} warning(s)."),
                         Tone::Ok,
                     ));
                     if options.open_after {
@@ -906,7 +903,7 @@ impl State {
             zoom,
             image: Load::Loading,
         });
-        let label = format!("Página {}", page + 1);
+        let label = format!("Page {}", page + 1);
         self.spawn_job(label, move |_cancel, report| {
             match reader::render(&paths, &rel, page, render_width(zoom)) {
                 Ok(image) => {
@@ -1010,7 +1007,7 @@ impl State {
     #[cfg(feature = "net")]
     fn new_session(&mut self) {
         if self.chat_active.load(Ordering::Relaxed) || self.tool_run.is_some() {
-            self.notice("Aguarda a resposta antes de mudar de conversa.", Tone::Warn);
+            self.notice("Wait for the answer before changing conversation.", Tone::Warn);
             return;
         }
         // An empty conversation is already a new one; a second click must not fill the list
@@ -1041,7 +1038,7 @@ impl State {
     #[cfg(feature = "net")]
     fn open_session(&mut self, id: &str) {
         if self.chat_active.load(Ordering::Relaxed) || self.tool_run.is_some() {
-            self.notice("Aguarda a resposta antes de mudar de conversa.", Tone::Warn);
+            self.notice("Wait for the answer before changing conversation.", Tone::Warn);
             return;
         }
         let opened = self
@@ -1063,7 +1060,10 @@ impl State {
     fn delete_session(&mut self, id: &str) {
         let current = self.current_session_id().as_deref() == Some(id);
         if current && (self.chat_active.load(Ordering::Relaxed) || self.tool_run.is_some()) {
-            self.notice("Aguarda a resposta antes de apagar esta conversa.", Tone::Warn);
+            self.notice(
+                "Wait for the answer before deleting this conversation.",
+                Tone::Warn,
+            );
             return;
         }
         let needs_new = self
@@ -1130,7 +1130,7 @@ impl State {
             && let Err(error) = sessions::save(&self.paths, &book)
         {
             self.line(LogEntry::Error(format!(
-                "[AI] não consegui guardar as conversas: {error}"
+                "[AI] could not save the conversations: {error}"
             )));
         }
     }
@@ -1166,7 +1166,7 @@ impl State {
     #[cfg(feature = "net")]
     fn chat(&mut self, model: String, message: String, context: Option<u64>) {
         if self.chat_active.load(Ordering::Relaxed) || self.tool_run.is_some() {
-            self.notice("Aguarda a resposta anterior.", Tone::Warn);
+            self.notice("Wait for the previous answer.", Tone::Warn);
             return;
         }
         self.chat_context = context;
@@ -1189,8 +1189,8 @@ impl State {
         let history = self.history();
         self.stream_turn(
             model,
-            "Usa o resultado da ferramenta para responder à pergunta anterior. Se precisares de \
-             outra, pede-a."
+            "Use the tool result to answer the previous question. If you need another one, \
+             ask for it."
                 .to_owned(),
             history,
         );
@@ -1315,10 +1315,10 @@ impl State {
             active.store(false, Ordering::Relaxed);
             if let Err(error) = result {
                 if ollama::is_stopped(&error) {
-                    let _ = events.send(Event::Notice("Resposta interrompida.".to_owned(), Tone::Slate));
+                    let _ = events.send(Event::Notice("Answer interrupted.".to_owned(), Tone::Slate));
                 } else {
                     let sentence = if partial {
-                        format!("A resposta ficou a meio: {error}")
+                        format!("The answer was cut off: {error}")
                     } else {
                         error.to_string()
                     };
@@ -1351,14 +1351,14 @@ impl State {
                 };
                 let result = match outcome {
                     ToolOutcome::Done(text) => text.clone(),
-                    ToolOutcome::Failed(reason) => format!("falhou: {reason}"),
-                    ToolOutcome::Denied => "a pessoa recusou a chamada.".to_owned(),
-                    ToolOutcome::Cancelled => "a pessoa cancelou a chamada.".to_owned(),
+                    ToolOutcome::Failed(reason) => format!("failed: {reason}"),
+                    ToolOutcome::Denied => "the person declined the call.".to_owned(),
+                    ToolOutcome::Cancelled => "the person cancelled the call.".to_owned(),
                 };
                 rows.push((
                     "system".to_owned(),
                     format!(
-                        "Ferramenta `{}` com os argumentos {}: {result}",
+                        "Tool `{}` with the arguments {}: {result}",
                         call.name, call.arguments
                     ),
                 ));
@@ -1401,12 +1401,12 @@ impl State {
     #[cfg(feature = "net")]
     fn run_tool(&mut self, name: String, arguments: String) {
         if self.tool_run.is_some() {
-            self.notice("Já há uma ferramenta a correr.", Tone::Warn);
+            self.notice("A tool is already running.", Tone::Warn);
             return;
         }
         if !tools::is_known(&name) {
             self.notice(
-                format!("A ferramenta `{name}` não existe nesta janela."),
+                format!("The tool `{name}` does not exist in this window."),
                 Tone::Danger,
             );
             return;
@@ -1441,7 +1441,7 @@ impl State {
                 Ok(outcome) => outcome,
                 Err(_) => {
                     cancel.store(true, Ordering::Relaxed);
-                    ToolOutcome::Failed("tempo excedido (30 s).".to_owned())
+                    ToolOutcome::Failed("timed out (30 s).".to_owned())
                 }
             };
             let _ = actions.send(Action::ToolCompleted {
@@ -1495,7 +1495,7 @@ impl State {
         self.resolve_tool(&name, &arguments, outcome);
         if cancelled {
             let _ = self.events.send(Event::ChatBusy(false));
-            self.notice("Ferramenta cancelada.", Tone::Slate);
+            self.notice("Tool cancelled.", Tone::Slate);
         } else if let Some(model) = self.chat_model.clone() {
             self.continue_chat(model);
         }
@@ -1511,7 +1511,7 @@ impl State {
         run.cancel.store(true, Ordering::Relaxed);
         self.resolve_tool(&run.name, &run.arguments, ToolOutcome::Cancelled);
         let _ = self.events.send(Event::ChatBusy(false));
-        self.notice("Ferramenta cancelada.", Tone::Slate);
+        self.notice("Tool cancelled.", Tone::Slate);
     }
 
     /// Record a tool's outcome in the turn that asked for it, and tell the page.
@@ -1620,7 +1620,7 @@ impl State {
 
     fn check_dependencies(&mut self) {
         let events = self.events.clone();
-        self.spawn_job("Dependências".to_owned(), move |_cancel, report| {
+        self.spawn_job("Dependencies".to_owned(), move |_cancel, report| {
             let found = dependencies::check();
             let mut missing = Vec::new();
             for dependency in &found {
@@ -1632,13 +1632,13 @@ impl State {
             let _ = events.send(Event::Dependencies(found));
             if missing.is_empty() {
                 let _ = events.send(Event::Notice(
-                    "Todas as dependências estão instaladas.".to_owned(),
+                    "All dependencies are installed.".to_owned(),
                     Tone::Ok,
                 ));
             } else {
                 let _ = events.send(Event::Notice(
                     format!(
-                        "Em falta: {}. Instala com `winget install` ou o gestor do sistema.",
+                        "Missing: {}. Install with `winget install` or the system's package manager.",
                         missing.join(", ")
                     ),
                     Tone::Danger,
@@ -1651,17 +1651,17 @@ impl State {
     fn check_peripherals(&mut self) {
         let events = self.events.clone();
         self.spawn_job(
-            "Periféricos".to_owned(),
+            "Peripherals".to_owned(),
             move |_cancel, report| match peripherals::check() {
                 Ok(devices) if devices.is_empty() => {
-                    report(LogEntry::Info("[PERIPH] nenhum periférico ligado".to_owned()));
+                    report(LogEntry::Info("[PERIPH] no peripheral connected".to_owned()));
                     let _ = events.send(Event::Peripherals(devices));
                 }
                 Ok(devices) => {
                     for (kind, names) in vn_sys::devices::grouped(&devices) {
                         report(LogEntry::Info(format!(
                             "[PERIPH] {}: {}",
-                            kind.label(),
+                            device_kind_label(kind),
                             names.join(", ")
                         )));
                     }
@@ -1680,11 +1680,11 @@ impl State {
             let status = fetch_ai(events.clone(), config);
             let (text, tone) = match &status {
                 AiStatus::Ready { host, models } => (
-                    format!("Ollama está a responder em {host} · {} modelo(s).", models.len()),
+                    format!("Ollama is answering at {host} · {} model(s).", models.len()),
                     Tone::Ok,
                 ),
-                AiStatus::Off { reason } => (format!("Ollama não está a responder: {reason}"), Tone::Danger),
-                AiStatus::Unknown => ("Ollama não respondeu.".to_owned(), Tone::Slate),
+                AiStatus::Off { reason } => (format!("Ollama is not answering: {reason}"), Tone::Danger),
+                AiStatus::Unknown => ("Ollama did not answer.".to_owned(), Tone::Slate),
             };
             let _ = events.send(Event::Notice(text, tone));
         });
@@ -1699,7 +1699,7 @@ impl State {
             .collect();
         if names.is_empty() {
             self.notice(
-                "Escreve a conta ou a organização do GitHub.".to_owned(),
+                "Enter the GitHub account or organization.".to_owned(),
                 Tone::Danger,
             );
             return;
@@ -1714,7 +1714,7 @@ impl State {
         self.spawn_job(label, move |cancel, report| {
             if let Err(error) = std::fs::create_dir_all(&target_for_job) {
                 report(LogEntry::Error(format!(
-                    "[GIT] não consegui criar {}: {error}",
+                    "[GIT] could not create {}: {error}",
                     target_for_job.display()
                 )));
                 return;
@@ -1722,7 +1722,7 @@ impl State {
             match github::sync(&names, &target_for_job, cancel, &mut *report) {
                 Ok(summary) => {
                     report(LogEntry::Info(format!(
-                        "[GIT] {} clonado(s), {} actualizado(s), {} falha(s) em {}",
+                        "[GIT] {} cloned, {} updated, {} failed in {}",
                         summary.cloned,
                         summary.pulled,
                         summary.failed,
@@ -1730,7 +1730,7 @@ impl State {
                     )));
                     let _ = events.send(Event::Notice(
                         format!(
-                            "GitHub: {} clonado(s), {} actualizado(s) em {}.",
+                            "GitHub: {} cloned, {} updated in {}.",
                             summary.cloned,
                             summary.pulled,
                             target_for_job.display()
@@ -1763,7 +1763,7 @@ impl State {
         });
         let events = self.events.clone();
         let scan_target = (!target.is_empty()).then_some(target);
-        self.spawn_job("Varrimento de portos".to_owned(), move |cancel, report| {
+        self.spawn_job("Port scan".to_owned(), move |cancel, report| {
             let mut lines = Vec::new();
             let found = events.clone();
             let result = net::scan(
@@ -1810,7 +1810,7 @@ impl State {
     /// tell a click that worked from a button that does nothing.
     fn open_path(&self, path: &str) {
         match browser::open_path(std::path::Path::new(path)) {
-            Ok(()) => self.notice(format!("A abrir {}.", name_of(path)), Tone::Ok),
+            Ok(()) => self.notice(format!("Opening {}.", name_of(path)), Tone::Ok),
             Err(error) => self.notice(error.to_string(), Tone::Danger),
         }
     }
@@ -1823,14 +1823,14 @@ impl State {
         thread::spawn(move || {
             let report = crate::host::connectivity::check();
             let reach = report.probes.iter().find(|probe| probe.ok).map_or_else(
-                || "sem alcance".to_owned(),
-                |probe| format!("{} em {} ms", probe.target, probe.milliseconds),
+                || "no reach".to_owned(),
+                |probe| format!("{} in {} ms", probe.target, probe.milliseconds),
             );
             let names = report.dns.as_ref().map_or_else(
-                || "sem nomes".to_owned(),
+                || "no names".to_owned(),
                 |dns| {
                     format!(
-                        "{} → {} endereço(s) em {} ms",
+                        "{} → {} address(es) in {} ms",
                         dns.host,
                         dns.addresses.len(),
                         dns.milliseconds
@@ -1838,7 +1838,7 @@ impl State {
                 },
             );
             let _ = events.send(Event::Line(LogEntry::Info(format!(
-                "[NET] Internet: {} · {reach} · {names} · {} adaptador(es) com endereço",
+                "[NET] Internet: {} · {reach} · {names} · {} adapter(s) with an address",
                 verdict_sentence(report.verdict()),
                 report.connected_adapters()
             ))));
@@ -1853,6 +1853,22 @@ impl State {
 fn git_root(config: &AppConfig, home: &std::path::Path) -> Option<std::path::PathBuf> {
     let root = config.git.root.trim();
     (!root.is_empty()).then(|| git::expand(root, home))
+}
+
+/// The word the peripheral log uses for a device kind.
+#[cfg(feature = "sys")]
+fn device_kind_label(kind: vn_sys::devices::Kind) -> &'static str {
+    match kind {
+        vn_sys::devices::Kind::Monitor => "Monitor",
+        vn_sys::devices::Kind::Mouse => "Mouse",
+        vn_sys::devices::Kind::Keyboard => "Keyboard",
+        vn_sys::devices::Kind::Camera => "Camera",
+        vn_sys::devices::Kind::Audio => "Audio",
+        vn_sys::devices::Kind::Printer => "Printer",
+        vn_sys::devices::Kind::Bluetooth => "Bluetooth",
+        vn_sys::devices::Kind::Storage => "Storage",
+        vn_sys::devices::Kind::Usb => "USB",
+    }
 }
 
 /// The pixel width a page is rendered at, for a zoom.
@@ -1872,7 +1888,7 @@ fn fetch_ai(events: mpsc::Sender<Event>, config: AppConfig) -> AiStatus {
     match &status {
         AiStatus::Ready { host, models } => {
             let _ = events.send(Event::Line(LogEntry::Info(format!(
-                "[AI] Ollama em {host} · {} modelo(s)",
+                "[AI] Ollama at {host} · {} model(s)",
                 models.len()
             ))));
         }
@@ -1898,11 +1914,9 @@ fn name_of(value: &str) -> String {
 #[cfg(feature = "net")]
 fn verdict_sentence(verdict: vn_net::connectivity::Verdict) -> &'static str {
     match verdict {
-        vn_net::connectivity::Verdict::Online => "Ligado à internet.",
-        vn_net::connectivity::Verdict::DnsOnly => {
-            "Os nomes resolvem, mas nada responde: firewall ou encaminhamento."
-        }
-        vn_net::connectivity::Verdict::ReachOnly => "A rede responde, mas os nomes não resolvem: DNS.",
-        vn_net::connectivity::Verdict::Offline => "Sem ligação à internet.",
+        vn_net::connectivity::Verdict::Online => "Connected to the internet.",
+        vn_net::connectivity::Verdict::DnsOnly => "Names resolve, but nothing answers: firewall or routing.",
+        vn_net::connectivity::Verdict::ReachOnly => "The network answers, but names do not resolve: DNS.",
+        vn_net::connectivity::Verdict::Offline => "No internet connection.",
     }
 }

@@ -1,7 +1,8 @@
 # Third-party notices
 
 The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE) — except the
-audio crates `vn-audio`, `vn-audio-file`, `vn-audio-io` and `vn-audio-rate`, which
+audio crates `vn-audio`, `vn-audio-analysis`, `vn-audio-file`, `vn-audio-io`,
+`vn-audio-rate` and `vn-audio-session`, which
 are MIT. This page lists the
 third-party crates the lockfile resolves, with the licence each one declares. The
 four applications inherit this lockfile, so a dependency added here appears in their
@@ -11,16 +12,16 @@ two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font Lic
 
 ## Totals
 
-572 third-party crates are resolved by `Cargo.lock`, for every platform the suite
+581 third-party crates are resolved by `Cargo.lock`, for every platform the suite
 builds for. This page is generated: `cargo xtask notices` rewrites it and
 `cargo xtask notices-check` fails the gate when it is stale.
 
 | Licence expression | Crates |
 |---|---:|
-| `MIT OR Apache-2.0` | 239 |
+| `MIT OR Apache-2.0` | 244 |
 | `MIT` | 104 |
-| `Apache-2.0 OR MIT` | 91 |
-| `MIT/Apache-2.0` | 22 |
+| `Apache-2.0 OR MIT` | 93 |
+| `MIT/Apache-2.0` | 24 |
 | `Unicode-3.0` | 18 |
 | `Zlib OR Apache-2.0 OR MIT` | 15 |
 | `Apache-2.0` | 14 |
@@ -115,6 +116,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `bit-vec` | 0.9.1 | Apache-2.0 OR MIT |
 | `bitflags` | 1.3.2 | MIT/Apache-2.0 |
 | `bitflags` | 2.13.1 | MIT OR Apache-2.0 |
+| `bitstream-io` | 4.10.0 | MIT/Apache-2.0 |
 | `block-buffer` | 0.12.1 | MIT OR Apache-2.0 |
 | `block2` | 0.5.1 | MIT |
 | `block2` | 0.6.2 | MIT |
@@ -211,6 +213,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `fiat-crypto` | 0.3.0 | MIT OR Apache-2.0 OR BSD-1-Clause |
 | `find-msvc-tools` | 0.1.11 | MIT OR Apache-2.0 |
 | `fixedbitset` | 0.5.7 | MIT OR Apache-2.0 |
+| `flac-codec` | 1.3.3 | MIT/Apache-2.0 |
 | `flate2` | 1.1.9 | MIT OR Apache-2.0 |
 | `foldhash` | 0.1.5 | Zlib |
 | `foldhash` | 0.2.0 | Zlib |
@@ -303,6 +306,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `log` | 0.4.34 | MIT OR Apache-2.0 |
 | `mach2` | 0.4.3 | BSD-2-Clause OR MIT OR Apache-2.0 |
 | `mach2` | 0.6.0 | BSD-2-Clause OR MIT OR Apache-2.0 |
+| `md5` | 0.8.1 | Apache-2.0 OR MIT |
 | `memchr` | 2.8.3 | Unlicense OR MIT |
 | `memmap2` | 0.9.11 | MIT OR Apache-2.0 |
 | `memoffset` | 0.9.1 | MIT |
@@ -314,9 +318,11 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `ndk-context` | 0.1.1 | MIT OR Apache-2.0 |
 | `ndk-sys` | 0.6.0+11769913 | MIT OR Apache-2.0 |
 | `nix` | 0.27.1 | MIT |
+| `no_std_io2` | 0.9.4 | Apache-2.0 OR MIT |
 | `nohash-hasher` | 0.2.0 | Apache-2.0 OR MIT |
 | `nom` | 8.0.0 | MIT |
 | `ntapi` | 0.4.3 | Apache-2.0 OR MIT |
+| `num-complex` | 0.4.6 | MIT OR Apache-2.0 |
 | `num-derive` | 0.4.2 | MIT OR Apache-2.0 |
 | `num-integer` | 0.1.47 | MIT OR Apache-2.0 |
 | `num-traits` | 0.2.19 | MIT OR Apache-2.0 |
@@ -398,6 +404,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `portable-atomic-util` | 0.2.7 | Apache-2.0 OR MIT |
 | `potential_utf` | 0.1.6 | Unicode-3.0 |
 | `presser` | 0.3.1 | MIT OR Apache-2.0 |
+| `primal-check` | 0.3.4 | MIT OR Apache-2.0 |
 | `primefield` | 0.14.0 | Apache-2.0 OR MIT |
 | `primeorder` | 0.14.0 | Apache-2.0 OR MIT |
 | `proc-macro-crate` | 3.5.0 | MIT OR Apache-2.0 |
@@ -430,6 +437,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `rustc-hash` | 1.1.0 | Apache-2.0/MIT |
 | `rustc-hash` | 2.1.3 | Apache-2.0 OR MIT |
 | `rustc_version` | 0.4.1 | MIT OR Apache-2.0 |
+| `rustfft` | 6.4.1 | MIT OR Apache-2.0 |
 | `rustix` | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | `rustix` | 1.1.4 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | `rustls` | 0.23.46 | Apache-2.0 OR ISC OR MIT |
@@ -477,6 +485,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `spki` | 0.8.1 | Apache-2.0 OR MIT |
 | `stable_deref_trait` | 1.2.1 | MIT OR Apache-2.0 |
 | `static_assertions` | 1.1.0 | MIT OR Apache-2.0 |
+| `strength_reduce` | 0.2.4 | MIT OR Apache-2.0 |
 | `subtle` | 2.6.1 | BSD-3-Clause |
 | `syn` | 2.0.119 | MIT OR Apache-2.0 |
 | `syn` | 3.0.4 | MIT OR Apache-2.0 |
@@ -497,6 +506,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `tracing` | 0.1.44 | MIT |
 | `tracing-attributes` | 0.1.31 | MIT |
 | `tracing-core` | 0.1.36 | MIT |
+| `transpose` | 0.2.3 | MIT OR Apache-2.0 |
 | `tree_magic_mini` | 3.2.2 | MIT |
 | `type-map` | 0.5.1 | MIT/Apache-2.0 |
 | `typed-path` | 0.12.4 | MIT OR Apache-2.0 |

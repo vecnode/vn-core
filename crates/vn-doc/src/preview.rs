@@ -144,7 +144,7 @@ fn choose(typed: &str, declared: Option<&str>, fallback: &str) -> String {
 
 /// The author, when the person or the document named one.
 ///
-/// A cover with no author is a cover with no author: inventing «Sem autor» would put a name
+/// A cover with no author is a cover with no author: inventing "No author" would put a name
 /// on a page the PDF leaves blank.
 fn choose_author(typed: &str, declared: Option<&str>) -> Option<String> {
     if !typed.is_empty() {
@@ -298,8 +298,8 @@ mod tests {
         let faces = Faces::bundled().expect("the bundled faces");
         let preview = pages("# Um\n\nTexto.", "Documento", &options(), &faces).expect("pages");
         let text = text_of(&preview.pages);
-        assert!(!text.contains("Sem título"), "{text}");
-        assert!(!text.contains("Sem autor"), "{text}");
+        assert!(!text.contains("Untitled"), "{text}");
+        assert!(!text.contains("No author"), "{text}");
         assert!(text.contains("Um"), "{text}");
     }
 }

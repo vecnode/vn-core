@@ -565,7 +565,7 @@ impl App {
         }
         if refused > 0 {
             self.pages.docproc_drop_note =
-                Some(format!("{refused} ficheiro(s) ignorado(s): só .md ou pastas."));
+                Some(format!("{refused} file(s) ignored: only .md files or folders."));
         }
     }
 
@@ -586,7 +586,7 @@ impl App {
             Action::CopyText(text) => {
                 context.copy_text(text);
                 self.notice = Some(Notice {
-                    text: "Copiado.".to_owned(),
+                    text: "Copied.".to_owned(),
                     tone: Tone::Ok,
                 });
                 self.worker.send(Action::CopyText("".to_owned()));
@@ -649,10 +649,34 @@ impl App {
         #[cfg(feature = "net")]
         let busy = busy || self.world.net.running;
         let status = move |ui: &mut egui::Ui| status(ui, uptime, running, ollama);
+        // The audio page's header carries the live device facts the mockup shows: rate, channel
+        // layout, buffer and state. The closure reads copies, so it never borrows `self`.
+        #[cfg(feature = "audio")]
+        let audio_header_active = self.chrome.screen_slug() == Screen::Audio.slug();
+        #[cfg(feature = "audio")]
+        let audio_header_values = (
+            self.pages.audio.sample_rate,
+            self.pages.audio.buffer_frames,
+            self.pages.audio.is_running(),
+            self.pages.audio.signal_on,
+        );
+        #[cfg(feature = "audio")]
+        let audio_header = move |ui: &mut egui::Ui| {
+            let (sample_rate, buffer_frames, open, sounding) = audio_header_values;
+            crate::pages::audio::header_chips(ui, sample_rate, buffer_frames, open, sounding);
+        };
+        #[cfg(feature = "audio")]
+        let header_tools: Option<&dyn Fn(&mut egui::Ui)> = if audio_header_active {
+            Some(&audio_header)
+        } else {
+            None
+        };
+        #[cfg(not(feature = "audio"))]
+        let header_tools: Option<&dyn Fn(&mut egui::Ui)> = None;
         let view = View {
             badges: Some(&badges),
             status: Some(&status),
-            header_tools: None,
+            header_tools,
             busy,
             notice,
         };

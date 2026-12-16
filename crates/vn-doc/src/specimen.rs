@@ -22,7 +22,7 @@ pub const SAMPLE_DATE: &str = "2026-12-06";
 
 /// The two halves of the specimen, in the order a conversion composes them.
 pub struct Specimen {
-    /// The name the specimen carries, already resolved: the title, or «Sem título».
+    /// The name the specimen carries, already resolved: the title, or "Untitled".
     pub title: String,
     /// The cover or the title block, before any body page.
     pub front: Vec<Block>,
@@ -37,8 +37,8 @@ impl Specimen {
     /// blank, so the cover is never drawn with a hole in it.
     #[must_use]
     pub fn of(title: &str, author: &str, flow: &Flow) -> Self {
-        let title = or_else(title, "Sem título");
-        let author = or_else(author, "Sem autor");
+        let title = or_else(title, "Untitled");
+        let author = or_else(author, "No author");
         let number = |value: &str| flow.numbered_sections.then(|| value.to_owned());
         let front = if flow.cover {
             vec![Block::Cover {
@@ -59,33 +59,33 @@ impl Specimen {
             Block::Heading {
                 level: 1,
                 number: number("1"),
-                spans: vec![text("Introdução")],
+                spans: vec![text("Introduction")],
             },
-            Block::Paragraph(vec![text("Este relatório reúne o trabalho do ano.")]),
+            Block::Paragraph(vec![text("This report gathers the year's work.")]),
             Block::Heading {
                 level: 2,
                 number: number("1.1"),
-                spans: vec![text("Método")],
+                spans: vec![text("Method")],
             },
             Block::List {
                 ordered: false,
                 start: 1,
                 items: vec![
-                    item("o arquivo passou a ser lido;"),
-                    item("as notas ganharam índice;"),
-                    item("o relatório é um só PDF."),
+                    item("the file was read;"),
+                    item("the notes gained an index;"),
+                    item("the report is one PDF."),
                 ],
             },
             Block::Heading {
                 level: 2,
                 number: number("1.2"),
-                spans: vec![text("Resultados")],
+                spans: vec![text("Results")],
             },
             Block::Paragraph(vec![
-                text("A numeração continua entre ficheiros. "),
+                text("Numbering continues across files. "),
                 Inline::Link {
-                    url: "https://exemplo.pt/relatorio".to_owned(),
-                    spans: vec![text("exemplo.pt")],
+                    url: "https://example.com/report".to_owned(),
+                    spans: vec![text("example.com")],
                 },
             ]),
         ];
@@ -203,8 +203,8 @@ mod tests {
         let [Block::Cover { title, author, .. }] = specimen.front.as_slice() else {
             panic!("a cover");
         };
-        assert_eq!(title, "Sem título");
-        assert_eq!(author.as_deref(), Some("Sem autor"));
+        assert_eq!(title, "Untitled");
+        assert_eq!(author.as_deref(), Some("No author"));
     }
 
     /// The writer's own faces: a preview measured any other way would disagree with the PDF
@@ -280,7 +280,7 @@ mod tests {
         let text: Vec<&str> = body.runs.iter().map(|run| run.text.as_str()).collect();
         assert!(text.contains(&"Relatório Anual"), "{text:?}");
         assert!(
-            text.iter().any(|run| run.contains(" de ")),
+            text.iter().any(|run| run.contains(" of ")),
             "the footer names the total: {text:?}"
         );
     }

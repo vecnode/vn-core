@@ -26,16 +26,20 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
     let mut actions = Vec::new();
     match &world.bib {
         BibState::Unknown => {
-            widgets::caption(ui, "A ler o .bib…");
+            widgets::caption(ui, "Reading the .bib…");
         }
         BibState::NoLibrary(reason) => {
             widgets::accented_card(ui, Tone::Warn, |ui| {
-                ui.label(RichText::new("Não encontrei o .bib").size(theme::BODY).strong());
-                widgets::caption(ui, "Também não encontrei a biblioteca do Zotero nesta máquina.");
+                ui.label(
+                    RichText::new("Could not find the .bib")
+                        .size(theme::BODY)
+                        .strong(),
+                );
+                widgets::caption(ui, "Also did not find the Zotero library on this machine.");
                 ui.add_space(4.0);
                 widgets::caption(ui, reason);
                 ui.add_space(8.0);
-                if widgets::button(ui, "Tentar outra vez").clicked() {
+                if widgets::button(ui, "Try again").clicked() {
                     actions.push(Action::BibStatus);
                 }
             });
@@ -43,12 +47,12 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
         BibState::Ready(report) => {
             let palette = theme::palette(ui.ctx());
             let count = match report.entries {
-                0 => "nenhuma entrada".to_owned(),
-                1 => "1 entrada".to_owned(),
-                total => format!("{total} entradas"),
+                0 => "no entries".to_owned(),
+                1 => "1 entry".to_owned(),
+                total => format!("{total} entries"),
             };
             ui.horizontal(|ui| {
-                widgets::micro_label(ui, "Bibliografia", palette.text_4);
+                widgets::micro_label(ui, "Bibliography", palette.text_4);
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(&count)
@@ -58,15 +62,15 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if report.has_library {
-                        widgets::pill(ui, "Zotero presente", Tone::Ok);
+                        widgets::pill(ui, "Zotero present", Tone::Ok);
                     } else {
-                        widgets::pill(ui, "só o .bib", Tone::Warn);
+                        widgets::pill(ui, ".bib only", Tone::Warn);
                     }
                 });
             });
             ui.add_space(12.0);
             widgets::card(ui, |ui| {
-                widgets::micro_label(ui, "Ficheiro", palette.text_4);
+                widgets::micro_label(ui, "File", palette.text_4);
                 widgets::path(ui, report.path.as_deref().unwrap_or("—"));
                 ui.add_space(4.0);
                 widgets::caption(ui, &report.note);
@@ -75,7 +79,7 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
                     ui,
                     widgets::ButtonKind::Secondary,
                     Some(crate::icons::Icon::Refresh),
-                    "Atualizar",
+                    "Update",
                     true,
                 )
                 .clicked()
@@ -87,15 +91,15 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
             if report.citations.is_empty() {
                 widgets::empty(
                     ui,
-                    "Sem entradas para mostrar",
-                    "Não li um .bib com referências. O cartão acima diz onde procurei.",
+                    "No entries to show",
+                    "No .bib with references was read. The card above says where I looked.",
                 );
             } else {
                 let columns = [
-                    Column::new("Chave"),
-                    Column::new("Título"),
-                    Column::new("Autores").optional(),
-                    Column::at("Ano", 56.0).right(),
+                    Column::new("Key"),
+                    Column::new("Title"),
+                    Column::new("Authors").optional(),
+                    Column::at("Year", 56.0).right(),
                 ];
                 widgets::table(
                     ui,
@@ -127,7 +131,7 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
             let mut show_text = ui
                 .ctx()
                 .data_mut(|data| *data.get_temp_mut_or_default::<bool>(text_id));
-            if widgets::chip(ui, show_text, "ver texto").clicked() {
+            if widgets::chip(ui, show_text, "view source").clicked() {
                 show_text = !show_text;
             }
             ui.ctx().data_mut(|data| {
@@ -137,7 +141,7 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
                 ui.add_space(10.0);
                 widgets::card(ui, |ui| {
                     if report.source.is_empty() {
-                        widgets::caption(ui, "Não há texto do .bib para mostrar.");
+                        widgets::caption(ui, "There is no .bib text to show.");
                     } else {
                         const MAX_LINES: usize = 200;
                         let lines: Vec<&str> = report.source.lines().collect();
@@ -162,7 +166,7 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
                             widgets::caption(
                                 ui,
                                 &format!(
-                                    "Mostro as primeiras {shown} linhas de {}. O resto fica no .bib.",
+                                    "Showing the first {shown} lines of {}. The rest stays in the .bib.",
                                     lines.len()
                                 ),
                             );
@@ -173,9 +177,7 @@ pub fn bibliography(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Acti
             ui.add_space(12.0);
             widgets::footnote(
                 ui,
-                "O .bib é lido tal como está no disco. Esta janela ainda não o escreve nem \
-                 exporta do Zotero: uma referência que saia do Zotero continua no ficheiro até \
-                 alguém a apagar à mão.",
+                "The .bib is read as it is on disk. This window does not write it or export from Zotero yet: a reference removed from Zotero stays in the file until someone deletes it by hand.",
             );
         }
     }
@@ -191,14 +193,13 @@ fn scan_section(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut V
         Load::Ready(list) => Some(list.len()),
         _ => None,
     };
-    let hint = count.map(|count| format!("{count} encontrada(s)"));
+    let hint = count.map(|count| format!("{count} found"));
     widgets::section(
         ui,
-        "Bibliotecas no computador",
+        "Libraries on this computer",
         hint.as_deref(),
         Some(
-            "Procura o Zotero, o Mendeley e o EndNote nas pastas em que guardam as bibliotecas, \
-             e os .bib e .ris em Documentos e no Desktop. Não abre nenhuma base de dados.",
+            "Searches Zotero, Mendeley and EndNote in the folders where they store libraries, and .bib and .ris files in Documents and on the Desktop. Opens no database.",
         ),
     );
     widgets::card(ui, |ui| {
@@ -207,7 +208,7 @@ fn scan_section(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut V
                 ui,
                 widgets::ButtonKind::Secondary,
                 Some(crate::icons::Icon::Search),
-                "Procurar bibliotecas",
+                "Search for libraries",
                 true,
             )
             .clicked()
@@ -216,11 +217,11 @@ fn scan_section(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut V
             }
             if matches!(world.bib_libraries, Load::Loading) {
                 ui.spinner();
-                widgets::caption(ui, "A procurar…");
+                widgets::caption(ui, "Searching…");
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if count.is_some() {
-                    widgets::search_field(ui, &mut window.bib_filter, "filtrar por gestor ou caminho", 260.0);
+                    widgets::search_field(ui, &mut window.bib_filter, "filter by manager or path", 260.0);
                 }
             });
         });
@@ -229,12 +230,11 @@ fn scan_section(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut V
             Load::Unknown => {
                 widgets::caption(
                     ui,
-                    "Ainda não procurei. O botão acima varre as pastas dos gestores, Documentos \
-                     e o Desktop.",
+                    "Not searched yet. The button above scans the managers' folders, Documents and the Desktop.",
                 );
             }
             Load::Loading => {
-                widgets::caption(ui, "A ler as pastas…");
+                widgets::caption(ui, "Reading the folders…");
             }
             Load::Failed(reason) => {
                 widgets::caption(ui, reason);
@@ -252,17 +252,16 @@ fn scan_section(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut V
                 if list.is_empty() {
                     widgets::caption(
                         ui,
-                        "Não encontrei nenhuma biblioteca. Se tiveres o Zotero, abre-o uma vez e \
-                         volta a procurar.",
+                        "No library found. If you have Zotero, open it once and search again.",
                     );
                 } else if visible.is_empty() {
-                    widgets::caption(ui, "Nenhuma biblioteca corresponde ao filtro.");
+                    widgets::caption(ui, "No library matches the filter.");
                 } else {
                     let columns = [
-                        Column::at("Gestor", 96.0),
-                        Column::at("Ficheiro", 230.0),
-                        Column::at("Tipo", 100.0),
-                        Column::at("Entradas", 76.0).right(),
+                        Column::at("Manager", 96.0),
+                        Column::at("File", 230.0),
+                        Column::at("Type", 100.0),
+                        Column::at("Entries", 76.0).right(),
                         Column::at("", 132.0),
                     ];
                     widgets::table(
@@ -296,12 +295,12 @@ fn scan_section(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut V
                             cells.custom(|ui| {
                                 ui.horizontal(|ui| {
                                     if library.kind == BibLibraryKind::Bib
-                                        && widgets::button(ui, "usar").clicked()
+                                        && widgets::button(ui, "use").clicked()
                                     {
                                         actions.push(Action::BibUse(library.path.clone()));
                                     }
                                     if let Some(parent) = Path::new(&library.path).parent()
-                                        && widgets::button(ui, "pasta").clicked()
+                                        && widgets::button(ui, "folder").clicked()
                                     {
                                         actions.push(Action::RevealPath(parent.display().to_string()));
                                     }
@@ -328,8 +327,8 @@ pub fn network(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
         ui.horizontal(|ui| {
             if world.net.checking {
                 ui.spinner();
-                widgets::caption(ui, "A verificar a ligação…");
-            } else if widgets::button(ui, "Verificar a internet").clicked() {
+                widgets::caption(ui, "Checking the connection…");
+            } else if widgets::button(ui, "Check the internet").clicked() {
                 actions.push(Action::NetCheck);
             }
             if let Some(report) = &world.net.internet {
@@ -345,16 +344,16 @@ pub fn network(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
                 ui.horizontal_wrapped(|ui| {
                     widgets::caption(ui, verdict_sentence(report.verdict()));
                     if report.elapsed_ms > 0 {
-                        widgets::caption(ui, &format!("· verificado em {} ms", report.elapsed_ms));
+                        widgets::caption(ui, &format!("· checked in {} ms", report.elapsed_ms));
                     }
                 });
                 ui.add_space(8.0);
 
-                widgets::micro_label(ui, "Alcance", palette.text_4);
+                widgets::micro_label(ui, "Reach", palette.text_4);
                 probe_rows(ui, report);
                 ui.add_space(8.0);
 
-                fact(ui, "Nomes", &dns_summary(report));
+                fact(ui, "Names", &dns_summary(report));
                 if let Some(answer) = &report.dns {
                     ui.add(
                         egui::Label::new(
@@ -370,16 +369,16 @@ pub fn network(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
 
                 fact(
                     ui,
-                    "Adaptadores",
-                    &format!("{} com endereço", report.connected_adapters()),
+                    "Adapters",
+                    &format!("{} with an address", report.connected_adapters()),
                 );
                 adapter_table(ui, report);
                 ui.add_space(8.0);
 
-                fact(ui, "Tráfego", &traffic_summary(report));
-                fact(ui, "Pacotes", &packet_summary(report));
+                fact(ui, "Traffic", &traffic_summary(report));
+                fact(ui, "Packets", &packet_summary(report));
                 ui.add_space(8.0);
-                if widgets::chip(ui, false, "copiar relatório").clicked() {
+                if widgets::chip(ui, false, "copy report").clicked() {
                     actions.push(Action::CopyText(report_text(report)));
                 }
             }
@@ -387,28 +386,27 @@ pub fn network(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
                 ui.add_space(4.0);
                 widgets::caption(
                     ui,
-                    "Liga-se a 1.1.1.1 e a 8.8.8.8 para ver se há internet e se os nomes \
-                     resolvem. Não envia dados nem usa um script.",
+                    "Connects to 1.1.1.1 and 8.8.8.8 to see whether there is internet and whether names resolve. Sends no data and uses no script.",
                 );
             }
         }
     });
 
     ui.add_space(16.0);
-    widgets::section(ui, "Rede local", None, None);
+    widgets::section(ui, "Local network", None, None);
     widgets::card(ui, |ui| {
         ui.horizontal(|ui| {
             if world.net.running {
                 ui.spinner();
-                widgets::caption(ui, "A varrer…");
-                if widgets::button(ui, "Parar").clicked() {
+                widgets::caption(ui, "Scanning…");
+                if widgets::button(ui, "Stop").clicked() {
                     actions.push(Action::NetCancel);
                 }
             } else {
-                if widgets::primary_button(ui, "Digitalizar a rede").clicked() {
+                if widgets::primary_button(ui, "Scan the network").clicked() {
                     actions.push(Action::NetScan(String::new()));
                 }
-                if widgets::button(ui, "Este computador · todas as portas").clicked() {
+                if widgets::button(ui, "This computer · all ports").clicked() {
                     actions.push(Action::NetScan("127.0.0.1".to_owned()));
                 }
             }
@@ -416,24 +414,23 @@ pub fn network(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
         ui.add_space(6.0);
         widgets::caption(
             ui,
-            "Um clique varre os portos comuns de toda a rede local em segundos. «Este \
-             computador» varre as 65535 portas da própria máquina.",
+            "One click scans the common ports of the whole local network in seconds. This computer scans all 65535 ports of this machine.",
         );
     });
 
     ui.add_space(10.0);
     widgets::card(ui, |ui| {
         ui.horizontal(|ui| {
-            widgets::micro_label(ui, "Outro alvo", palette.text_4);
+            widgets::micro_label(ui, "Another target", palette.text_4);
             ui.add(
                 egui::TextEdit::singleline(&mut window.net_target)
-                    .hint_text("IP, CIDR ou host")
+                    .hint_text("IP, CIDR or host")
                     .desired_width(260.0)
                     .margin(egui::Margin::symmetric(9, 5)),
             );
             let target = window.net_target.trim().to_owned();
             let enabled = !target.is_empty() && !world.net.running;
-            if widgets::button_enabled(ui, "65535 portas", enabled).clicked() {
+            if widgets::button_enabled(ui, "65535 ports", enabled).clicked() {
                 actions.push(Action::NetScan(target));
             }
         });
@@ -443,36 +440,28 @@ pub fn network(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     if world.net.lines.is_empty() {
         widgets::empty(
             ui,
-            "Ainda não há resultados",
-            "Escolhe um dos botões acima. Os hosts que responderem aparecem aqui com as \
-             portas abertas, e as linhas do varrimento ficam em «ver saída».",
+            "No results yet",
+            "Choose one of the buttons above. Hosts that answer appear here with their open ports, and the scan lines are under view output.",
         );
         return actions;
     }
 
     let hosts = &world.net.hosts;
     if hosts.is_empty() {
-        widgets::caption(ui, "Ainda não há portas abertas.");
+        widgets::caption(ui, "No open ports yet.");
     } else {
-        widgets::section(
-            ui,
-            "Portas abertas",
-            Some(&format!("{} host(s)", hosts.len())),
-            None,
-        );
+        widgets::section(ui, "Open ports", Some(&format!("{} host(s)", hosts.len())), None);
         for host in hosts {
             host_card(ui, host);
             ui.add_space(10.0);
         }
         widgets::footnote(
             ui,
-            "Uma porta que aceitou a ligação está aberta. O nome ao lado é o serviço que \
-             costuma ouvi-la, não uma impressão digital: a janela não envia um pedido para o \
-             confirmar, e uma porta sem nome pode ser qualquer coisa.",
+            "A port that accepted the connection is open. The name beside it is the service that usually listens on it, not a fingerprint: the window sends no request to confirm it, and an unnamed port can be anything.",
         );
     }
 
-    if widgets::chip(ui, window.net_raw, "ver saída").clicked() {
+    if widgets::chip(ui, window.net_raw, "view output").clicked() {
         window.net_raw = !window.net_raw;
     }
     if window.net_raw {
@@ -517,14 +506,14 @@ fn host_card(ui: &mut Ui, host: &vn_net::scan::Found) {
                     .iter()
                     .filter(|port| vn_net::service(**port).is_some())
                     .count();
-                widgets::caption(ui, &format!("{} porta(s) · {} com nome", host.ports.len(), named));
+                widgets::caption(ui, &format!("{} port(s) · {} named", host.ports.len(), named));
             });
         });
         ui.add_space(8.0);
         let columns = [
-            Column::at("Porta", 64.0),
-            Column::at("Serviço", 132.0),
-            Column::new("O que costuma responder"),
+            Column::at("Port", 64.0),
+            Column::at("Service", 132.0),
+            Column::new("What usually answers"),
         ];
         let rows: Vec<PortRow> = host
             .ports
@@ -537,8 +526,8 @@ fn host_card(ui: &mut Ui, host: &vn_net::scan::Found) {
                 },
                 None => PortRow {
                     port: *port,
-                    name: "desconhecido",
-                    note: "sem nome convencional; pode ser qualquer coisa que escute.",
+                    name: "unknown",
+                    note: "no conventional name; it can be anything that listens.",
                 },
             })
             .collect();
@@ -569,45 +558,43 @@ struct PortRow {
 #[cfg(feature = "net")]
 fn description(name: &str) -> &'static str {
     match name {
-        "ftp" => "Transferência de ficheiros sem cifra. Hoje é raro num equipamento atualizado.",
-        "ssh" => "Acesso remoto cifrado. É o serviço que esperas, se foste tu que o abriste.",
-        "telnet" => "Terminal sem cifra. Só faz sentido em equipamento antigo.",
-        "smtp" => "Envio de correio. Um servidor aberto pode ser usado para relaying.",
-        "domain" => "DNS: o resolver da rede local. Um resolver aberto pode ser envenenado.",
-        "http" => "Web sem TLS. Num router, impressora ou NAS é a página de administração.",
-        "pop3" => "Correio recebido, sem cifra.",
-        "sunrpc" => "RPC de Sun; é por aqui que se anunciam NFS e NIS.",
-        "msrpc" => "RPC da Microsoft; o Windows usa-o para gerir o sistema.",
-        "netbios-ssn" => "NetBIOS, a partilha de ficheiros antiga do Windows.",
-        "imap" => "Correio recebido, sem cifra.",
-        "snmp" => "Gestão de equipamento. As versões antigas levam uma community em claro.",
-        "ldap" => "Directório, sem cifra.",
-        "https" => "Web com TLS.",
-        "microsoft-ds" => {
-            "SMB, a partilha de ficheiros do Windows. Um 445 aberto fora de casa merece uma pergunta."
-        }
-        "submission" => "Submissão de correio, normalmente com autenticação.",
-        "ldaps" => "Directório com TLS.",
-        "imaps" => "Correio recebido com TLS.",
-        "pop3s" => "Correio recebido com TLS.",
-        "ms-sql-s" => "SQL Server. Não devia estar aberto à rede inteira.",
-        "pptp" => "VPN antiga, com falhas conhecidas.",
-        "mqtt" => "Mensagens de sensores. Sem TLS, tudo passa em claro.",
-        "nfs" => "Sistema de ficheiros em rede. Exposto, é uma porta de entrada.",
-        "mdns" => "Descoberta de serviços na rede local.",
-        "development" => "Servidor de desenvolvimento. Confirma se ainda precisas dele.",
-        "mysql" | "postgresql" | "mongodb" => "Base de dados. Não devia estar aberta à rede inteira.",
-        "ms-wbt-server" => "Ambiente de trabalho remoto do Windows.",
-        "redis" => "Cache em memória, sem autenticação por omissão.",
-        "memcache" => "Cache em memória, sem autenticação.",
-        "kibana" | "elasticsearch" => "Pesquisa e visualização de registos, muitas vezes sem autenticação.",
-        "vnc" => "Ambiente de trabalho remoto sem cifra.",
-        "php-fpm" => "Processador PHP; pode executar código se estiver exposto.",
-        "metrics" => "Métricas de um serviço, muitas vezes sem autenticação.",
-        "http-alt" => "Web alternativa, normalmente sem TLS.",
-        "https-alt" => "Web com TLS numa porta alternativa.",
-        "ollama" => "Modelo local do Ollama. Só devia ouvir em loopback.",
-        _ => "Um serviço TCP; o nome é o convencional para esta porta.",
+        "ftp" => "Unencrypted file transfer. Rare on an up-to-date machine today.",
+        "ssh" => "Encrypted remote access. It is the service you expect if you opened it yourself.",
+        "telnet" => "Unencrypted terminal. Only makes sense on old equipment.",
+        "smtp" => "Mail submission. An open server can be used for relaying.",
+        "domain" => "DNS: the local network's resolver. An open resolver can be poisoned.",
+        "http" => "Web without TLS. On a router, printer or NAS it is the admin page.",
+        "pop3" => "Incoming mail, unencrypted.",
+        "sunrpc" => "Sun RPC; NFS and NIS announce themselves through it.",
+        "msrpc" => "Microsoft RPC; Windows uses it to manage the system.",
+        "netbios-ssn" => "NetBIOS, Windows' old file sharing.",
+        "imap" => "Incoming mail, unencrypted.",
+        "snmp" => "Device management. Old versions send a community in clear text.",
+        "ldap" => "Directory, unencrypted.",
+        "https" => "Web with TLS.",
+        "microsoft-ds" => "SMB, Windows' file sharing. A 445 open outside the home deserves a question.",
+        "submission" => "Mail submission, usually with authentication.",
+        "ldaps" => "Directory with TLS.",
+        "imaps" => "Incoming mail with TLS.",
+        "pop3s" => "Incoming mail with TLS.",
+        "ms-sql-s" => "SQL Server. It should not be open to the whole network.",
+        "pptp" => "Old VPN, with known flaws.",
+        "mqtt" => "Sensor messages. Without TLS, everything passes in clear text.",
+        "nfs" => "Network file system. Exposed, it is a way in.",
+        "mdns" => "Local network service discovery.",
+        "development" => "Development server. Check whether you still need it.",
+        "mysql" | "postgresql" | "mongodb" => "Database. It should not be open to the whole network.",
+        "ms-wbt-server" => "Windows remote desktop.",
+        "redis" => "In-memory cache, no authentication by default.",
+        "memcache" => "In-memory cache, no authentication.",
+        "kibana" | "elasticsearch" => "Search and log visualisation, often without authentication.",
+        "vnc" => "Remote desktop without encryption.",
+        "php-fpm" => "PHP processor; it can execute code if exposed.",
+        "metrics" => "Service metrics, often without authentication.",
+        "http-alt" => "Alternative web, usually without TLS.",
+        "https-alt" => "Web with TLS on an alternative port.",
+        "ollama" => "Local Ollama model. It should listen only on loopback.",
+        _ => "A TCP service; the name is the conventional one for this port.",
     }
 }
 
@@ -632,10 +619,10 @@ fn port_table(ui: &mut Ui, columns: &[Column], rows: &[PortRow]) {
 #[cfg(feature = "net")]
 fn verdict_sentence(verdict: vn_net::connectivity::Verdict) -> &'static str {
     match verdict {
-        Verdict::Online => "Ligado à internet.",
-        Verdict::DnsOnly => "Os nomes resolvem, mas nada responde: firewall ou encaminhamento.",
-        Verdict::ReachOnly => "A rede responde, mas os nomes não resolvem: DNS.",
-        Verdict::Offline => "Sem ligação à internet.",
+        Verdict::Online => "Connected to the internet.",
+        Verdict::DnsOnly => "Names resolve, but nothing answers: firewall or routing.",
+        Verdict::ReachOnly => "The network answers, but names do not resolve: DNS.",
+        Verdict::Offline => "No internet connection.",
     }
 }
 
@@ -643,10 +630,10 @@ fn verdict_sentence(verdict: vn_net::connectivity::Verdict) -> &'static str {
 #[cfg(feature = "net")]
 fn verdict_pill(verdict: vn_net::connectivity::Verdict) -> (&'static str, Tone) {
     match verdict {
-        Verdict::Online => ("ligado", Tone::Ok),
-        Verdict::DnsOnly => ("só nomes", Tone::Warn),
-        Verdict::ReachOnly => ("sem nomes", Tone::Warn),
-        Verdict::Offline => ("sem ligação", Tone::Danger),
+        Verdict::Online => ("connected", Tone::Ok),
+        Verdict::DnsOnly => ("names only", Tone::Warn),
+        Verdict::ReachOnly => ("no names", Tone::Warn),
+        Verdict::Offline => ("no connection", Tone::Danger),
     }
 }
 
@@ -668,16 +655,16 @@ fn fact(ui: &mut Ui, label: &str, value: &str) {
 #[cfg(feature = "net")]
 fn probe_rows(ui: &mut Ui, report: &vn_net::connectivity::Connectivity) {
     if report.probes.is_empty() {
-        widgets::caption(ui, "não houve sondas");
+        widgets::caption(ui, "no probes");
         return;
     }
     let palette = theme::palette(ui.ctx());
     for probe in &report.probes {
         ui.horizontal_wrapped(|ui| {
             let (label, tone) = if probe.ok {
-                ("respondeu", Tone::Ok)
+                ("answered", Tone::Ok)
             } else {
-                ("sem resposta", Tone::Slate)
+                ("no answer", Tone::Slate)
             };
             widgets::pill(ui, label, tone);
             ui.label(
@@ -695,16 +682,16 @@ fn probe_rows(ui: &mut Ui, report: &vn_net::connectivity::Connectivity) {
 #[cfg(feature = "net")]
 fn adapter_table(ui: &mut Ui, report: &vn_net::connectivity::Connectivity) {
     if report.adapters.is_empty() {
-        widgets::caption(ui, "Nenhum adaptador com endereço nem tráfego.");
+        widgets::caption(ui, "No adapter with an address or traffic.");
         return;
     }
     let columns = [
-        Column::new("Adaptador"),
-        Column::new("Endereços").optional(),
-        Column::at("Estado", 76.0),
+        Column::new("Adapter"),
+        Column::new("Addresses").optional(),
+        Column::at("State", 76.0),
         Column::at("MTU", 56.0).right(),
-        Column::at("Recebido", 92.0).right(),
-        Column::at("Enviado", 92.0).right(),
+        Column::at("Received", 92.0).right(),
+        Column::at("Sent", 92.0).right(),
     ];
     widgets::table(
         ui,
@@ -719,9 +706,9 @@ fn adapter_table(ui: &mut Ui, report: &vn_net::connectivity::Connectivity) {
                 cells.mono(&adapter.addresses.join(", "));
             }
             if adapter.up {
-                cells.pill("ligado", Tone::Ok);
+                cells.pill("connected", Tone::Ok);
             } else {
-                cells.pill("parado", Tone::Slate);
+                cells.pill("stopped", Tone::Slate);
             }
             cells.total(&adapter.mtu.to_string());
             cells.total(&format_bytes(adapter.received));
@@ -742,7 +729,7 @@ fn adapters_summary(report: &vn_net::connectivity::Connectivity) -> String {
         })
         .collect();
     if up.is_empty() {
-        "nenhum com endereço".to_owned()
+        "none with an address".to_owned()
     } else {
         up.join("  ·  ")
     }
@@ -751,8 +738,8 @@ fn adapters_summary(report: &vn_net::connectivity::Connectivity) -> String {
 #[cfg(feature = "net")]
 fn reach_summary(report: &vn_net::connectivity::Connectivity) -> String {
     match report.probes.iter().find(|probe| probe.ok) {
-        Some(probe) => format!("{} respondeu em {} ms", probe.target, probe.milliseconds),
-        None => "nada respondeu em 1.1.1.1:443, 8.8.8.8:53 ou 1.1.1.1:53".to_owned(),
+        Some(probe) => format!("{} answered in {} ms", probe.target, probe.milliseconds),
+        None => "nothing answered on 1.1.1.1:443, 8.8.8.8:53 or 1.1.1.1:53".to_owned(),
     }
 }
 
@@ -760,19 +747,19 @@ fn reach_summary(report: &vn_net::connectivity::Connectivity) -> String {
 fn dns_summary(report: &vn_net::connectivity::Connectivity) -> String {
     match &report.dns {
         Some(answer) => format!(
-            "{} → {} endereço(s) em {} ms",
+            "{} → {} address(es) in {} ms",
             answer.host,
             answer.addresses.len(),
             answer.milliseconds
         ),
-        None => "nenhum nome resolveu".to_owned(),
+        None => "no name resolved".to_owned(),
     }
 }
 
 #[cfg(feature = "net")]
 fn traffic_summary(report: &vn_net::connectivity::Connectivity) -> String {
     format!(
-        "{} recebidos · {} enviados desde o arranque",
+        "{} received · {} sent since launch",
         format_bytes(report.received),
         format_bytes(report.transmitted)
     )
@@ -781,7 +768,7 @@ fn traffic_summary(report: &vn_net::connectivity::Connectivity) -> String {
 #[cfg(feature = "net")]
 fn packet_summary(report: &vn_net::connectivity::Connectivity) -> String {
     format!(
-        "{} recebidos · {} enviados · {} erro(s) desde o arranque",
+        "{} received · {} sent · {} error(s) since launch",
         report.packets_received, report.packets_transmitted, report.errors
     )
 }
@@ -794,38 +781,38 @@ fn packet_summary(report: &vn_net::connectivity::Connectivity) -> String {
 fn report_text(report: &vn_net::connectivity::Connectivity) -> String {
     let mut lines = vec![
         format!("vn-personal · {}", verdict_sentence(report.verdict())),
-        format!("Alcance: {}", reach_summary(report)),
+        format!("Reach: {}", reach_summary(report)),
     ];
     for probe in &report.probes {
         lines.push(format!(
             "  {} · {} ms · {}",
             probe.target,
             probe.milliseconds,
-            if probe.ok { "respondeu" } else { "sem resposta" }
+            if probe.ok { "answered" } else { "no answer" }
         ));
     }
-    lines.push(format!("Nomes: {}", dns_summary(report)));
+    lines.push(format!("Names: {}", dns_summary(report)));
     if let Some(answer) = &report.dns {
         for address in &answer.addresses {
             lines.push(format!("  {address}"));
         }
     }
-    lines.push(format!("Adaptadores: {}", adapters_summary(report)));
+    lines.push(format!("Adapters: {}", adapters_summary(report)));
     for adapter in &report.adapters {
         lines.push(format!(
             "  {} · {} · {} · {} MTU · ↓ {} · ↑ {} · {}",
             adapter.name,
             adapter.addresses.join(", "),
-            if adapter.up { "ligado" } else { "parado" },
+            if adapter.up { "connected" } else { "stopped" },
             adapter.mtu,
             format_bytes(adapter.received),
             format_bytes(adapter.transmitted),
             adapter.mac
         ));
     }
-    lines.push(format!("Tráfego: {}", traffic_summary(report)));
-    lines.push(format!("Pacotes: {}", packet_summary(report)));
-    lines.push(format!("Verificação: {} ms", report.elapsed_ms));
+    lines.push(format!("Traffic: {}", traffic_summary(report)));
+    lines.push(format!("Packets: {}", packet_summary(report)));
+    lines.push(format!("Check: {} ms", report.elapsed_ms));
     lines.join("\n")
 }
 
@@ -834,12 +821,12 @@ pub fn system(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
     match &world.system {
         Load::Unknown | Load::Loading => {
-            widgets::caption(ui, "A ler a máquina…");
+            widgets::caption(ui, "Reading the machine…");
         }
         Load::Failed(reason) => {
             widgets::accented_card(ui, Tone::Danger, |ui| {
                 ui.label(
-                    RichText::new("Não consegui ler a máquina")
+                    RichText::new("Could not read the machine")
                         .size(theme::BODY)
                         .strong(),
                 );
@@ -855,15 +842,12 @@ pub fn system(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     };
     widgets::section(
         ui,
-        "Repositórios git",
+        "Git repositories",
         root,
-        Some(
-            "O estado de cada repositório na pasta escolhida, e um `git pull --ff-only` \
-             quando pedires.",
-        ),
+        Some("The state of each repository in the chosen folder, and a `git pull --ff-only` when you ask."),
     );
     widgets::card(ui, |ui| {
-        widgets::micro_label(ui, "Pasta dos repositórios", theme::palette(ui.ctx()).text_4);
+        widgets::micro_label(ui, "Repositories folder", theme::palette(ui.ctx()).text_4);
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut window.git_root)
@@ -873,32 +857,31 @@ pub fn system(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
             );
             let wanted = window.git_root.trim().to_owned();
             let saved = world.settings.git.root.trim().to_owned();
-            if widgets::button_enabled(ui, "Usar esta pasta", wanted != saved).clicked() {
+            if widgets::button_enabled(ui, "Use this folder", wanted != saved).clicked() {
                 actions.push(Action::SetGitRoot(wanted));
             }
-            if widgets::button(ui, "Predefinido").clicked() {
+            if widgets::button(ui, "Default").clicked() {
                 window.git_root.clear();
                 actions.push(Action::SetGitRoot(String::new()));
             }
         });
         widgets::caption(
             ui,
-            "Cada subpasta com .git/ é um repositório. Vazio significa ~/dev; um ~ no início \
-             é a tua pasta de utilizador.",
+            "Each subfolder with .git/ is a repository. Empty means ~/dev; a leading ~ is your user folder.",
         );
     });
     ui.add_space(10.0);
     ui.horizontal(|ui| {
-        if widgets::primary_button(ui, "Atualizar estado").clicked() {
+        if widgets::primary_button(ui, "Update status").clicked() {
             actions.push(Action::GitStatus);
         }
-        if widgets::button(ui, "Sincronizar todos").clicked() {
+        if widgets::button(ui, "Sync all").clicked() {
             actions.push(Action::GitSync);
         }
     });
     ui.add_space(10.0);
     match &world.git {
-        Load::Unknown | Load::Loading => widgets::caption(ui, "A ler os repositórios…"),
+        Load::Unknown | Load::Loading => widgets::caption(ui, "Reading the repositories…"),
         Load::Failed(reason) => {
             widgets::accented_card(ui, Tone::Warn, |ui| {
                 widgets::caption(ui, reason);
@@ -910,23 +893,22 @@ pub fn system(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     ui.add_space(18.0);
     widgets::section(
         ui,
-        "Backup do GitHub",
+        "GitHub backup",
         None,
         Some(
-            "Clona ou actualiza todos os repositórios públicos de uma conta ou organização. \
-             Guarda em <Ambiente de Trabalho>/git-backup-<…>; precisa de git e de internet.",
+            "Clones or updates every public repository of an account or organisation. Saves to <Desktop>/git-backup-<…>; needs git and internet.",
         ),
     );
     widgets::card(ui, |ui| {
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut window.github_owners)
-                    .hint_text("conta ou organização, separadas por espaços")
+                    .hint_text("account or organisation, separated by spaces")
                     .desired_width(340.0)
                     .margin(egui::Margin::symmetric(9, 5)),
             );
             let enabled = !window.github_owners.trim().is_empty() && !world.busy();
-            if widgets::primary_button_enabled(ui, "Descarregar repositórios", enabled).clicked() {
+            if widgets::primary_button_enabled(ui, "Download repositories", enabled).clicked() {
                 actions.push(Action::GithubSync(window.github_owners.trim().to_owned()));
             }
         });
@@ -939,36 +921,36 @@ fn facts_block(ui: &mut Ui, facts: &SysFacts) {
         ui,
         &[
             Kpi {
-                label: "Máquina",
+                label: "Machine",
                 value: facts.host.as_str(),
                 text: true,
                 support: Some(facts.os.as_str()),
                 foot: Some(&format!("kernel {}", facts.kernel)),
             },
             Kpi {
-                label: "Processadores",
+                label: "Processors",
                 value: &facts.cpu_cores.to_string(),
                 text: false,
-                support: Some("núcleos lógicos"),
+                support: Some("logical cores"),
                 foot: None,
             },
             Kpi {
-                label: "Memória",
+                label: "Memory",
                 value: &format_bytes(facts.ram_used),
                 text: false,
                 support: Some(&format!(
-                    "de {} · {}%",
+                    "of {} · {}%",
                     format_bytes(facts.ram_total),
                     percent(facts.ram_used, facts.ram_total)
                 )),
                 foot: None,
             },
             Kpi {
-                label: "Disco",
+                label: "Disk",
                 value: &format_bytes(facts.disk_available),
                 text: false,
                 support: Some(&format!(
-                    "livres de {} · {}% usado",
+                    "free of {} · {}% used",
                     format_bytes(facts.disk_total),
                     percent(
                         facts.disk_total.saturating_sub(facts.disk_available),
@@ -986,19 +968,16 @@ fn git_table(ui: &mut Ui, report: &GitReport) {
     if report.repos.is_empty() {
         widgets::empty(
             ui,
-            "Nenhum repositório encontrado",
-            &format!(
-                "Procurei em {}. Um repositório é uma pasta com .git/.",
-                report.root
-            ),
+            "No repositories found",
+            &format!("Looked in {}. A repository is a folder with .git/.", report.root),
         );
         return;
     }
     let columns = [
-        Column::new("Repositório"),
-        Column::at("Ramo", 180.0).optional(),
-        Column::at("Alterações", 100.0).right(),
-        Column::at("Estado", 100.0),
+        Column::new("Repository"),
+        Column::at("Branch", 180.0).optional(),
+        Column::at("Changes", 100.0).right(),
+        Column::at("State", 100.0),
     ];
     widgets::table(
         ui,
@@ -1016,11 +995,11 @@ fn git_table(ui: &mut Ui, report: &GitReport) {
             cells.total(&repo.changes.to_string());
             if let Some(problem) = &repo.problem {
                 let _ = problem;
-                cells.pill("erro", Tone::Danger);
+                cells.pill("error", Tone::Danger);
             } else if repo.changes == 0 {
-                cells.pill("limpo", Tone::Ok);
+                cells.pill("clean", Tone::Ok);
             } else {
-                cells.pill("por gravar", Tone::Warn);
+                cells.pill("unsaved", Tone::Warn);
             }
         },
     );
@@ -1039,8 +1018,7 @@ pub fn tasks(_window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
         .collect();
     widgets::footnote(
         ui,
-        "Tudo corre dentro da janela. Não há scripts, ficheiros de shell nem caminhos \
-         arbitrários: cada linha é um módulo Rust.",
+        "Everything runs inside the window. There are no scripts, shell files or arbitrary paths: each line is a Rust module.",
     );
     ui.add_space(10.0);
     let mut groups: Vec<&'static str> = Vec::new();
@@ -1064,7 +1042,7 @@ pub fn tasks(_window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
                         widgets::caption(ui, task.native.description());
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if widgets::primary_button(ui, "Executar").clicked() {
+                        if widgets::primary_button(ui, "Run").clicked() {
                             actions.push(Action::RunNative(task.native));
                         }
                         if let Some((text, tone)) = native_status(task.native, world) {
@@ -1086,15 +1064,15 @@ pub fn tasks(_window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
 /// The job board: what is running, what finished, and the one control a running job needs.
 fn jobs_section(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
     let running = world.running_jobs();
-    let hint = format!("{running} em curso");
+    let hint = format!("{running} running");
     widgets::section(
         ui,
-        "Trabalhos",
+        "Jobs",
         Some(&hint),
-        Some("Cada trabalho corre no seu thread. Cancelar pede-lhe para parar no próximo passo."),
+        Some("Each job runs on its own thread. Cancel asks it to stop at the next step."),
     );
     if world.jobs.is_empty() {
-        widgets::caption(ui, "Nada a correr e nada terminado nesta sessão.");
+        widgets::caption(ui, "Nothing running and nothing finished in this session.");
         return;
     }
     ui.horizontal(|ui| {
@@ -1102,20 +1080,20 @@ fn jobs_section(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
             ui,
             widgets::ButtonKind::Ghost,
             Some(crate::icons::Icon::Trash),
-            "limpar concluídos",
+            "clear finished",
             true,
         )
         .clicked()
         {
             actions.push(Action::ClearFinished);
         }
-        widgets::caption(ui, "Linhas terminadas saem da lista; o registo fica no Registo.");
+        widgets::caption(ui, "Finished rows leave the list; the record stays in the log.");
     });
     ui.add_space(8.0);
     let columns = [
-        Column::new("Trabalho"),
-        Column::at("Estado", 110.0),
-        Column::new("Progresso").optional(),
+        Column::new("Job"),
+        Column::at("State", 110.0),
+        Column::new("Progress").optional(),
         Column::at("", 100.0),
     ];
     widgets::table(
@@ -1126,10 +1104,10 @@ fn jobs_section(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
         |cells, job| {
             cells.strong(&job.label);
             match &job.outcome {
-                None => cells.pill("a correr", Tone::Accent),
+                None => cells.pill("running", Tone::Accent),
                 Some(outcome) if outcome.is_failure() => cells.pill("falhou", Tone::Danger),
-                Some(JobOutcome::Cancelled) => cells.pill("cancelado", Tone::Slate),
-                Some(_) => cells.pill("concluído", Tone::Ok),
+                Some(JobOutcome::Cancelled) => cells.pill("cancelled", Tone::Slate),
+                Some(_) => cells.pill("done", Tone::Ok),
             }
             match &job.progress {
                 Some(progress) => {
@@ -1142,7 +1120,7 @@ fn jobs_section(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
                 None => cells.muted("—"),
             }
             cells.custom(|ui| {
-                if job.is_running() && widgets::button(ui, "cancelar").clicked() {
+                if job.is_running() && widgets::button(ui, "cancel").clicked() {
                     actions.push(Action::CancelJob(job.id));
                 }
             });
@@ -1156,10 +1134,10 @@ fn native_status(native: crate::domain::tasks::NativeTask, world: &World) -> Opt
     match native {
         NativeTask::OllamaCheck => match &world.ai.status {
             AiStatus::Ready { models, .. } => {
-                Some((format!("ligado · {} modelo(s)", models.len()), Tone::Ok))
+                Some((format!("connected · {} model(s)", models.len()), Tone::Ok))
             }
-            AiStatus::Off { .. } => Some(("desligado".to_owned(), Tone::Danger)),
-            AiStatus::Unknown => Some(("por verificar".to_owned(), Tone::Slate)),
+            AiStatus::Off { .. } => Some(("disconnected".to_owned(), Tone::Danger)),
+            AiStatus::Unknown => Some(("not checked".to_owned(), Tone::Slate)),
         },
         NativeTask::Dependencies | NativeTask::Peripherals => None,
     }
@@ -1175,9 +1153,9 @@ fn native_result(ui: &mut Ui, native: crate::domain::tasks::NativeTask, world: &
             };
             ui.add_space(8.0);
             let columns = [
-                Column::new("Programa"),
-                Column::new("Versão").optional(),
-                Column::at("Estado", 100.0),
+                Column::new("Program"),
+                Column::new("Version").optional(),
+                Column::at("State", 100.0),
             ];
             widgets::table(
                 ui,
@@ -1191,9 +1169,9 @@ fn native_result(ui: &mut Ui, native: crate::domain::tasks::NativeTask, world: &
                         if dependency.present {
                             widgets::pill(ui, "ok", Tone::Ok);
                         } else if dependency.required {
-                            widgets::pill(ui, "em falta", Tone::Danger);
+                            widgets::pill(ui, "missing", Tone::Danger);
                         } else {
-                            widgets::pill(ui, "opcional", Tone::Slate);
+                            widgets::pill(ui, "optional", Tone::Slate);
                         }
                     });
                 },
@@ -1209,7 +1187,7 @@ fn native_result(ui: &mut Ui, native: crate::domain::tasks::NativeTask, world: &
                 };
                 ui.add_space(8.0);
                 if devices.is_empty() {
-                    widgets::caption(ui, "Nenhum periférico ligado.");
+                    widgets::caption(ui, "No peripheral connected.");
                     return;
                 }
                 for (kind, names) in vn_sys::devices::grouped(devices) {
@@ -1281,40 +1259,40 @@ mod tests {
     fn the_facts_name_what_answered_and_what_did_not() {
         let report = report();
         assert_eq!(adapters_summary(&report), "Ethernet · 192.168.1.92");
-        assert_eq!(reach_summary(&report), "1.1.1.1:443 respondeu em 18 ms");
-        assert_eq!(dns_summary(&report), "www.microsoft.com → 2 endereço(s) em 12 ms");
-        assert!(traffic_summary(&report).contains("recebidos"));
-        assert!(traffic_summary(&report).contains("enviados desde o arranque"));
-        assert!(packet_summary(&report).contains("12000 recebidos"));
+        assert_eq!(reach_summary(&report), "1.1.1.1:443 answered in 18 ms");
+        assert_eq!(dns_summary(&report), "www.microsoft.com → 2 address(es) in 12 ms");
+        assert!(traffic_summary(&report).contains("received"));
+        assert!(traffic_summary(&report).contains("sent since launch"));
+        assert!(packet_summary(&report).contains("12000 received"));
     }
 
     #[test]
     fn the_copied_report_holds_every_number_the_page_shows() {
         let text = report_text(&report());
-        assert!(text.contains("Ligado à internet."));
-        assert!(text.contains("1.1.1.1:443 · 18 ms · respondeu"));
-        assert!(text.contains("8.8.8.8:53 · 1500 ms · sem resposta"));
+        assert!(text.contains("Connected to the internet."));
+        assert!(text.contains("1.1.1.1:443 · 18 ms · answered"));
+        assert!(text.contains("8.8.8.8:53 · 1500 ms · no answer"));
         assert!(text.contains("20.76.201.171"));
         assert!(text.contains("Ethernet"));
         assert!(text.contains("1500 MTU"));
         assert!(text.contains("aa:bb:cc:dd:ee:ff"));
-        assert!(text.contains("Verificação: 250 ms"));
+        assert!(text.contains("Check: 250 ms"));
     }
 
     #[test]
     fn a_silent_network_says_so_instead_of_showing_zero() {
         let report = Connectivity::default();
-        assert_eq!(adapters_summary(&report), "nenhum com endereço");
-        assert!(reach_summary(&report).contains("nada respondeu"));
-        assert_eq!(dns_summary(&report), "nenhum nome resolveu");
+        assert_eq!(adapters_summary(&report), "none with an address");
+        assert!(reach_summary(&report).contains("nothing answered"));
+        assert_eq!(dns_summary(&report), "no name resolved");
     }
 
     #[test]
     fn every_verdict_has_a_pill_with_a_meaning() {
-        assert_eq!(verdict_pill(Verdict::Online), ("ligado", Tone::Ok));
-        assert_eq!(verdict_pill(Verdict::DnsOnly), ("só nomes", Tone::Warn));
-        assert_eq!(verdict_pill(Verdict::ReachOnly), ("sem nomes", Tone::Warn));
-        assert_eq!(verdict_pill(Verdict::Offline), ("sem ligação", Tone::Danger));
+        assert_eq!(verdict_pill(Verdict::Online), ("connected", Tone::Ok));
+        assert_eq!(verdict_pill(Verdict::DnsOnly), ("names only", Tone::Warn));
+        assert_eq!(verdict_pill(Verdict::ReachOnly), ("no names", Tone::Warn));
+        assert_eq!(verdict_pill(Verdict::Offline), ("no connection", Tone::Danger));
     }
 
     #[test]
@@ -1329,14 +1307,14 @@ mod tests {
         };
         assert_eq!(
             native_status(NativeTask::OllamaCheck, &world),
-            Some(("ligado · 0 modelo(s)".to_owned(), Tone::Ok))
+            Some(("connected · 0 model(s)".to_owned(), Tone::Ok))
         );
         world.ai.status = AiStatus::Off {
             reason: "off".to_owned(),
         };
         assert_eq!(
             native_status(NativeTask::OllamaCheck, &world),
-            Some(("desligado".to_owned(), Tone::Danger))
+            Some(("disconnected".to_owned(), Tone::Danger))
         );
     }
 }

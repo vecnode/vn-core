@@ -1,0 +1,23 @@
+[package]
+name = "vn-audio-analysis"
+version.workspace = true
+edition.workspace = true
+# The audio crates are MIT while the application and the rest of the foundation remain
+# AGPL-3.0-only. This adapter computes values for a control-side display; it is not engine code.
+license = "MIT"
+rust-version.workspace = true
+repository.workspace = true
+description = "Fixed-window control-side spectrum analysis for vn-audio output"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+rustfft = { workspace = true }
+
+[dev-dependencies]
+# The analyzer's push path must never allocate; the tests make that observable.
+assert_no_alloc = "1.1.2"

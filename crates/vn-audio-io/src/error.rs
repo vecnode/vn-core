@@ -70,6 +70,31 @@ pub enum Error {
         /// Channels per frame.
         channels: usize,
     },
+    /// An output tap was requested with a zero-frame ring.
+    InvalidTapFrames(usize),
+    /// The output tap's sample capacity would overflow the address space.
+    TapRingOverflow {
+        /// Frames per channel requested.
+        frames: usize,
+        /// Channels per frame.
+        channels: usize,
+    },
+    /// The output tap's planar outputs do not match its channel count.
+    TapChannelCount {
+        /// Channels the tap produces.
+        expected: usize,
+        /// Channels the caller passed.
+        got: usize,
+    },
+    /// One of the output tap's planar buffers is shorter than the requested frames.
+    TapBufferTooShort {
+        /// The offending channel.
+        channel: usize,
+        /// Frames requested.
+        required: usize,
+        /// Frames the buffer holds.
+        available: usize,
+    },
     /// The planar input scratch would overflow the address space.
     InputBufferOverflow {
         /// Frames per prepared block.
@@ -160,6 +185,25 @@ impl fmt::Display for Error {
             Self::InputRingOverflow { frames, channels } => write!(
                 formatter,
                 "an input ring of {frames} frames and {channels} channels overflows the address space"
+            ),
+            Self::InvalidTapFrames(frames) => {
+                write!(formatter, "an output tap of {frames} frames cannot be empty")
+            }
+            Self::TapRingOverflow { frames, channels } => write!(
+                formatter,
+                "an output tap of {frames} frames and {channels} channels overflows the address space"
+            ),
+            Self::TapChannelCount { expected, got } => write!(
+                formatter,
+                "the output tap has {expected} channel(s) but {got} planar buffer(s) were supplied"
+            ),
+            Self::TapBufferTooShort {
+                channel,
+                required,
+                available,
+            } => write!(
+                formatter,
+                "the output tap buffer for channel {channel} needs {required} frames but holds {available}"
             ),
             Self::InputBufferOverflow { frames, channels } => write!(
                 formatter,

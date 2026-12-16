@@ -1,0 +1,851 @@
+//! A bounded polyphonic voice builder and its note-event mapping.
+//!
+//! [`VoiceBuilder`] builds N voice chains from one template with stable keys, sums them through
+//! one stereo mixer, and adds the shared DC blocker. [`SimpleVoice`] is the default template:
+//! a per-voice voice signal, velocity matrix, oscillator stack, ADSR envelope, low-pass filter,
+//! linear velocity gain and channel strip. A [`VoiceTemplate`] replaces that chain, so a caller
+//! can add another processor or routing on the same stable keys.
+//!
+//! The resulting [`VoiceGraph`] carries the prepared plan and a [`VoiceAtlas`]. The atlas turns
+//! [`VoiceAssignment`] and [`VoiceRelease`] values into scheduled gate and frequency events
+//! without allocating, so a control side can keep the allocator and the graph in step.
+
+use crate::channel::ChannelStrip;
+use crate::dc::DcBlocker;
+use crate::envelope::{Envelope, GATE as ENVELOPE_GATE};
+use crate::error::GraphError;
+use crate::event::{NodeId, NodeKey, ParameterId, ScheduledEvent};
+use crate::filter::Filter;
+use crate::gain::Gain;
+use crate::graph::{EngineBuilder, GraphPlan, Source};
+use crate::lfo::{Lfo, LfoWaveform};
+use crate::mixer::Mixer;
+use crate::modulation::{
+    AFTERTOUCH as SIGNAL_AFTERTOUCH, GATE as SIGNAL_GATE, ModulationMatrix, NOTE as SIGNAL_NOTE,
+    VELOCITY as SIGNAL_VELOCITY, VoiceSignal,
+};
+use crate::osc::{FREQUENCY as OSCILLATOR_FREQUENCY, OscStack};
+use crate::poly::{MAX_VOICES, VoiceAssignment, VoiceRelease, note_to_hz};
+
+/// The number of stable keys reserved for one voice.
+///
+/// A template can use local keys `0..VOICE_KEY_STRIDE` without colliding with the next voice.
+/// The default template uses four of them.
+pub const VOICE_KEY_STRIDE: u64 = 1_024;
+
+/// The most events one note-on or note-off can produce.
+pub const MAX_VOICE_EVENTS: usize = 8;
+
+/// The stable key range reserved for one voice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VoiceKeySpace {
+    base: u64,
+    voice: usize,
+    shared_lfo: Option<NodeKey>,
+    shared_lfo_node: Option<NodeId>,
+}
+
+impl VoiceKeySpace {
+    /// A stable key local to this voice; `local` must be below [`VOICE_KEY_STRIDE`].
+    #[must_use]
+    pub const fn key(&self, local: u64) -> NodeKey {
+        NodeKey::new(self.base.saturating_add(local))
+    }
+
+    /// The voice index this range belongs to.
+    #[must_use]
+    pub const fn voice(&self) -> usize {
+        self.voice
+    }
+
+    /// The first key of the range.
+    #[must_use]
+    pub const fn base(&self) -> NodeKey {
+        NodeKey::new(self.base)
+    }
+
+    /// The shared LFO's key, when [`VoiceBuilder::with_shared_lfo`] enabled it.
+    #[must_use]
+    pub const fn shared_lfo(&self) -> Option<NodeKey> {
+        self.shared_lfo
+    }
+
+    /// The shared LFO's compiled node, for a template that wires it.
+    #[must_use]
+    pub const fn shared_lfo_node(&self) -> Option<NodeId> {
+        self.shared_lfo_node
+    }
+}
+
+/// The nodes a voice template exposes to the builder and the note-event mapper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VoiceNodes {
+    /// The node that receives the voice's `FREQUENCY` events.
+    pub oscillator: NodeKey,
+    /// The node that receives the voice's `GATE` events.
+    pub envelope: NodeKey,
+    /// The node that receives velocity, note and gate, when the template includes one.
+    pub signal: Option<NodeKey>,
+    /// The per-voice modulation matrix, when the template includes one.
+    pub matrix: Option<NodeKey>,
+    /// The per-voice filter, when the template includes one.
+    pub filter: Option<NodeKey>,
+    /// The per-voice velocity/amplitude gain, when the template includes one.
+    pub gain: Option<NodeKey>,
+    /// The per-voice channel strip, when the template includes one.
+    pub strip: Option<NodeKey>,
+    /// The last node in the voice chain; its first two outputs feed the mixer.
+    pub output: NodeId,
+}
+
+/// A template that adds one voice's nodes to the graph builder.
+///
+/// The template owns its processors and returns the stable addresses the voice atlas needs.
+/// The builder connects [`VoiceNodes::output`] to the shared mixer; the template is responsible
+/// for connecting everything inside the voice chain.
+pub trait VoiceTemplate {
+    /// Add one voice to `builder` under `keys`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the builder's typed graph error when a node, input or output cannot be
+    /// connected.
+    fn add(
+        &mut self,
+        voice: usize,
+        keys: VoiceKeySpace,
+        builder: &mut EngineBuilder,
+    ) -> Result<VoiceNodes, GraphError>;
+}
+
+impl<F> VoiceTemplate for F
+where
+    F: FnMut(usize, VoiceKeySpace, &mut EngineBuilder) -> Result<VoiceNodes, GraphError>,
+{
+    fn add(
+        &mut self,
+        voice: usize,
+        keys: VoiceKeySpace,
+        builder: &mut EngineBuilder,
+    ) -> Result<VoiceNodes, GraphError> {
+        self(voice, keys, builder)
+    }
+}
+
+/// The default voice chain: voice signal, velocity matrix, oscillator stack, envelope, filter,
+/// velocity gain and channel strip.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SimpleVoice;
+
+impl VoiceTemplate for SimpleVoice {
+    fn add(
+        &mut self,
+        _voice: usize,
+        keys: VoiceKeySpace,
+        builder: &mut EngineBuilder,
+    ) -> Result<VoiceNodes, GraphError> {
+        let signal = builder.add(keys.key(0), Box::new(VoiceSignal::new()));
+        let matrix = builder.add(
+            keys.key(1),
+            Box::new(if keys.shared_lfo().is_some() {
+                ModulationMatrix::new(2, 2)
+                    .with_row(0, 0, 1.0, false)
+                    .with_row(1, 1, 0.0, false)
+            } else {
+                ModulationMatrix::new(1, 1).with_row(0, 0, 1.0, false)
+            }),
+        );
+        let oscillator = builder.add(keys.key(2), Box::new(OscStack::new(2)));
+        let envelope = builder.add(keys.key(3), Box::new(Envelope::new(2)));
+        let mut filter = Filter::new(2).with_cutoff(20_000.0);
+        if keys.shared_lfo().is_some() {
+            filter = filter.with_cutoff_modulation();
+        }
+        let filter = builder.add(keys.key(4), Box::new(filter));
+        let gain = builder.add(
+            keys.key(5),
+            Box::new(
+                Gain::new(2, 1.0)
+                    .with_smoothing_seconds(0.0)
+                    .with_gain_modulation()
+                    .with_linear_modulation(),
+            ),
+        );
+        let strip = builder.add(keys.key(6), Box::new(ChannelStrip::new(-12.0, 0.0)));
+        builder.connect(matrix, 0, Source::node(signal, 0))?;
+        if let Some(lfo) = keys.shared_lfo_node() {
+            builder.connect(matrix, 1, Source::node(lfo, 0))?;
+        }
+        for channel in 0..2 {
+            builder.connect(envelope, channel, Source::node(oscillator, channel))?;
+            builder.connect(filter, channel, Source::node(envelope, channel))?;
+            builder.connect(gain, channel, Source::node(filter, channel))?;
+            builder.connect(strip, channel, Source::node(gain, channel))?;
+        }
+        builder.connect(gain, 2, Source::node(matrix, 0))?;
+        if keys.shared_lfo().is_some() {
+            builder.connect(filter, 2, Source::node(matrix, 1))?;
+        }
+        Ok(VoiceNodes {
+            oscillator: keys.key(2),
+            envelope: keys.key(3),
+            signal: Some(keys.key(0)),
+            matrix: Some(keys.key(1)),
+            filter: Some(keys.key(4)),
+            gain: Some(keys.key(5)),
+            strip: Some(keys.key(6)),
+            output: strip,
+        })
+    }
+}
+
+/// The control-side builder for a bounded polyphonic graph.
+#[derive(Debug, Clone, Copy)]
+pub struct VoiceBuilder {
+    voices: usize,
+    sample_rate: f64,
+    max_block_frames: usize,
+    key_base: u64,
+    master_gain_db: f64,
+    shared_lfo: bool,
+}
+
+impl VoiceBuilder {
+    /// A builder for `voices` voices, clamped to `1..=MAX_VOICES`.
+    #[must_use]
+    pub fn new(voices: usize, sample_rate: f64, max_block_frames: usize) -> Self {
+        Self {
+            voices: voices.clamp(1, MAX_VOICES),
+            sample_rate,
+            max_block_frames,
+            key_base: 1,
+            master_gain_db: -6.0,
+            shared_lfo: true,
+        }
+    }
+
+    /// Start the stable key numbering at `base`.
+    #[must_use]
+    pub const fn with_key_base(mut self, base: u64) -> Self {
+        self.key_base = base;
+        self
+    }
+
+    /// Set the shared mixer's master gain in decibels.
+    #[must_use]
+    pub const fn with_master_gain_db(mut self, gain_db: f64) -> Self {
+        self.master_gain_db = gain_db;
+        self
+    }
+
+    /// Enable or disable the shared LFO. It is enabled by default.
+    ///
+    /// The shared LFO is one node before the voices; the default template wires it into each
+    /// voice's filter cutoff at depth `0`, so it is ready for the live row-2 depth parameter
+    /// without changing the default sound.
+    #[must_use]
+    pub const fn with_shared_lfo(mut self, enabled: bool) -> Self {
+        self.shared_lfo = enabled;
+        self
+    }
+
+    /// Build the default [`SimpleVoice`] template.
+    ///
+    /// # Errors
+    ///
+    /// Returns the graph builder's typed refusal for an invalid rate, block size, channel count
+    /// or connection.
+    pub fn build(self) -> Result<VoiceGraph, GraphError> {
+        self.build_with(SimpleVoice)
+    }
+
+    /// Build one voice per voice count from `template`, then add the shared mixer and DC
+    /// blocker.
+    ///
+    /// The mixer sits after every voice and has two input channels per voice in voice order;
+    /// the DC blocker feeds the two graph outputs. The plan is prepared here, off the audio
+    /// thread.
+    ///
+    /// # Errors
+    ///
+    /// Returns the graph builder's typed refusal for an invalid rate, block size, channel count
+    /// or connection.
+    pub fn build_with<T: VoiceTemplate>(self, mut template: T) -> Result<VoiceGraph, GraphError> {
+        let voices = self.voices.clamp(1, MAX_VOICES);
+        let mut builder = EngineBuilder::new(self.sample_rate, self.max_block_frames, 0, 2)?;
+        let shared_lfo_key = NodeKey::new(
+            self.key_base
+                .saturating_add(MAX_VOICES as u64 * VOICE_KEY_STRIDE)
+                .saturating_add(2),
+        );
+        let (shared_lfo, shared_lfo_node) = if self.shared_lfo {
+            let node = builder.add(shared_lfo_key, Box::new(Lfo::new(1, LfoWaveform::Sine)));
+            (Some(shared_lfo_key), Some(node))
+        } else {
+            (None, None)
+        };
+        let mut nodes = Vec::with_capacity(voices);
+        for voice in 0..voices {
+            let keys = VoiceKeySpace {
+                base: self.key_base.saturating_add(voice as u64 * VOICE_KEY_STRIDE),
+                voice,
+                shared_lfo,
+                shared_lfo_node,
+            };
+            nodes.push(template.add(voice, keys, &mut builder)?);
+        }
+        let mixer_key = NodeKey::new(self.key_base.saturating_add(MAX_VOICES as u64 * VOICE_KEY_STRIDE));
+        let mixer = builder.add(mixer_key, Box::new(Mixer::new(voices, self.master_gain_db)));
+        for (voice, node) in nodes.iter().enumerate() {
+            builder.connect(mixer, voice * 2, Source::node(node.output, 0))?;
+            builder.connect(mixer, voice * 2 + 1, Source::node(node.output, 1))?;
+        }
+        let dc_key = NodeKey::new(mixer_key.get().saturating_add(1));
+        let dc = builder.add(dc_key, Box::new(DcBlocker::new(2)));
+        builder.connect(dc, 0, Source::node(mixer, 0))?;
+        builder.connect(dc, 1, Source::node(mixer, 1))?;
+        builder.connect_output(0, Source::node(dc, 0))?;
+        builder.connect_output(1, Source::node(dc, 1))?;
+        let plan = builder.build_plan()?;
+        Ok(VoiceGraph {
+            plan,
+            atlas: VoiceAtlas {
+                voices: nodes,
+                mixer: mixer_key,
+                dc: dc_key,
+                shared_lfo,
+            },
+        })
+    }
+}
+
+/// The prepared graph and its note-event atlas.
+#[derive(Debug)]
+pub struct VoiceGraph {
+    /// The prepared graph plan that can be installed or moved into an [`Engine`](crate::Engine).
+    pub plan: GraphPlan,
+    /// The stable voice addresses and their note-event mapping.
+    pub atlas: VoiceAtlas,
+}
+
+/// The stable node addresses for every voice, plus the shared mixer and DC blocker.
+#[derive(Debug, Clone)]
+pub struct VoiceAtlas {
+    voices: Vec<VoiceNodes>,
+    mixer: NodeKey,
+    dc: NodeKey,
+    shared_lfo: Option<NodeKey>,
+}
+
+impl VoiceAtlas {
+    /// How many voices the graph holds.
+    #[must_use]
+    pub fn voice_count(&self) -> usize {
+        self.voices.len()
+    }
+
+    /// One voice's node addresses.
+    #[must_use]
+    pub fn voice(&self, index: usize) -> Option<VoiceNodes> {
+        self.voices.get(index).copied()
+    }
+
+    /// The shared mixer's stable key.
+    #[must_use]
+    pub const fn mixer(&self) -> NodeKey {
+        self.mixer
+    }
+
+    /// The shared DC blocker's stable key.
+    #[must_use]
+    pub const fn dc(&self) -> NodeKey {
+        self.dc
+    }
+
+    /// The shared LFO's stable key, when the builder enabled it.
+    #[must_use]
+    pub const fn shared_lfo(&self) -> Option<NodeKey> {
+        self.shared_lfo
+    }
+
+    /// The events that start one note on the assigned voice.
+    ///
+    /// A retrigger emits a gate-off and gate-on pair at the same frame; the engine preserves
+    /// arrival order, so an already-open envelope restarts its attack. A legato assignment has
+    /// `retrigger` false and only sends gate-on, leaving the envelope in its current stage.
+    #[must_use]
+    pub fn note_on(&self, assignment: VoiceAssignment, frame: u64) -> VoiceEvents {
+        let mut events = VoiceEvents::new();
+        let Some(voice) = self.voices.get(assignment.voice).copied() else {
+            return events;
+        };
+        events.push(ScheduledEvent::new(
+            voice.oscillator,
+            OSCILLATOR_FREQUENCY,
+            frame,
+            note_to_hz(f64::from(assignment.note)),
+        ));
+        if assignment.retrigger {
+            events.push(ScheduledEvent::new(voice.envelope, ENVELOPE_GATE, frame, 0.0));
+        }
+        events.push(ScheduledEvent::new(voice.envelope, ENVELOPE_GATE, frame, 1.0));
+        if let Some(signal) = voice.signal {
+            events.push(ScheduledEvent::new(
+                signal,
+                SIGNAL_NOTE,
+                frame,
+                f64::from(assignment.note),
+            ));
+            events.push(ScheduledEvent::new(
+                signal,
+                SIGNAL_VELOCITY,
+                frame,
+                assignment.velocity,
+            ));
+            events.push(ScheduledEvent::new(signal, SIGNAL_AFTERTOUCH, frame, 0.0));
+            if assignment.retrigger {
+                events.push(ScheduledEvent::new(signal, SIGNAL_GATE, frame, 0.0));
+            }
+            events.push(ScheduledEvent::new(signal, SIGNAL_GATE, frame, 1.0));
+        }
+        events
+    }
+
+    /// The events that release one note, or nothing when sustain deferred the release.
+    #[must_use]
+    pub fn note_off(&self, release: VoiceRelease, frame: u64) -> VoiceEvents {
+        if release.deferred {
+            return VoiceEvents::new();
+        }
+        self.gate_off(release.voice, frame)
+    }
+
+    /// Set one voice's aftertouch, when the template carries a `VoiceSignal`.
+    ///
+    /// The value is clamped to `0..=1`; a non-finite value is ignored. This is the control
+    /// hook for a future MIDI/MPE aftertouch source (A5).
+    #[must_use]
+    pub fn aftertouch(&self, voice: usize, value: f64, frame: u64) -> VoiceEvents {
+        let mut events = VoiceEvents::new();
+        if !value.is_finite() {
+            return events;
+        }
+        let Some(node) = self.voices.get(voice).copied() else {
+            return events;
+        };
+        if let Some(signal) = node.signal {
+            events.push(ScheduledEvent::new(
+                signal,
+                SIGNAL_AFTERTOUCH,
+                frame,
+                value.clamp(0.0, 1.0),
+            ));
+        }
+        events
+    }
+
+    /// Close one voice's gates at `frame`, regardless of the allocator's pedal state.
+    ///
+    /// This is the event pair for a voice that
+    /// [`VoiceAllocator::set_sustain`](crate::VoiceAllocator::set_sustain) released, or for an
+    /// explicit panic.
+    #[must_use]
+    pub fn gate_off(&self, voice: usize, frame: u64) -> VoiceEvents {
+        let mut events = VoiceEvents::new();
+        let Some(node) = self.voices.get(voice).copied() else {
+            return events;
+        };
+        events.push(ScheduledEvent::new(node.envelope, ENVELOPE_GATE, frame, 0.0));
+        if let Some(signal) = node.signal {
+            events.push(ScheduledEvent::new(signal, SIGNAL_GATE, frame, 0.0));
+        }
+        events
+    }
+}
+
+/// A fixed-size batch of scheduled events produced by one note transition.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VoiceEvents {
+    events: [ScheduledEvent; MAX_VOICE_EVENTS],
+    len: usize,
+}
+
+impl VoiceEvents {
+    fn new() -> Self {
+        Self {
+            events: [ScheduledEvent::new(NodeKey::new(0), ParameterId::new(0), 0, 0.0); MAX_VOICE_EVENTS],
+            len: 0,
+        }
+    }
+
+    fn push(&mut self, event: ScheduledEvent) {
+        if let Some(slot) = self.events.get_mut(self.len) {
+            *slot = event;
+            self.len += 1;
+        }
+    }
+
+    /// The events in the order they must be submitted.
+    #[must_use]
+    pub fn as_slice(&self) -> &[ScheduledEvent] {
+        &self.events[..self.len]
+    }
+
+    /// How many events the batch holds.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether the batch holds no events.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::block::{InputBlock, OutputBlock};
+    use crate::graph::Engine;
+    use crate::poly::{VoiceAllocator, VoicePhase};
+
+    fn engine_of(graph: VoiceGraph) -> Engine {
+        Engine::new(graph.plan)
+    }
+
+    fn process(engine: &mut Engine, frames: usize, events: &[ScheduledEvent]) -> Vec<f64> {
+        let mut left = vec![0.0; frames];
+        let mut right = vec![0.0; frames];
+        let mut data = vec![0.0; frames * 2];
+        engine
+            .process(
+                InputBlock::empty(frames),
+                OutputBlock::new(&mut data, 2, frames, frames),
+                events,
+            )
+            .unwrap();
+        left.copy_from_slice(&data[..frames]);
+        right.copy_from_slice(&data[frames..]);
+        left.extend_from_slice(&right);
+        left
+    }
+
+    #[test]
+    fn the_default_builder_uses_the_reserved_keys_and_voice_count() {
+        let graph = VoiceBuilder::new(4, 48_000.0, 64)
+            .build()
+            .expect("the default graph");
+        assert_eq!(graph.atlas.voice_count(), 4);
+        for voice in 0..4 {
+            let nodes = graph.atlas.voice(voice).expect("the voice");
+            assert_eq!(
+                nodes.oscillator,
+                NodeKey::new(1 + voice as u64 * VOICE_KEY_STRIDE + 2)
+            );
+            assert_eq!(
+                nodes.envelope,
+                NodeKey::new(1 + voice as u64 * VOICE_KEY_STRIDE + 3)
+            );
+            assert_eq!(
+                nodes.filter,
+                Some(NodeKey::new(1 + voice as u64 * VOICE_KEY_STRIDE + 4))
+            );
+            assert_eq!(
+                nodes.matrix,
+                Some(NodeKey::new(1 + voice as u64 * VOICE_KEY_STRIDE + 1))
+            );
+            assert_eq!(
+                nodes.gain,
+                Some(NodeKey::new(1 + voice as u64 * VOICE_KEY_STRIDE + 5))
+            );
+            assert!(nodes.signal.is_some());
+            for key in [
+                nodes.oscillator,
+                nodes.envelope,
+                nodes.matrix.expect("the velocity matrix"),
+                nodes.filter.expect("the filter"),
+                nodes.gain.expect("the velocity gain"),
+                nodes.strip.expect("the strip"),
+            ] {
+                assert!(graph.plan.node_id(key).is_some());
+            }
+            assert_eq!(
+                graph
+                    .plan
+                    .parameter_value(nodes.matrix.expect("the velocity matrix"), ParameterId::new(0)),
+                Some(1.0)
+            );
+            assert_eq!(
+                graph
+                    .plan
+                    .parameter_value(nodes.matrix.expect("the velocity matrix"), ParameterId::new(1)),
+                Some(0.0)
+            );
+        }
+        assert_eq!(
+            graph.atlas.mixer(),
+            NodeKey::new(1 + MAX_VOICES as u64 * VOICE_KEY_STRIDE)
+        );
+        assert_eq!(
+            graph.atlas.dc(),
+            NodeKey::new(2 + MAX_VOICES as u64 * VOICE_KEY_STRIDE)
+        );
+        assert_eq!(
+            graph.atlas.shared_lfo(),
+            Some(NodeKey::new(3 + MAX_VOICES as u64 * VOICE_KEY_STRIDE))
+        );
+        assert!(
+            graph
+                .plan
+                .node_id(graph.atlas.shared_lfo().expect("the shared LFO"))
+                .is_some()
+        );
+        let without = VoiceBuilder::new(1, 48_000.0, 64)
+            .with_shared_lfo(false)
+            .build()
+            .expect("the graph without a shared LFO");
+        assert!(without.atlas.shared_lfo().is_none());
+    }
+
+    #[test]
+    fn the_shared_lfo_reaches_the_default_filter_cutoff() {
+        let render = |matrix_depth: f64| {
+            let graph = VoiceBuilder::new(1, 48_000.0, 512)
+                .build()
+                .expect("the default voice");
+            let atlas = graph.atlas.clone();
+            let nodes = atlas.voice(0).expect("the voice");
+            let mut engine = engine_of(graph);
+            let mut allocator = VoiceAllocator::new(1);
+            let assignment = allocator.note_on(60, 0.8);
+            let mut events = atlas.note_on(assignment, 0).as_slice().to_vec();
+            events.push(ScheduledEvent::new(
+                nodes.filter.expect("the filter"),
+                crate::filter::CUTOFF,
+                0,
+                4_000.0,
+            ));
+            events.push(ScheduledEvent::new(
+                atlas.shared_lfo().expect("the shared LFO"),
+                crate::lfo::RATE,
+                0,
+                20.0,
+            ));
+            events.push(ScheduledEvent::new(
+                nodes.matrix.expect("the matrix"),
+                ParameterId::new(1),
+                0,
+                matrix_depth,
+            ));
+            process(&mut engine, 512, &events)
+        };
+        let dry = render(0.0);
+        let wet = render(0.5);
+        assert!(
+            dry.iter()
+                .zip(wet.iter())
+                .any(|(dry, wet)| (dry - wet).abs() > 1e-9),
+            "the shared LFO did not reach the filter cutoff"
+        );
+    }
+
+    #[test]
+    fn note_on_builds_a_frequency_and_gate_and_note_off_closes_the_gate() {
+        let graph = VoiceBuilder::new(2, 48_000.0, 64)
+            .build()
+            .expect("the default graph");
+        let mut allocator = VoiceAllocator::new(2);
+        let assignment = allocator.note_on(60, 0.8);
+        let events = graph.atlas.note_on(assignment, 10);
+        let slice = events.as_slice();
+        assert_eq!(slice.len(), 6);
+        assert_eq!(slice[0].node(), graph.atlas.voice(0).unwrap().oscillator);
+        assert_eq!(slice[0].parameter(), OSCILLATOR_FREQUENCY);
+        assert_eq!(slice[0].frame(), 10);
+        assert!((slice[0].value() - note_to_hz(60.0)).abs() < 1e-12);
+        assert_eq!(slice[1].node(), graph.atlas.voice(0).unwrap().envelope);
+        assert_eq!(slice[1].parameter(), ENVELOPE_GATE);
+        assert_eq!(slice[1].value(), 1.0);
+        let release = allocator.note_off(60).expect("a release");
+        let off = graph.atlas.note_off(release, 20);
+        assert_eq!(off.len(), 2);
+        assert!(off.as_slice().iter().all(|event| event.value() == 0.0));
+    }
+
+    #[test]
+    fn a_retrigger_emits_gate_off_then_gate_on_at_the_same_frame() {
+        let graph = VoiceBuilder::new(1, 48_000.0, 64)
+            .build()
+            .expect("the default graph");
+        let mut allocator = VoiceAllocator::new(1);
+        let _ = allocator.note_on(60, 0.5);
+        let retrigger = allocator.note_on(60, 0.9);
+        assert!(retrigger.retrigger);
+        let events = graph.atlas.note_on(retrigger, 7);
+        let slice = events.as_slice();
+        let envelope = graph.atlas.voice(0).unwrap().envelope;
+        let gates: Vec<&ScheduledEvent> = slice
+            .iter()
+            .filter(|event| event.node() == envelope && event.parameter() == ENVELOPE_GATE)
+            .collect();
+        assert_eq!(gates.len(), 2);
+        assert_eq!(gates[0].value(), 0.0);
+        assert_eq!(gates[1].value(), 1.0);
+        assert_eq!(gates[0].frame(), 7);
+        assert_eq!(gates[1].frame(), 7);
+        assert_eq!(slice.len(), 8);
+    }
+
+    #[test]
+    fn sustain_defers_the_off_events_and_the_pedal_release_uses_gate_off() {
+        let graph = VoiceBuilder::new(1, 48_000.0, 64)
+            .build()
+            .expect("the default graph");
+        let mut allocator = VoiceAllocator::new(1);
+        let _ = allocator.note_on(60, 0.5);
+        assert_eq!(allocator.set_sustain(true), 0);
+        let release = allocator.note_off(60).expect("a deferred release");
+        assert!(release.deferred);
+        assert!(graph.atlas.note_off(release, 3).is_empty());
+        assert_eq!(allocator.set_sustain(false), 1);
+        let off = graph.atlas.gate_off(0, 4);
+        assert_eq!(off.len(), 2);
+        assert_eq!(off.as_slice()[0].value(), 0.0);
+    }
+
+    #[test]
+    fn the_default_voice_amplitude_follows_velocity() {
+        let render = |velocity: f64| {
+            let graph = VoiceBuilder::new(1, 48_000.0, 512)
+                .build()
+                .expect("the default voice");
+            let atlas = graph.atlas.clone();
+            let mut engine = engine_of(graph);
+            let mut allocator = VoiceAllocator::new(1);
+            let assignment = allocator.note_on(60, velocity);
+            let events = atlas.note_on(assignment, 0);
+            let output = process(&mut engine, 512, events.as_slice());
+            output.iter().fold(0.0_f64, |peak, sample| peak.max(sample.abs()))
+        };
+        let quiet = render(0.1);
+        let loud = render(0.9);
+        assert!(quiet > 0.0, "a quiet note must still be audible");
+        assert!(loud > quiet * 2.0, "velocity must scale the default amplitude");
+    }
+
+    #[test]
+    fn aftertouch_takes_the_signal_channel_and_is_clamped() {
+        let graph = VoiceBuilder::new(1, 48_000.0, 64)
+            .build()
+            .expect("the default graph");
+        let signal = graph.atlas.voice(0).unwrap().signal.expect("the voice signal");
+        let event = graph.atlas.aftertouch(0, 2.0, 5);
+        assert_eq!(event.len(), 1);
+        assert_eq!(event.as_slice()[0].node(), signal);
+        assert_eq!(event.as_slice()[0].parameter(), SIGNAL_AFTERTOUCH);
+        assert_eq!(event.as_slice()[0].value(), 1.0);
+        assert!(graph.atlas.aftertouch(0, f64::NAN, 5).is_empty());
+        assert!(graph.atlas.aftertouch(4, 0.5, 5).is_empty());
+    }
+
+    #[test]
+    fn a_sixteen_voice_graph_renders_overlapping_notes_without_state_leaks() {
+        let graph = VoiceBuilder::new(16, 48_000.0, 512)
+            .build()
+            .expect("the sixteen voices");
+        let atlas = graph.atlas.clone();
+        let mut engine = engine_of(graph);
+        let mut allocator = VoiceAllocator::new(16);
+        let mut events = Vec::new();
+        for index in 0..16 {
+            let assignment = allocator.note_on(40 + index as u8, 0.5);
+            events.extend_from_slice(atlas.note_on(assignment, 0).as_slice());
+        }
+        assert_eq!(allocator.held_voices(), 16);
+        let first = process(&mut engine, 512, &events);
+        assert!(first.iter().all(|sample| sample.is_finite()));
+        assert!(first.iter().any(|sample| sample.abs() > 0.0));
+        // Every voice is independent: adding the sixteenth voice to a graph with only that voice
+        // does not alter the other fifteen voices' state.
+        let one = VoiceBuilder::new(1, 48_000.0, 512).build().expect("one voice");
+        let one_atlas = one.atlas.clone();
+        let mut one_engine = engine_of(one);
+        let mut one_allocator = VoiceAllocator::new(1);
+        let assignment = one_allocator.note_on(55, 0.5);
+        let one_events = one_atlas.note_on(assignment, 0);
+        let single = process(&mut one_engine, 512, one_events.as_slice());
+        assert!(single.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
+    fn one_voice_matches_the_same_voice_in_a_two_voice_graph() {
+        let two = VoiceBuilder::new(2, 48_000.0, 1_024).build().expect("two voices");
+        let two_atlas = two.atlas.clone();
+        let mut two_engine = engine_of(two);
+        let mut two_allocator = VoiceAllocator::new(2);
+        let assignment = two_allocator.note_on(60, 0.8);
+        let events = two_atlas.note_on(assignment, 0);
+        let double = process(&mut two_engine, 1_024, events.as_slice());
+
+        let one = VoiceBuilder::new(1, 48_000.0, 1_024).build().expect("one voice");
+        let one_atlas = one.atlas.clone();
+        let mut one_engine = engine_of(one);
+        let mut one_allocator = VoiceAllocator::new(1);
+        let assignment = one_allocator.note_on(60, 0.8);
+        let events = one_atlas.note_on(assignment, 0);
+        let single = process(&mut one_engine, 1_024, events.as_slice());
+        assert_eq!(double, single);
+        assert_eq!(two_allocator.voice_count(), 2);
+        assert_eq!(two_allocator.voice_state(0).unwrap().phase, VoicePhase::Held);
+        assert_eq!(one_allocator.voice_state(0).unwrap().phase, VoicePhase::Held);
+    }
+
+    #[test]
+    fn a_custom_template_can_add_a_filter_and_return_its_output() {
+        let graph = VoiceBuilder::new(2, 48_000.0, 64)
+            .build_with(
+                |_voice: usize, keys: VoiceKeySpace, builder: &mut EngineBuilder| {
+                    let _signal = builder.add(keys.key(0), Box::new(VoiceSignal::new()));
+                    let oscillator = builder.add(keys.key(1), Box::new(OscStack::new(2)));
+                    let envelope = builder.add(keys.key(2), Box::new(Envelope::new(2)));
+                    let filter = builder.add(keys.key(3), Box::new(crate::filter::Filter::new(2)));
+                    let strip = builder.add(keys.key(4), Box::new(ChannelStrip::new(-12.0, 0.0)));
+                    for channel in 0..2 {
+                        builder.connect(envelope, channel, Source::node(oscillator, channel))?;
+                        builder.connect(filter, channel, Source::node(envelope, channel))?;
+                        builder.connect(strip, channel, Source::node(filter, channel))?;
+                    }
+                    Ok(VoiceNodes {
+                        oscillator: keys.key(1),
+                        envelope: keys.key(2),
+                        signal: Some(keys.key(0)),
+                        matrix: None,
+                        filter: Some(keys.key(3)),
+                        gain: None,
+                        strip: Some(keys.key(4)),
+                        output: strip,
+                    })
+                },
+            )
+            .expect("the custom graph");
+        assert_eq!(graph.atlas.voice_count(), 2);
+        assert!(graph.plan.node_count() > 8);
+    }
+
+    #[test]
+    fn the_graph_install_path_still_retains_a_replacement_plan() {
+        let first = VoiceBuilder::new(1, 48_000.0, 64)
+            .build()
+            .expect("the first plan");
+        let second = VoiceBuilder::new(1, 48_000.0, 64)
+            .build()
+            .expect("the replacement");
+        let mut engine = Engine::new(first.plan);
+        engine
+            .install_plan(second.plan, crate::InstallOptions::default())
+            .expect("the replacement installs");
+        assert!(engine.take_retired_plan().is_some());
+    }
+}

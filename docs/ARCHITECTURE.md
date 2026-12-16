@@ -16,9 +16,11 @@ vn-docker  (strings → an argv; serde_json is its only dependency — no vn-* c
 vn-graph  (a graph → values; vn-core is its only dependency — no egui)
 vn-ui::nodes  (the canvas; vn-graph and egui, and nothing else)
 vn-audio  (blocks → a prepared render plan; no dependency, no I/O)
-vn-audio-file  (a bounded WAV stream/an engine → blocks and rings; vn-audio, rtrb)
+vn-audio-file  (a bounded WAV/FLAC stream/an engine → blocks and rings; vn-audio, rtrb, optional flac-codec)
 vn-audio-rate  (blocks at one rate → blocks at another; rubato)
-vn-audio-io  (a prepared engine → a cpal stream; vn-audio, cpal, rtrb)
+vn-audio-session  (file + rate + engine + device composition; the three audio adapters)
+vn-audio-analysis  (dBFS bins → a bounded spectrum; rustfft, no I/O, no engine dependency)
+vn-audio-io  (a prepared engine → a cpal stream; vn-audio, cpal, rtrb, optional output tap)
 ```
 
 | Rule | Why it exists | How it is enforced |
@@ -305,9 +307,18 @@ once, submits the first targets and schedule once, and returns `OfflineError` fo
 `Gain`, `Sine` and `Signal` are the reference smooth nodes; `Signal` covers ten source shapes,
 including three noise colors, DC, impulse and a logarithmic sweep, and crossfades between
 shapes. `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` form the reference voice
-and signal chain; each node declares its controls through `Processor::parameters()`. The
-ABI-shaped guarantees are checked by the `assert_no_alloc` test binary, including the full
-two-voice chain, the target path and the scheduled event path, not only by review. `vn-audio`
+and signal chain; each node declares its controls through `Processor::parameters()`. The A7
+synth-core primitives are `poly::VoiceAllocator` (fixed-capacity note policy with sustain,
+mono/legato and `Portamento`), the `Lfo` generator (waveform, rate, depth, phase and
+deterministic sample-and-hold), `OscStack` (unison/detune/spread, second oscillator with FM and
+sync, sub oscillator, feedback, saturation, pulse width and six band-limited periodic
+waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 16 live signed
+row depths and per-voice velocity/key/aftertouch/gate), and `VoiceBuilder`/`VoiceAtlas`
+(templated voice chains with stable keys, a shared LFO, a default per-voice filter and
+velocity→amplitude matrix, and allocation-free note-event mapping); the allocation test also
+runs a complete modulated voice graph. The ABI-shaped guarantees are checked by
+the `assert_no_alloc` test binary, including the full two-voice chain, the target path and the
+scheduled event path, not only by review. `vn-audio`
 deliberately does not depend on `vn-graph`: the value graph is an authoring model, not a block
 scheduler.
 
@@ -352,9 +363,17 @@ feature, and `render_wav_through_engine`/`record_engine` use the engine's offlin
 default `live` feature adds `FileSource`/`FileSink` processors over SPSC rings: the control
 side pushes/drains whole frames with file I/O off the callback, while the callback counts
 underruns or dropped frames. `vn-audio-rate` wraps `rubato` with named `Fast`/`Balanced`/`High` profiles,
-caller-owned blocks, a 1:1 bypass and a `RateReport` for latency, tail and flush. Both crates
-are MIT adapters; neither is a device crate, and neither dependency enters `vn-audio` or
-`vn-audio-io`.
+caller-owned blocks, a 1:1 bypass and a `RateReport` for latency, tail and flush. The optional
+`flac` feature adds `FlacDecoder`/`FlacEncoder` over `flac-codec` for lossless integer PCM
+8/16/24/32, sharing the `AudioDecoder`/`AudioEncoder` traits. `vn-audio-session` composes a
+bounded decoder → optional rate adapter → `FileSource`/engine → device output, pumps
+control-side work, and keeps `SessionLatency`'s declared engine/adapter values separate from a
+measured `LatencyReport`. `vn-audio-analysis` is the control-side spectrum adapter: a fixed
+Hann window, preallocated FFT plan/scratch and dBFS bins, driven by samples from
+`vn-audio-io`'s bounded output tap; it has no I/O and no engine dependency. The UI draws those
+bins with `vn-ui::chart::SpectrumChart`. All of these are MIT adapters; only `vn-audio-io` opens
+a device, and no codec, file, resampler or FFT dependency enters `vn-audio`. The output tap
+adds a bounded callback copy, not an FFT, to the device layer.
 
 The current audio section describes A1, the delivered A2, the in-progress A3 and the delivered
 A4 adapters. The A2 split —
@@ -373,10 +392,10 @@ adapters and explicit resampler are delivered in [`AUDIO-A4.md`](AUDIO-A4.md); c
 formats, a sample corpus and a device-level file+rate+device session remain deferred.
 
 The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in
-[`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio`, `vn-audio-file`, `vn-audio-io` and
-`vn-audio-rate` are admitted as a deliberate platform exception to the two-consumer rule: the
-reference application is the first consumer, the shape is generic, and the first real audio
-application is the API review.
+[`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio`, `vn-audio-file`, `vn-audio-io`,
+`vn-audio-rate`, `vn-audio-session` and `vn-audio-analysis` are admitted as a deliberate
+platform exception to the two-consumer rule: the reference application is the first consumer,
+the shape is generic, and the first real audio application is the API review.
 
 ### 2.4 `vn-ui` — the kit
 

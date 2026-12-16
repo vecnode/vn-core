@@ -159,8 +159,8 @@ impl Theme {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Light => "claro",
-            Self::Dark => "escuro",
+            Self::Light => "light",
+            Self::Dark => "dark",
         }
     }
 }

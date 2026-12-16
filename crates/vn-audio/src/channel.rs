@@ -15,7 +15,7 @@ pub const PAN: ParameterId = ParameterId::new(1);
 pub const PARAMETERS: &[ParameterDescriptor] = &[
     ParameterDescriptor {
         id: GAIN_DB,
-        name: "Ganho",
+        name: "Gain",
         unit: "dB",
         default: -12.0,
         min: -60.0,
@@ -49,6 +49,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
 /// untouched. The node is stereo; it has two inputs and two outputs.
 #[derive(Debug)]
 pub struct ChannelStrip {
+    pan_modulation: bool,
     target_gain_db: f64,
     target_gain: f64,
     current_gain: f64,
@@ -81,6 +82,7 @@ impl ChannelStrip {
         };
         let target_gain = smooth::decibels_to_linear(gain_db);
         Self {
+            pan_modulation: false,
             target_gain_db: gain_db,
             target_gain,
             current_gain: target_gain,
@@ -109,11 +111,22 @@ impl ChannelStrip {
     pub fn pan_percent(&self) -> f64 {
         self.target_pan * 100.0
     }
+
+    /// Add an audio-rate pan modulation input after the two audio channels.
+    ///
+    /// The modulation channel is normalised to `-1..=1` and is added to the base pan. A
+    /// positive value moves toward the right; the result is clamped to hard left/right. The
+    /// base pan still comes from the [`PAN`] parameter or event.
+    #[must_use]
+    pub fn with_pan_modulation(mut self) -> Self {
+        self.pan_modulation = true;
+        self
+    }
 }
 
 impl Processor for ChannelStrip {
     fn input_channels(&self) -> usize {
-        2
+        2 + usize::from(self.pan_modulation)
     }
 
     fn output_channels(&self) -> usize {
@@ -152,6 +165,11 @@ impl Processor for ChannelStrip {
         events: &[Event],
     ) {
         let channels = outputs.channels().min(2);
+        let pan_modulation = if self.pan_modulation {
+            inputs.channel(2)
+        } else {
+            None
+        };
         let starting_gain = self.current_gain;
         let starting_pan = self.current_pan;
         let starting_target_gain_db = self.target_gain_db;
@@ -194,10 +212,16 @@ impl Processor for ChannelStrip {
                 }
                 current_gain += (target_gain - current_gain) * self.coefficient;
                 current_pan += (target_pan - current_pan) * self.coefficient;
+                let pan_modulation = pan_modulation
+                    .and_then(|channel| channel.get(frame).copied())
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.0)
+                    .clamp(-1.0, 1.0);
+                let pan = (current_pan + pan_modulation).clamp(-1.0, 1.0);
                 let balance = if channel == 0 {
-                    (1.0 - current_pan.max(0.0)).clamp(0.0, 1.0)
+                    (1.0 - pan.max(0.0)).clamp(0.0, 1.0)
                 } else {
-                    (1.0 + current_pan.min(0.0)).clamp(0.0, 1.0)
+                    (1.0 + pan.min(0.0)).clamp(0.0, 1.0)
                 };
                 let sample = input
                     .and_then(|channel| channel.get(frame).copied())
@@ -210,5 +234,51 @@ impl Processor for ChannelStrip {
             self.target_gain = target_gain;
             self.target_pan = target_pan;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::processor::PrepareContext;
+
+    fn prepared_strip(pan_modulation: bool) -> ChannelStrip {
+        let mut strip = ChannelStrip::new(0.0, 0.0).with_smoothing_seconds(0.0);
+        if pan_modulation {
+            strip = strip.with_pan_modulation();
+        }
+        strip.prepare(&PrepareContext {
+            sample_rate: 48_000.0,
+            max_block_frames: 4,
+        });
+        strip
+    }
+
+    #[test]
+    fn pan_modulation_moves_the_balance_after_the_base_pan() {
+        let frames = 4;
+        let input = [1.0; 12];
+        let mut data = [0.0; 8];
+        let mut strip = prepared_strip(true);
+        strip.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::new(&input, 3, frames, frames),
+            OutputBlock::new(&mut data, 2, frames, frames),
+            &[],
+        );
+        assert!(data[..frames].iter().all(|sample| *sample == 0.0));
+        assert!(data[frames..].iter().all(|sample| *sample == 1.0));
+    }
+
+    #[test]
+    fn pan_modulation_is_absent_from_the_default_channel_strip() {
+        let strip = ChannelStrip::new(0.0, 0.0);
+        assert_eq!(strip.input_channels(), 2);
+        let modulated = strip.with_pan_modulation();
+        assert_eq!(modulated.input_channels(), 3);
     }
 }

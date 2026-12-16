@@ -337,7 +337,7 @@ impl Window {
     /// stacking a second copy: a person who presses `abrir` again means "show me that one",
     /// not "open another". The list is bounded, and the oldest leaves when it is full.
     pub fn open_snippet(&mut self, language: Option<&str>, code: &str) {
-        let language = language.map_or_else(|| "código".to_owned(), str::to_owned);
+        let language = language.map_or_else(|| "code".to_owned(), str::to_owned);
         if let Some(index) = self.ai_snippets.iter().position(|snippet| snippet.code == code) {
             self.ai_snippet = index;
         } else {

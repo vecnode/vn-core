@@ -12,7 +12,7 @@ pub const MASTER_GAIN_DB: ParameterId = ParameterId::new(0);
 /// The parameters this node declares.
 pub const PARAMETERS: &[ParameterDescriptor] = &[ParameterDescriptor {
     id: MASTER_GAIN_DB,
-    name: "Ganho",
+    name: "Gain",
     unit: "dB",
     default: -6.0,
     min: -60.0,

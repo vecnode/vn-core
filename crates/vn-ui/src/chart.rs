@@ -498,6 +498,307 @@ pub fn sparkline(ui: &mut Ui, values: &[f64]) -> Response {
     Sparkline::new(values).show(ui)
 }
 
+/// A logarithmic-frequency spectrum plot fed by dBFS bin values.
+///
+/// The chart is a view of data, not an analyzer: it takes one dBFS value per bin and draws a
+/// log-frequency line, a dB grid and optional peak marker. Empty, non-finite or malformed input
+/// draws the suite's "No data" state instead of inventing a shape.
+#[derive(Clone, Copy, Debug)]
+pub struct SpectrumChart<'a> {
+    values: &'a [f64],
+    bin_hz: f64,
+    style: Option<ChartStyle>,
+    height: f32,
+    min_hz: f64,
+    max_hz: Option<f64>,
+    min_db: f64,
+    max_db: f64,
+    marker: Option<(f64, f64)>,
+    marker_label: Option<&'a str>,
+}
+
+impl<'a> SpectrumChart<'a> {
+    /// A spectrum plot of `values`, where `values[k]` is the dBFS value of bin `k`.
+    #[must_use]
+    pub fn new(values: &'a [f64], bin_hz: f64) -> Self {
+        Self {
+            values,
+            bin_hz,
+            style: None,
+            height: 220.0,
+            min_hz: 20.0,
+            max_hz: None,
+            min_db: -120.0,
+            max_db: 0.0,
+            marker: None,
+            marker_label: None,
+        }
+    }
+
+    /// The suite's style for the context in force.
+    #[must_use]
+    pub fn style(mut self, style: ChartStyle) -> Self {
+        self.height = style.height.max(64.0);
+        self.style = Some(style);
+        self
+    }
+
+    /// The chart's height, including its axes.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.max(64.0);
+        self
+    }
+
+    /// The frequency range drawn, in hertz. The minimum must be positive and the maximum
+    /// greater than it; otherwise the chart falls back to its default range.
+    #[must_use]
+    pub fn frequency_range(mut self, min_hz: f64, max_hz: f64) -> Self {
+        if min_hz.is_finite() && max_hz.is_finite() && min_hz > 0.0 && max_hz > min_hz {
+            self.min_hz = min_hz;
+            self.max_hz = Some(max_hz);
+        }
+        self
+    }
+
+    /// The vertical range, in dBFS. A malformed range falls back to -120..0.
+    #[must_use]
+    pub fn db_range(mut self, min_db: f64, max_db: f64) -> Self {
+        if min_db.is_finite() && max_db.is_finite() && max_db > min_db {
+            self.min_db = min_db;
+            self.max_db = max_db;
+        }
+        self
+    }
+
+    /// A peak marker at `frequency_hz` and `db`; out-of-range or non-finite values are ignored.
+    #[must_use]
+    pub fn marker(mut self, frequency_hz: f64, db: f64) -> Self {
+        self.marker = Some((frequency_hz, db));
+        self
+    }
+
+    /// A label drawn at the top of the peak marker, elided if it would leave the plot.
+    #[must_use]
+    pub fn marker_label(mut self, label: &'a str) -> Self {
+        self.marker_label = Some(label);
+        self
+    }
+
+    /// Draw the spectrum in the available width.
+    pub fn show(self, ui: &mut Ui) -> ChartResponse {
+        let style = resolved_style(ui, self.style, self.height);
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), style.height), Sense::hover());
+        let y_range = (self.min_db, self.max_db);
+        let max_hz = self
+            .max_hz
+            .unwrap_or_else(|| self.bin_hz * self.values.len().saturating_sub(1) as f64);
+        let bounds = spectrum_bounds(self.min_hz, max_hz, self.min_db, self.max_db);
+        let Some(bounds) = bounds else {
+            draw_no_data(ui, rect, style, Some("Espectro"));
+            return ChartResponse {
+                response,
+                y_range,
+                points: 0,
+            };
+        };
+        let plot = Rect::from_min_max(
+            pos2(rect.left() + 46.0, rect.top() + style.padding + 12.0),
+            pos2(rect.right() - style.padding, rect.bottom() - 18.0),
+        );
+        if plot.width() <= 1.0 || plot.height() <= 1.0 {
+            draw_no_data(ui, rect, style, Some("Espectro"));
+            return ChartResponse {
+                response,
+                y_range,
+                points: 0,
+            };
+        }
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.text(
+            pos2(rect.left() + 4.0, rect.top() + 2.0),
+            Align2::LEFT_TOP,
+            "dBFS",
+            FontId::proportional(style.font_size),
+            style.text,
+        );
+        draw_spectrum_grid(&painter, plot, bounds, style);
+        let points = project_spectrum(self.values, self.bin_hz, bounds, plot);
+        if points.is_empty() {
+            draw_no_data(ui, rect, style, Some("Espectro"));
+            return ChartResponse {
+                response,
+                y_range,
+                points: 0,
+            };
+        }
+        if points.len() > 1 {
+            painter.add(filled_area(&points, plot.bottom(), style.fill));
+            painter.add(Shape::line(
+                points.clone(),
+                Stroke::new(style.line_width, style.line),
+            ));
+        } else {
+            painter.circle_filled(points[0], style.line_width + 1.0, style.line);
+        }
+        if let Some((frequency, db)) = self.marker
+            && frequency.is_finite()
+            && db.is_finite()
+            && frequency >= self.min_hz
+            && frequency <= 10.0_f64.powf(bounds.x_max)
+            && db >= self.min_db
+            && db <= self.max_db
+        {
+            let x = frequency.log10();
+            let marker = style.series[3];
+            if let Some(point) = project(x, db, bounds, plot) {
+                painter.line_segment(
+                    [pos2(point.x, plot.top()), pos2(point.x, plot.bottom())],
+                    Stroke::new(1.0, marker),
+                );
+                painter.circle_filled(point, style.line_width + 2.0, marker);
+                if let Some(label) = self.marker_label
+                    && !label.is_empty()
+                {
+                    let at = if point.x + 126.0 > plot.right() {
+                        (pos2(point.x - 6.0, plot.top() + 2.0), Align2::RIGHT_TOP)
+                    } else {
+                        (pos2(point.x + 6.0, plot.top() + 2.0), Align2::LEFT_TOP)
+                    };
+                    painter.text(
+                        at.0,
+                        at.1,
+                        elide(label, 32).as_ref(),
+                        FontId::proportional(style.font_size),
+                        marker,
+                    );
+                }
+            }
+        }
+        ChartResponse {
+            response,
+            y_range,
+            points: points.len(),
+        }
+    }
+}
+
+/// A spectrum chart with the suite's style.
+pub fn spectrum(ui: &mut Ui, values: &[f64], bin_hz: f64) -> ChartResponse {
+    SpectrumChart::new(values, bin_hz).show(ui)
+}
+
+fn spectrum_bounds(min_hz: f64, max_hz: f64, min_db: f64, max_db: f64) -> Option<Bounds> {
+    if !min_hz.is_finite()
+        || !max_hz.is_finite()
+        || !min_db.is_finite()
+        || !max_db.is_finite()
+        || min_hz <= 0.0
+        || max_hz <= min_hz
+        || max_db <= min_db
+    {
+        return None;
+    }
+    Some(Bounds {
+        x_min: min_hz.log10(),
+        x_max: max_hz.log10(),
+        y_min: min_db,
+        y_max: max_db,
+    })
+}
+
+fn draw_spectrum_grid(painter: &egui::Painter, plot: Rect, bounds: Bounds, style: ChartStyle) {
+    for tick in 0..=4 {
+        let value = bounds.y_min + (bounds.y_max - bounds.y_min) * f64::from(tick) / 4.0;
+        let y = project_y(value, bounds, plot);
+        painter.line_segment(
+            [pos2(plot.left(), y), pos2(plot.right(), y)],
+            Stroke::new(1.0, style.grid),
+        );
+        painter.text(
+            pos2(plot.left() - 8.0, y),
+            Align2::RIGHT_CENTER,
+            format!("{value:.0}"),
+            FontId::proportional(style.font_size),
+            style.text,
+        );
+    }
+    for (frequency, label) in [
+        (20.0, "20 Hz"),
+        (100.0, "100 Hz"),
+        (1_000.0, "1 kHz"),
+        (10_000.0, "10 kHz"),
+        (20_000.0, "20 kHz"),
+    ] {
+        if frequency <= 10.0_f64.powf(bounds.x_min) || frequency >= 10.0_f64.powf(bounds.x_max) {
+            continue;
+        }
+        let x = project(frequency.log10(), bounds.y_min, bounds, plot).map_or(plot.left(), |point| point.x);
+        painter.line_segment(
+            [pos2(x, plot.top()), pos2(x, plot.bottom())],
+            Stroke::new(1.0, style.grid),
+        );
+        let align = if x > plot.right() - 26.0 {
+            Align2::RIGHT_TOP
+        } else if x < plot.left() + 26.0 {
+            Align2::LEFT_TOP
+        } else {
+            Align2::CENTER_TOP
+        };
+        painter.text(
+            pos2(x, plot.bottom() + 2.0),
+            align,
+            label,
+            FontId::proportional(style.font_size),
+            style.text,
+        );
+    }
+    painter.line_segment(
+        [plot.left_top(), plot.left_bottom()],
+        Stroke::new(1.0, style.axis),
+    );
+    painter.line_segment(
+        [plot.left_bottom(), plot.right_bottom()],
+        Stroke::new(1.0, style.axis),
+    );
+}
+
+fn project_spectrum(values: &[f64], bin_hz: f64, bounds: Bounds, plot: Rect) -> Vec<Pos2> {
+    if values.len() < 2 || !bin_hz.is_finite() || bin_hz <= 0.0 {
+        return Vec::new();
+    }
+    let min_frequency = 10.0_f64.powf(bounds.x_min);
+    let max_frequency = 10.0_f64.powf(bounds.x_max);
+    let start = ((min_frequency / bin_hz).ceil() as usize).max(1);
+    let end = ((max_frequency / bin_hz).floor() as usize).min(values.len() - 1);
+    if start > end {
+        return Vec::new();
+    }
+    let span = end - start + 1;
+    let buckets = span.min(MAX_POINTS);
+    let chunk = span.div_ceil(buckets).max(1);
+    let mut points = Vec::with_capacity(buckets);
+    for first in (start..=end).step_by(chunk) {
+        let last = (first + chunk - 1).min(end);
+        let mut best = f64::NEG_INFINITY;
+        let mut best_bin = first;
+        for (offset, value) in values[first..=last].iter().enumerate() {
+            if value.is_finite() && *value > best {
+                best = *value;
+                best_bin = first + offset;
+            }
+        }
+        if best.is_finite() {
+            let frequency = best_bin as f64 * bin_hz;
+            if let Some(point) = project(frequency.log10(), best, bounds, plot) {
+                points.push(point);
+            }
+        }
+    }
+    points
+}
+
 /// The vertical and horizontal range a chart uses.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Bounds {
@@ -975,6 +1276,72 @@ mod tests {
             assert_eq!(response.points, 3);
         });
         assert!(!output.shapes.is_empty());
+    }
+
+    #[test]
+    fn a_spectrum_chart_paints_its_axes_and_bins() {
+        let mut values = vec![-120.0; 513];
+        values[100] = -6.0;
+        let output = run(700.0, 360.0, |ui| {
+            let response = SpectrumChart::new(&values, 48_000.0 / 1_024.0)
+                .height(220.0)
+                .marker(4_687.5, -6.0)
+                .marker_label("pico -6 dBFS")
+                .show(ui);
+            assert!(response.points > 100);
+            assert!(response.y_range.1 > response.y_range.0);
+        });
+        let text = painted_text(&output.shapes);
+        assert!(text.iter().any(|line| line.contains("dBFS")));
+        assert!(text.iter().any(|line| line.contains("1 kHz")));
+        assert!(text.iter().any(|line| line.contains("pico -6 dBFS")));
+        assert!(output.shapes.len() > 10);
+    }
+
+    #[test]
+    fn an_empty_or_malformed_spectrum_says_it_has_no_data() {
+        let output = run(600.0, 320.0, |ui| {
+            let response = SpectrumChart::new(&[], 46.875).show(ui);
+            assert_eq!(response.points, 0);
+        });
+        assert!(
+            painted_text(&output.shapes)
+                .iter()
+                .any(|line| line.contains("No data"))
+        );
+
+        let values = [0.0, 1.0, 2.0];
+        let output = run(600.0, 320.0, |ui| {
+            let response = SpectrumChart::new(&values, 0.0).show(ui);
+            assert_eq!(response.points, 0);
+        });
+        assert!(
+            painted_text(&output.shapes)
+                .iter()
+                .any(|line| line.contains("No data"))
+        );
+    }
+
+    #[test]
+    fn a_long_spectrum_is_sampled_to_the_cap() {
+        let values = vec![-120.0; 10_000];
+        let output = run(700.0, 360.0, |ui| {
+            let response = SpectrumChart::new(&values, 1.0).show(ui);
+            assert!(response.points > 0);
+            assert!(response.points <= MAX_POINTS);
+        });
+        assert!(!output.shapes.is_empty());
+    }
+
+    #[test]
+    fn a_non_finite_spectrum_bin_is_skipped() {
+        let mut values = vec![-120.0; 100];
+        values[50] = f64::NAN;
+        run(700.0, 360.0, |ui| {
+            let response = SpectrumChart::new(&values, 100.0).show(ui);
+            assert!(response.points > 0);
+            assert!(response.points < values.len());
+        });
     }
 
     #[test]

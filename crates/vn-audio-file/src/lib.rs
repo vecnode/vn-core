@@ -5,7 +5,9 @@
 //!
 //! The codec supports WAV PCM 8/16/24/32-bit and IEEE float 32/64-bit through an in-crate
 //! bounded RIFF/WAVE implementation, including WAVE_FORMAT_EXTENSIBLE headers. No external WAV
-//! codec dependency is used, and no hidden fallback path guesses at the format.
+//! codec dependency is used, and no hidden fallback path guesses at the format. The optional
+//! `flac` feature adds lossless FLAC for integer PCM 8/16/24/32-bit through `flac-codec`; the
+//! default build stays WAV-only.
 //!
 //! ```no_run
 //! use std::io::Cursor;
@@ -36,17 +38,25 @@
 mod error;
 #[cfg(feature = "file")]
 mod file;
+#[cfg(feature = "flac")]
+mod flac;
 #[cfg(feature = "live")]
 mod live;
 mod session;
 mod spec;
+mod traits;
 mod wav;
 
 pub use error::Error;
 #[cfg(feature = "file")]
 pub use file::{FileDecoder, FileEncoder};
+#[cfg(all(feature = "flac", feature = "file"))]
+pub use flac::{FileFlacDecoder, FileFlacEncoder};
+#[cfg(feature = "flac")]
+pub use flac::{FlacDecoder, FlacEncoder};
 #[cfg(feature = "live")]
 pub use live::{FileSink, FileSinkHandle, FileSource, FileSourceHandle};
 pub use session::{record_engine, render_wav_through_engine};
 pub use spec::{AudioSpec, Limits, SampleFormat};
+pub use traits::{AudioDecoder, AudioEncoder};
 pub use wav::{WavDecoder, WavEncoder};

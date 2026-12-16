@@ -64,13 +64,18 @@ mod event;
 mod filter;
 mod gain;
 mod graph;
+mod lfo;
 mod mixer;
+mod modulation;
 mod offline;
+mod osc;
 mod parameter;
+mod poly;
 mod processor;
 mod signal;
 mod sine;
 mod smooth;
+mod voice;
 
 pub use block::{InputBlock, OutputBlock};
 pub use channel::{ChannelStrip, GAIN_DB, PAN};
@@ -78,13 +83,40 @@ pub use dc::{DcBlocker, ENABLED};
 pub use envelope::{ATTACK, DECAY, Envelope, GATE, RELEASE, SUSTAIN};
 pub use error::{GraphError, InstallError, OfflineError, RenderError};
 pub use event::{Event, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledEvent};
-pub use filter::{CUTOFF, FILTER_FORM, FILTER_TYPE, Filter, Q};
-pub use gain::{GAIN, Gain};
+pub use filter::{
+    CUTOFF, CUTOFF_MODULATION_OCTAVES, FILTER_FORM, FILTER_TYPE, Filter, Q, Q_MODULATION_OCTAVES,
+};
+pub use gain::{GAIN, GAIN_MODULATION_OCTAVES, Gain};
 pub use graph::{Engine, EngineBuilder, GraphPlan, InstallOptions, Source, StateTransfer, Transition};
+pub use lfo::{
+    DEPTH as LFO_DEPTH, Lfo, LfoWaveform, PARAMETERS as LFO_PARAMETERS, PHASE as LFO_PHASE, RATE as LFO_RATE,
+    WAVEFORM as LFO_WAVEFORM,
+};
 pub use mixer::{MASTER_GAIN_DB, Mixer};
+pub use modulation::{
+    AFTERTOUCH as VOICE_AFTERTOUCH, GATE as VOICE_GATE, MAX_MODULATION_ROWS, MODULATION_PARAMETERS,
+    ModulationMatrix, ModulationRow, NOTE as VOICE_NOTE, VELOCITY as VOICE_VELOCITY, VOICE_SIGNAL_PARAMETERS,
+    VoiceSignal,
+};
+pub use osc::{
+    B_LEVEL as OSC_B_LEVEL, B_RATIO as OSC_B_RATIO, B_WAVEFORM as OSC_B_WAVEFORM, DETUNE as OSC_DETUNE,
+    FEEDBACK as OSC_FEEDBACK, FM_AMOUNT as OSC_FM_AMOUNT, FREQUENCY as OSC_FREQUENCY,
+    FREQUENCY_MODULATION_OCTAVES, MAX_UNISON, OscStack, OscWaveform, PARAMETERS as OSC_PARAMETERS,
+    PORTAMENTO_MS as OSC_PORTAMENTO_MS, PULSE_WIDTH as OSC_PULSE_WIDTH, SATURATION as OSC_SATURATION,
+    SPREAD as OSC_SPREAD, SUB_LEVEL as OSC_SUB_LEVEL, SUB_WAVEFORM as OSC_SUB_WAVEFORM, SYNC as OSC_SYNC,
+    UNISON as OSC_UNISON, WAVEFORM as OSC_WAVEFORM,
+};
 pub use parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterInfo, ParameterKind, ParameterScale,
+};
+pub use poly::{
+    A4_HZ, A4_NOTE, MAX_NOTE, MAX_VOICES, Portamento, VoiceAllocator, VoiceAssignment, VoiceMode, VoicePhase,
+    VoiceRelease, VoiceState, note_to_hz,
 };
 pub use processor::{PrepareContext, ProcessContext, Processor, Tail};
 pub use signal::{SWEEP_END_HZ, SWEEP_SECONDS, SWEEP_START_HZ, Signal, WAVEFORM, Waveform};
 pub use sine::{FREQUENCY, Sine};
+pub use voice::{
+    MAX_VOICE_EVENTS, SimpleVoice, VOICE_KEY_STRIDE, VoiceAtlas, VoiceBuilder, VoiceEvents, VoiceGraph,
+    VoiceKeySpace, VoiceNodes, VoiceTemplate,
+};

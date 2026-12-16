@@ -162,7 +162,7 @@ pub fn run(
     }
     let parsed: Value = match serde_json::from_str(arguments) {
         Ok(value) => value,
-        Err(error) => return ToolOutcome::Failed(format!("os argumentos não são JSON: {error}")),
+        Err(error) => return ToolOutcome::Failed(format!("the arguments are not JSON: {error}")),
     };
     match name {
         "system_info" => ToolOutcome::Done(system_info()),
@@ -186,14 +186,12 @@ pub fn run(
                     Some(service) => {
                         ToolOutcome::Done(format!("{port} · {} · {}", service.name, service.note))
                     }
-                    None => {
-                        ToolOutcome::Done(format!("A porta {port} não tem nome convencional nesta tabela."))
-                    }
+                    None => ToolOutcome::Done(format!("Port {port} has no conventional name in this table.")),
                 }
             }
-            None => ToolOutcome::Failed("falta o argumento `port` (um inteiro).".to_owned()),
+            None => ToolOutcome::Failed("the `port` argument (an integer) is missing.".to_owned()),
         },
-        _ => ToolOutcome::Failed(format!("a ferramenta `{name}` não existe nesta janela.")),
+        _ => ToolOutcome::Failed(format!("the tool `{name}` does not exist in this window.")),
     }
 }
 
@@ -219,7 +217,7 @@ fn string_arg(value: &Value, key: &str) -> Result<String, String> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-        .ok_or_else(|| format!("falta o argumento `{key}`."))
+        .ok_or_else(|| format!("the `{key}` argument is missing."))
 }
 
 /// Expand a leading `~` against the home folder.
@@ -237,7 +235,7 @@ fn expand(value: &str, paths: &Paths) -> PathBuf {
 fn system_info() -> String {
     let facts = crate::host::sys::facts();
     format!(
-        "Computador: {}\nSistema: {}\nKernel: {}\nProcessadores: {}\nMemória: {} em uso de {}\nDisco: {} livres de {}",
+        "Computer: {}\nSystem: {}\nKernel: {}\nProcessors: {}\nMemory: {} used of {}\nDisk: {} free of {}",
         facts.host,
         facts.os,
         facts.kernel,
@@ -254,7 +252,7 @@ fn disk_usage() -> String {
     let facts = crate::host::sys::facts();
     let used = facts.disk_total.saturating_sub(facts.disk_available);
     format!(
-        "{} no total · {} usados · {} livres",
+        "{} total · {} used · {} free",
         format_bytes(facts.disk_total),
         format_bytes(used),
         format_bytes(facts.disk_available)
@@ -267,7 +265,7 @@ fn list_directory(path: &Path, cancel: &AtomicBool) -> Result<String, Failure> {
         return Err(Failure::Cancelled);
     }
     let entries = std::fs::read_dir(path)
-        .map_err(|error| Failure::Message(format!("não consegui listar {}: {error}", path.display())))?;
+        .map_err(|error| Failure::Message(format!("could not list {}: {error}", path.display())))?;
     // Keep the sorted first MAX_ENTRIES while reading, rather than stopping at the first
     // MAX_ENTRIES+1 that read_dir happens to yield: directory order is filesystem-defined,
     // and the cap must name the same first entries on Windows, macOS and Linux.
@@ -283,8 +281,8 @@ fn list_directory(path: &Path, cancel: &AtomicBool) -> Result<String, Failure> {
         }
         let file_type = entry.file_type().ok();
         let kind = match file_type {
-            Some(kind) if kind.is_dir() => "pasta",
-            _ => "ficheiro",
+            Some(kind) if kind.is_dir() => "folder",
+            _ => "file",
         };
         let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
         rows.push((name.to_lowercase(), name, kind, size));
@@ -296,14 +294,14 @@ fn list_directory(path: &Path, cancel: &AtomicBool) -> Result<String, Failure> {
     }
     let mut text = format!("{}\n", path.display());
     for (_, name, kind, size) in rows {
-        if kind == "pasta" {
+        if kind == "folder" {
             text.push_str(&format!("  {name}/  ({kind})\n"));
         } else {
             text.push_str(&format!("  {name}  {kind} · {}\n", format_bytes(size)));
         }
     }
     if truncated {
-        text.push_str(&format!("(mostrei os primeiros {MAX_ENTRIES}; há mais.)"));
+        text.push_str(&format!("(showed the first {MAX_ENTRIES}; there are more.)"));
     }
     Ok(text)
 }
@@ -313,7 +311,7 @@ fn read_text_file(path: &Path, cancel: &AtomicBool) -> Result<String, Failure> {
     use std::io::Read;
 
     let mut file = std::fs::File::open(path)
-        .map_err(|error| Failure::Message(format!("não consegui abrir {}: {error}", path.display())))?;
+        .map_err(|error| Failure::Message(format!("could not open {}: {error}", path.display())))?;
     let mut bytes = Vec::new();
     let mut chunk = [0_u8; 8 * 1024];
     loop {
@@ -322,7 +320,7 @@ fn read_text_file(path: &Path, cancel: &AtomicBool) -> Result<String, Failure> {
         }
         let read = file
             .read(&mut chunk)
-            .map_err(|error| Failure::Message(format!("não consegui ler {}: {error}", path.display())))?;
+            .map_err(|error| Failure::Message(format!("could not read {}: {error}", path.display())))?;
         if read == 0 {
             break;
         }
@@ -334,7 +332,7 @@ fn read_text_file(path: &Path, cancel: &AtomicBool) -> Result<String, Failure> {
     let truncated = bytes.len() > MAX_FILE_BYTES;
     bytes.truncate(MAX_FILE_BYTES);
     let mut text = String::from_utf8(bytes)
-        .map_err(|_| Failure::Message(format!("{} não é texto UTF-8.", path.display())))?;
+        .map_err(|_| Failure::Message(format!("{} is not UTF-8 text.", path.display())))?;
     while text.ends_with('\u{fffd}') {
         text.pop();
     }
@@ -342,9 +340,9 @@ fn read_text_file(path: &Path, cancel: &AtomicBool) -> Result<String, Failure> {
     let shown = lines.len().min(MAX_LINES);
     let mut out = lines[..shown].join("\n");
     if lines.len() > shown {
-        out.push_str(&format!("\n(mostrei {shown} de {} linhas.)", lines.len()));
+        out.push_str(&format!("\n(showed {shown} of {} lines.)", lines.len()));
     } else if truncated {
-        out.push_str("\n(mostrei os primeiros 256 KiB.)");
+        out.push_str("\n(showed the first 256 KiB.)");
     }
     Ok(out)
 }
@@ -380,9 +378,9 @@ fn bibliography_search(query: &str, paths: &Paths, config: &AppConfig, cancel: &
         hits.push(format!(
             "{} · {} · {}",
             entry.key,
-            entry.title.as_deref().unwrap_or("sem título"),
+            entry.title.as_deref().unwrap_or("untitled"),
             if entry.authors.is_empty() {
-                "sem autor".to_owned()
+                "no author".to_owned()
             } else {
                 entry.authors.join("; ")
             }
@@ -393,7 +391,7 @@ fn bibliography_search(query: &str, paths: &Paths, config: &AppConfig, cancel: &
     }
     if hits.is_empty() {
         ToolOutcome::Done(format!(
-            "Nenhuma entrada de {} contém «{query}». O ficheiro tem {} entrada(s).",
+            "No entry in {} contains «{query}». The file has {} entry(ies).",
             path.display(),
             entries.len()
         ))
@@ -407,12 +405,12 @@ fn read_capped(path: &Path) -> Result<String, Failure> {
     use std::io::Read;
 
     let file = std::fs::File::open(path)
-        .map_err(|error| Failure::Message(format!("não consegui ler {}: {error}", path.display())))?;
+        .map_err(|error| Failure::Message(format!("could not read {}: {error}", path.display())))?;
     let mut bytes = Vec::new();
     file.take(MAX_BIB_BYTES)
         .read_to_end(&mut bytes)
-        .map_err(|error| Failure::Message(format!("não consegui ler {}: {error}", path.display())))?;
-    String::from_utf8(bytes).map_err(|_| Failure::Message(format!("{} não é texto UTF-8.", path.display())))
+        .map_err(|error| Failure::Message(format!("could not read {}: {error}", path.display())))?;
+    String::from_utf8(bytes).map_err(|_| Failure::Message(format!("{} is not UTF-8 text.", path.display())))
 }
 #[cfg(test)]
 mod tests {
@@ -453,7 +451,7 @@ mod tests {
             &AppConfig::default(),
             &AtomicBool::new(false),
         );
-        assert!(matches!(outcome, ToolOutcome::Failed(reason) if reason.contains("não existe")));
+        assert!(matches!(outcome, ToolOutcome::Failed(reason) if reason.contains("does not exist")));
     }
 
     #[test]
@@ -518,7 +516,7 @@ mod tests {
         match outcome {
             ToolOutcome::Done(text) => {
                 assert!(text.contains("f000.md"), "{text}");
-                assert!(text.contains("há mais"), "{text}");
+                assert!(text.contains("there are more"), "{text}");
                 assert!(!text.contains("f249.md"), "the cap keeps the 200 first: {text}");
             }
             other => panic!("{other:?}"),

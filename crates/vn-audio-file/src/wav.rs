@@ -2,6 +2,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 
 use crate::error::Error;
 use crate::spec::{AudioSpec, Limits, SampleFormat};
+use crate::traits::{AudioDecoder, AudioEncoder};
 
 const WAVE_FORMAT_PCM: u16 = 1;
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
@@ -118,6 +119,20 @@ impl<R: Read> WavDecoder<R> {
         }
         self.read_frames += count as u64;
         Ok(count)
+    }
+}
+
+impl<R: Read> AudioDecoder for WavDecoder<R> {
+    fn spec(&self) -> AudioSpec {
+        Self::spec(self)
+    }
+
+    fn frames(&self) -> Option<u64> {
+        Some(Self::frames(self))
+    }
+
+    fn read_into(&mut self, output: &mut [&mut [f64]], frames: usize) -> Result<usize, Error> {
+        Self::read_into(self, output, frames)
     }
 }
 
@@ -449,6 +464,16 @@ impl<W: Write + Seek> WavEncoder<W> {
         self.writer.seek(SeekFrom::Start(end))?;
         self.writer.flush()?;
         Ok(())
+    }
+}
+
+impl<W: Write + Seek> AudioEncoder for WavEncoder<W> {
+    fn spec(&self) -> AudioSpec {
+        Self::spec(self)
+    }
+
+    fn write_planar(&mut self, input: &[&[f64]], frames: usize) -> Result<(), Error> {
+        Self::write_planar(self, input, frames)
     }
 }
 

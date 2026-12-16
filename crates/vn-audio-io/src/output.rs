@@ -16,6 +16,7 @@ use vn_audio::{
 use crate::device::DeviceSelection;
 use crate::error::{Error, PublishError, StreamError, StreamFailure, StreamSource};
 use crate::status::OutputStatus;
+use crate::tap::{OutputTapFeed, OutputTapHandle};
 use crate::targets::{ParameterHandle, TargetReader};
 
 /// How many scheduled events may wait for the callback.
@@ -297,6 +298,26 @@ impl Output {
     /// typed [`Error`] variants. A device error after this returns is counted on the handle,
     /// not returned here.
     pub fn start(request: Request, engine: Engine) -> Result<Self, Error> {
+        Self::start_with_tap(request, engine, None).map(|(output, _)| output)
+    }
+
+    /// Open an output stream and optionally tap the engine output for control-side analysis.
+    ///
+    /// `tap_frames` is the per-channel capacity of a bounded SPSC ring. When it is `Some`, the
+    /// callback copies the sanitized planar engine output after the graph and before the device
+    /// sample conversion; it does no FFT, allocation or waiting. The returned handle drains whole
+    /// frames on the control side. A full ring drops whole frames and counts them. `None` opens
+    /// the stream with no tap.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Output::start`], plus a typed error when the tap size is
+    /// zero or its ring arithmetic overflows.
+    pub fn start_with_tap(
+        request: Request,
+        engine: Engine,
+        tap_frames: Option<usize>,
+    ) -> Result<(Self, Option<OutputTapHandle>), Error> {
         if request.sample_rate == 0 {
             return Err(Error::InvalidSampleRate(0));
         }
@@ -316,6 +337,14 @@ impl Output {
                 requested: request.sample_rate,
             });
         }
+        if let Some(frames) = tap_frames {
+            if frames == 0 {
+                return Err(Error::InvalidTapFrames(0));
+            }
+            if frames.checked_mul(channels).is_none() {
+                return Err(Error::TapRingOverflow { frames, channels });
+            }
+        }
 
         let host = cpal::default_host();
         let device = select_device(&host, &request.device)?;
@@ -333,6 +362,13 @@ impl Output {
         let (retired_producer, retired_consumer) = RingBuffer::<GraphPlan>::new(RETIRED_CAPACITY);
         let parameters = ParameterHandle::from_engine(&engine);
         let target_reader = parameters.reader();
+        let (tap, tap_handle) = match tap_frames {
+            Some(frames) => {
+                let (feed, handle) = crate::tap::new(channels, frames)?;
+                (Some(feed), Some(handle))
+            }
+            None => (None, None),
+        };
         let status = Arc::new(OutputStatus::default());
         let parts = OutputStreamParts {
             engine,
@@ -342,6 +378,7 @@ impl Output {
             retired: retired_producer,
             status: Arc::clone(&status),
             input: None,
+            tap,
         };
         let stream = open_output_stream(format, &device, config, parts)?;
 
@@ -355,18 +392,21 @@ impl Output {
             sample_format: format!("{format}"),
             buffer_frames: stream.buffer_size().ok(),
         };
-        Ok(Self {
-            _stream: stream,
-            handle: OutputHandle {
-                events: Arc::new(Mutex::new(producer)),
-                replacements: Arc::new(Mutex::new(replacement_producer)),
-                retired: Arc::new(Mutex::new(retired_consumer)),
-                parameters,
-                status,
-                info,
+        Ok((
+            Self {
+                _stream: stream,
+                handle: OutputHandle {
+                    events: Arc::new(Mutex::new(producer)),
+                    replacements: Arc::new(Mutex::new(replacement_producer)),
+                    retired: Arc::new(Mutex::new(retired_consumer)),
+                    parameters,
+                    status,
+                    info,
+                },
+                request,
             },
-            request,
-        })
+            tap_handle,
+        ))
     }
 
     /// Stop this stream and open a replacement from the control side.
@@ -382,9 +422,25 @@ impl Output {
     /// Returns the same typed errors as [`Output::start`] if the replacement cannot open. The old
     /// stream is already stopped in that case.
     pub fn restart(self, engine: Engine) -> Result<Self, Error> {
+        self.restart_with_tap(engine, None).map(|(output, _)| output)
+    }
+
+    /// Stop this stream and open a replacement with an optional output tap.
+    ///
+    /// This is the tap-aware form of [`Output::restart`]; the old stream and its tap stop first,
+    /// and the returned handle belongs to the new stream.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same typed errors as [`Output::start_with_tap`].
+    pub fn restart_with_tap(
+        self,
+        engine: Engine,
+        tap_frames: Option<usize>,
+    ) -> Result<(Self, Option<OutputTapHandle>), Error> {
         let request = self.request.clone();
         drop(self);
-        Self::start(request, engine)
+        Self::start_with_tap(request, engine, tap_frames)
     }
 
     /// A cloneable control handle for the running stream.
@@ -474,6 +530,7 @@ pub(crate) struct OutputStreamParts {
     pub(crate) retired: Producer<GraphPlan>,
     pub(crate) status: Arc<OutputStatus>,
     pub(crate) input: Option<InputFeed>,
+    pub(crate) tap: Option<OutputTapFeed>,
 }
 
 pub(crate) fn instant_nanos(instant: cpal::StreamInstant) -> u64 {
@@ -515,6 +572,7 @@ where
         retired,
         status,
         input,
+        tap,
     } = parts;
     let channels = engine.output_channels();
     let max_block = engine.max_block_frames();
@@ -526,6 +584,7 @@ where
     let mut replacements = Some(replacements);
     let mut retired = Some(retired);
     let mut input = input;
+    let mut tap = tap;
     device
         .build_output_stream::<T, _, _>(
             config,
@@ -534,7 +593,7 @@ where
                     let timing = info.timestamp();
                     status
                         .store_output_timing(instant_nanos(timing.callback), instant_nanos(timing.playback));
-                    render_with_plans_and_input(
+                    render_with_plans_and_input_and_tap(
                         &mut engine,
                         &mut queue,
                         &mut targets,
@@ -543,6 +602,7 @@ where
                         &mut scratch,
                         &status,
                         input.as_mut(),
+                        tap.as_mut(),
                         data,
                     );
                 });
@@ -609,6 +669,7 @@ fn render_with_plans<T>(
     );
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn render_with_plans_and_input<T>(
     engine: &mut Engine,
@@ -618,7 +679,36 @@ fn render_with_plans_and_input<T>(
     retired: &mut Option<Producer<GraphPlan>>,
     scratch: &mut [f64],
     status: &OutputStatus,
+    input: Option<&mut InputFeed>,
+    data: &mut [T],
+) where
+    T: FromSample<f64>,
+{
+    render_with_plans_and_input_and_tap(
+        engine,
+        queue,
+        targets,
+        replacements,
+        retired,
+        scratch,
+        status,
+        input,
+        None,
+        data,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_with_plans_and_input_and_tap<T>(
+    engine: &mut Engine,
+    queue: &mut Consumer<ScheduledEvent>,
+    targets: &mut TargetReader,
+    replacements: &mut Option<Consumer<Replacement>>,
+    retired: &mut Option<Producer<GraphPlan>>,
+    scratch: &mut [f64],
+    status: &OutputStatus,
     mut input: Option<&mut InputFeed>,
+    mut tap: Option<&mut OutputTapFeed>,
     data: &mut [T],
 ) where
     T: FromSample<f64>,
@@ -715,6 +805,9 @@ fn render_with_plans_and_input<T>(
                     *slot = T::from_sample_(sample);
                 }
             }
+        }
+        if let Some(feed) = tap.as_deref_mut() {
+            feed.push_block(scratch, max_block, channels, chunk_frames);
         }
         started = chunk_end;
     }
@@ -950,6 +1043,46 @@ mod tests {
         assert_eq!(status.errors(), 0);
         assert_eq!(status.dropped_events(), 0);
         assert_eq!(engine.parameter_value(NodeKey::new(2), GAIN), Some(0.5));
+    }
+
+    #[test]
+    fn the_callback_tap_copies_the_engine_output_without_allocating() {
+        let mut engine = callback_engine();
+        let parameters = ParameterHandle::from_engine(&engine);
+        let mut targets = parameters.reader();
+        let (_event_producer, mut event_queue) = RingBuffer::<ScheduledEvent>::new(4);
+        let mut replacements = None;
+        let mut retired = None;
+        let mut scratch = [0.0_f64; 8];
+        let status = OutputStatus::default();
+        let mut data = [0.0_f32; 8];
+        let (mut tap_feed, mut tap_handle) = crate::tap::new(1, 64).unwrap();
+
+        assert_no_alloc(|| {
+            render_with_plans_and_input_and_tap(
+                &mut engine,
+                &mut event_queue,
+                &mut targets,
+                &mut replacements,
+                &mut retired,
+                &mut scratch,
+                &status,
+                None,
+                Some(&mut tap_feed),
+                &mut data,
+            );
+        });
+        assert_eq!(status.errors(), 0);
+        assert_eq!(status.callbacks(), 1);
+        let mut tapped = [0.0_f64; 8];
+        assert_eq!(tap_handle.read_planar(&mut [&mut tapped], 8).unwrap(), 8);
+        for (index, sample) in tapped.iter().enumerate() {
+            assert!(
+                (sample - f64::from(data[index])).abs() < 1e-6,
+                "frame {index}: {sample} != {}",
+                data[index]
+            );
+        }
     }
 
     #[test]
@@ -1603,6 +1736,26 @@ mod tests {
                 requested: 48_000
             }
         );
+    }
+
+    #[test]
+    fn an_empty_output_tap_is_refused_before_device_work() {
+        let mut builder = EngineBuilder::new(48_000.0, 64, 0, 1).unwrap();
+        let sine = builder.add(NodeKey::new(1), Box::new(vn_audio::Sine::new(1, 440.0)));
+        builder.connect_output(0, Source::node(sine, 0)).unwrap();
+        let engine = builder.build().unwrap();
+        assert!(matches!(
+            Output::start_with_tap(
+                Request {
+                    device: DeviceSelection::Default,
+                    sample_rate: 48_000,
+                    buffer_frames: None,
+                },
+                engine,
+                Some(0),
+            ),
+            Err(Error::InvalidTapFrames(0))
+        ));
     }
 
     #[test]

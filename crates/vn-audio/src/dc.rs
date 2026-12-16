@@ -16,18 +16,18 @@ pub const ENABLED: ParameterId = ParameterId::new(0);
 const ENABLED_CHOICES: &[ParameterChoice] = &[
     ParameterChoice {
         value: 0.0,
-        label: "Desligado",
+        label: "Off",
     },
     ParameterChoice {
         value: 1.0,
-        label: "Ligado",
+        label: "On",
     },
 ];
 
 /// The parameters this node declares.
 pub const PARAMETERS: &[ParameterDescriptor] = &[ParameterDescriptor {
     id: ENABLED,
-    name: "Bloqueador DC",
+    name: "DC blocker",
     unit: "",
     default: 1.0,
     min: 0.0,

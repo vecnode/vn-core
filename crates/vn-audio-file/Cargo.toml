@@ -22,11 +22,19 @@ default = ["file", "live"]
 file = []
 # Bounded SPSC rings for live file playback/recording inside an engine graph.
 live = ["dep:rtrb"]
+# Optional lossless FLAC (integer PCM, 8/16/24/32-bit) through flac-codec. The default
+# build stays a WAV-only adapter; a consumer that needs FLAC opts in.
+flac = ["dep:flac-codec"]
 
 [dependencies]
 vn-audio = { workspace = true }
 rtrb = { version = "0.4.1", optional = true }
+flac-codec = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The render-path guard for the live source/sink tests.
 assert_no_alloc = "1.1.2"
+
+[[example]]
+name = "flac_roundtrip"
+required-features = ["flac", "file"]

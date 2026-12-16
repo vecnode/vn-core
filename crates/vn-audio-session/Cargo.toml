@@ -1,0 +1,26 @@
+[package]
+name = "vn-audio-session"
+version.workspace = true
+edition.workspace = true
+# The audio crates are MIT while the application and the rest of the foundation remain
+# AGPL-3.0-only. This crate is control-side composition, not application policy.
+license = "MIT"
+rust-version.workspace = true
+repository.workspace = true
+description = "File-to-device session composition and declared-latency aggregation for vn-audio"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# Forward the optional FLAC codec to the file adapter.
+flac = ["vn-audio-file/flac"]
+
+[dependencies]
+vn-audio = { workspace = true }
+vn-audio-file = { workspace = true }
+vn-audio-io = { workspace = true }
+vn-audio-rate = { workspace = true }

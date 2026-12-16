@@ -67,19 +67,19 @@ const COMPOSER_ID: &str = "vn-ai-composer";
 /// The three questions the page exists for. Clicking one writes it into the composer.
 const OPENERS: [(&str, &str, &str); 3] = [
     (
-        "Um script para listar processos",
-        "PowerShell, pronto a adaptar nesta máquina",
-        "Escreve um script PowerShell que liste os processos por memória, do maior para o menor.",
+        "A script to list processes",
+        "PowerShell, ready to adapt on this machine",
+        "Write a PowerShell script that lists processes by memory, largest first.",
     ),
     (
-        "Explicar um erro",
-        "cola a mensagem e o contexto",
-        "Explica este erro e o que devo verificar primeiro:",
+        "Explain an error",
+        "paste the message and context",
+        "Explain this error and what I should check first:",
     ),
     (
-        "Rever um trecho",
-        "traz código e pede uma revisão",
-        "Revê este trecho e aponta o que pode falhar:",
+        "Review a snippet",
+        "bring code and ask for a review",
+        "Review this snippet and point out what may fail:",
     ),
 ];
 
@@ -133,7 +133,7 @@ fn chat(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Actio
 
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Spark), "Ollama e código", true)
+            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Spark), "Ollama and code", true)
                 .clicked()
             {
                 window.ai_dock_open = !window.ai_dock_open;
@@ -174,7 +174,7 @@ fn transcript(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec
                 ui.add_space(lead.max(24.0));
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    widgets::caption(ui, "A perguntar ao Ollama…");
+                    widgets::caption(ui, "Asking Ollama…");
                 });
             }
             AiStatus::Off { reason } => {
@@ -207,11 +207,11 @@ fn transcript(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec
 /// said so far.
 fn draw_stream(ui: &mut Ui, stream: &Stream, world: &World, actions: &mut Vec<Action>) {
     let model = if stream.model.is_empty() {
-        world.active_model().unwrap_or("modelo")
+        world.active_model().unwrap_or("model")
     } else {
         stream.model.as_str()
     };
-    stream_meta(ui, model, "a escrever");
+    stream_meta(ui, model, "writing");
 
     if !stream.thinking.trim().is_empty() {
         ui.add_space(8.0);
@@ -225,7 +225,7 @@ fn draw_stream(ui: &mut Ui, stream: &Stream, world: &World, actions: &mut Vec<Ac
     if stream.is_empty() {
         ui.horizontal(|ui| {
             ui.spinner();
-            widgets::caption(ui, "O modelo está a pensar…");
+            widgets::caption(ui, "The model is thinking…");
         });
         return;
     }
@@ -271,7 +271,7 @@ fn thinking(ui: &mut Ui, text: &str, live: bool) {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                widgets::micro_label(ui, "a pensar", palette.text_4);
+                widgets::micro_label(ui, "thinking", palette.text_4);
                 if live {
                     ui.spinner();
                 }
@@ -288,7 +288,7 @@ fn thinking(ui: &mut Ui, text: &str, live: bool) {
 fn welcome(window: &mut Window, ui: &mut Ui) {
     let palette = theme::palette(ui.ctx());
     ui.label(
-        RichText::new("A conversa ainda não começou")
+        RichText::new("The conversation has not started")
             .size(theme::SECTION_TITLE)
             .strong()
             .color(palette.text),
@@ -297,9 +297,7 @@ fn welcome(window: &mut Window, ui: &mut Ui) {
     ui.add(
         Label::new(
             RichText::new(
-                "O modelo corre no Ollama desta máquina e pode pedir ferramentas para ver o \
-                 sistema, os ficheiros e a bibliografia. Cada chamada é uma proposta: só corre \
-                 quando carregares em Executar. Um bloco de código pode abrir no editor ao lado.",
+                "The model runs on this machine's Ollama and can ask for tools to inspect the system, files and bibliography. Each call is a proposal: it runs only when you press Run. A code block can open in the editor beside it.",
             )
             .size(theme::BODY)
             .color(palette.text_3),
@@ -424,7 +422,7 @@ fn assistant_turn(
             .model
             .as_deref()
             .or_else(|| world.active_model())
-            .unwrap_or("modelo");
+            .unwrap_or("model");
         ui.label(
             RichText::new(model)
                 .size(theme::MICRO)
@@ -437,7 +435,7 @@ fn assistant_turn(
         }
         if !turn.text.trim().is_empty() {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::button_with(ui, ButtonKind::Ghost, None, "copiar", true).clicked() {
+                if widgets::button_with(ui, ButtonKind::Ghost, None, "copy", true).clicked() {
                     ui.ctx().copy_text(turn.text.clone());
                 }
             });
@@ -445,20 +443,16 @@ fn assistant_turn(
     });
     ui.add_space(5.0);
     if let Some(reasoning) = turn.thinking.as_deref().filter(|text| !text.trim().is_empty()) {
-        egui::CollapsingHeader::new(
-            RichText::new("pensamento")
-                .size(theme::MICRO)
-                .color(palette.text_4),
-        )
-        .id_salt(("vn-ai-thinking", index))
-        .default_open(false)
-        .show(ui, |ui| {
-            ui.add(
-                Label::new(text_job(reasoning, theme::CAPTION, 1.55, palette.text_3))
-                    .wrap()
-                    .selectable(true),
-            );
-        });
+        egui::CollapsingHeader::new(RichText::new("thinking").size(theme::MICRO).color(palette.text_4))
+            .id_salt(("vn-ai-thinking", index))
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.add(
+                    Label::new(text_job(reasoning, theme::CAPTION, 1.55, palette.text_3))
+                        .wrap()
+                        .selectable(true),
+                );
+            });
         ui.add_space(4.0);
     }
     if !turn.text.is_empty() {
@@ -518,13 +512,13 @@ fn tool_card(
     let pending = call.is_pending();
     let running = call.running;
     let (state, state_tone) = match &call.outcome {
-        None if running => ("em curso", Tone::Accent),
-        None if !can_run && turn.is_some() => ("em curso", Tone::Accent),
-        None => ("à espera", Tone::Warn),
-        Some(ToolOutcome::Done(_)) => ("concluída", Tone::Ok),
-        Some(ToolOutcome::Failed(_)) => ("falhou", Tone::Danger),
-        Some(ToolOutcome::Denied) => ("recusada", Tone::Slate),
-        Some(ToolOutcome::Cancelled) => ("cancelada", Tone::Slate),
+        None if running => ("running", Tone::Accent),
+        None if !can_run && turn.is_some() => ("running", Tone::Accent),
+        None => ("waiting", Tone::Warn),
+        Some(ToolOutcome::Done(_)) => ("done", Tone::Ok),
+        Some(ToolOutcome::Failed(_)) => ("failed", Tone::Danger),
+        Some(ToolOutcome::Denied) => ("denied", Tone::Slate),
+        Some(ToolOutcome::Cancelled) => ("cancelled", Tone::Slate),
     };
     let (_, _, border) = widgets::colours(state_tone, &palette);
     egui::Frame::new()
@@ -556,25 +550,25 @@ fn tool_card(
                     widgets::caption(
                         ui,
                         if pending {
-                            "O modelo quer executar esta ferramenta."
+                            "The model wants to run this tool."
                         } else {
-                            "Ferramenta pedida pelo modelo."
+                            "Tool requested by the model."
                         },
                     );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if running {
-                        if widgets::button(ui, "Cancelar").clicked() {
+                        if widgets::button(ui, "Cancel").clicked() {
                             actions.push(Action::CancelTool);
                         }
                     } else if pending && turn.is_some() && can_run {
-                        if widgets::primary_button(ui, "Executar").clicked() {
+                        if widgets::primary_button(ui, "Run").clicked() {
                             actions.push(Action::RunTool {
                                 name: call.name.clone(),
                                 arguments: call.arguments.clone(),
                             });
                         }
-                        if widgets::button(ui, "Recusar").clicked() {
+                        if widgets::button(ui, "Deny").clicked() {
                             actions.push(Action::DenyTool {
                                 name: call.name.clone(),
                                 arguments: call.arguments.clone(),
@@ -609,9 +603,7 @@ fn tool_card(
                 match outcome {
                     ToolOutcome::Done(result) => {
                         egui::CollapsingHeader::new(
-                            RichText::new("resultado")
-                                .size(theme::MICRO)
-                                .color(palette.text_4),
+                            RichText::new("result").size(theme::MICRO).color(palette.text_4),
                         )
                         .id_salt(("vn-tool-result", turn, &call.name, &call.arguments))
                         .default_open(false)
@@ -626,7 +618,7 @@ fn tool_card(
                                 .wrap()
                                 .selectable(true),
                             );
-                            if widgets::button_with(ui, ButtonKind::Ghost, None, "copiar", true).clicked() {
+                            if widgets::button_with(ui, ButtonKind::Ghost, None, "copy", true).clicked() {
                                 ui.ctx().copy_text(result.clone());
                             }
                         });
@@ -635,10 +627,10 @@ fn tool_card(
                         widgets::caption(ui, reason);
                     }
                     ToolOutcome::Denied => {
-                        widgets::caption(ui, "Não foi executada.");
+                        widgets::caption(ui, "Not run.");
                     }
                     ToolOutcome::Cancelled => {
-                        widgets::caption(ui, "Foi cancelada a meio.");
+                        widgets::caption(ui, "Cancelled mid-way.");
                     }
                 }
             }
@@ -649,18 +641,17 @@ fn tool_card(
 fn offline(ui: &mut Ui, reason: &str, actions: &mut Vec<Action>) {
     widgets::accented_card(ui, Tone::Warn, |ui| {
         ui.label(
-            RichText::new("O Ollama não está a responder")
+            RichText::new("Ollama is not responding")
                 .size(theme::BODY)
                 .strong(),
         );
         widgets::caption(ui, reason);
         widgets::caption(
             ui,
-            "Abre a aplicação do Ollama no sistema e tenta outra vez; a janela não a inicia \
-             por ti.",
+            "Open the Ollama app in the system and try again; the window does not start it for you.",
         );
         ui.add_space(8.0);
-        if widgets::button(ui, "Tentar outra vez").clicked() {
+        if widgets::button(ui, "Try again").clicked() {
             actions.push(Action::AiRefresh);
         }
     });
@@ -673,11 +664,11 @@ fn composer(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<A
     let model = world.active_model();
     let enabled = world.ai.status.is_up() && model.is_some() && !world.ai.busy;
     let hint = if world.ai.busy {
-        "Aguarda a resposta…"
+        "Waiting for the answer…"
     } else if enabled {
-        "Pergunta, cola um trecho de código, ou pede um script…"
+        "Ask a question, paste a code snippet, or request a script…"
     } else {
-        "Sem modelo — o Ollama não está a responder"
+        "No model — Ollama is not responding"
     };
 
     let response = egui::Frame::new()
@@ -712,7 +703,7 @@ fn composer(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<A
                 ui.spacing_mut().item_spacing.x = 10.0;
                 capability(ui, world);
                 if !world.ai.chat.turns().is_empty()
-                    && widgets::button_with(ui, ButtonKind::Ghost, None, "nova conversa", true).clicked()
+                    && widgets::button_with(ui, ButtonKind::Ghost, None, "new conversation", true).clicked()
                 {
                     actions.push(Action::SessionNew);
                 }
@@ -764,7 +755,7 @@ fn send(window: &mut Window, world: &World, actions: &mut Vec<Action>) {
 fn capability(ui: &mut Ui, world: &World) {
     let palette = theme::palette(ui.ctx());
     let (label, foreground, fill, border) = match world.active_model() {
-        None => ("sem modelo", palette.text_3, palette.surface_3, palette.border),
+        None => ("no model", palette.text_3, palette.surface_3, palette.border),
         Some(name) => {
             let tools = world
                 .models()
@@ -772,13 +763,13 @@ fn capability(ui: &mut Ui, world: &World) {
                 .any(|candidate| candidate.name == name && candidate.tools);
             if tools {
                 (
-                    "declara tools",
+                    "declares tools",
                     palette.tool,
                     palette.tool_bg,
                     palette.tool_border,
                 )
             } else {
-                ("sem tools", palette.warn, palette.warn_bg, palette.warn_border)
+                ("no tools", palette.warn, palette.warn_bg, palette.warn_border)
             }
         }
     };
@@ -864,7 +855,7 @@ fn model_picker(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
 fn stop_button(ui: &mut Ui) -> egui::Response {
     let palette = theme::palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Parar a resposta"));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Stop the response"));
     ui.painter().circle_filled(rect.center(), 15.0, palette.accent);
     ui.painter().rect_filled(
         Rect::from_center_size(rect.center(), Vec2::splat(9.0)),
@@ -873,7 +864,7 @@ fn stop_button(ui: &mut Ui) -> egui::Response {
     );
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text("Parar a resposta")
+        .on_hover_text("Stop the response")
 }
 
 /// A circular arrow: the one thing the composer does.
@@ -910,7 +901,7 @@ fn send_button(ui: &mut Ui, enabled: bool) -> egui::Response {
         [centre + Vec2::new(4.0, -0.5), centre + Vec2::new(0.0, -4.5)],
         stroke,
     );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, "Enviar a mensagem"));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, "Send the message"));
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -934,7 +925,7 @@ fn note(ui: &mut Ui, world: &World) {
     let right = if questions == 0 {
         host.to_owned()
     } else {
-        let noun = if questions == 1 { "turno" } else { "turnos" };
+        let noun = if questions == 1 { "turn" } else { "turns" };
         let mut text = format!("{questions} {noun} · {} tokens", thousands(generated));
         if let Some(rate) = rate {
             // A whole number for the usual desktop rate, one decimal for a slow one that
@@ -950,19 +941,19 @@ fn note(ui: &mut Ui, world: &World) {
     };
     let detail = (questions > 0).then(|| {
         format!(
-            "{} tokens gerados · {} no total (prompt + resposta)",
+            "{} tokens generated · {} in total (prompt + response)",
             thousands(generated),
             thousands(total)
         )
     });
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("Enter envia · Shift+Enter muda de linha")
+            RichText::new("Enter sends · Shift+Enter adds a line")
                 .size(theme::MICRO)
                 .color(palette.text_4),
         );
         if questions > 0
-            && widgets::button_with(ui, ButtonKind::Ghost, None, "copiar conversa", true).clicked()
+            && widgets::button_with(ui, ButtonKind::Ghost, None, "copy conversation", true).clicked()
         {
             ui.ctx().copy_text(export(&world.ai.chat));
         }
@@ -985,12 +976,12 @@ fn note(ui: &mut Ui, world: &World) {
 /// A chat that cannot leave the window is a chat that cannot be quoted, filed or handed to
 /// someone else, so copying is a first-class action rather than a screenshot of the page.
 fn export(chat: &crate::chat::Chat) -> String {
-    let mut out = String::from("# Conversa\n\n");
+    let mut out = String::from("# Conversation\n\n");
     for turn in chat.turns() {
         let who = match turn.role {
-            ChatRole::User => "Pessoa".to_owned(),
-            ChatRole::Assistant => turn.model.clone().unwrap_or_else(|| "Modelo".to_owned()),
-            ChatRole::System => "Sistema".to_owned(),
+            ChatRole::User => "Person".to_owned(),
+            ChatRole::Assistant => turn.model.clone().unwrap_or_else(|| "Model".to_owned()),
+            ChatRole::System => "System".to_owned(),
         };
         out.push_str(&format!("## {who}\n\n"));
         if !turn.text.trim().is_empty() {
@@ -999,15 +990,15 @@ fn export(chat: &crate::chat::Chat) -> String {
         }
         for call in &turn.tools {
             let state = match &call.outcome {
-                None if call.running => "em curso",
-                None => "à espera",
-                Some(ToolOutcome::Done(_)) => "concluída",
-                Some(ToolOutcome::Failed(_)) => "falhou",
-                Some(ToolOutcome::Denied) => "recusada",
-                Some(ToolOutcome::Cancelled) => "cancelada",
+                None if call.running => "running",
+                None => "waiting",
+                Some(ToolOutcome::Done(_)) => "done",
+                Some(ToolOutcome::Failed(_)) => "failed",
+                Some(ToolOutcome::Denied) => "denied",
+                Some(ToolOutcome::Cancelled) => "cancelled",
             };
             out.push_str(&format!(
-                "> Ferramenta `{}` ({state}): `{}`\n\n",
+                "> Tool `{}` ({state}): `{}`\n\n",
                 call.name, call.arguments
             ));
         }
@@ -1015,14 +1006,14 @@ fn export(chat: &crate::chat::Chat) -> String {
     out
 }
 
-/// A count with the thin thousands a Portuguese page reads by: `1 284`, not `1284`.
+/// A count with the thousands separator an English page reads by: `1,284`, not `1284`.
 fn thousands(value: u64) -> String {
     let digits = value.to_string();
     let len = digits.len();
     let mut out = String::with_capacity(len + len / 3);
     for (index, digit) in digits.chars().enumerate() {
         if index > 0 && (len - index).is_multiple_of(3) {
-            out.push(' ');
+            out.push(',');
         }
         out.push(digit);
     }
@@ -1047,13 +1038,13 @@ fn dock(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Actio
                     window.ai_tab = AiTab::Ollama;
                 }
                 if !window.ai_snippets.is_empty()
-                    && tab_button(ui, window.ai_tab == AiTab::Code, Icon::Code, "Código").clicked()
+                    && tab_button(ui, window.ai_tab == AiTab::Code, Icon::Code, "Code").clicked()
                 {
                     window.ai_tab = AiTab::Code;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(4.0);
-                    if widgets::icon_button(ui, Icon::ChevronRight, "Recolher o painel", true).clicked() {
+                    if widgets::icon_button(ui, Icon::ChevronRight, "Collapse the panel", true).clicked() {
                         window.ai_dock_open = false;
                     }
                 });
@@ -1117,16 +1108,16 @@ fn tab_button(ui: &mut Ui, selected: bool, icon: Icon, label: &str) -> egui::Res
 fn sessions(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
     let palette = theme::palette(ui.ctx());
     ui.horizontal(|ui| {
-        widgets::micro_label(ui, "Conversas", palette.text_4);
+        widgets::micro_label(ui, "Conversations", palette.text_4);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Plus), "nova", !world.ai.busy).clicked()
+            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Plus), "new", !world.ai.busy).clicked()
             {
                 actions.push(Action::SessionNew);
             }
         });
     });
     if world.ai.sessions.is_empty() {
-        widgets::caption(ui, "Esta conversa fica guardada quando a janela fechar.");
+        widgets::caption(ui, "This conversation is saved when the window closes.");
         return;
     }
     egui::ScrollArea::vertical()
@@ -1154,14 +1145,14 @@ fn sessions(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<A
                         actions.push(Action::SessionOpen(session.id.clone()));
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if widgets::icon_button(ui, Icon::Trash, "Apagar a conversa", !world.ai.busy)
+                        if widgets::icon_button(ui, Icon::Trash, "Delete the conversation", !world.ai.busy)
                             .clicked()
                         {
                             window.session_delete = Some(session.id.clone());
                         }
                     });
                 });
-                let noun = if session.turns == 1 { "turno" } else { "turnos" };
+                let noun = if session.turns == 1 { "turn" } else { "turns" };
                 let meta = format!("{} {noun} · {}", session.turns, short_date(&session.updated));
                 ui.horizontal(|ui| {
                     ui.add_space(6.0);
@@ -1169,12 +1160,12 @@ fn sessions(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<A
                 });
                 if window.session_delete.as_deref() == Some(session.id.as_str()) {
                     ui.horizontal(|ui| {
-                        widgets::caption(ui, "Apagar esta conversa?");
-                        if widgets::button(ui, "sim").clicked() {
+                        widgets::caption(ui, "Delete this conversation?");
+                        if widgets::button(ui, "yes").clicked() {
                             actions.push(Action::SessionDelete(session.id.clone()));
                             window.session_delete = None;
                         }
-                        if widgets::button(ui, "não").clicked() {
+                        if widgets::button(ui, "no").clicked() {
                             window.session_delete = None;
                         }
                     });
@@ -1187,9 +1178,9 @@ fn sessions(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<A
 /// The model's window and how much of it the last prompt used.
 fn context(ui: &mut Ui, world: &World) {
     let palette = theme::palette(ui.ctx());
-    widgets::micro_label(ui, "Contexto", palette.text_4);
+    widgets::micro_label(ui, "Context", palette.text_4);
     let Some(name) = world.active_model() else {
-        widgets::caption(ui, "Sem modelo escolhido.");
+        widgets::caption(ui, "No model chosen.");
         return;
     };
     let model = world.models().iter().find(|candidate| candidate.name == name);
@@ -1200,7 +1191,7 @@ fn context(ui: &mut Ui, world: &World) {
     widgets::meter(
         ui,
         fraction,
-        "no último pedido",
+        "in the last prompt",
         &format!("{} / {}", thousands(used), thousands(window)),
     );
     if let Some(declared) = declared
@@ -1209,21 +1200,18 @@ fn context(ui: &mut Ui, world: &World) {
         widgets::caption(
             ui,
             &format!(
-                "O modelo declara {}; a janela usada é {}.",
+                "The model declares {}; the window used is {}.",
                 thousands(declared),
                 thousands(window)
             ),
         );
     } else if declared.is_none() {
-        widgets::caption(ui, "O modelo não declara a janela; usamos 8 192 tokens.");
+        widgets::caption(ui, "The model does not declare a window; using 8,192 tokens.");
     }
     if world.ai.trimmed > 0 {
         widgets::caption(
             ui,
-            &format!(
-                "{} mensagem(ns) antiga(s) ficaram fora para caber.",
-                world.ai.trimmed
-            ),
+            &format!("{} old message(s) were left out to fit.", world.ai.trimmed),
         );
     }
 }
@@ -1282,8 +1270,8 @@ fn code_tab(window: &mut Window, ui: &mut Ui, body: f32) {
             ui.vertical(|ui| {
                 widgets::empty(
                     ui,
-                    "Nenhum trecho aberto",
-                    "Usa «abrir» num bloco de código da conversa para o trazer para aqui.",
+                    "No snippet open",
+                    "Use open on a code block in the conversation to bring it here.",
                 );
             });
         });
@@ -1304,8 +1292,8 @@ fn code_tab(window: &mut Window, ui: &mut Ui, body: f32) {
             let snippet = &window.ai_snippets[index];
             let lines = vn_ui::code::line_count(&snippet.code);
             ui.horizontal(|ui| {
-                widgets::micro_label(ui, "Trecho", palette.text_4);
-                let noun = if lines == 1 { "linha" } else { "linhas" };
+                widgets::micro_label(ui, "Snippet", palette.text_4);
+                let noun = if lines == 1 { "line" } else { "lines" };
                 widgets::caption(
                     ui,
                     &format!(
@@ -1314,12 +1302,11 @@ fn code_tab(window: &mut Window, ui: &mut Ui, body: f32) {
                     ),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Close), "fechar", true)
-                        .clicked()
+                    if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Close), "close", true).clicked()
                     {
                         close = Some(index);
                     }
-                    if widgets::button_with(ui, ButtonKind::Ghost, None, "copiar", true).clicked() {
+                    if widgets::button_with(ui, ButtonKind::Ghost, None, "copy", true).clicked() {
                         copy = Some(snippet.code.clone());
                     }
                 });
@@ -1381,9 +1368,9 @@ fn endpoint(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
         widgets::micro_label(ui, "Ollama", palette.text_4);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             match &world.ai.status {
-                AiStatus::Ready { .. } => widgets::pill(ui, "ligado", Tone::Ok),
-                AiStatus::Off { .. } => widgets::pill(ui, "desligado", Tone::Slate),
-                AiStatus::Unknown => widgets::pill(ui, "a perguntar", Tone::Slate),
+                AiStatus::Ready { .. } => widgets::pill(ui, "connected", Tone::Ok),
+                AiStatus::Off { .. } => widgets::pill(ui, "disconnected", Tone::Slate),
+                AiStatus::Unknown => widgets::pill(ui, "probing", Tone::Slate),
             }
         });
     });
@@ -1392,23 +1379,17 @@ fn endpoint(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
         AiStatus::Unknown => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                widgets::caption(ui, "A perguntar ao endpoint…");
+                widgets::caption(ui, "Probing the endpoint…");
             });
         }
         AiStatus::Off { reason } => {
             widgets::caption(ui, reason);
             widgets::caption(
                 ui,
-                "Abre a aplicação do Ollama no sistema; a janela não a inicia por ti.",
+                "Open the Ollama app in the system; the window does not start it for you.",
             );
-            if widgets::button_with(
-                ui,
-                ButtonKind::Secondary,
-                Some(Icon::Refresh),
-                "Tentar outra vez",
-                true,
-            )
-            .clicked()
+            if widgets::button_with(ui, ButtonKind::Secondary, Some(Icon::Refresh), "Try again", true)
+                .clicked()
             {
                 actions.push(Action::AiRefresh);
             }
@@ -1417,9 +1398,9 @@ fn endpoint(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
             widgets::path(ui, host);
             let ready = models.iter().filter(|model| model.tools).count();
             let total = models.len();
-            let noun = if total == 1 { "modelo" } else { "modelos" };
-            widgets::caption(ui, &format!("{total} {noun} · {ready} com ferramentas"));
-            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Refresh), "Atualizar", true).clicked() {
+            let noun = if total == 1 { "model" } else { "models" };
+            widgets::caption(ui, &format!("{total} {noun} · {ready} with tools"));
+            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Refresh), "Update", true).clicked() {
                 actions.push(Action::AiRefresh);
             }
         }
@@ -1429,12 +1410,12 @@ fn endpoint(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
 /// The models the endpoint reported, and the one the conversation uses.
 fn models(ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
     let palette = theme::palette(ui.ctx());
-    widgets::micro_label(ui, "Modelo", palette.text_4);
-    widgets::caption(ui, "O ícone marca os modelos que declaram a capacidade de tools.");
+    widgets::micro_label(ui, "Model", palette.text_4);
+    widgets::caption(ui, "The icon marks models that declare the tools capability.");
     ui.add_space(2.0);
 
     if world.models().is_empty() {
-        widgets::caption(ui, "Não há modelos instalados. Descarrega um abaixo.");
+        widgets::caption(ui, "No models installed. Download one below.");
         return;
     }
     let selected = world.active_model();
@@ -1492,7 +1473,7 @@ fn model_row(ui: &mut Ui, model: &ModelInfo, selected: bool) -> bool {
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(if model.tools {
-            format!("{} · declara a capacidade de tools", model.name)
+            format!("{} · declares the tools capability", model.name)
         } else {
             model.name.clone()
         })
@@ -1502,7 +1483,7 @@ fn model_row(ui: &mut Ui, model: &ModelInfo, selected: bool) -> bool {
 /// Pull a model by name.
 fn download(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<Action>) {
     let palette = theme::palette(ui.ctx());
-    widgets::micro_label(ui, "Descarregar", palette.text_4);
+    widgets::micro_label(ui, "Download", palette.text_4);
     ui.add_space(2.0);
     let width = ui.available_width();
     ui.horizontal(|ui| {
@@ -1513,7 +1494,7 @@ fn download(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<A
                 .margin(Margin::symmetric(8, 5)),
         );
         let ready = !window.pull_input.trim().is_empty();
-        if widgets::button_enabled(ui, "Descarregar", ready).clicked() {
+        if widgets::button_enabled(ui, "Download", ready).clicked() {
             actions.push(Action::AiPull(window.pull_input.trim().to_owned()));
             window.pull_input.clear();
         }
@@ -1521,7 +1502,7 @@ fn download(window: &mut Window, ui: &mut Ui, world: &World, actions: &mut Vec<A
     if let Some(pulling) = &world.ai.pulling {
         ui.horizontal(|ui| {
             ui.spinner();
-            widgets::caption(ui, &format!("a descarregar {pulling}…"));
+            widgets::caption(ui, &format!("downloading {pulling}…"));
         });
     }
 }
@@ -1534,7 +1515,7 @@ fn privacy(ui: &mut Ui) {
         icons::inline(ui, Icon::Lock, 12.0, palette.text_3);
         ui.add_space(2.0);
         ui.label(
-            RichText::new("Só liga a 127.0.0.1. A conversa não sai desta máquina.")
+            RichText::new("Connects only to 127.0.0.1. The conversation does not leave this machine.")
                 .size(theme::MICRO)
                 .color(palette.text_4),
         );
@@ -1567,8 +1548,8 @@ mod tests {
     fn a_count_reads_in_thousands() {
         assert_eq!(thousands(0), "0");
         assert_eq!(thousands(999), "999");
-        assert_eq!(thousands(1284), "1 284");
-        assert_eq!(thousands(1_284_000), "1 284 000");
+        assert_eq!(thousands(1284), "1,284");
+        assert_eq!(thousands(1_284_000), "1,284,000");
     }
 
     #[test]
@@ -1595,14 +1576,14 @@ mod tests {
         };
         let context = egui::Context::default();
         let mut window = Window::new(&context, &world);
-        window.chat_input = "  O que está a correr?  ".to_owned();
+        window.chat_input = "  What is running?  ".to_owned();
         let mut actions = Vec::new();
         send(&mut window, &world, &mut actions);
         assert_eq!(
             actions,
             vec![Action::AiChat {
                 model: "glm-4.7-flash:latest".to_owned(),
-                message: "O que está a correr?".to_owned(),
+                message: "What is running?".to_owned(),
                 context: Some(32_768),
             }]
         );
@@ -1610,7 +1591,7 @@ mod tests {
 
         // With no model there is nothing to send to, and nothing is sent.
         let empty = World::default();
-        window.chat_input = "Olá".to_owned();
+        window.chat_input = "Hello".to_owned();
         let mut actions = Vec::new();
         send(&mut window, &empty, &mut actions);
         assert!(actions.is_empty());
@@ -1626,7 +1607,7 @@ mod tests {
             role: ChatRole::User,
             model: None,
             thinking: None,
-            text: "Que memória tem este computador?".to_owned(),
+            text: "How much memory does this computer have?".to_owned(),
             tools: Vec::new(),
             at: "2026-12-09T17:21:00Z".to_owned(),
         });
@@ -1670,7 +1651,7 @@ mod tests {
         }
         let all = painted.join(" | ");
         assert!(all.contains("system_info"), "{all}");
-        assert!(all.contains("Executar"), "{all}");
-        assert!(all.contains("Recusar"), "{all}");
+        assert!(all.contains("Run"), "{all}");
+        assert!(all.contains("Deny"), "{all}");
     }
 }

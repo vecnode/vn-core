@@ -27,31 +27,31 @@ pub const SWEEP_SECONDS: f64 = 5.0;
 const WAVEFORM_CHOICES: &[ParameterChoice] = &[
     ParameterChoice {
         value: 0.0,
-        label: "Seno",
+        label: "Sine",
     },
     ParameterChoice {
         value: 1.0,
-        label: "Triângulo",
+        label: "Triangle",
     },
     ParameterChoice {
         value: 2.0,
-        label: "Quadrada",
+        label: "Square",
     },
     ParameterChoice {
         value: 3.0,
-        label: "Dente de serra",
+        label: "Sawtooth",
     },
     ParameterChoice {
         value: 4.0,
-        label: "Ruído branco",
+        label: "White noise",
     },
     ParameterChoice {
         value: 5.0,
-        label: "Ruído rosa",
+        label: "Pink noise",
     },
     ParameterChoice {
         value: 6.0,
-        label: "Ruído castanho",
+        label: "Brown noise",
     },
     ParameterChoice {
         value: 7.0,
@@ -59,11 +59,11 @@ const WAVEFORM_CHOICES: &[ParameterChoice] = &[
     },
     ParameterChoice {
         value: 8.0,
-        label: "Impulso",
+        label: "Impulse",
     },
     ParameterChoice {
         value: 9.0,
-        label: "Varrimento",
+        label: "Sweep",
     },
 ];
 
@@ -71,7 +71,7 @@ const WAVEFORM_CHOICES: &[ParameterChoice] = &[
 pub const PARAMETERS: &[ParameterDescriptor] = &[
     ParameterDescriptor {
         id: FREQUENCY,
-        name: "Frequência",
+        name: "Frequency",
         unit: "Hz",
         default: 440.0,
         min: 55.0,
@@ -84,7 +84,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
     },
     ParameterDescriptor {
         id: WAVEFORM,
-        name: "Fonte",
+        name: "Source",
         unit: "",
         default: 0.0,
         min: 0.0,
@@ -574,7 +574,7 @@ impl Processor for Signal {
     }
 }
 
-fn triangle(phase: f64, dt: f64) -> f64 {
+pub(crate) fn triangle(phase: f64, dt: f64) -> f64 {
     let naive = if phase < 0.5 {
         4.0 * phase - 1.0
     } else {
@@ -608,13 +608,13 @@ fn triangle(phase: f64, dt: f64) -> f64 {
     naive + 8.0 * dt * trough - 8.0 * dt * peak
 }
 
-fn square(phase: f64, dt: f64) -> f64 {
+pub(crate) fn square(phase: f64, dt: f64) -> f64 {
     let naive = if phase < 0.5 { 1.0 } else { -1.0 };
     let shifted = if phase >= 0.5 { phase - 0.5 } else { phase + 0.5 };
     naive + poly_blep(phase, dt) - poly_blep(shifted, dt)
 }
 
-fn sawtooth(phase: f64, dt: f64) -> f64 {
+pub(crate) fn sawtooth(phase: f64, dt: f64) -> f64 {
     2.0 * phase - 1.0 - poly_blep(phase, dt)
 }
 
@@ -623,7 +623,7 @@ fn sawtooth(phase: f64, dt: f64) -> f64 {
 /// This is the usual PolyBLEP kernel: it replaces the instantaneous jump with a short
 /// two-sample curve. `dt` is the phase increment per sample, so a zero-frequency oscillator
 /// has no discontinuity to correct.
-fn poly_blep(phase: f64, dt: f64) -> f64 {
+pub(crate) fn poly_blep(phase: f64, dt: f64) -> f64 {
     if dt <= 0.0 || !dt.is_finite() {
         return 0.0;
     }
