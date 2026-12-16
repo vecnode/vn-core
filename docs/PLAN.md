@@ -20,8 +20,9 @@ the development line after 0.5.1 the Audio page opens on a Helm-shaped Synth tab
 allocator, three shared LFOs and a per-voice filter envelope feed the modulation matrix, and
 the oscillator (with noise and sub octave), envelope (with delay/hold/curve) and per-voice
 filter (with 24 dB types, drive and keytrack) controls are live; the step sequencer and effects
-cards remain labelled previews. The second unison bank, filter shelves and harmonic tables are
-the remaining H2 work.
+cards remain labelled previews. The second oscillator's unison bank and a measured
+harmonic/alias profile are delivered; harmonize, filter shelves, per-voice readback and the
+step/pyramid alias table are the remaining H2 work.
 The release keeps the capability work of this line: Processar previews the file it is
 converting and reads as four steps, the assistant owns the page while its Ollama panel docks
 beside it, keeps its conversations in `data/sessions`, trims the prompt to the model's window
@@ -642,8 +643,8 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M11 | The rule language | **delivered in 0.1.7**: `compare`, `lines`, `hex` and `vn-binary::import_hash` — one comparison for the two rule languages, one log reader, one name a digest makes |
 | M12 | Downstream ports | **delivered**: launcher 0.1.3, personal 0.1.4, finance 0.1.8, ranger 0.1.9, each on an exact tag; the 0.3.x line closed the seams they found |
 | M13 | The node graph | **N1 in 0.3.3, N2 in 0.3.4, N3–N5 in 0.3.5–0.3.6, and 0.4.5 polishes the canvas**: the model, the engine, the worksheet, the canvas, the file format and the Graph screen; N6 stays deferred — [`PLAN-NODES.md`](PLAN-NODES.md) |
-| M14 | Polyphonic synthesizer core | **in progress under audio A7**: voice allocation with sustain, mono/legato and portamento (A7.1), an LFO (A7.2), a bounded audio-rate modulation matrix and per-voice routing (A7.3), the oscillator stack (A7.4, now 12 waveforms with sub shuffle, seeded noise and sub octave), the voice builder/atlas (A7.6) and the first A7.5 slices (envelope delay/hold/curve, filter envelope, 24 dB filter answers, drive and keytrack) are delivered; the second unison bank, shelves, effects/presets and the MIDI/host path remain — [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) |
-| M15 | Helm-shaped Audio page | **H1 complete on `dev`; first H2 slices delivered**: the Synth tab runs a 16-voice `VoiceBuilder` plan with a playable keyboard, allocator, three shared LFOs, a filter envelope and a five-row modulation matrix; oscillator, envelope and per-voice filter controls (including noise, sub octave, delay/hold/curve, 24 dB types, drive and keytrack) are live, while the sequencer and effects cards are previews. The remaining H2–H5 work is in [`AUDIO-HELM.md`](AUDIO-HELM.md); the mockup is [`mockups/audio-helm.html`](mockups/audio-helm.html) |
+| M14 | Polyphonic synthesizer core | **in progress under audio A7**: voice allocation with sustain, mono/legato and portamento (A7.1), an LFO (A7.2), a bounded audio-rate modulation matrix and per-voice routing (A7.3), the oscillator stack (A7.4, now 12 waveforms with sub shuffle, seeded noise and sub octave), the voice builder/atlas (A7.6), the second oscillator's unison bank, a measured harmonic/alias profile at 44.1/48/96 kHz and the first A7.5 slices (envelope delay/hold/curve, filter envelope, 24 dB filter answers, drive and keytrack) are delivered; harmonize, shelves, per-voice readback, effects/presets and the MIDI/host path remain — [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) |
+| M15 | Helm-shaped Audio page | **H1 complete on `dev`; first H2 slices delivered**: the Synth tab runs a 16-voice `VoiceBuilder` plan with a playable keyboard, allocator, three shared LFOs, a filter envelope and a five-row modulation matrix; oscillator (with second unison, noise and sub octave), envelope (with delay/hold/curve) and per-voice filter (with 24 dB types, drive and keytrack) controls are live, while the sequencer and effects cards are previews. The remaining H2–H5 work is in [`AUDIO-HELM.md`](AUDIO-HELM.md); the mockup is [`mockups/audio-helm.html`](mockups/audio-helm.html) |
 
 The first three milestones were the first pull request. M4 shipped in 0.1.1, M5 across
 0.1.2–0.1.4, M6 in 0.1.3, M7's five modules in 0.1.4, the seven wave-two vocabulary modules in

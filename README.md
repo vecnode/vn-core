@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1395 tests" src="https://img.shields.io/badge/tests-1395-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1397 tests" src="https://img.shields.io/badge/tests-1397-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -101,13 +101,13 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,395 tests** — 1,288 unit, 101 integration and 6
-doctests. The default workspace run is 1,391; the feature-gated tests account for the
+The all-features workspace suite is **1,397 tests** — 1,290 unit, 101 integration and 6
+doctests. The default workspace run is 1,393; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
-| Audio engine | 193 |
+| Audio engine | 195 |
 | Audio device | 48 |
 | Audio file, rate and session | 34 |
 | Audio analysis | 14 |
@@ -118,7 +118,7 @@ difference.
 | Platform and system | 110 |
 | Shell and reference app | 169 |
 | UI kit and headless | 173 |
-| **Total** | **1,395** |
+| **Total** | **1,397** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
@@ -157,9 +157,10 @@ The full inventory, per-crate breakdown and improvement targets are in
   16-voice prepared graph: the playable `KeyboardView` drives the voice allocator, three LFO
   nodes and the modulation matrix are live, and oscillator, envelope and per-voice filter
   controls broadcast to every voice. The first H2 slices add envelope delay/hold/curve, a
-  per-voice filter envelope, seeded noise, a sub-octave choice, 24 dB filter answers, filter
-  drive and keytrack. The step sequencer and effects rack remain visibly previewed. The
-  remaining synthesizer plan is in
+  per-voice filter envelope, seeded noise, a sub-octave choice, a second-oscillator unison
+  bank, 24 dB filter answers, filter drive and keytrack, and a harmonic/alias profile at
+  44.1/48/96 kHz. The step sequencer and effects rack remain visibly previewed. The remaining
+  synthesizer plan is in
   [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the Helm front-end study is in
   [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
 - **The engine describes its own parameters.** Each reference node declares names, units,

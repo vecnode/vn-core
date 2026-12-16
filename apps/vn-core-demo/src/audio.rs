@@ -11,12 +11,12 @@ use vn_audio::{
     ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope,
     FILTER_DRIVE, FILTER_FORM, FILTER_KEYTRACK, FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan,
     HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM, MASTER_GAIN_DB,
-    MAX_SHARED_LFOS, MAX_VOICES, Mixer, NodeId, NodeKey, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_WAVEFORM,
-    OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS,
-    OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE,
-    OSC_SUB_WAVEFORM, OSC_SYNC, OSC_UNISON, OSC_WAVEFORM, PAN, ParameterDescriptor, ParameterId, Q, RELEASE,
-    SUSTAIN, Signal, Source, Tail, VoiceAllocator, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode,
-    VoicePhase, WAVEFORM, Waveform,
+    MAX_SHARED_LFOS, MAX_VOICES, Mixer, NodeId, NodeKey, OSC_B_DETUNE, OSC_B_LEVEL, OSC_B_RATIO,
+    OSC_B_SPREAD, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_NOISE_LEVEL,
+    OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL,
+    OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_UNISON, OSC_WAVEFORM, PAN,
+    ParameterDescriptor, ParameterId, Q, RELEASE, SUSTAIN, Signal, Source, Tail, VoiceAllocator, VoiceAtlas,
+    VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM, Waveform,
 };
 use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
 use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
@@ -148,6 +148,12 @@ pub struct OscControls {
     pub b_ratio: f64,
     /// Second oscillator level percentage.
     pub b_level: f64,
+    /// Second oscillator unison voices.
+    pub b_unison: f64,
+    /// Second oscillator unison detune in cents.
+    pub b_detune: f64,
+    /// Second oscillator stereo spread percentage.
+    pub b_spread: f64,
     /// Cross-modulation amount percentage.
     pub fm_amount: f64,
     /// Hard sync switch.
@@ -177,6 +183,9 @@ impl Default for OscControls {
             b_waveform: default_of(OSC_PARAMETERS, OSC_B_WAVEFORM),
             b_ratio: default_of(OSC_PARAMETERS, OSC_B_RATIO),
             b_level: default_of(OSC_PARAMETERS, OSC_B_LEVEL),
+            b_unison: default_of(OSC_PARAMETERS, OSC_B_UNISON),
+            b_detune: default_of(OSC_PARAMETERS, OSC_B_DETUNE),
+            b_spread: default_of(OSC_PARAMETERS, OSC_B_SPREAD),
             fm_amount: default_of(OSC_PARAMETERS, OSC_FM_AMOUNT),
             sync: default_of(OSC_PARAMETERS, OSC_SYNC) >= 0.5,
             feedback: default_of(OSC_PARAMETERS, OSC_FEEDBACK),
@@ -1361,6 +1370,9 @@ impl AudioUi {
             self.send_parameter(oscillator, OSC_B_WAVEFORM, self.synth.osc.b_waveform);
             self.send_parameter(oscillator, OSC_B_RATIO, self.synth.osc.b_ratio);
             self.send_parameter(oscillator, OSC_B_LEVEL, self.synth.osc.b_level);
+            self.send_parameter(oscillator, OSC_B_UNISON, self.synth.osc.b_unison);
+            self.send_parameter(oscillator, OSC_B_DETUNE, self.synth.osc.b_detune);
+            self.send_parameter(oscillator, OSC_B_SPREAD, self.synth.osc.b_spread);
             self.send_parameter(oscillator, OSC_FM_AMOUNT, self.synth.osc.fm_amount);
             self.send_parameter(oscillator, OSC_SYNC, if self.synth.osc.sync { 1.0 } else { 0.0 });
             self.send_parameter(oscillator, OSC_FEEDBACK, self.synth.osc.feedback);

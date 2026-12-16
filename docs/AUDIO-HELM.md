@@ -256,9 +256,12 @@ H2 has started on `dev`. The delivered first slices are:
   source (row 5 on the Synth page, starting at depth `0`).
 - 24 dB low/high/band filter answers, input drive and keyboard tracking, with a keytrack
   input fed by the voice's note channel.
+- The second oscillator's own unison, detune and stereo-spread bank.
+- A measured harmonic/alias profile for the sine, saw, square and triangle at 44.1, 48 and
+  96 kHz.
 
-The remaining H2 work is the second unison bank/harmonize, filter shelves and slope blending,
-mono note-priority/velocity details, measured harmonic/alias tables and per-voice readback.
+The remaining H2 work is harmonize, filter shelves and slope blending, mono
+note-priority/velocity details, the full step/pyramid alias table and per-voice readback.
 The plan in section 7 is unchanged.
 
 ### Audit notes from the Helm components

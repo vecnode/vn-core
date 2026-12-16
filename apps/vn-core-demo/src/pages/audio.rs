@@ -6,11 +6,11 @@ use vn_audio::{
     ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DcBlocker, ENABLED, Envelope, FILTER_DRIVE,
     FILTER_FORM, FILTER_KEYTRACK, FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, HOLD, LFO_DEPTH, LFO_PARAMETERS,
     LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform, MASTER_GAIN_DB, MODULATION_PARAMETERS, Mixer, NodeKey,
-    OSC_B_LEVEL, OSC_B_RATIO, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_NOISE_LEVEL,
-    OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL,
-    OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN,
-    ParameterDescriptor, ParameterFormat, ParameterId, ParameterKind, ParameterScale, Q, RELEASE, SUSTAIN,
-    Signal, Tail, VoiceMode, WAVEFORM, Waveform,
+    OSC_B_DETUNE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE,
+    OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH,
+    OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC,
+    OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN, ParameterDescriptor, ParameterFormat, ParameterId,
+    ParameterKind, ParameterScale, Q, RELEASE, SUSTAIN, Signal, Tail, VoiceMode, WAVEFORM, Waveform,
 };
 
 use crate::action::{Action, Screen};
@@ -553,6 +553,9 @@ fn synth_oscillator_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_NOISE_LEVEL, &mut synth.osc.noise_level);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_LEVEL, &mut synth.osc.b_level);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_RATIO, &mut synth.osc.b_ratio);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_UNISON, &mut synth.osc.b_unison);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_DETUNE, &mut synth.osc.b_detune);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_SPREAD, &mut synth.osc.b_spread);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_FM_AMOUNT, &mut synth.osc.fm_amount);
         });
         ui.horizontal_wrapped(|ui| {

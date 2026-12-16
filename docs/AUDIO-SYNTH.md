@@ -9,10 +9,11 @@ stack (`OscStack`), which now carries twelve periodic waveforms and a sub-oscill
 The matrix has live signed row depths, and the default voice template carries shared LFOs, a
 per-voice filter and velocity gain. The first H2 voice-parity slices are delivered: three
 shared LFOs, an optional per-voice filter envelope, envelope delay/hold/curve, a seeded noise
-source, a two-choice sub octave, 24 dB filter answers, filter drive and keytrack. The second
-unison bank/harmonize, filter shelves, per-voice readback, harmonic/alias tables, effects,
-presets and the MIDI/host path remain planned, and the gaps inside A7.3/A7.4/A7.5/A7.6 are
-listed below. This note
+source, a two-choice sub octave, 24 dB filter answers, filter drive and keytrack, the second
+oscillator's own unison bank and measured harmonic/alias profiles at 44.1, 48 and 96 kHz.
+Harmonize, filter shelves and slope blending, per-voice readback, effects, presets and the
+MIDI/host path remain planned, and the gaps inside A7.3/A7.4/A7.5/A7.6 are listed below. This
+note
 records
 what Helm has ([`mtytel/helm`](https://github.com/mtytel/helm)) that the engine does not, what
 the slices add in pure safe real-time Rust, and what deliberately stays outside the engine.
@@ -42,7 +43,7 @@ of those primitives.
 | --- | --- | --- |
 | 32-voice polyphony and note stealing | `VoiceAllocator` drives a `VoiceBuilder`/`VoiceAtlas` graph: fixed-capacity notes, retrigger, stealing, sustain, mono/legato, `Portamento` and sample-accurate gate/frequency events. The default template carries a per-voice filter, velocity gain and a shared LFO. The demo still builds two fixed voices. | A master filter/effects chain, a second shared/per-voice LFO, and the A5 MIDI/MPE input path. |
 | Note input, velocity, aftertouch | No note event type; parameters and scheduled parameter events only. MIDI is A5. | Note events with velocity, per-note frequency and release, polyphonic aftertouch and MPE routing. |
-| Dual oscillators, sub oscillator with shuffle waveshaping, unison, detune | `Signal` supplies ten calibration waveforms; `OscStack` has a 15-voice unison bank with detune/spread, a second oscillator with FM and hard sync, a seeded white-noise source, a sub oscillator with a one/two-octave choice and phase-shuffle, feedback, saturation, pulse width and twelve periodic waveforms, including Helm's step and pyramid families. | A second unison bank, harmonize, per-voice phase reset/spread, exact fixed-point waveform tables and the full Helm oscillator surface. |
+| Dual oscillators, sub oscillator with shuffle waveshaping, unison, detune | `Signal` supplies ten calibration waveforms; `OscStack` has a 15-voice primary unison bank with detune/spread, a second oscillator with its own unison/detune/spread bank, FM and hard sync, a seeded white-noise source, a sub oscillator with a one/two-octave choice and phase-shuffle, feedback, saturation, pulse width and twelve periodic waveforms, including Helm's step and pyramid families. | Harmonize, per-voice phase reset/spread, exact fixed-point waveform tables and the full Helm oscillator surface. |
 | 12/24 dB low/band/high filters and shelves | `Filter` with off/low-pass/high-pass/band-pass/notch plus 24 dB low/high/band answers, one-pole and topology-preserving biquad forms; cutoff/Q/drive/keytrack smoothing, optional audio-rate cutoff/Q modulation and keytrack inputs, and a per-voice filter in the default template. | Low/high shelves, a slope-blended 12/24 dB form, a separate filter envelope depth control and a control-side response readout including drive/keytrack. |
 | Several ADSR envelopes | One amplitude envelope and an optional filter envelope per voice; delay, hold, attack, decay, sustain and release with a curve; the filter envelope feeds the matrix through a DC source. | A third modulation envelope, velocity-dependent envelope times and envelope-time modulation targets. |
 | 2 mono + 1 poly LFO, mod matrix, aftertouch sources | `Lfo` (up to three shared in the default voice graph from `VoiceBuilder::with_shared_lfo_count`), `VoiceSignal` (velocity/key/aftertouch/gate) and a bounded audio-rate `ModulationMatrix` node with live signed depth parameters; audio-rate cutoff/Q, oscillator frequency, gain and pan inputs exist on their processors. | A per-voice LFO, matrix source/target live editing (they are fixed at build), envelope-time targets and aftertouch input from MIDI/MPE. |
@@ -178,8 +179,8 @@ built-in meaning.
 
 - A 15-voice unison bank with cents detune and stereo spread (channels 0/1; other channels use
   the centre).
-- A second oscillator with its own waveform, frequency ratio and level; it phase-modulates the
-  primary bank as FM and hard-syncs to the primary wrap.
+- A second oscillator with its own waveform, frequency ratio, level and unison/detune/spread
+  bank; it phase-modulates the primary bank as FM and hard-syncs to the primary wrap.
 - A half-frequency sub oscillator with a selectable waveform, level and phase-shuffle warp.
   The shuffle is a normalized two-segment phase warp (depth zero is the unmodified wave), not a
   line-for-line copy of Helm's fixed-point phase fold.
@@ -194,10 +195,12 @@ built-in meaning.
   feedback, saturation and sync path.
 
 Tests cover all twelve bounded waveforms, the three/four step levels, the sub-shuffle warp,
-the deterministic seeded noise and the two sub-octave choices; the allocation guard runs the
-shuffled sub path. The remaining Helm oscillator surface is a second unison bank/harmonize,
-per-voice phase reset/spread and measured harmonic/alias tables at 44.1, 48 and 96 kHz. The
-exit criteria remain:
+the deterministic seeded noise, the two sub-octave choices and the second oscillator's unison
+bank; the allocation guard runs the shuffled sub path. The harmonic-profile test measures the
+fundamental, second and third harmonics and a non-harmonic alias bin for the sine, saw, square
+and triangle at 44.1, 48 and 96 kHz and compares them with the expected ratios. The remaining
+Helm oscillator surface is harmonize, per-voice phase reset/spread and a full alias table for
+the step and pyramid families. The exit criteria remain:
 
 **Exit.** Measurements show the expected harmonic/alias behaviour at 44.1, 48 and 96 kHz;
 unison phase/level tests are deterministic; no allocation in the render path.

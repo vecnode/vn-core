@@ -10,10 +10,12 @@ The suite follows a single workspace version: every crate is released together.
   octave sub choice. `Envelope` gains delay, hold and a curve parameter, and `VoiceBuilder`
   can add an optional per-voice filter envelope gated with the note and routed as the last
   matrix source. `Filter` gains 24 dB low/high/band answers, input drive and keyboard tracking
-  with a note input; `VoiceBuilder` now offers up to three shared LFOs. The Synth page exposes
-  all of these, including a five-row matrix whose last row starts at depth zero. The second
-  unison bank, harmonize, filter shelves, per-voice readback, harmonic/alias tables and the
-  remaining A7.5–A7.8 work stay open.
+  with a note input; the second oscillator gains its own unison/detune/spread bank;
+  `VoiceBuilder` now offers up to three shared LFOs. A harmonic-profile test measures the
+  sine, saw, square and triangle at 44.1, 48 and 96 kHz. The Synth page exposes all of these,
+  including a five-row matrix whose last row starts at depth zero. Harmonize, filter shelves,
+  per-voice readback, the full step/pyramid alias table and the remaining A7.5–A7.8 work stay
+  open.
 - **H1 Synth surface over the real voice graph** — `VoiceBuilder` now adds up to
   `MAX_SHARED_LFOS` three shared LFOs and an optional master filter after the DC blocker, with
   one live cutoff row per LFO in the default voice template. `vn-ui::audio` gains the playable
