@@ -309,18 +309,43 @@ including three noise colors, DC, impulse and a logarithmic sweep, and crossfade
 shapes. `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` form the reference voice
 and signal chain; each node declares its controls through `Processor::parameters()`. The A7
 synth-core primitives are `poly::VoiceAllocator` (fixed-capacity note policy with sustain,
-mono/legato and `Portamento`), the `Lfo` generator (waveform, rate, depth, phase and
-deterministic sample-and-hold), `OscStack` (unison/detune/spread, second oscillator with FM and
-sync, sub oscillator with phase-shuffle, feedback, saturation, pulse width and twelve
-band-limited periodic waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 16 live signed
-row depths and per-voice velocity/key/aftertouch/gate), and `VoiceBuilder`/`VoiceAtlas`
-(templated voice chains with stable keys, a shared LFO, a default per-voice filter and
-velocity→amplitude matrix, and allocation-free note-event mapping); the allocation test also
+mono/legato and `Portamento`), the `Lfo` generator (thirteen waveform codes, rate, depth,
+phase, reset and deterministic random state), `OscStack` (primary and second unison banks with
+detune/spread, harmonize and transpose/tune controls, bidirectional cross modulation, hard
+sync, a seeded noise source and feedback with transpose/tune, plus a sub oscillator with a
+one/two-octave switch and phase-shuffle, saturation, pulse width and twelve band-limited
+periodic waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 16 live
+signed row depths and per-voice velocity/key/aftertouch/gate/pitch-bend), `ModulationReadback`
+(fixed atomic slots that publish the latest source value per voice, including an analysis-only
+amplitude-envelope slot), `Envelope` (delay, hold,
+ADSR, curve and seven audio-rate time inputs), `Filter` (one-pole/biquad, 12/24 dB
+low/high/band, blended pass and low/band/high shelf answers, drive, invertible keytrack,
+envelope depth and optional modulation inputs), the master-tail `Distortion`, `Delay`,
+`Reverb`, `Formant` and `Stutter` processors, `StepSequencer` (tempo-synced signed steps with
+value, reset and position readback), `Arpeggiator` (held-note order and octave policy), a pure
+`tempo` helper (twelve synced divisions and Seconds/Tempo/Dotted/Triplets mapping), `MidiParser`/
+`MidiMessage` (pure MIDI 1.0 byte parsing with channel preservation), and
+`VoiceBuilder`/`VoiceAtlas` (templated voice chains with stable keys, up to three shared LFOs,
+an optional per-voice LFO, optional filter and modulation envelopes, an optional master filter,
+an optional effects chain, optional step sequencer, optional modulation-source readback,
+amplitude envelope-time targets, and a sixteen-row matrix plus allocation-free note-event
+mapping). The allocation test also
 runs a complete modulated voice graph. The ABI-shaped guarantees are checked by
 the `assert_no_alloc` test binary, including the full two-voice chain, the target path and the
 scheduled event path, not only by review. `vn-audio`
 deliberately does not depend on `vn-graph`: the value graph is an authoring model, not a block
-scheduler.
+scheduler. The reference application exposes the Helm-shaped Synth surface over its own
+32-voice prepared graph with a live 1–32 allocation limit: a playable `KeyboardView` feeds the
+allocator, two shared LFOs and
+one per-voice LFO, three envelopes, the sixteen-row matrix, aftertouch, pitch bend, the
+five-node effects chain, the tempo-synced step sequencer and live modulation-source meters are
+wired, the arpeggiator schedules held notes, a Voice · Analysis card traces the selected
+voice's envelope readback, and a versioned `SynthPatch` bank saves and loads the Synth controls
+through the application's data folder. Its MIDI/MPE byte parser and channel router are
+in-process; the app lists MIDI inputs and opens the selected port through `midir` on its worker,
+forwarding raw bytes to that parser rather than into the audio callback. Plugin hosting is
+deferred. The Synth and Signal & mixer tabs install their matching prepared plan at a block
+boundary.
 
 `vn-audio-io` is the only crate that opens an audio device. `output_devices` lists cpal outputs.
 `Output::start(request, engine)` checks the engine's shape, builds one target slot per declared

@@ -365,7 +365,8 @@ install a compatibility problem.
 
 A2 is platform-neutral. The next device layer is A3 (capture, full-duplex, device timestamps,
 stable identity, recovery, measured latency and the first hardware rows), followed by the file
-and rate adapters (A4), musical time and host adapters (A5), and backend quality (A6). The
+and rate adapters (A4), musical time (A5; plugin hosting is deferred), and backend quality
+(A6). The
 Windows/macOS/Linux order, the backend questions and the next concrete work are recorded in
 [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md). No A2 work may add a platform API or a device
 dependency to `vn-audio`.

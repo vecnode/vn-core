@@ -198,6 +198,51 @@ impl Waveform {
         }
     }
 
+    /// A cheap, non-band-limited sample for drawing one cycle.
+    ///
+    /// This is a control-side preview, not the audio path: it has no phase increment, no
+    /// PolyBLEP/PolyBLAMP correction and no noise state. `phase` above one wraps and a
+    /// non-finite phase previews as zero. The noise colours use a deterministic hash of the
+    /// phase, so the same shape paints the same; it is not the generator's seeded stream.
+    /// The impulse is drawn as a narrow spike so it survives the preview's sampling.
+    #[must_use]
+    pub fn preview(self, phase: f64) -> f64 {
+        if !phase.is_finite() {
+            return 0.0;
+        }
+        let phase = phase.rem_euclid(1.0);
+        match self {
+            Self::Sine => (TAU * phase).sin(),
+            Self::Triangle => triangle(phase, 0.0),
+            Self::Square => square(phase, 0.0),
+            Self::Sawtooth => sawtooth(phase, 0.0),
+            Self::Noise => preview_hash((phase * 64.0).floor() as u32, 0x9E37_79B9),
+            Self::Pink => {
+                let low = preview_hash((phase * 16.0).floor() as u32, 0x51ED_270B);
+                let mid = preview_hash((phase * 64.0).floor() as u32, 0x7F4A_7C15);
+                let high = preview_hash((phase * 256.0).floor() as u32, 0x2545_F491);
+                (low + mid + high) / 3.0
+            }
+            Self::Brown => {
+                let position = phase * 16.0;
+                let index = position.floor() as u32;
+                let mix = position - position.floor();
+                let first = preview_hash(index, 0x9E37_79B9);
+                let second = preview_hash(index.wrapping_add(1), 0x9E37_79B9);
+                first + (second - first) * mix
+            }
+            Self::Dc => 1.0,
+            Self::Impulse => {
+                if phase < 1.0 / 64.0 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            Self::Sweep => (TAU * phase * phase).sin(),
+        }
+    }
+
     const fn index(self) -> usize {
         match self {
             Self::Sine => 0,
@@ -574,6 +619,16 @@ impl Processor for Signal {
     }
 }
 
+fn preview_hash(index: u32, seed: u32) -> f64 {
+    let mut hash = index.wrapping_mul(0x9E37_79B9) ^ seed;
+    hash ^= hash >> 16;
+    hash = hash.wrapping_mul(0x7FEB_352D);
+    hash ^= hash >> 15;
+    hash = hash.wrapping_mul(0x846C_A68B);
+    hash ^= hash >> 16;
+    f64::from(hash & 0xFFFF) / 32_767.5 - 1.0
+}
+
 pub(crate) fn triangle(phase: f64, dt: f64) -> f64 {
     let naive = if phase < 0.5 {
         4.0 * phase - 1.0
@@ -892,5 +947,18 @@ mod tests {
         assert_eq!(Waveform::from_code(f64::NAN), None);
         assert_eq!(Waveform::from_code(-1.0), None);
         assert_eq!(Waveform::from_code(10.0), None);
+    }
+
+    #[test]
+    fn every_waveform_has_a_finite_bounded_preview() {
+        for waveform in Waveform::ALL {
+            for step in 0..128 {
+                let value = waveform.preview(step as f64 / 128.0);
+                assert!(value.is_finite(), "{waveform:?} at step {step}");
+                assert!(value.abs() <= 1.0 + 1e-12, "{waveform:?} at step {step}: {value}");
+            }
+            assert!(waveform.preview(f64::NAN).is_finite());
+            assert_eq!(waveform.preview(2.25), waveform.preview(0.25));
+        }
     }
 }

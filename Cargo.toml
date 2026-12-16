@@ -29,7 +29,7 @@ members = [
 default-members = ["apps/vn-core-demo"]
 
 [workspace.package]
-version = "0.5.1"
+version = "0.5.2"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.95"
@@ -74,6 +74,9 @@ flac-codec = "1.3.3"
 # Fixed-window FFT for the control-side spectrum adapter. Pure Rust, MIT OR Apache-2.0;
 # no FFT dependency enters the engine, device or file crates.
 rustfft = "6.4.1"
+# Safe MIDI input for the reference application's Synth page. Its Linux ALSA range resolves
+# to the same alsa-sys link as the device crate; no MIDI code enters vn-audio.
+midir = "0.11.2"
 vn-binary = { path = "crates/vn-binary" }
 vn-core = { path = "crates/vn-core" }
 vn-docker = { path = "crates/vn-docker" }

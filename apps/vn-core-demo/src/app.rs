@@ -23,6 +23,8 @@ use vn_shell::prefs::Prefs;
 use crate::action::{Action, Screen};
 use crate::domain::settings::AppConfig;
 use crate::graph::GraphSession;
+#[cfg(feature = "audio")]
+use crate::host::patches;
 use crate::host::paths::Paths as HostPaths;
 use crate::pages::{self, DemoState};
 use crate::window::Window as PageState;
@@ -136,6 +138,8 @@ impl App {
             worker,
             _guard: guard,
         };
+        #[cfg(feature = "audio")]
+        app.pages.audio.set_patch_names(patches::list(&app.paths));
         if let Some(warning) = app.prefs.warning() {
             app.notice = Some(Notice::warn(warning.to_owned()));
         } else if let Some(warning) = app.geometry.warning() {
@@ -220,6 +224,45 @@ impl App {
             Err(error) => {
                 log::error!(target: "vn_core_demo::graph", "graph not saved: {error}");
                 self.notice = Some(Notice::error(format!("The graph was not saved: {error}")));
+            }
+        }
+    }
+
+    /// Save the current Synth controls under a patch name.
+    #[cfg(feature = "audio")]
+    fn save_synth_patch(&mut self, requested: &str) {
+        let name = requested.trim();
+        if name.is_empty() {
+            self.pages.audio.patch_notice = Some("Give the patch a name before saving.".to_owned());
+            return;
+        }
+        let mut patch = self.pages.audio.synth_patch();
+        patch.name = name.to_owned();
+        patch.version = crate::audio::PATCH_VERSION;
+        match patches::save(&self.paths, patch) {
+            Ok(()) => {
+                let names = patches::list(&self.paths);
+                self.pages.audio.set_patch_names(names);
+                self.pages.audio.patch_name = name.to_owned();
+                self.pages.audio.patch_notice = Some(format!("Saved {name:?}."));
+            }
+            Err(error) => {
+                self.pages.audio.patch_notice = Some(error);
+            }
+        }
+    }
+
+    /// Load one named Synth patch over the page's controls.
+    #[cfg(feature = "audio")]
+    fn load_synth_patch(&mut self, name: &str) {
+        match patches::load(&self.paths, name) {
+            Ok(patch) => {
+                self.pages.audio.apply_synth_patch(&patch);
+                self.pages.audio.patch_name = patch.name;
+                self.pages.audio.patch_notice = Some(format!("Loaded {name:?}."));
+            }
+            Err(error) => {
+                self.pages.audio.patch_notice = Some(error);
             }
         }
     }
@@ -485,6 +528,16 @@ impl App {
             Event::AudioDevices(devices) => self.pages.audio.set_devices(devices),
             #[cfg(feature = "audio")]
             Event::AudioReady(ready) => self.pages.audio.set_handle(ready),
+            #[cfg(feature = "audio")]
+            Event::AudioMidiDevices(devices) => self.pages.audio.set_midi_devices(devices),
+            #[cfg(feature = "audio")]
+            Event::AudioMidiStatus { connected, error } => {
+                self.pages.audio.set_midi_status(connected, error);
+            }
+            #[cfg(feature = "audio")]
+            Event::AudioMidiBytes(bytes) => {
+                self.pages.audio.handle_midi_bytes(&bytes);
+            }
             Event::ClearOutput => self.world.output.clear(),
         }
     }
@@ -574,6 +627,10 @@ impl App {
             Action::CancelJob(job) => self.jobs.cancel(job),
             Action::ClearFinished => self.jobs.clear_finished(),
             Action::SaveGraph => self.save_graph(),
+            #[cfg(feature = "audio")]
+            Action::AudioPatchSave { name } => self.save_synth_patch(&name),
+            #[cfg(feature = "audio")]
+            Action::AudioPatchLoad { name } => self.load_synth_patch(&name),
             Action::SetPage(screen) => {
                 self.pages.set_page(screen);
                 self.chrome.set_screen(screen);

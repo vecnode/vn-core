@@ -11,10 +11,12 @@
 //! per channel, seeded by [`Lfo::with_seed`], so a rendered block is repeatable and no clock or
 //! random device is read.
 
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
+use crate::meter::{ModulationReadback, ModulationTap};
+use crate::osc::OscWaveform;
 use crate::parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale,
 };
@@ -29,8 +31,10 @@ pub const RATE: ParameterId = ParameterId::new(1);
 pub const DEPTH: ParameterId = ParameterId::new(2);
 /// The initial phase offset, in percent of a cycle.
 pub const PHASE: ParameterId = ParameterId::new(3);
+/// A trigger-like reset switch: an event at or above `0.5` restarts the phase and random state.
+pub const RESET: ParameterId = ParameterId::new(4);
 
-const WAVEFORM_COUNT: usize = 5;
+const WAVEFORM_COUNT: usize = 13;
 const DEFAULT_RATE_HZ: f64 = 1.0;
 const MIN_RATE_HZ: f64 = 0.01;
 const MAX_RATE_HZ: f64 = 20.0;
@@ -52,11 +56,54 @@ const WAVEFORM_CHOICES: &[ParameterChoice] = &[
     },
     ParameterChoice {
         value: 3.0,
-        label: "Sawtooth",
+        label: "Saw down",
     },
     ParameterChoice {
         value: 4.0,
+        label: "Sawtooth",
+    },
+    ParameterChoice {
+        value: 5.0,
+        label: "Three step",
+    },
+    ParameterChoice {
+        value: 6.0,
+        label: "Four step",
+    },
+    ParameterChoice {
+        value: 7.0,
+        label: "Eight step",
+    },
+    ParameterChoice {
+        value: 8.0,
+        label: "Three pyramid",
+    },
+    ParameterChoice {
+        value: 9.0,
+        label: "Five pyramid",
+    },
+    ParameterChoice {
+        value: 10.0,
+        label: "Nine pyramid",
+    },
+    ParameterChoice {
+        value: 11.0,
         label: "Sample and hold",
+    },
+    ParameterChoice {
+        value: 12.0,
+        label: "Smooth random",
+    },
+];
+
+const RESET_CHOICES: &[ParameterChoice] = &[
+    ParameterChoice {
+        value: 0.0,
+        label: "Off",
+    },
+    ParameterChoice {
+        value: 1.0,
+        label: "On",
     },
 ];
 
@@ -68,7 +115,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         unit: "",
         default: 0.0,
         min: 0.0,
-        max: 4.0,
+        max: 12.0,
         kind: ParameterKind::Choice,
         scale: ParameterScale::Linear,
         precision: 0,
@@ -114,9 +161,22 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         format: ParameterFormat::Plain,
         choices: &[],
     },
+    ParameterDescriptor {
+        id: RESET,
+        name: "Reset",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Switch,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: RESET_CHOICES,
+    },
 ];
 
-/// The shapes an [`Lfo`] can generate.
+/// The shapes an [`Lfo`] can generate, in Helm's waveform order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum LfoWaveform {
     /// A sine from `-1` to `+1`.
@@ -126,10 +186,26 @@ pub enum LfoWaveform {
     Triangle,
     /// A square with a step at each half cycle.
     Square,
+    /// A falling sawtooth from `+1` to `-1`.
+    SawDown,
     /// A rising sawtooth from `-1` to `+1`.
     Sawtooth,
+    /// A three-level staircase.
+    ThreeStep,
+    /// A four-level staircase.
+    FourStep,
+    /// An eight-level staircase.
+    EightStep,
+    /// A three-peak pyramid.
+    ThreePyramid,
+    /// A five-peak pyramid.
+    FivePyramid,
+    /// A nine-peak pyramid.
+    NinePyramid,
     /// A deterministic value held for one cycle and replaced at the wrap.
     SampleAndHold,
+    /// A deterministic value that eases from the previous hold to the next over the cycle.
+    SmoothRandom,
 }
 
 impl LfoWaveform {
@@ -138,30 +214,26 @@ impl LfoWaveform {
         Self::Sine,
         Self::Triangle,
         Self::Square,
+        Self::SawDown,
         Self::Sawtooth,
+        Self::ThreeStep,
+        Self::FourStep,
+        Self::EightStep,
+        Self::ThreePyramid,
+        Self::FivePyramid,
+        Self::NinePyramid,
         Self::SampleAndHold,
+        Self::SmoothRandom,
     ];
 
     /// The numeric value a [`WAVEFORM`] event uses for this shape.
     #[must_use]
     pub const fn code(self) -> f64 {
-        match self {
-            Self::Sine => 0.0,
-            Self::Triangle => 1.0,
-            Self::Square => 2.0,
-            Self::Sawtooth => 3.0,
-            Self::SampleAndHold => 4.0,
-        }
+        self as usize as f64
     }
 
     fn index(self) -> usize {
-        match self {
-            Self::Sine => 0,
-            Self::Triangle => 1,
-            Self::Square => 2,
-            Self::Sawtooth => 3,
-            Self::SampleAndHold => 4,
-        }
+        self as usize
     }
 
     /// Decode a [`WAVEFORM`] event value; fractions round to the nearest shape.
@@ -179,6 +251,61 @@ impl LfoWaveform {
         }
         Self::ALL.get(index as usize).copied()
     }
+
+    /// The shape at one wrapped phase with the current and previous hold values.
+    fn value(self, phase: f64, hold: f64, previous: f64) -> f64 {
+        match self {
+            Self::Sine => (TAU * phase).sin(),
+            Self::Triangle => 1.0 - 4.0 * (phase - 0.5).abs(),
+            Self::Square => {
+                if phase < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            Self::SawDown => 1.0 - 2.0 * phase,
+            Self::Sawtooth => 2.0 * phase - 1.0,
+            Self::ThreeStep => OscWaveform::ThreeStep.preview(phase, 0.5),
+            Self::FourStep => OscWaveform::FourStep.preview(phase, 0.5),
+            Self::EightStep => OscWaveform::EightStep.preview(phase, 0.5),
+            Self::ThreePyramid => OscWaveform::ThreePyramid.preview(phase, 0.5),
+            Self::FivePyramid => OscWaveform::FivePyramid.preview(phase, 0.5),
+            Self::NinePyramid => OscWaveform::NinePyramid.preview(phase, 0.5),
+            Self::SampleAndHold => hold,
+            Self::SmoothRandom => {
+                let t = (1.0 - (PI * phase).cos()) * 0.5;
+                previous + (hold - previous) * t
+            }
+        }
+    }
+
+    /// A cheap shape sample for drawing; `phase` is measured in cycles, not wrapped.
+    ///
+    /// The preview has no depth, rate or smooth state. Periodic shapes repeat every cycle;
+    /// the two random shapes use a deterministic hash per cycle so a view that draws several
+    /// cycles shows the steps or the easing between them. A non-finite phase previews as zero.
+    #[must_use]
+    pub fn preview(self, phase: f64) -> f64 {
+        if !phase.is_finite() {
+            return 0.0;
+        }
+        let cycle = phase.floor();
+        let within = phase - cycle;
+        let index = (cycle as i64).rem_euclid(256) as u32;
+        let previous_index = ((cycle as i64) - 1).rem_euclid(256) as u32;
+        self.value(within, preview_hold(index), preview_hold(previous_index))
+    }
+}
+
+fn preview_hold(index: u32) -> f64 {
+    let mut hash = index.wrapping_mul(0x9E37_79B9) ^ 0x4C46_4F31;
+    hash ^= hash >> 16;
+    hash = hash.wrapping_mul(0x7FEB_352D);
+    hash ^= hash >> 15;
+    hash = hash.wrapping_mul(0x846C_A68B);
+    hash ^= hash >> 16;
+    f64::from(hash & 0xFFFF) / 32_767.5 - 1.0
 }
 
 /// A low-frequency oscillator that copies the same waveform to every output channel.
@@ -202,6 +329,8 @@ pub struct Lfo {
     seed: u64,
     rng: Vec<u64>,
     sample_hold: Vec<f64>,
+    previous_hold: Vec<f64>,
+    readback: Option<ModulationTap>,
 }
 
 impl Lfo {
@@ -232,7 +361,19 @@ impl Lfo {
             seed: DEFAULT_SEED,
             rng: Vec::new(),
             sample_hold: Vec::new(),
+            previous_hold: Vec::new(),
+            readback: None,
         }
+    }
+
+    /// Publish this LFO's latest block value into `readback` at `voice` and `source`.
+    ///
+    /// A `source` at or beyond [`MODULATION_SOURCE_COUNT`](crate::MODULATION_SOURCE_COUNT)
+    /// disables the write. The write is an atomic store and allocates nothing.
+    #[must_use]
+    pub fn with_readback(mut self, readback: ModulationReadback, voice: usize, source: usize) -> Self {
+        self.readback = readback.tap(voice, source);
+        self
     }
 
     /// Set the rate/depth/phase smoother's time constant in seconds. Zero disables smoothing.
@@ -269,13 +410,19 @@ impl Lfo {
     }
 
     fn seed_random(&mut self) {
-        let channels = self.rng.len().min(self.sample_hold.len());
+        let channels = self
+            .rng
+            .len()
+            .min(self.sample_hold.len())
+            .min(self.previous_hold.len());
         for channel in 0..channels {
             let mut state = self.seed ^ (channel as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
             if state == 0 {
                 state = 1;
             }
-            self.sample_hold[channel] = next_random(&mut state);
+            let value = next_random(&mut state);
+            self.sample_hold[channel] = value;
+            self.previous_hold[channel] = value;
             self.rng[channel] = state;
         }
     }
@@ -300,6 +447,7 @@ impl Processor for Lfo {
             RATE => Some(self.rate_target),
             DEPTH => Some(self.depth_target),
             PHASE => Some(self.phase_offset_target),
+            RESET => Some(0.0),
             _ => None,
         }
     }
@@ -321,6 +469,7 @@ impl Processor for Lfo {
         self.phase = 0.0;
         self.rng.resize(self.channels, 0);
         self.sample_hold.resize(self.channels, 0.0);
+        self.previous_hold.resize(self.channels, 0.0);
         self.seed_random();
     }
 
@@ -368,16 +517,16 @@ impl Processor for Lfo {
             let mut mix = starting_mix;
             let mut rng_state = self.rng.get(channel).copied().unwrap_or(1);
             let mut sample_hold = self.sample_hold.get(channel).copied().unwrap_or(0.0);
+            let mut previous_hold = self.previous_hold.get(channel).copied().unwrap_or(0.0);
+            let mut last_value = 0.0;
             let mut event_index = 0_usize;
             for (frame, slot) in output.iter_mut().enumerate() {
                 while let Some(event) = events.get(event_index) {
                     if event.frame() as usize > frame {
                         break;
                     }
-                    if let Event::Parameter { parameter, value, .. } = *event
-                        && value.is_finite()
-                    {
-                        match parameter {
+                    match *event {
+                        Event::Parameter { parameter, value, .. } if value.is_finite() => match parameter {
                             WAVEFORM => {
                                 if let Some(waveform) = LfoWaveform::from_code(value) {
                                     target_waveform = waveform;
@@ -392,8 +541,14 @@ impl Processor for Lfo {
                             PHASE => {
                                 offset_target = value.clamp(0.0, 100.0);
                             }
+                            RESET if value >= 0.5 => {
+                                phase = 0.0;
+                                previous_hold = sample_hold;
+                                sample_hold = next_random(&mut rng_state);
+                            }
                             _ => {}
-                        }
+                        },
+                        _ => {}
                     }
                     event_index += 1;
                 }
@@ -404,6 +559,7 @@ impl Processor for Lfo {
                 let wrapped = advanced >= 1.0;
                 phase = advanced - advanced.floor();
                 if wrapped {
+                    previous_hold = sample_hold;
                     sample_hold = next_random(&mut rng_state);
                 }
                 let target_index = target_waveform.index();
@@ -417,22 +573,16 @@ impl Processor for Lfo {
                 let shape_phase = (phase + offset / 100.0).fract();
                 let mut value = 0.0;
                 for (index, weight) in mix.iter().enumerate() {
-                    let shape = match LfoWaveform::ALL[index] {
-                        LfoWaveform::Sine => (TAU * shape_phase).sin(),
-                        LfoWaveform::Triangle => 1.0 - 4.0 * (shape_phase - 0.5).abs(),
-                        LfoWaveform::Square => {
-                            if shape_phase < 0.5 {
-                                1.0
-                            } else {
-                                -1.0
-                            }
-                        }
-                        LfoWaveform::Sawtooth => 2.0 * shape_phase - 1.0,
-                        LfoWaveform::SampleAndHold => sample_hold,
-                    };
+                    let shape = LfoWaveform::ALL[index].value(shape_phase, sample_hold, previous_hold);
                     value += *weight * shape;
                 }
-                *slot = value * (depth / 100.0);
+                last_value = value * (depth / 100.0);
+                *slot = last_value;
+            }
+            if channel == 0
+                && let Some(readback) = &self.readback
+            {
+                readback.write(last_value);
             }
             self.phase = phase;
             self.rate_current = rate;
@@ -448,6 +598,9 @@ impl Processor for Lfo {
             }
             if let Some(hold) = self.sample_hold.get_mut(channel) {
                 *hold = sample_hold;
+            }
+            if let Some(hold) = self.previous_hold.get_mut(channel) {
+                *hold = previous_hold;
             }
         }
     }
@@ -614,7 +767,29 @@ mod tests {
         }
         assert_eq!(LfoWaveform::from_code(f64::NAN), None);
         assert_eq!(LfoWaveform::from_code(-1.0), None);
-        assert_eq!(LfoWaveform::from_code(5.0), None);
+        assert_eq!(LfoWaveform::from_code(13.0), None);
+        assert_eq!(LfoWaveform::from_code(5.0), Some(LfoWaveform::ThreeStep));
+    }
+
+    #[test]
+    fn the_reset_trigger_restarts_the_phase_and_random_state() {
+        let mut lfo = Lfo::new(1, LfoWaveform::Sine)
+            .with_smoothing_seconds(0.0)
+            .with_waveform_fade_seconds(0.0);
+        lfo.prepare(&PrepareContext {
+            sample_rate: 48_000.0,
+            max_block_frames: 64,
+        });
+        lfo.rate_target = 1.0;
+        lfo.rate_current = 1.0;
+        let mut first = [0.0; 16];
+        render(&mut lfo, &mut first, &[]);
+        assert!(first[15] != 0.0);
+        let reset = Event::parameter(NodeId::new(0), RESET, 0, 1.0);
+        let mut second = [0.0; 16];
+        render(&mut lfo, &mut second, &[reset]);
+        let expected = (TAU * 1.0 / 48_000.0).sin();
+        assert!((second[0] - expected).abs() < 1e-9);
     }
 
     #[test]
@@ -624,6 +799,28 @@ mod tests {
         assert_eq!(lfo.parameter_value(RATE), Some(1.0));
         assert_eq!(lfo.parameter_value(DEPTH), Some(100.0));
         assert_eq!(lfo.parameter_value(PHASE), Some(0.0));
+        assert_eq!(lfo.parameter_value(RESET), Some(0.0));
         assert_eq!(lfo.parameter_value(ParameterId::new(99)), None);
+    }
+
+    #[test]
+    fn every_lfo_waveform_has_a_finite_bounded_preview() {
+        for waveform in LfoWaveform::ALL {
+            for step in 0..128 {
+                let value = waveform.preview(step as f64 / 32.0);
+                assert!(value.is_finite(), "{waveform:?} at step {step}");
+                assert!(value.abs() <= 1.0 + 1e-12, "{waveform:?} at step {step}: {value}");
+            }
+            assert!(waveform.preview(f64::NAN).is_finite());
+        }
+        assert_eq!(LfoWaveform::Sine.preview(2.25), LfoWaveform::Sine.preview(0.25));
+        assert_eq!(
+            LfoWaveform::SampleAndHold.preview(0.2),
+            LfoWaveform::SampleAndHold.preview(0.9)
+        );
+        assert_ne!(
+            LfoWaveform::SampleAndHold.preview(0.2),
+            LfoWaveform::SampleAndHold.preview(1.2)
+        );
     }
 }

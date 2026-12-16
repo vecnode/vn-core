@@ -37,6 +37,84 @@ pub enum VoiceMode {
     Legato,
 }
 
+/// How a new note reaches its pitch when portamento is configured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PortamentoType {
+    /// Snap to the new pitch.
+    #[default]
+    Off,
+    /// Glide only when the allocator reuses an active voice (or the mode is legato).
+    Auto,
+    /// Glide from the voice's previous pitch on every note.
+    On,
+}
+
+impl PortamentoType {
+    /// Every type, in Helm's order.
+    pub const ALL: [Self; 3] = [Self::Off, Self::Auto, Self::On];
+
+    /// The parameter code; fractions round to the nearest type.
+    #[must_use]
+    pub fn from_code(value: f64) -> Option<Self> {
+        if !value.is_finite() {
+            return None;
+        }
+        let index = value.round();
+        if !(0.0..=2.0).contains(&index) {
+            return None;
+        }
+        Self::ALL.get(index as usize).copied()
+    }
+
+    /// The parameter code.
+    #[must_use]
+    pub const fn code(self) -> f64 {
+        match self {
+            Self::Off => 0.0,
+            Self::Auto => 1.0,
+            Self::On => 2.0,
+        }
+    }
+
+    /// The time in milliseconds to use for a note.
+    ///
+    /// `glide` is true when the allocator reused an active voice or the mode is legato. The
+    /// requested time is clamped to the oscillator's `0..=2000` ms portamento range.
+    #[must_use]
+    pub fn time_ms(self, requested_ms: f64, glide: bool) -> f64 {
+        let requested = if requested_ms.is_finite() {
+            requested_ms.clamp(0.0, 2_000.0)
+        } else {
+            0.0
+        };
+        match self {
+            Self::Off => 0.0,
+            Self::Auto if !glide => 0.0,
+            Self::Auto | Self::On => requested,
+        }
+    }
+}
+
+/// Scale a raw note velocity by a global velocity-track amount.
+///
+/// A track of `1` keeps the raw velocity, `0` removes velocity sensitivity (every note is full
+/// level) and negative values reverse the curve. The result is clamped to `0..=1`; a
+/// non-finite velocity is zero and a non-finite track is full tracking.
+#[must_use]
+pub fn tracked_velocity(velocity: f64, track: f64) -> f64 {
+    let velocity = if velocity.is_finite() {
+        velocity.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let track = if track.is_finite() {
+        track.clamp(-1.0, 1.0)
+    } else {
+        1.0
+    };
+    (1.0 + track * (velocity - 1.0)).clamp(0.0, 1.0)
+}
+
 /// Where one voice is in its note lifecycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum VoicePhase {
@@ -105,6 +183,7 @@ pub struct VoiceRelease {
 #[derive(Debug, Clone)]
 pub struct VoiceAllocator {
     voices: Vec<VoiceState>,
+    polyphony: usize,
     next_age: u64,
     mode: VoiceMode,
     pedal: bool,
@@ -114,8 +193,10 @@ impl VoiceAllocator {
     /// A table with `voice_count` voices, clamped to `1..=MAX_VOICES`, in [`VoiceMode::Poly`].
     #[must_use]
     pub fn new(voice_count: usize) -> Self {
+        let voices = vec![VoiceState::default(); voice_count.clamp(1, MAX_VOICES)];
         Self {
-            voices: vec![VoiceState::default(); voice_count.clamp(1, MAX_VOICES)],
+            polyphony: voices.len(),
+            voices,
             next_age: 0,
             mode: VoiceMode::Poly,
             pedal: false,
@@ -180,6 +261,28 @@ impl VoiceAllocator {
         self.voices.len()
     }
 
+    /// The active allocation limit, in `1..=voice_count`.
+    #[must_use]
+    pub fn polyphony(&self) -> usize {
+        self.polyphony
+    }
+
+    /// Change how many of the table's voices may be allocated.
+    ///
+    /// This is a control-side operation and allocates nothing. Voices above the new limit are
+    /// cleared immediately, so the caller should release their gates first (for example with
+    /// [`Self::all_off`] and gate-off events) if they are sounding.
+    pub fn set_polyphony(&mut self, count: usize) {
+        let count = count.clamp(1, self.voices.len());
+        if count == self.polyphony {
+            return;
+        }
+        self.polyphony = count;
+        for voice in &mut self.voices[count..] {
+            *voice = VoiceState::default();
+        }
+    }
+
     /// How many voices are currently held.
     #[must_use]
     pub fn held_voices(&self) -> usize {
@@ -236,6 +339,7 @@ impl VoiceAllocator {
         if let Some(index) = self
             .voices
             .iter()
+            .take(self.polyphony)
             .position(|voice| voice.phase != VoicePhase::Idle && voice.note == Some(note))
         {
             return self.assign(index, note, velocity, None, true);
@@ -243,6 +347,7 @@ impl VoiceAllocator {
         if let Some(index) = self
             .voices
             .iter()
+            .take(self.polyphony)
             .position(|voice| voice.phase == VoicePhase::Idle)
         {
             return self.assign(index, note, velocity, None, false);
@@ -287,6 +392,7 @@ impl VoiceAllocator {
         let index = if self.mode == VoiceMode::Poly {
             self.voices
                 .iter()
+                .take(self.polyphony)
                 .position(|voice| voice.phase == VoicePhase::Held && voice.note == Some(note))?
         } else if self.voices[0].phase == VoicePhase::Held && self.voices[0].note == Some(note) {
             0
@@ -361,6 +467,7 @@ impl VoiceAllocator {
     fn oldest(&self, phase: VoicePhase) -> Option<usize> {
         self.voices
             .iter()
+            .take(self.polyphony)
             .enumerate()
             .filter(|(_, voice)| voice.phase == phase)
             .min_by_key(|(_, voice)| voice.age)
@@ -677,5 +784,45 @@ mod tests {
         glide.reset(f64::INFINITY);
         assert_eq!(glide.current(), 0.0);
         assert_eq!(glide.target(), 0.0);
+    }
+
+    #[test]
+    fn portamento_type_gates_glide_and_keeps_its_time_in_range() {
+        assert_eq!(PortamentoType::Off.time_ms(250.0, true), 0.0);
+        assert_eq!(PortamentoType::Auto.time_ms(250.0, false), 0.0);
+        assert_eq!(PortamentoType::Auto.time_ms(250.0, true), 250.0);
+        assert_eq!(PortamentoType::On.time_ms(250.0, false), 250.0);
+        assert_eq!(PortamentoType::On.time_ms(5_000.0, true), 2_000.0);
+        assert_eq!(PortamentoType::from_code(2.0), Some(PortamentoType::On));
+        assert_eq!(PortamentoType::from_code(9.0), None);
+    }
+
+    #[test]
+    fn velocity_track_interpolates_between_full_level_and_raw_velocity() {
+        assert_eq!(tracked_velocity(0.5, 1.0), 0.5);
+        assert_eq!(tracked_velocity(0.5, 0.0), 1.0);
+        assert_eq!(tracked_velocity(0.5, 0.5), 0.75);
+        assert_eq!(tracked_velocity(0.0, 0.5), 0.5);
+        assert_eq!(tracked_velocity(0.5, f64::NAN), 0.5);
+        assert_eq!(tracked_velocity(f64::NAN, 1.0), 0.0);
+    }
+
+    #[test]
+    fn the_polyphony_limit_is_honoured_without_resizing_the_table() {
+        let mut allocator = VoiceAllocator::new(8);
+        allocator.set_polyphony(2);
+        assert_eq!(allocator.polyphony(), 2);
+        assert_eq!(allocator.voice_count(), 8);
+        let first = allocator.note_on(60, 0.8);
+        let second = allocator.note_on(64, 0.8);
+        let third = allocator.note_on(67, 0.8);
+        assert_eq!(first.voice, 0);
+        assert_eq!(second.voice, 1);
+        assert_eq!(third.voice, 0);
+        assert_eq!(third.stolen, Some(60));
+        assert!(allocator.voice_state(2).unwrap().phase == VoicePhase::Idle);
+        allocator.set_polyphony(4);
+        assert_eq!(allocator.polyphony(), 4);
+        assert_eq!(allocator.note_on(72, 0.7).voice, 2);
     }
 }

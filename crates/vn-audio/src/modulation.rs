@@ -12,6 +12,10 @@
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
+use crate::meter::{
+    MODULATION_SOURCE_AFTERTOUCH, MODULATION_SOURCE_GATE, MODULATION_SOURCE_KEY, MODULATION_SOURCE_VELOCITY,
+    ModulationReadback,
+};
 use crate::parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale,
 };
@@ -25,12 +29,20 @@ pub const NOTE: ParameterId = ParameterId::new(1);
 pub const AFTERTOUCH: ParameterId = ParameterId::new(2);
 /// The voice-signal gate parameter.
 pub const GATE: ParameterId = ParameterId::new(3);
+/// The voice-signal pitch-bend parameter in semitones.
+///
+/// Its audio-rate channel carries `semitones / 48`, the normalized range an oscillator's
+/// `FREQUENCY_MODULATION_OCTAVES` of four octaves expects. The caller multiplies the MIDI bend
+/// by the selected bend range before sending this event.
+pub const PITCH_BEND: ParameterId = ParameterId::new(4);
 
 const VELOCITY_INDEX: usize = 0;
 const NOTE_INDEX: usize = 1;
 const AFTERTOUCH_INDEX: usize = 2;
 const GATE_INDEX: usize = 3;
-const SIGNAL_PARAMETERS: usize = 4;
+const PITCH_BEND_INDEX: usize = 4;
+const SIGNAL_PARAMETERS: usize = 5;
+const PITCH_BEND_SEMITONES: f64 = 48.0;
 
 const GATE_CHOICES: &[ParameterChoice] = &[
     ParameterChoice {
@@ -97,19 +109,35 @@ pub const VOICE_SIGNAL_PARAMETERS: &[ParameterDescriptor] = &[
         format: ParameterFormat::Plain,
         choices: GATE_CHOICES,
     },
+    ParameterDescriptor {
+        id: PITCH_BEND,
+        name: "Pitch bend",
+        unit: "semitones",
+        default: 0.0,
+        min: -PITCH_BEND_SEMITONES,
+        max: PITCH_BEND_SEMITONES,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
 ];
 
-const DEFAULT_SIGNAL: [f64; SIGNAL_PARAMETERS] = [0.0, 60.0, 0.0, 0.0];
+const DEFAULT_SIGNAL: [f64; SIGNAL_PARAMETERS] = [0.0, 60.0, 0.0, 0.0, 0.0];
 
-/// The per-voice control source: velocity, key, aftertouch and gate as four audio-rate
-/// channels.
+/// The per-voice control source: velocity, key, aftertouch, gate and pitch bend as five
+/// audio-rate channels.
 ///
 /// Channel `0` is velocity (`0..=1`), channel `1` is the key (`note / 127`), channel `2` is
-/// aftertouch (`0..=1`) and channel `3` is gate (`0` or `1`). A matrix can connect any of
-/// these channels to a target without going through a parameter event at audio rate.
+/// aftertouch (`0..=1`), channel `3` is gate (`0` or `1`) and channel `4` is the pitch bend
+/// normalized to the oscillator's four-octave modulation input. A matrix can connect the first
+/// four channels to a target; the default voice sends channel `4` directly to its oscillator's
+/// frequency modulation input.
 #[derive(Debug)]
 pub struct VoiceSignal {
     targets: [f64; SIGNAL_PARAMETERS],
+    readback: Option<(ModulationReadback, usize)>,
 }
 
 impl VoiceSignal {
@@ -118,7 +146,18 @@ impl VoiceSignal {
     pub fn new() -> Self {
         Self {
             targets: DEFAULT_SIGNAL,
+            readback: None,
         }
+    }
+
+    /// Publish the latest velocity, key, aftertouch and gate values into `readback`.
+    ///
+    /// The voice index addresses the readback table; a voice outside the table disables the
+    /// writes. The writes are atomic stores and allocate nothing.
+    #[must_use]
+    pub fn with_readback(mut self, readback: ModulationReadback, voice: usize) -> Self {
+        self.readback = Some((readback, voice));
+        self
     }
 
     /// Set one control value before the graph is prepared.
@@ -200,8 +239,23 @@ impl Processor for VoiceSignal {
                 }
                 *slot = signal_value(channel, &targets);
             }
+            if let Some((readback, voice)) = &self.readback
+                && let Some(source) = signal_source(channel)
+            {
+                readback.write(*voice, source, signal_value(channel, &targets));
+            }
             self.targets = targets;
         }
+    }
+}
+
+fn signal_source(channel: usize) -> Option<usize> {
+    match channel {
+        0 => Some(MODULATION_SOURCE_VELOCITY),
+        1 => Some(MODULATION_SOURCE_KEY),
+        2 => Some(MODULATION_SOURCE_AFTERTOUCH),
+        3 => Some(MODULATION_SOURCE_GATE),
+        _ => None,
     }
 }
 
@@ -223,6 +277,7 @@ fn signal_value(channel: usize, targets: &[f64; SIGNAL_PARAMETERS]) -> f64 {
         AFTERTOUCH_INDEX => targets[AFTERTOUCH_INDEX],
         GATE_INDEX if targets[GATE_INDEX] >= 0.5 => 1.0,
         GATE_INDEX => 0.0,
+        PITCH_BEND_INDEX => targets[PITCH_BEND_INDEX] / PITCH_BEND_SEMITONES,
         _ => 0.0,
     }
 }
@@ -526,6 +581,32 @@ mod tests {
         assert!(aftertouch.iter().all(|value| (*value - 0.25).abs() < 1e-12));
         assert_eq!(gate, vec![0.0, 0.0, 1.0, 1.0]);
         assert!(note.iter().all(|value| (*value - 69.0 / 127.0).abs() < 1e-12));
+    }
+
+    #[test]
+    fn pitch_bend_is_normalized_for_the_frequency_modulation_input() {
+        let mut signal = prepared_signal();
+        let frames = 4;
+        let mut data = vec![0.0; frames * 5];
+        let events = [
+            Event::parameter(crate::event::NodeId::new(0), PITCH_BEND, 0, 12.0),
+            Event::parameter(crate::event::NodeId::new(0), PITCH_BEND, 2, -24.0),
+        ];
+        signal.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::empty(frames),
+            OutputBlock::new(&mut data, 5, frames, frames),
+            &events,
+        );
+        let bend = &data[frames * 4..frames * 5];
+        assert!((bend[0] - 0.25).abs() < 1e-12);
+        assert!((bend[1] - 0.25).abs() < 1e-12);
+        assert!((bend[2] + 0.5).abs() < 1e-12);
+        assert!((bend[3] + 0.5).abs() < 1e-12);
     }
 
     #[test]

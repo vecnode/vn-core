@@ -23,11 +23,25 @@ callback run, and deliver the A3.5 capture-only recording surface (`Capture`, `i
 the loopback example, the optional `alloc-guard` feature and the `soak` harness). A 3-second
 guarded real output smoke passed with 302 callbacks and no allocation abort. **The recorded
 hardware rows and the 24-hour soak remain. A4 file and rate adapters are delivered in 0.4.9;
-A5 musical time and host adapters remain next. 0.5.0 adds optional
+A5 musical time remains next; the MIDI parser and the reference application's OS MIDI input
+adapter are delivered, and plugin hosting is deferred on request. 0.5.0 adds optional
 FLAC, `vn-audio-session`, the two-tab Audio page, a bounded control-side spectrum adapter
 (`vn-audio-analysis`) and the first A7 synthesizer-core primitives (voice allocation with
 sustain/mono/legato/portamento, an LFO node, the first oscillator stack, a bounded modulation
-matrix and a voice builder/atlas) are added.** This
+matrix and a voice builder/atlas) are added.** In 0.5.2 the Audio
+page has a third Helm-shaped Synth tab over a 32-voice plan with a live 1–32 polyphony limit
+(default 16), with the playable keyboard and
+allocator, two shared mono LFOs plus one per-voice LFO, amplitude, filter and modulation
+envelopes with delay/hold/curve and draggable ADSR editing, envelope-time targets, a filter
+with 12/24 dB low/high/band, blended-pass and low/band/high shelf responses, drive, invertible
+keytrack and envelope depth, oscillator/sub/noise levels, per-oscillator
+transpose/tune/unison/harmonize, bidirectional cross modulation, the sixteen-row matrix with
+aftertouch and live source readback, feedback with transpose/tune, the five-node master
+effects chain, a tempo-synced step sequencer, a held-note arpeggiator, a local versioned patch
+bank, a control-side MIDI/MPE parser and pitch-bend path, and a selected-voice envelope trace
+over the lock-free readback. The Oscillators, Sub, Mixer, Filter, Envelopes, LFOs, Modulation,
+Feedback, Effects, Time/pattern, Presets, Input and Analysis comparison rows are recorded as
+done in [`AUDIO-HELM.md`](AUDIO-HELM.md). This
 page is the contract for
 the audio crates, the record of what has been measured, and the plan for what comes next. The
 reference application's Audio screen is a consumer and a test of the engine, not the engine's
@@ -79,13 +93,13 @@ written to:
 
 | Crate | Licence | What it owns |
 | --- | --- | --- |
-| [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, absolute scheduled parameter events with a retained timeline, block-local processor events, a deterministic public offline driver, a lossless parameter-target command path, compiled parameter metadata and readback, and the reference nodes `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter` and the smaller `Gain` and `Sine`. No I/O, threads, clocks, files, sockets or `unsafe`. |
+| [`vn-audio`](../crates/vn-audio/src/lib.rs) | **MIT** | Planar blocks, the `Processor` contract, the compiled graph, absolute scheduled parameter events with a retained timeline, block-local processor events, a deterministic public offline driver, a lossless parameter-target command path, compiled parameter metadata and readback, the reference nodes `Signal`, `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker`, `Filter`, `Gain`, `Sine`, `Lfo`, `OscStack`, `ModulationMatrix`/`VoiceSignal`, and the A7 voice allocator/builder/atlas. No I/O, threads, clocks, files, sockets or `unsafe`. |
 | [`vn-audio-io`](../crates/vn-audio-io/src/lib.rs) | **MIT** | cpal output, full-duplex and capture-only streams, typed device selection with stable identity and structured metadata, input/output device listing, classified stream errors and control-side restart, sample-format conversion, a lock-free queue of scheduled events with a control-side producer mutex, the per-parameter target table that keeps the final control value out of that queue, left/right global peaks, clip, error, input overrun/underrun and dropped-event counters, the capture recording ring, a bounded engine-output tap (`Output::start_with_tap` / `OutputTapHandle`) for control-side analysis, and the `Output`/`Duplex`/`Capture` and handle splits. |
 | [`vn-audio-file`](../crates/vn-audio-file/src/lib.rs) | **MIT** | Bounded in-crate RIFF/WAVE PCM 8/16/24/32 and IEEE float 32/64, optional FLAC integer-PCM behind `flac-codec`, file and live SPSC adapters, the shared decoder/encoder traits, and the offline playback/recording engine sessions. |
 | [`vn-audio-rate`](../crates/vn-audio-rate/src/lib.rs) | **MIT** | Explicit `rubato` streaming resampling with named `Fast`/`Balanced`/`High` profiles, a 1:1 bit-exact bypass, bounded caller-owned blocks and a `RateReport` for latency, tail and flush. |
 | [`vn-audio-session`](../crates/vn-audio-session/src/lib.rs) | **MIT** | Control-side file → optional rate adapter → engine → device composition and `SessionLatency`; no file, codec or FFT work in the device callback. |
 | [`vn-audio-analysis`](../crates/vn-audio-analysis/src/lib.rs) | **MIT** | Fixed-window control-side spectrum analysis over `rustfft`: periodic Hann window, preallocated plan/scratch, dBFS bins, no allocation in `push`, no I/O and no engine dependency. |
-| [`apps/vn-core-demo`](../apps/vn-core-demo) | AGPL-3.0-only | The Audio screen and its worker: two `Signal → Envelope → ChannelStrip` voices into a `Mixer`, `DcBlocker` and `Filter`, an engine strip with latency/tail/graph state, a signal-flow lane, ADSR curves, a prepared-graph card with cut/fade transitions, device and source controls, and the live meter. |
+| [`apps/vn-core-demo`](../apps/vn-core-demo) | AGPL-3.0-only | The Audio screen and its worker: the Signal & mixer tab keeps the two `Signal → Envelope → ChannelStrip` test voices into a `Mixer`, `DcBlocker` and `Filter`; the Synth tab drives a 16-voice `VoiceBuilder` plan with the keyboard/allocator, shared LFOs, matrix, envelopes, oscillator stack and per-voice filter; Analysis keeps the spectrum. The page owns the engine strip, signal-flow lane, prepared-graph card, device controls, scope and live meter. |
 
 The audio crates are the recorded licence exception to the workspace's AGPL-3.0-only rule:
 they carry no application policy and are meant to be reused in other audio software. The
@@ -229,18 +243,23 @@ control side. The accepted [`mockups/audio-mixer.html`](mockups/audio-mixer.html
 design reference for the mixer page. The A2 page proposal is
 [`mockups/audio-a2.html`](mockups/audio-a2.html); it keeps that composition and adds the
 engine strip, per-node stable keys with latency and tail, the ADSR curve and the
-prepared-graph transition. The page is implemented since 0.4.8 for A2. In 0.5.0 it has two
-tabs: the existing **Signal & mixer** page and a compact **Analysis** page
-with a live L/R spectrum, selectable 512–4096-frame Hann windows and 0/50/75/90% power
-smoothing. The design record is [`AUDIO-UI.md`](AUDIO-UI.md) with
-[`mockups/audio-studio.html`](mockups/audio-studio.html). The spectrum is computed by the
-separate [`vn-audio-analysis`](../crates/vn-audio-analysis) crate from a bounded
-`vn-audio-io` output tap; `vn-audio` itself still has no FFT API or analysis scratch, and the
-device callback only copies frames into an SPSC ring.
+prepared-graph transition. The page is implemented since 0.4.8 for A2. 0.5.0 added the existing
+**Signal & mixer** page and a compact **Analysis** page with a live L/R spectrum, selectable
+512–4096-frame Hann windows and 0/50/75/90% power smoothing; 0.5.2
+adds the **Synth** tab first, over a separate 32-voice prepared graph whose allocation limit
+defaults to 16 (keyboard/allocator,
+two shared LFOs plus one per-voice LFO, three envelopes, a sixteen-row matrix, oscillator stack,
+per-voice filter and the master effects chain). The design record
+is [`AUDIO-UI.md`](AUDIO-UI.md) with [`mockups/audio-studio.html`](mockups/audio-studio.html).
+The spectrum is computed by the separate [`vn-audio-analysis`](../crates/vn-audio-analysis)
+crate from a bounded `vn-audio-io` output tap; `vn-audio` itself still has no FFT API or
+analysis scratch, and the device callback only copies frames into an SPSC ring.
 
-This is still a fixed two-voice shape. The page can prepare a filter-node replacement and
-install it at a cut or fade, but it does not author an arbitrary graph: changing the two-voice
-shape itself is a build change, not an in-place edit.
+The Signal & mixer tab is still a fixed two-voice shape. The page can prepare a filter-node
+replacement and install it at a cut or fade, but it does not author an arbitrary graph:
+changing that shape itself is a build change, not an in-place edit. The Synth tab owns a fixed
+32-voice shape built from `VoiceBuilder` whose allocator limit is 1–32; switching between Synth
+and Signal & mixer installs the matching prepared plan at a block boundary.
 
 ### 2.5 Evidence
 
@@ -432,7 +451,7 @@ separate on purpose:
   size, channels, format, build and duration. Opening, closing, default-device change, unplug
   and replug, error counters, latency and soak belong in it. A platform is claimed only after
   its row passes.
-- **API review.** A second real audio consumer, or a host adapter with its own contract, is the
+- **API review.** A second real audio consumer, or a future host adapter if hosting is revisited, is the
   point at which the public semantics are reviewed. Until then the audio crates stay `0.x`; a
   change that alters the contract updates this page and carries an upgrading note.
 
@@ -550,18 +569,19 @@ automated hardware test. No new hardware claim is made.
 bounded in memory; resampling has an independent quality and latency report; an adapter reports
 its latency into the engine contract; the engine crates have no codec or file dependency.
 
-### A5 — Musical time and host adapters
+### A5 — Musical time and automation (host adapters deferred)
 
 Add MIDI input timed to the sample clock, transport and tempo mapping, and automation on the
-schedule from A1. A plugin host adapter is a separate crate and a separate implementation of
-the contract; CLAP is first. Dynamic plugin metadata is resolved at the adapter edge unless
-that decision is revisited in a deliberate API change. The VST3 adapter is not scheduled until
-its licence and placement are decided and recorded.
+schedule from A1. Plugin hosting (VST/AU/LV2/CLAP) is deferred by product decision and is not
+scheduled in this line. If it is ever revisited, a host adapter must be a separate crate and a
+separate implementation of the contract; dynamic plugin metadata belongs at that edge. The
+VST3 SDK is not offered under the permissive terms of these crates and would need a recorded
+licence decision before implementation.
 
 **Exit.** MIDI and automation events land on the correct sample across a block boundary;
-transport and tempo mapping pass seek and tempo-change tests; the CLAP adapter passes the
-validator and preserves state, latency and parameters in a host; the VST3 go/no-go is written
-before any implementation. No plugin SDK becomes a dependency of `vn-audio` or `vn-audio-io`.
+transport and tempo mapping pass seek and tempo-change tests. No plugin SDK becomes a
+dependency of `vn-audio` or `vn-audio-io`. Hosting is not an exit condition while it is
+deferred.
 
 ### A6 — Backend quality
 
@@ -587,7 +607,22 @@ row depths and per-voice routing), A7.6 (the voice builder and note-event atlas,
 template carries a shared LFO, a per-voice filter and velocity gain) and the first A7.4 oscillator stack
 (`OscStack`) are in 0.5.0. 0.5.1 adds twelve periodic waveforms (including Helm's step and pyramid
 families) and a sub-oscillator shuffle; the Helm-shaped Audio page proposal is in
-[`AUDIO-HELM.md`](AUDIO-HELM.md).
+[`AUDIO-HELM.md`](AUDIO-HELM.md). 0.5.2 delivers the H1 Synth tab and
+the first H2 voice-parity slices: two shared LFOs plus one per-voice LFO, three envelopes
+with envelope-time targets and graphical editing, seeded noise, sub octave, two full
+oscillators with transpose/tune/unison/detune/harmonize, bidirectional cross modulation,
+integrated mixer levels, 12/24 dB low/high/band, blended-pass and low/band/high shelf
+filters, drive, invertible keytrack, envelope depth, and a measured harmonic/alias profile.
+The H3 effects slice adds `Distortion`, `Delay`, `Reverb`, `Formant` and `Stutter` to the
+master tail, the default Synth template grows to sixteen matrix rows, `ModulationReadback`
+publishes live sources per voice, and `OscStack` gains feedback transpose/tune. The same H3
+slice adds the 32-step `StepSequencer` on matrix row 16, the `Arpeggiator`, the application's
+versioned `SynthPatch` bank, and the MIDI 1.0/MPE byte parser with pitch-bend range. The
+analysis slice adds an amplitude-envelope readback slot and a selected-voice envelope trace on
+the Synth page. The Oscillators, Sub, Mixer, Filter, Envelopes, LFOs, Modulation, Feedback,
+Effects, Time/pattern, Presets, Input and Analysis comparison rows are marked done in
+[`AUDIO-HELM.md`](AUDIO-HELM.md). The reference application's operating-system MIDI input
+adapter is delivered; an A5 musical-time transport remains open, and hosting is deferred.
 
 **Exit.** A fixed-capacity allocator compiles note on/off into voice assignments without
 allocating after construction; an LFO renders each declared waveform allocation-free and
@@ -596,9 +631,9 @@ saturation path without allocating; the modulation matrix routes audio-rate sour
 oscillator frequency, filter cutoff/Q, gain and pan while target processors apply their own
 bounded scale; the voice builder and atlas turn allocator assignments into gate/frequency
 events without allocating after preparation. Later slices add the wider oscillator/filter
-expansions, effects/presets and the MIDI/host path through A5. The existing allocation guards,
-graph install tests and pure-crate audits still pass, and no synth node gains I/O, `unsafe` or a
-device dependency.
+expansions, the five effect nodes, preset/state work and the MIDI/transport path through A5.
+Host adapters are deferred on request. The existing allocation guards, graph install tests and
+pure-crate audits still pass, and no synth node gains I/O, `unsafe` or a device dependency.
 
 ## 7. Risks and decisions
 
@@ -608,7 +643,7 @@ device dependency.
 | Time is changed too late. | MIDI, automation, transport and latency compensation would be built on a block convention and then rewritten. | A1 delivered the absolute coordinate before adapters; no new scheduling feature is built on the old block frame. |
 | Latency and lifecycle cross every interface. | A plugin host needs both, and retrofitting either changes node and graph contracts. | A2 defines node metadata and swap semantics before adapter work; known-delay and swap tests are the gate. |
 | Hardware variation outruns the evidence. | A baseline host can pass one machine and fail another. | A named matrix, a written protocol, soak records and per-backend opt-in builds. |
-| A plugin licence conflicts with the MIT boundary. | A host SDK can bring its own licence and dependency tree. | CLAP first; VST3 waits for a recorded licence decision; adapters remain separate crates. |
+| A plugin licence conflicts with the MIT boundary. | A host SDK can bring its own licence and dependency tree. | Hosting is deferred. If revisited, the adapter remains a separate crate and needs a recorded licence decision before implementation. |
 | Performance is never budgeted. | Correctness tests say nothing about a missed deadline. | A measurement harness and a baseline in A0; budgets after measurement, outside the correctness gate. |
 | The foundation generalises beyond its consumers. | A large node catalogue or an in-engine timeline turns an engine into a framework. | Deliberate limits above; adapters outside the core; a change needs a named consumer. |
 | Third-party processors are trusted. | The engine cannot promise a panic-free or allocation-free third party. | State the boundary; test our nodes and callback; plugin sandboxing stays a non-goal. |
@@ -624,8 +659,8 @@ The plan relies on these decisions:
 - A hardware, latency or quality claim is made only with a record behind it.
 
 Decisions still open, each due before its phase: the automation-lane interface (A5); the stable
-device-identity source on each backend (A3); the resampler, codec and lossless-format
-dependencies (A4); and the VST3 licence and placement (A5). The A2.0 decisions in
+device-identity source on each backend (A3); and the resampler, codec and lossless-format
+dependencies (A4). Hosting decisions are deferred with hosting. The A2.0 decisions in
 [`AUDIO-A2.md`](AUDIO-A2.md) (state transfer, fade law, tail aggregation, handoff ownership and
 stable-key addressing) are delivered.
 
@@ -640,15 +675,21 @@ stable-key addressing) are delivered.
 | `rustfft` 6.4 (control-side analysis only) | MIT OR Apache-2.0 | Fixed-window FFT for `vn-audio-analysis`; it is not linked into `vn-audio`, `vn-audio-io` or `vn-audio-file`. The analyzer preallocates its plan and scratch and its `push` path is allocation-guarded. |
 | `assert_no_alloc` 1.1 (tests only) | BSD-1-Clause | Fails a test if the render path calls the allocator. It is not linked into a playing build. |
 
-The current DSP is deliberately small: one signal generator, one ADSR, one stereo channel
-strip, one stereo mixer, one DC blocker and one stereo filter, plus the A7.1 voice allocator,
-A7.2 LFO, A7.3 modulation matrix/VoiceSignal, A7.4 oscillator stack and A7.6 voice builder on the
-development line. There is still no effect chain, resampler or plugin host behind them. The
-resampler lives in `vn-audio-rate` and is used only at an explicit adapter edge; codecs and file
-I/O live in `vn-audio-file`.
+The current DSP is deliberately small: the reference nodes plus the A7 voice allocator, LFO,
+modulation matrix/VoiceSignal, `OscStack` (two full oscillators, sub, noise and integrated
+levels), envelope delay/hold/curve, filter envelope and 24 dB/drive/keytrack filter, the
+master-tail effects chain, modulation-source readback through the amplitude envelope, step
+sequencer, arpeggiator, and the `VoiceBuilder`/`VoiceAtlas` polyphonic graph on the development
+line. The reference application owns the versioned patch bank, control-side pattern/input
+scheduling and selected-voice envelope trace; an operating-system MIDI input adapter is
+delivered and plugin hosting is deferred. The resampler lives in `vn-audio-rate` and is used only
+at an explicit adapter edge; codecs and file I/O live in `vn-audio-file`.
 
-`fundsp`, `symphonia`, `midir`, other compressed-codec adapters and the plugin adapters are
-**candidate** dependencies of later phases, not commitments. The A4 WAV container and sample
+`fundsp`, `symphonia`, other compressed-codec adapters and the plugin adapters are
+**candidate** dependencies of later phases, not commitments. `midir` 0.11.2 (MIT) is adopted
+only by the reference application for MIDI input on its worker; its Linux ALSA range resolves
+to the same `alsa-sys` link as the device crate, and no MIDI code enters `vn-audio`. The A4 WAV
+container and sample
 codec is implemented in-crate in safe Rust rather than delegated to a WAV dependency, so PCM
 8/16/24/32 and IEEE float 32/64 share one bounded streaming path. FLAC uses the optional
 `flac-codec` adapter; `rubato` was selected for explicit resampling. `symphonia` remains
@@ -656,8 +697,8 @@ deferred. Every new dependency must pass the licence policy, be optional for the
 that does not need it, and be reviewed for real-time safety when it is near the render path.
 No codec, network stack or plugin SDK enters `vn-audio`; the engine remains without I/O.
 
-The VST3 SDK is not offered under the permissive terms of these crates. A VST3 adapter needs a
-recorded licence decision before it is scheduled. CLAP is the first host adapter to target.
+The VST3 SDK is not offered under the permissive terms of these crates. Hosting is deferred on
+request; no VST/AU/LV2/CLAP adapter is scheduled or offered in this line.
 
 ## 9. Non-goals
 
@@ -667,8 +708,9 @@ recorded licence decision before it is scheduled. CLAP is the first host adapter
 - A plugin GUI host, plugin sandboxing or a plugin marketplace in this foundation. In-process
   plugin processing is trusted code.
 - A full synth or sampler product. The engine-level voice allocation and modulation primitives
-  are in scope under A7; a preset browser, sequencer/arpeggiator UI, modulation editor, plugin
-  GUI and a broad sampler product remain application or adapter work.
+  are in scope under A7; the reference application has the patch browser and pattern controls,
+  while a product-grade modulation editor, plugin GUI and a broad sampler product remain
+  application or adapter work.
 - Network audio, streaming services and telemetry.
 - VST2, DSD playback, mobile targets and a browser build.
 - A hidden sample-rate converter, channel-layout/downmix policy or N-channel meter in the
@@ -699,4 +741,6 @@ explicit `rubato` rate adapter in `vn-audio-rate` with named profiles and a late
 report, and the A4 licence/notice record. The WAV codec supports PCM 8/16/24/32 and IEEE
 float 32/64; 0.5.0 adds optional FLAC and the
 `vn-audio-session` composition are added. Other compressed codecs and a sample corpus remain
-deferred, and MIDI and plugin hosts still wait for A5.
+deferred. The control-side MIDI parser, MPE channel routing, pitch-bend path and the reference
+application's operating-system MIDI input adapter are delivered; plugin hosting is deferred
+on request.

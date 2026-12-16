@@ -1,0 +1,1736 @@
+//! The master-tail effects: distortion, delay, reverb, formant and stutter.
+//!
+//! Each node is an ordinary stereo processor: fixed buffers allocated in
+//! [`Processor::prepare`], sample-accurate parameter events and no allocation, lock or I/O in
+//! [`Processor::process`]. The algorithms are Helm-shaped rather than line-for-line ports; the
+//! deliberate differences are recorded in `docs/AUDIO-HELM.md`.
+
+use std::f64::consts::{PI, TAU};
+
+use crate::block::{InputBlock, OutputBlock};
+use crate::event::{Event, ParameterId};
+use crate::parameter::{
+    ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale,
+};
+use crate::processor::{PrepareContext, ProcessContext, Processor, Tail};
+use crate::smooth;
+
+const SWITCH_CHOICES: &[ParameterChoice] = &[
+    ParameterChoice {
+        value: 0.0,
+        label: "Off",
+    },
+    ParameterChoice {
+        value: 1.0,
+        label: "On",
+    },
+];
+
+fn switch_value(value: f64) -> bool {
+    value.is_finite() && value >= 0.5
+}
+
+fn enabled_goal(enabled: bool) -> f64 {
+    if enabled { 1.0 } else { 0.0 }
+}
+
+fn finite_or(value: f64, fallback: f64) -> f64 {
+    if value.is_finite() { value } else { fallback }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Distortion
+// ---------------------------------------------------------------------------------------------
+
+/// The distortion bypass switch.
+pub const DISTORTION_ENABLED: ParameterId = ParameterId::new(0);
+/// The distortion shape, a [`DistortionType::code`].
+pub const DISTORTION_TYPE: ParameterId = ParameterId::new(1);
+/// The input drive in decibels.
+pub const DISTORTION_DRIVE: ParameterId = ParameterId::new(2);
+/// The wet/dry mix in `0..=1`.
+pub const DISTORTION_MIX: ParameterId = ParameterId::new(3);
+
+const DISTORTION_TYPE_CHOICES: &[ParameterChoice] = &[
+    ParameterChoice {
+        value: 0.0,
+        label: "Soft clip",
+    },
+    ParameterChoice {
+        value: 1.0,
+        label: "Hard clip",
+    },
+    ParameterChoice {
+        value: 2.0,
+        label: "Linear fold",
+    },
+    ParameterChoice {
+        value: 3.0,
+        label: "Sine fold",
+    },
+];
+
+/// The parameters [`Distortion`] declares.
+pub const DISTORTION_PARAMETERS: &[ParameterDescriptor] = &[
+    ParameterDescriptor {
+        id: DISTORTION_ENABLED,
+        name: "Distortion",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Switch,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: SWITCH_CHOICES,
+    },
+    ParameterDescriptor {
+        id: DISTORTION_TYPE,
+        name: "Type",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 3.0,
+        kind: ParameterKind::Choice,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: DISTORTION_TYPE_CHOICES,
+    },
+    ParameterDescriptor {
+        id: DISTORTION_DRIVE,
+        name: "Drive",
+        unit: "dB",
+        default: 0.0,
+        min: -30.0,
+        max: 30.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 1,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: DISTORTION_MIX,
+        name: "Mix",
+        unit: "",
+        default: 1.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+];
+
+/// The waveshaping shapes a [`Distortion`] can apply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum DistortionType {
+    /// `tanh` soft saturation.
+    #[default]
+    SoftClip,
+    /// A hard clamp to `-1..=1`.
+    HardClip,
+    /// A triangle fold.
+    LinearFold,
+    /// A sine fold.
+    SinFold,
+}
+
+impl DistortionType {
+    /// Every shape, in parameter order.
+    pub const ALL: [Self; 4] = [Self::SoftClip, Self::HardClip, Self::LinearFold, Self::SinFold];
+
+    /// The numeric value the [`DISTORTION_TYPE`] parameter uses.
+    #[must_use]
+    pub const fn code(self) -> f64 {
+        match self {
+            Self::SoftClip => 0.0,
+            Self::HardClip => 1.0,
+            Self::LinearFold => 2.0,
+            Self::SinFold => 3.0,
+        }
+    }
+
+    /// Decode a parameter value; fractions round to the nearest shape.
+    #[must_use]
+    pub fn from_code(value: f64) -> Option<Self> {
+        if !value.is_finite() {
+            return None;
+        }
+        let index = value.round();
+        if !(0.0..=3.0).contains(&index) {
+            return None;
+        }
+        Self::ALL.get(index as usize).copied()
+    }
+
+    fn apply(self, sample: f64) -> f64 {
+        match self {
+            Self::SoftClip => sample.tanh(),
+            Self::HardClip => sample.clamp(-1.0, 1.0),
+            Self::LinearFold => {
+                let adjust = 0.25 * sample + 0.75;
+                let range = adjust - adjust.floor();
+                (2.0 - 4.0 * range).abs() - 1.0
+            }
+            Self::SinFold => {
+                let adjust = -0.25 * sample + 0.5;
+                let range = adjust - adjust.floor();
+                (TAU * range).sin()
+            }
+        }
+    }
+}
+
+/// A stereo waveshaper with a smoothed bypass, drive and mix.
+#[derive(Debug)]
+pub struct Distortion {
+    channels: usize,
+    enabled_target: bool,
+    enabled_mix: f64,
+    kind_target: DistortionType,
+    drive_target: f64,
+    drive_current: f64,
+    mix_target: f64,
+    mix_current: f64,
+    smoothing_seconds: f64,
+    coefficient: f64,
+}
+
+impl Distortion {
+    /// The parameters this node declares.
+    pub const PARAMETERS: &'static [ParameterDescriptor] = DISTORTION_PARAMETERS;
+
+    /// A bypassed distortion over `channels` channels (at least one).
+    #[must_use]
+    pub fn new(channels: usize) -> Self {
+        Self {
+            channels: channels.max(1),
+            enabled_target: false,
+            enabled_mix: 0.0,
+            kind_target: DistortionType::SoftClip,
+            drive_target: 0.0,
+            drive_current: 0.0,
+            mix_target: 1.0,
+            mix_current: 1.0,
+            smoothing_seconds: 0.005,
+            coefficient: 1.0,
+        }
+    }
+
+    /// Set the parameter smoother's time constant in seconds.
+    #[must_use]
+    pub fn with_smoothing_seconds(mut self, seconds: f64) -> Self {
+        self.smoothing_seconds = finite_or(seconds, 0.005).max(0.0);
+        self
+    }
+}
+
+impl Processor for Distortion {
+    fn input_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn output_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn parameters(&self) -> &'static [ParameterDescriptor] {
+        DISTORTION_PARAMETERS
+    }
+
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        match parameter {
+            DISTORTION_ENABLED => Some(enabled_goal(self.enabled_target)),
+            DISTORTION_TYPE => Some(self.kind_target.code()),
+            DISTORTION_DRIVE => Some(self.drive_target),
+            DISTORTION_MIX => Some(self.mix_target),
+            _ => None,
+        }
+    }
+
+    fn prepare(&mut self, context: &PrepareContext) {
+        self.coefficient = smooth::coefficient(self.smoothing_seconds, context.sample_rate);
+        self.enabled_mix = enabled_goal(self.enabled_target);
+        self.drive_current = self.drive_target;
+        self.mix_current = self.mix_target;
+    }
+
+    fn reset(&mut self) {
+        self.enabled_mix = enabled_goal(self.enabled_target);
+        self.drive_current = self.drive_target;
+        self.mix_current = self.mix_target;
+    }
+
+    fn process(
+        &mut self,
+        _context: &ProcessContext,
+        inputs: InputBlock<'_>,
+        mut outputs: OutputBlock<'_>,
+        events: &[Event],
+    ) {
+        let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        let starting_enabled = self.enabled_target;
+        let starting_enabled_mix = self.enabled_mix;
+        let starting_kind = self.kind_target;
+        let starting_drive_target = self.drive_target;
+        let starting_drive = self.drive_current;
+        let starting_mix_target = self.mix_target;
+        let starting_mix = self.mix_current;
+        for channel in 0..channels {
+            let Some(output) = outputs.channel_mut(channel) else {
+                continue;
+            };
+            let input = inputs.channel(channel);
+            let mut enabled = starting_enabled;
+            let mut enabled_mix = starting_enabled_mix;
+            let mut kind = starting_kind;
+            let mut drive_target = starting_drive_target;
+            let mut drive = starting_drive;
+            let mut mix_target = starting_mix_target;
+            let mut mix = starting_mix;
+            let mut event_index = 0_usize;
+            for (frame, slot) in output.iter_mut().enumerate() {
+                while let Some(event) = events.get(event_index) {
+                    if event.frame() as usize > frame {
+                        break;
+                    }
+                    if let Event::Parameter { parameter, value, .. } = *event
+                        && value.is_finite()
+                    {
+                        match parameter {
+                            DISTORTION_ENABLED => enabled = switch_value(value),
+                            DISTORTION_TYPE => {
+                                if let Some(next) = DistortionType::from_code(value) {
+                                    kind = next;
+                                }
+                            }
+                            DISTORTION_DRIVE => drive_target = value.clamp(-30.0, 30.0),
+                            DISTORTION_MIX => mix_target = value.clamp(0.0, 1.0),
+                            _ => {}
+                        }
+                    }
+                    event_index += 1;
+                }
+                enabled_mix += (enabled_goal(enabled) - enabled_mix) * self.coefficient;
+                drive += (drive_target - drive) * self.coefficient;
+                mix += (mix_target - mix) * self.coefficient;
+                let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
+                let driven = dry * 10.0_f64.powf(drive / 20.0);
+                let shaped = kind.apply(driven);
+                *slot = dry + (shaped - dry) * mix * enabled_mix;
+            }
+            self.enabled_target = enabled;
+            self.enabled_mix = enabled_mix;
+            self.kind_target = kind;
+            self.drive_target = drive_target;
+            self.drive_current = drive;
+            self.mix_target = mix_target;
+            self.mix_current = mix;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Delay
+// ---------------------------------------------------------------------------------------------
+
+/// The delay bypass switch.
+pub const DELAY_ENABLED: ParameterId = ParameterId::new(0);
+/// The delay time in milliseconds.
+pub const DELAY_TIME_MS: ParameterId = ParameterId::new(1);
+/// The feedback amount in percent; negative values invert the loop.
+pub const DELAY_FEEDBACK: ParameterId = ParameterId::new(2);
+/// The wet/dry mix in `0..=1`.
+pub const DELAY_MIX: ParameterId = ParameterId::new(3);
+
+const DELAY_MAX_TIME_MS: f64 = 2_000.0;
+
+/// The parameters [`Delay`] declares.
+pub const DELAY_PARAMETERS: &[ParameterDescriptor] = &[
+    ParameterDescriptor {
+        id: DELAY_ENABLED,
+        name: "Delay",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Switch,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: SWITCH_CHOICES,
+    },
+    ParameterDescriptor {
+        id: DELAY_TIME_MS,
+        name: "Time",
+        unit: "ms",
+        default: 350.0,
+        min: 1.0,
+        max: DELAY_MAX_TIME_MS,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Logarithmic,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: DELAY_FEEDBACK,
+        name: "Feedback",
+        unit: "%",
+        default: 40.0,
+        min: -95.0,
+        max: 95.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: DELAY_MIX,
+        name: "Mix",
+        unit: "",
+        default: 0.5,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+];
+
+/// A stereo delay line with fractional interpolation, feedback and a smoothed bypass.
+#[derive(Debug)]
+pub struct Delay {
+    channels: usize,
+    enabled_target: bool,
+    enabled_mix: f64,
+    time_target: f64,
+    time_current: f64,
+    feedback_target: f64,
+    feedback_current: f64,
+    mix_target: f64,
+    mix_current: f64,
+    sample_rate: f64,
+    smoothing_seconds: f64,
+    coefficient: f64,
+    buffers: Vec<Vec<f64>>,
+    write: Vec<usize>,
+}
+
+impl Delay {
+    /// The parameters this node declares.
+    pub const PARAMETERS: &'static [ParameterDescriptor] = DELAY_PARAMETERS;
+
+    /// A bypassed delay over `channels` channels (at least one).
+    #[must_use]
+    pub fn new(channels: usize) -> Self {
+        Self {
+            channels: channels.max(1),
+            enabled_target: false,
+            enabled_mix: 0.0,
+            time_target: 350.0,
+            time_current: 350.0,
+            feedback_target: 40.0,
+            feedback_current: 40.0,
+            mix_target: 0.5,
+            mix_current: 0.5,
+            sample_rate: 0.0,
+            smoothing_seconds: 0.01,
+            coefficient: 1.0,
+            buffers: Vec::new(),
+            write: Vec::new(),
+        }
+    }
+
+    /// Set the parameter smoother's time constant in seconds.
+    #[must_use]
+    pub fn with_smoothing_seconds(mut self, seconds: f64) -> Self {
+        self.smoothing_seconds = finite_or(seconds, 0.01).max(0.0);
+        self
+    }
+
+    fn buffer_frames(&self) -> usize {
+        if self.sample_rate > 0.0 {
+            ((self.sample_rate * DELAY_MAX_TIME_MS / 1_000.0).ceil() as usize).saturating_add(2)
+        } else {
+            2
+        }
+    }
+}
+
+impl Processor for Delay {
+    fn input_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn output_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn parameters(&self) -> &'static [ParameterDescriptor] {
+        DELAY_PARAMETERS
+    }
+
+    fn tail(&self) -> Tail {
+        Tail::Unbounded
+    }
+
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        match parameter {
+            DELAY_ENABLED => Some(enabled_goal(self.enabled_target)),
+            DELAY_TIME_MS => Some(self.time_target),
+            DELAY_FEEDBACK => Some(self.feedback_target),
+            DELAY_MIX => Some(self.mix_target),
+            _ => None,
+        }
+    }
+
+    fn prepare(&mut self, context: &PrepareContext) {
+        self.sample_rate = if context.sample_rate.is_finite() && context.sample_rate > 0.0 {
+            context.sample_rate
+        } else {
+            0.0
+        };
+        self.coefficient = smooth::coefficient(self.smoothing_seconds, self.sample_rate);
+        self.enabled_mix = enabled_goal(self.enabled_target);
+        self.time_current = self.time_target;
+        self.feedback_current = self.feedback_target;
+        self.mix_current = self.mix_target;
+        let frames = self.buffer_frames();
+        self.buffers = vec![vec![0.0; frames]; self.channels];
+        self.write = vec![0; self.channels];
+    }
+
+    fn reset(&mut self) {
+        for buffer in &mut self.buffers {
+            buffer.fill(0.0);
+        }
+        self.write.fill(0);
+        self.enabled_mix = enabled_goal(self.enabled_target);
+        self.time_current = self.time_target;
+        self.feedback_current = self.feedback_target;
+        self.mix_current = self.mix_target;
+    }
+
+    fn process(
+        &mut self,
+        _context: &ProcessContext,
+        inputs: InputBlock<'_>,
+        mut outputs: OutputBlock<'_>,
+        events: &[Event],
+    ) {
+        let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        let starting_enabled = self.enabled_target;
+        let starting_enabled_mix = self.enabled_mix;
+        let starting_time_target = self.time_target;
+        let starting_time = self.time_current;
+        let starting_feedback_target = self.feedback_target;
+        let starting_feedback = self.feedback_current;
+        let starting_mix_target = self.mix_target;
+        let starting_mix = self.mix_current;
+        for channel in 0..channels {
+            let Some(output) = outputs.channel_mut(channel) else {
+                continue;
+            };
+            let Some(buffer) = self.buffers.get_mut(channel) else {
+                continue;
+            };
+            let input = inputs.channel(channel);
+            let mut enabled = starting_enabled;
+            let mut enabled_mix = starting_enabled_mix;
+            let mut time_target = starting_time_target;
+            let mut time = starting_time;
+            let mut feedback_target = starting_feedback_target;
+            let mut feedback = starting_feedback;
+            let mut mix_target = starting_mix_target;
+            let mut mix = starting_mix;
+            let mut write = self.write.get(channel).copied().unwrap_or(0);
+            let mut event_index = 0_usize;
+            for (frame, slot) in output.iter_mut().enumerate() {
+                while let Some(event) = events.get(event_index) {
+                    if event.frame() as usize > frame {
+                        break;
+                    }
+                    if let Event::Parameter { parameter, value, .. } = *event
+                        && value.is_finite()
+                    {
+                        match parameter {
+                            DELAY_ENABLED => enabled = switch_value(value),
+                            DELAY_TIME_MS => time_target = value.clamp(1.0, DELAY_MAX_TIME_MS),
+                            DELAY_FEEDBACK => feedback_target = value.clamp(-95.0, 95.0),
+                            DELAY_MIX => mix_target = value.clamp(0.0, 1.0),
+                            _ => {}
+                        }
+                    }
+                    event_index += 1;
+                }
+                enabled_mix += (enabled_goal(enabled) - enabled_mix) * self.coefficient;
+                time += (time_target - time) * self.coefficient;
+                feedback += (feedback_target - feedback) * self.coefficient;
+                mix += (mix_target - mix) * self.coefficient;
+                let capacity = buffer.len();
+                let capacity_f = capacity as f64;
+                if capacity < 4 {
+                    *slot = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
+                    continue;
+                }
+                write %= capacity;
+                let delay = (time * self.sample_rate / 1_000.0).clamp(1.0, capacity_f - 2.0);
+                let read = (write as f64 - delay).rem_euclid(capacity_f);
+                let first = read.floor() as usize % capacity;
+                let second = (first + 1) % capacity;
+                let fraction = read - read.floor();
+                let wet = buffer[first] * (1.0 - fraction) + buffer[second] * fraction;
+                let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
+                let value = dry + wet * (feedback / 100.0);
+                buffer[write] = value;
+                write = (write + 1) % capacity;
+                *slot = dry + (wet - dry) * mix * enabled_mix;
+            }
+            self.enabled_target = enabled;
+            self.enabled_mix = enabled_mix;
+            self.time_target = time_target;
+            self.time_current = time;
+            self.feedback_target = feedback_target;
+            self.feedback_current = feedback;
+            self.mix_target = mix_target;
+            self.mix_current = mix;
+            if let Some(index) = self.write.get_mut(channel) {
+                *index = write;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reverb
+// ---------------------------------------------------------------------------------------------
+
+/// The reverb bypass switch.
+pub const REVERB_ENABLED: ParameterId = ParameterId::new(0);
+/// The high-frequency damping in `0..=1`.
+pub const REVERB_DAMPING: ParameterId = ParameterId::new(1);
+/// The feedback/decay amount in `0.8..=0.99`.
+pub const REVERB_FEEDBACK: ParameterId = ParameterId::new(2);
+/// The wet/dry mix in `0..=1`.
+pub const REVERB_MIX: ParameterId = ParameterId::new(3);
+
+const REVERB_COMB_TUNINGS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+const REVERB_ALLPASS_TUNINGS: [usize; 4] = [556, 441, 341, 225];
+const REVERB_STEREO_SPREAD: usize = 23;
+
+/// The parameters [`Reverb`] declares.
+pub const REVERB_PARAMETERS: &[ParameterDescriptor] = &[
+    ParameterDescriptor {
+        id: REVERB_ENABLED,
+        name: "Reverb",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Switch,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: SWITCH_CHOICES,
+    },
+    ParameterDescriptor {
+        id: REVERB_DAMPING,
+        name: "Damping",
+        unit: "",
+        default: 0.5,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: REVERB_FEEDBACK,
+        name: "Feedback",
+        unit: "",
+        default: 0.9,
+        min: 0.8,
+        max: 0.99,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: REVERB_MIX,
+        name: "Mix",
+        unit: "",
+        default: 0.5,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+];
+
+#[derive(Debug)]
+struct ReverbChannel {
+    combs: Vec<Vec<f64>>,
+    comb_index: Vec<usize>,
+    comb_filtered: Vec<f64>,
+    allpasses: Vec<Vec<f64>>,
+    allpass_index: Vec<usize>,
+}
+
+impl ReverbChannel {
+    fn new(sample_rate: f64, channel: usize, channels: usize) -> Self {
+        let scale = if sample_rate > 0.0 {
+            (sample_rate / 44_100.0).clamp(0.1, 8.0)
+        } else {
+            1.0
+        };
+        let spread = if channels == 2 {
+            channel * REVERB_STEREO_SPREAD
+        } else {
+            0
+        };
+        let combs = REVERB_COMB_TUNINGS
+            .iter()
+            .map(|tuning| {
+                let frames = (((tuning + spread) as f64 * scale).round() as usize).max(2);
+                vec![0.0; frames]
+            })
+            .collect();
+        let allpasses = REVERB_ALLPASS_TUNINGS
+            .iter()
+            .map(|tuning| {
+                let frames = (((tuning + spread) as f64 * scale).round() as usize).max(2);
+                vec![0.0; frames]
+            })
+            .collect();
+        Self {
+            combs,
+            comb_index: vec![0; REVERB_COMB_TUNINGS.len()],
+            comb_filtered: vec![0.0; REVERB_COMB_TUNINGS.len()],
+            allpasses,
+            allpass_index: vec![0; REVERB_ALLPASS_TUNINGS.len()],
+        }
+    }
+
+    fn clear(&mut self) {
+        for buffer in &mut self.combs {
+            buffer.fill(0.0);
+        }
+        for buffer in &mut self.allpasses {
+            buffer.fill(0.0);
+        }
+        self.comb_index.fill(0);
+        self.comb_filtered.fill(0.0);
+        self.allpass_index.fill(0);
+    }
+
+    fn tick(&mut self, input: f64, feedback: f64, damping: f64) -> f64 {
+        let mut total = 0.0;
+        for (index, buffer) in self.combs.iter_mut().enumerate() {
+            let capacity = buffer.len();
+            let position = self.comb_index.get(index).copied().unwrap_or(0) % capacity;
+            let read = buffer[position];
+            let filtered = read * (1.0 - damping) + self.comb_filtered[index] * damping;
+            self.comb_filtered[index] = filtered;
+            buffer[position] = input + filtered * feedback;
+            self.comb_index[index] = (position + 1) % capacity;
+            total += read;
+        }
+        for (index, buffer) in self.allpasses.iter_mut().enumerate() {
+            let capacity = buffer.len();
+            let position = self.allpass_index.get(index).copied().unwrap_or(0) % capacity;
+            let read = buffer[position];
+            let output = read - total;
+            buffer[position] = total + read * 0.5;
+            self.allpass_index[index] = (position + 1) % capacity;
+            total = output;
+        }
+        total
+    }
+}
+
+/// A stereo Schroeder/Freeverb-style reverb with damping, feedback and a smoothed bypass.
+#[derive(Debug)]
+pub struct Reverb {
+    channels: usize,
+    enabled_target: bool,
+    enabled_mix: f64,
+    damping_target: f64,
+    damping_current: f64,
+    feedback_target: f64,
+    feedback_current: f64,
+    mix_target: f64,
+    mix_current: f64,
+    smoothing_seconds: f64,
+    coefficient: f64,
+    states: Vec<ReverbChannel>,
+}
+
+impl Reverb {
+    /// The parameters this node declares.
+    pub const PARAMETERS: &'static [ParameterDescriptor] = REVERB_PARAMETERS;
+
+    /// A bypassed reverb over `channels` channels (at least one).
+    #[must_use]
+    pub fn new(channels: usize) -> Self {
+        Self {
+            channels: channels.max(1),
+            enabled_target: false,
+            enabled_mix: 0.0,
+            damping_target: 0.5,
+            damping_current: 0.5,
+            feedback_target: 0.9,
+            feedback_current: 0.9,
+            mix_target: 0.5,
+            mix_current: 0.5,
+            smoothing_seconds: 0.01,
+            coefficient: 1.0,
+            states: Vec::new(),
+        }
+    }
+
+    /// Set the parameter smoother's time constant in seconds.
+    #[must_use]
+    pub fn with_smoothing_seconds(mut self, seconds: f64) -> Self {
+        self.smoothing_seconds = finite_or(seconds, 0.01).max(0.0);
+        self
+    }
+}
+
+impl Processor for Reverb {
+    fn input_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn output_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn parameters(&self) -> &'static [ParameterDescriptor] {
+        REVERB_PARAMETERS
+    }
+
+    fn tail(&self) -> Tail {
+        Tail::Unbounded
+    }
+
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        match parameter {
+            REVERB_ENABLED => Some(enabled_goal(self.enabled_target)),
+            REVERB_DAMPING => Some(self.damping_target),
+            REVERB_FEEDBACK => Some(self.feedback_target),
+            REVERB_MIX => Some(self.mix_target),
+            _ => None,
+        }
+    }
+
+    fn prepare(&mut self, context: &PrepareContext) {
+        let sample_rate = if context.sample_rate.is_finite() {
+            context.sample_rate
+        } else {
+            0.0
+        };
+        self.coefficient = smooth::coefficient(self.smoothing_seconds, sample_rate);
+        self.enabled_mix = enabled_goal(self.enabled_target);
+        self.damping_current = self.damping_target;
+        self.feedback_current = self.feedback_target;
+        self.mix_current = self.mix_target;
+        self.states = (0..self.channels)
+            .map(|channel| ReverbChannel::new(sample_rate, channel, self.channels))
+            .collect();
+    }
+
+    fn reset(&mut self) {
+        for state in &mut self.states {
+            state.clear();
+        }
+        self.enabled_mix = enabled_goal(self.enabled_target);
+        self.damping_current = self.damping_target;
+        self.feedback_current = self.feedback_target;
+        self.mix_current = self.mix_target;
+    }
+
+    fn process(
+        &mut self,
+        _context: &ProcessContext,
+        inputs: InputBlock<'_>,
+        mut outputs: OutputBlock<'_>,
+        events: &[Event],
+    ) {
+        let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        let starting_enabled = self.enabled_target;
+        let starting_enabled_mix = self.enabled_mix;
+        let starting_damping_target = self.damping_target;
+        let starting_damping = self.damping_current;
+        let starting_feedback_target = self.feedback_target;
+        let starting_feedback = self.feedback_current;
+        let starting_mix_target = self.mix_target;
+        let starting_mix = self.mix_current;
+        for channel in 0..channels {
+            let Some(output) = outputs.channel_mut(channel) else {
+                continue;
+            };
+            let input = inputs.channel(channel);
+            let Some(state) = self.states.get_mut(channel) else {
+                continue;
+            };
+            let mut enabled = starting_enabled;
+            let mut enabled_mix = starting_enabled_mix;
+            let mut damping_target = starting_damping_target;
+            let mut damping = starting_damping;
+            let mut feedback_target = starting_feedback_target;
+            let mut feedback = starting_feedback;
+            let mut mix_target = starting_mix_target;
+            let mut mix = starting_mix;
+            let mut event_index = 0_usize;
+            for (frame, slot) in output.iter_mut().enumerate() {
+                while let Some(event) = events.get(event_index) {
+                    if event.frame() as usize > frame {
+                        break;
+                    }
+                    if let Event::Parameter { parameter, value, .. } = *event
+                        && value.is_finite()
+                    {
+                        match parameter {
+                            REVERB_ENABLED => enabled = switch_value(value),
+                            REVERB_DAMPING => damping_target = value.clamp(0.0, 1.0),
+                            REVERB_FEEDBACK => feedback_target = value.clamp(0.8, 0.99),
+                            REVERB_MIX => mix_target = value.clamp(0.0, 1.0),
+                            _ => {}
+                        }
+                    }
+                    event_index += 1;
+                }
+                enabled_mix += (enabled_goal(enabled) - enabled_mix) * self.coefficient;
+                damping += (damping_target - damping) * self.coefficient;
+                feedback += (feedback_target - feedback) * self.coefficient;
+                mix += (mix_target - mix) * self.coefficient;
+                let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
+                let wet = state.tick(dry * 0.25, feedback, damping);
+                *slot = dry + (wet - dry) * mix * enabled_mix;
+            }
+            self.enabled_target = enabled;
+            self.enabled_mix = enabled_mix;
+            self.damping_target = damping_target;
+            self.damping_current = damping;
+            self.feedback_target = feedback_target;
+            self.feedback_current = feedback;
+            self.mix_target = mix_target;
+            self.mix_current = mix;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Formant
+// ---------------------------------------------------------------------------------------------
+
+/// The formant bypass switch.
+pub const FORMANT_ENABLED: ParameterId = ParameterId::new(0);
+/// The horizontal vowel position in `0..=1`.
+pub const FORMANT_X: ParameterId = ParameterId::new(1);
+/// The vertical vowel position in `0..=1`.
+pub const FORMANT_Y: ParameterId = ParameterId::new(2);
+
+/// The parameters [`Formant`] declares.
+pub const FORMANT_PARAMETERS: &[ParameterDescriptor] = &[
+    ParameterDescriptor {
+        id: FORMANT_ENABLED,
+        name: "Formant",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Switch,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: SWITCH_CHOICES,
+    },
+    ParameterDescriptor {
+        id: FORMANT_X,
+        name: "Vowel X",
+        unit: "",
+        default: 0.5,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FORMANT_Y,
+        name: "Vowel Y",
+        unit: "",
+        default: 0.5,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+];
+
+const FORMANT_BANDS: usize = 4;
+
+#[derive(Debug, Clone, Copy)]
+struct Vowel {
+    frequencies: [f64; FORMANT_BANDS],
+    q: [f64; FORMANT_BANDS],
+    gain: [f64; FORMANT_BANDS],
+}
+
+const VOWEL_A: Vowel = Vowel {
+    frequencies: [800.0, 1_150.0, 2_900.0, 3_900.0],
+    q: [10.0, 12.0, 16.0, 16.0],
+    gain: [1.0, 0.7, 0.4, 0.25],
+};
+const VOWEL_E: Vowel = Vowel {
+    frequencies: [400.0, 1_600.0, 2_700.0, 3_300.0],
+    q: [10.0, 12.0, 16.0, 16.0],
+    gain: [1.0, 0.55, 0.3, 0.2],
+};
+const VOWEL_I: Vowel = Vowel {
+    frequencies: [350.0, 1_700.0, 2_700.0, 3_700.0],
+    q: [13.0, 12.0, 16.0, 16.0],
+    gain: [1.0, 0.5, 0.25, 0.15],
+};
+const VOWEL_O: Vowel = Vowel {
+    frequencies: [450.0, 800.0, 2_830.0, 3_500.0],
+    q: [11.0, 12.0, 16.0, 16.0],
+    gain: [1.0, 0.6, 0.3, 0.2],
+};
+
+#[derive(Debug, Clone, Copy, Default)]
+struct BiquadState {
+    z1: f64,
+    z2: f64,
+}
+
+impl BiquadState {
+    fn clear(&mut self) {
+        self.z1 = 0.0;
+        self.z2 = 0.0;
+    }
+
+    fn bandpass(&mut self, input: f64, frequency: f64, q: f64, sample_rate: f64) -> f64 {
+        let nyquist = sample_rate * 0.5;
+        if nyquist <= 0.0 {
+            return 0.0;
+        }
+        let frequency = frequency.clamp(1.0, nyquist * 0.95);
+        let q = q.clamp(0.1, 64.0);
+        let omega = TAU * frequency / sample_rate;
+        let alpha = omega.sin() / (2.0 * q);
+        let a0 = 1.0 + alpha;
+        let b0 = alpha / a0;
+        let b2 = -alpha / a0;
+        let a1 = -2.0 * omega.cos() / a0;
+        let a2 = (1.0 - alpha) / a0;
+        let output = b0 * input + self.z1;
+        self.z1 = self.z2 - a1 * output;
+        self.z2 = b2 * input - a2 * output;
+        output
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FormantChannel {
+    bands: [BiquadState; FORMANT_BANDS],
+}
+
+impl FormantChannel {
+    const fn new() -> Self {
+        Self {
+            bands: [BiquadState { z1: 0.0, z2: 0.0 }; FORMANT_BANDS],
+        }
+    }
+
+    fn clear(&mut self) {
+        for band in &mut self.bands {
+            band.clear();
+        }
+    }
+}
+
+fn blend_row(left: f64, right: f64, x: f64) -> f64 {
+    left + (right - left) * x
+}
+
+fn blend_vowels(left: Vowel, right: Vowel, x: f64) -> Vowel {
+    let mut vowel = Vowel {
+        frequencies: [0.0; FORMANT_BANDS],
+        q: [0.0; FORMANT_BANDS],
+        gain: [0.0; FORMANT_BANDS],
+    };
+    for index in 0..FORMANT_BANDS {
+        vowel.frequencies[index] =
+            blend_row(left.frequencies[index].ln(), right.frequencies[index].ln(), x).exp();
+        vowel.q[index] = blend_row(left.q[index], right.q[index], x);
+        vowel.gain[index] = blend_row(left.gain[index], right.gain[index], x);
+    }
+    vowel
+}
+
+fn formant_vowel(x: f64, y: f64) -> Vowel {
+    // Helm's corners: A top-left, O top-right, I bottom-left, E bottom-right.
+    let top = blend_vowels(VOWEL_A, VOWEL_O, x);
+    let bottom = blend_vowels(VOWEL_I, VOWEL_E, x);
+    blend_vowels(bottom, top, y)
+}
+
+/// A four-band parallel formant filter with a two-axis vowel morph and a smoothed bypass.
+#[derive(Debug)]
+pub struct Formant {
+    channels: usize,
+    enabled_target: bool,
+    enabled_mix: f64,
+    x_target: f64,
+    x_current: f64,
+    y_target: f64,
+    y_current: f64,
+    sample_rate: f64,
+    smoothing_seconds: f64,
+    coefficient: f64,
+    states: Vec<FormantChannel>,
+}
+
+impl Formant {
+    /// The parameters this node declares.
+    pub const PARAMETERS: &'static [ParameterDescriptor] = FORMANT_PARAMETERS;
+
+    /// A bypassed formant filter over `channels` channels (at least one).
+    #[must_use]
+    pub fn new(channels: usize) -> Self {
+        Self {
+            channels: channels.max(1),
+            enabled_target: false,
+            enabled_mix: 0.0,
+            x_target: 0.5,
+            x_current: 0.5,
+            y_target: 0.5,
+            y_current: 0.5,
+            sample_rate: 0.0,
+            smoothing_seconds: 0.01,
+            coefficient: 1.0,
+            states: Vec::new(),
+        }
+    }
+
+    /// Set the parameter smoother's time constant in seconds.
+    #[must_use]
+    pub fn with_smoothing_seconds(mut self, seconds: f64) -> Self {
+        self.smoothing_seconds = finite_or(seconds, 0.01).max(0.0);
+        self
+    }
+}
+
+impl Processor for Formant {
+    fn input_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn output_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn parameters(&self) -> &'static [ParameterDescriptor] {
+        FORMANT_PARAMETERS
+    }
+
+    fn tail(&self) -> Tail {
+        Tail::Unbounded
+    }
+
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        match parameter {
+            FORMANT_ENABLED => Some(enabled_goal(self.enabled_target)),
+            FORMANT_X => Some(self.x_target),
+            FORMANT_Y => Some(self.y_target),
+            _ => None,
+        }
+    }
+
+    fn prepare(&mut self, context: &PrepareContext) {
+        self.sample_rate = if context.sample_rate.is_finite() && context.sample_rate > 0.0 {
+            context.sample_rate
+        } else {
+            0.0
+        };
+        self.coefficient = smooth::coefficient(self.smoothing_seconds, self.sample_rate);
+        self.enabled_mix = enabled_goal(self.enabled_target);
+        self.x_current = self.x_target;
+        self.y_current = self.y_target;
+        self.states = vec![FormantChannel::new(); self.channels];
+    }
+
+    fn reset(&mut self) {
+        for state in &mut self.states {
+            state.clear();
+        }
+        self.enabled_mix = enabled_goal(self.enabled_target);
+        self.x_current = self.x_target;
+        self.y_current = self.y_target;
+    }
+
+    fn process(
+        &mut self,
+        _context: &ProcessContext,
+        inputs: InputBlock<'_>,
+        mut outputs: OutputBlock<'_>,
+        events: &[Event],
+    ) {
+        let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        let starting_enabled = self.enabled_target;
+        let starting_enabled_mix = self.enabled_mix;
+        let starting_x_target = self.x_target;
+        let starting_x = self.x_current;
+        let starting_y_target = self.y_target;
+        let starting_y = self.y_current;
+        for channel in 0..channels {
+            let Some(output) = outputs.channel_mut(channel) else {
+                continue;
+            };
+            let input = inputs.channel(channel);
+            let Some(state) = self.states.get_mut(channel) else {
+                continue;
+            };
+            let mut enabled = starting_enabled;
+            let mut enabled_mix = starting_enabled_mix;
+            let mut x_target = starting_x_target;
+            let mut x = starting_x;
+            let mut y_target = starting_y_target;
+            let mut y = starting_y;
+            let mut event_index = 0_usize;
+            for (frame, slot) in output.iter_mut().enumerate() {
+                while let Some(event) = events.get(event_index) {
+                    if event.frame() as usize > frame {
+                        break;
+                    }
+                    if let Event::Parameter { parameter, value, .. } = *event
+                        && value.is_finite()
+                    {
+                        match parameter {
+                            FORMANT_ENABLED => enabled = switch_value(value),
+                            FORMANT_X => x_target = value.clamp(0.0, 1.0),
+                            FORMANT_Y => y_target = value.clamp(0.0, 1.0),
+                            _ => {}
+                        }
+                    }
+                    event_index += 1;
+                }
+                enabled_mix += (enabled_goal(enabled) - enabled_mix) * self.coefficient;
+                x += (x_target - x) * self.coefficient;
+                y += (y_target - y) * self.coefficient;
+                let vowel = formant_vowel(x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+                let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
+                let mut wet = 0.0;
+                for (index, band) in state.bands.iter_mut().enumerate() {
+                    wet += band.bandpass(dry, vowel.frequencies[index], vowel.q[index], self.sample_rate)
+                        * vowel.gain[index];
+                }
+                *slot = dry + (wet - dry) * enabled_mix;
+            }
+            self.enabled_target = enabled;
+            self.enabled_mix = enabled_mix;
+            self.x_target = x_target;
+            self.x_current = x;
+            self.y_target = y_target;
+            self.y_current = y;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Stutter
+// ---------------------------------------------------------------------------------------------
+
+/// The stutter bypass switch.
+pub const STUTTER_ENABLED: ParameterId = ParameterId::new(0);
+/// The repeat rate in hertz.
+pub const STUTTER_RATE: ParameterId = ParameterId::new(1);
+/// How often a fresh slice is captured, in hertz.
+pub const STUTTER_RESAMPLE_RATE: ParameterId = ParameterId::new(2);
+/// The window-edge softness in percent.
+pub const STUTTER_SOFTNESS: ParameterId = ParameterId::new(3);
+
+const STUTTER_MIN_RESAMPLE_RATE: f64 = 0.25;
+
+/// The parameters [`Stutter`] declares.
+pub const STUTTER_PARAMETERS: &[ParameterDescriptor] = &[
+    ParameterDescriptor {
+        id: STUTTER_ENABLED,
+        name: "Stutter",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Switch,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: SWITCH_CHOICES,
+    },
+    ParameterDescriptor {
+        id: STUTTER_RATE,
+        name: "Repeat rate",
+        unit: "Hz",
+        default: 8.0,
+        min: 1.0,
+        max: 32.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Logarithmic,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: STUTTER_RESAMPLE_RATE,
+        name: "Resample",
+        unit: "Hz",
+        default: 1.0,
+        min: STUTTER_MIN_RESAMPLE_RATE,
+        max: 8.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Logarithmic,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: STUTTER_SOFTNESS,
+        name: "Softness",
+        unit: "%",
+        default: 20.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+];
+
+/// A beat-repeat stutter: a slice at the repeat rate is captured, then looped until the next
+/// resample boundary, with optional window-edge softness.
+#[derive(Debug)]
+pub struct Stutter {
+    channels: usize,
+    enabled_target: bool,
+    enabled_mix: f64,
+    rate_target: f64,
+    rate_current: f64,
+    resample_target: f64,
+    resample_current: f64,
+    softness_target: f64,
+    softness_current: f64,
+    sample_rate: f64,
+    smoothing_seconds: f64,
+    coefficient: f64,
+    buffers: Vec<Vec<f64>>,
+    phase: usize,
+}
+
+impl Stutter {
+    /// The parameters this node declares.
+    pub const PARAMETERS: &'static [ParameterDescriptor] = STUTTER_PARAMETERS;
+
+    /// A bypassed stutter over `channels` channels (at least one).
+    #[must_use]
+    pub fn new(channels: usize) -> Self {
+        Self {
+            channels: channels.max(1),
+            enabled_target: false,
+            enabled_mix: 0.0,
+            rate_target: 8.0,
+            rate_current: 8.0,
+            resample_target: 1.0,
+            resample_current: 1.0,
+            softness_target: 20.0,
+            softness_current: 20.0,
+            sample_rate: 0.0,
+            smoothing_seconds: 0.01,
+            coefficient: 1.0,
+            buffers: Vec::new(),
+            phase: 0,
+        }
+    }
+
+    /// Set the parameter smoother's time constant in seconds.
+    #[must_use]
+    pub fn with_smoothing_seconds(mut self, seconds: f64) -> Self {
+        self.smoothing_seconds = finite_or(seconds, 0.01).max(0.0);
+        self
+    }
+
+    fn buffer_frames(&self) -> usize {
+        if self.sample_rate > 0.0 {
+            ((self.sample_rate / STUTTER_MIN_RESAMPLE_RATE).ceil() as usize).saturating_add(2)
+        } else {
+            2
+        }
+    }
+}
+
+impl Processor for Stutter {
+    fn input_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn output_channels(&self) -> usize {
+        self.channels
+    }
+
+    fn parameters(&self) -> &'static [ParameterDescriptor] {
+        STUTTER_PARAMETERS
+    }
+
+    fn tail(&self) -> Tail {
+        if self.sample_rate > 0.0 {
+            Tail::Frames((self.sample_rate / STUTTER_MIN_RESAMPLE_RATE).ceil() as u64)
+        } else {
+            Tail::Unbounded
+        }
+    }
+
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        match parameter {
+            STUTTER_ENABLED => Some(enabled_goal(self.enabled_target)),
+            STUTTER_RATE => Some(self.rate_target),
+            STUTTER_RESAMPLE_RATE => Some(self.resample_target),
+            STUTTER_SOFTNESS => Some(self.softness_target),
+            _ => None,
+        }
+    }
+
+    fn prepare(&mut self, context: &PrepareContext) {
+        self.sample_rate = if context.sample_rate.is_finite() && context.sample_rate > 0.0 {
+            context.sample_rate
+        } else {
+            0.0
+        };
+        self.coefficient = smooth::coefficient(self.smoothing_seconds, self.sample_rate);
+        self.enabled_mix = enabled_goal(self.enabled_target);
+        self.rate_current = self.rate_target;
+        self.resample_current = self.resample_target;
+        self.softness_current = self.softness_target;
+        self.buffers = vec![vec![0.0; self.buffer_frames()]; self.channels];
+        self.phase = 0;
+    }
+
+    fn reset(&mut self) {
+        for buffer in &mut self.buffers {
+            buffer.fill(0.0);
+        }
+        self.phase = 0;
+        self.enabled_mix = enabled_goal(self.enabled_target);
+        self.rate_current = self.rate_target;
+        self.resample_current = self.resample_target;
+        self.softness_current = self.softness_target;
+    }
+
+    fn process(
+        &mut self,
+        _context: &ProcessContext,
+        inputs: InputBlock<'_>,
+        mut outputs: OutputBlock<'_>,
+        events: &[Event],
+    ) {
+        let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        let starting_enabled = self.enabled_target;
+        let starting_enabled_mix = self.enabled_mix;
+        let starting_rate_target = self.rate_target;
+        let starting_rate = self.rate_current;
+        let starting_resample_target = self.resample_target;
+        let starting_resample = self.resample_current;
+        let starting_softness_target = self.softness_target;
+        let starting_softness = self.softness_current;
+        let starting_phase = self.phase;
+        for channel in 0..channels {
+            let Some(output) = outputs.channel_mut(channel) else {
+                continue;
+            };
+            let Some(buffer) = self.buffers.get_mut(channel) else {
+                continue;
+            };
+            let input = inputs.channel(channel);
+            let mut enabled = starting_enabled;
+            let mut enabled_mix = starting_enabled_mix;
+            let mut rate_target = starting_rate_target;
+            let mut rate = starting_rate;
+            let mut resample_target = starting_resample_target;
+            let mut resample = starting_resample;
+            let mut softness_target = starting_softness_target;
+            let mut softness = starting_softness;
+            let mut phase = starting_phase;
+            let mut event_index = 0_usize;
+            for (frame, slot) in output.iter_mut().enumerate() {
+                while let Some(event) = events.get(event_index) {
+                    if event.frame() as usize > frame {
+                        break;
+                    }
+                    if let Event::Parameter { parameter, value, .. } = *event
+                        && value.is_finite()
+                    {
+                        match parameter {
+                            STUTTER_ENABLED => enabled = switch_value(value),
+                            STUTTER_RATE => rate_target = value.clamp(1.0, 32.0),
+                            STUTTER_RESAMPLE_RATE => {
+                                resample_target = value.clamp(STUTTER_MIN_RESAMPLE_RATE, 8.0);
+                            }
+                            STUTTER_SOFTNESS => softness_target = value.clamp(0.0, 100.0),
+                            _ => {}
+                        }
+                    }
+                    event_index += 1;
+                }
+                enabled_mix += (enabled_goal(enabled) - enabled_mix) * self.coefficient;
+                rate += (rate_target - rate) * self.coefficient;
+                resample += (resample_target - resample) * self.coefficient;
+                softness += (softness_target - softness) * self.coefficient;
+                let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
+                let stuttered = if enabled && self.sample_rate > 0.0 && buffer.len() > 4 {
+                    let repeat_len = (self.sample_rate / rate.max(1.0)).max(1.0) as usize;
+                    let resample_len =
+                        (self.sample_rate / resample.max(STUTTER_MIN_RESAMPLE_RATE)).max(1.0) as usize;
+                    if phase >= resample_len {
+                        phase = 0;
+                    }
+                    let capture_len = repeat_len.min(resample_len).max(1).min(buffer.len());
+                    let value = if phase < capture_len {
+                        buffer[phase] = dry;
+                        dry
+                    } else {
+                        let local = (phase - capture_len) % capture_len;
+                        let mut value = buffer[local];
+                        if softness > 0.01 && capture_len > 2 {
+                            let edge = (softness / 100.0 * capture_len as f64 * 0.5).max(1.0);
+                            let distance = (local as f64).min((capture_len - 1 - local) as f64);
+                            let window = (distance / edge).clamp(0.0, 1.0);
+                            value *= 0.5 - 0.5 * (PI * window).cos();
+                        }
+                        value
+                    };
+                    phase = (phase + 1) % resample_len;
+                    value
+                } else {
+                    phase = 0;
+                    dry
+                };
+                let value = if enabled { stuttered } else { dry };
+                *slot = dry + (value - dry) * enabled_mix;
+            }
+            self.enabled_target = enabled;
+            self.enabled_mix = enabled_mix;
+            self.rate_target = rate_target;
+            self.rate_current = rate;
+            self.resample_target = resample_target;
+            self.resample_current = resample;
+            self.softness_target = softness_target;
+            self.softness_current = softness;
+            self.phase = phase;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event::NodeId;
+    use crate::osc::{FEEDBACK, FEEDBACK_TRANSPOSE, FEEDBACK_TUNE, OscStack};
+
+    fn prepared<P: Processor>(mut processor: P, sample_rate: f64, max_block_frames: usize) -> P {
+        processor.prepare(&PrepareContext {
+            sample_rate,
+            max_block_frames,
+        });
+        processor
+    }
+
+    fn render<P: Processor>(
+        processor: &mut P,
+        input: &[f64],
+        output: &mut [f64],
+        events: &[Event],
+        sample_rate: f64,
+    ) {
+        let frames = input.len();
+        processor.process(
+            &ProcessContext {
+                sample_rate,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::new(input, 1, frames, frames),
+            OutputBlock::new(output, 1, frames, frames),
+            events,
+        );
+    }
+
+    #[test]
+    fn distortion_bypasses_then_shapes_into_a_finite_signal() {
+        let sample_rate = 48_000.0;
+        let frames = 512;
+        let input: Vec<f64> = (0..frames)
+            .map(|index| (TAU * 440.0 * index as f64 / sample_rate).sin() * 0.8)
+            .collect();
+        let mut node = prepared(
+            Distortion::new(1).with_smoothing_seconds(0.0),
+            sample_rate,
+            frames,
+        );
+        let mut output = vec![0.0; frames];
+        render(&mut node, &input, &mut output, &[], sample_rate);
+        assert_eq!(output, input, "a bypassed distortion must pass the dry signal");
+        let events = [
+            Event::parameter(NodeId::new(0), DISTORTION_ENABLED, 0, 1.0),
+            Event::parameter(NodeId::new(0), DISTORTION_TYPE, 0, 1.0),
+            Event::parameter(NodeId::new(0), DISTORTION_DRIVE, 0, 20.0),
+            Event::parameter(NodeId::new(0), DISTORTION_MIX, 0, 1.0),
+        ];
+        render(&mut node, &input, &mut output, &events, sample_rate);
+        assert_ne!(output, input);
+        assert!(output.iter().all(|sample| sample.is_finite()));
+        assert!(output.iter().all(|sample| sample.abs() <= 1.0));
+    }
+
+    #[test]
+    fn delay_places_the_impulse_at_the_declared_time() {
+        let sample_rate = 48_000.0;
+        let frames = 6_000;
+        let mut input = vec![0.0; frames];
+        input[0] = 1.0;
+        let mut node = prepared(Delay::new(1).with_smoothing_seconds(0.0), sample_rate, frames);
+        let events = [
+            Event::parameter(NodeId::new(0), DELAY_ENABLED, 0, 1.0),
+            Event::parameter(NodeId::new(0), DELAY_TIME_MS, 0, 100.0),
+            Event::parameter(NodeId::new(0), DELAY_FEEDBACK, 0, 0.0),
+            Event::parameter(NodeId::new(0), DELAY_MIX, 0, 1.0),
+        ];
+        let mut output = vec![0.0; frames];
+        render(&mut node, &input, &mut output, &events, sample_rate);
+        assert!(output[..4_800].iter().all(|sample| sample.abs() < 1e-12));
+        assert!((output[4_800] - 1.0).abs() < 1e-9, "{}", output[4_800]);
+        assert!(output.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
+    fn feedback_transpose_and_tune_change_the_feedback_loop() {
+        let render_feedback = |transpose: f64, tune: f64| {
+            let sample_rate = 48_000.0;
+            let frames = 2_048;
+            let mut stack = prepared(OscStack::new(1), sample_rate, frames);
+            let events = [
+                Event::parameter(NodeId::new(0), FEEDBACK, 0, 80.0),
+                Event::parameter(NodeId::new(0), FEEDBACK_TRANSPOSE, 0, transpose),
+                Event::parameter(NodeId::new(0), FEEDBACK_TUNE, 0, tune),
+            ];
+            let mut output = vec![0.0; frames];
+            stack.process(
+                &ProcessContext {
+                    sample_rate,
+                    frame: 0,
+                    block_frames: frames,
+                },
+                InputBlock::empty(frames),
+                OutputBlock::new(&mut output, 1, frames, frames),
+                &events,
+            );
+            assert!(output.iter().all(|sample| sample.is_finite()));
+            output
+        };
+        let plain = render_feedback(0.0, 0.0);
+        let transposed = render_feedback(12.0, 0.0);
+        let tuned = render_feedback(0.0, 50.0);
+        assert_ne!(plain, transposed);
+        assert_ne!(plain, tuned);
+    }
+
+    #[test]
+    fn reverb_rings_after_the_dry_impulse() {
+        let sample_rate = 48_000.0;
+        let frames = 4_096;
+        let mut input = vec![0.0; frames];
+        input[0] = 1.0;
+        let mut node = prepared(Reverb::new(1).with_smoothing_seconds(0.0), sample_rate, frames);
+        let events = [
+            Event::parameter(NodeId::new(0), REVERB_ENABLED, 0, 1.0),
+            Event::parameter(NodeId::new(0), REVERB_DAMPING, 0, 0.5),
+            Event::parameter(NodeId::new(0), REVERB_FEEDBACK, 0, 0.9),
+            Event::parameter(NodeId::new(0), REVERB_MIX, 0, 1.0),
+        ];
+        let mut output = vec![0.0; frames];
+        render(&mut node, &input, &mut output, &events, sample_rate);
+        assert!(output.iter().all(|sample| sample.is_finite()));
+        assert!(
+            output.iter().skip(1_000).any(|sample| sample.abs() > 1e-6),
+            "the reverb produced no tail"
+        );
+    }
+
+    #[test]
+    fn formant_morphs_between_vowels_and_stays_finite() {
+        let sample_rate = 48_000.0;
+        let frames = 2_048;
+        let input: Vec<f64> = (0..frames)
+            .map(|index| (TAU * 220.0 * index as f64 / sample_rate).sin() * 0.5)
+            .collect();
+        let render = |x: f64, y: f64| {
+            let mut node = prepared(Formant::new(1).with_smoothing_seconds(0.0), sample_rate, frames);
+            let events = [
+                Event::parameter(NodeId::new(0), FORMANT_ENABLED, 0, 1.0),
+                Event::parameter(NodeId::new(0), FORMANT_X, 0, x),
+                Event::parameter(NodeId::new(0), FORMANT_Y, 0, y),
+            ];
+            let mut output = vec![0.0; frames];
+            render(&mut node, &input, &mut output, &events, sample_rate);
+            assert!(output.iter().all(|sample| sample.is_finite()));
+            output
+        };
+        let i = render(0.0, 0.0);
+        let e = render(1.0, 0.0);
+        let a = render(0.0, 1.0);
+        assert_ne!(i, e);
+        assert_ne!(i, a);
+    }
+
+    #[test]
+    fn stutter_loops_the_captured_slice_at_the_repeat_rate() {
+        let sample_rate = 1_000.0;
+        let frames = 400;
+        let input: Vec<f64> = (0..frames).map(|index| (index as f64 + 1.0) * 0.001).collect();
+        let mut node = prepared(Stutter::new(1).with_smoothing_seconds(0.0), sample_rate, frames);
+        let events = [
+            Event::parameter(NodeId::new(0), STUTTER_ENABLED, 0, 1.0),
+            Event::parameter(NodeId::new(0), STUTTER_RATE, 0, 8.0),
+            Event::parameter(NodeId::new(0), STUTTER_RESAMPLE_RATE, 0, 1.0),
+            Event::parameter(NodeId::new(0), STUTTER_SOFTNESS, 0, 0.0),
+        ];
+        let mut output = vec![0.0; frames];
+        render(&mut node, &input, &mut output, &events, sample_rate);
+        for (left, right) in output[125..375].iter().zip(input[0..125].iter().cycle()) {
+            assert!((left - right).abs() < 1e-12, "{left} != {right}");
+        }
+        assert!(output.iter().all(|sample| sample.is_finite()));
+    }
+}

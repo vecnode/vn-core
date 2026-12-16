@@ -42,11 +42,17 @@ pub const B_WAVEFORM: ParameterId = ParameterId::new(7);
 pub const B_RATIO: ParameterId = ParameterId::new(8);
 /// The second oscillator's output level, in percent.
 pub const B_LEVEL: ParameterId = ParameterId::new(9);
-/// The second oscillator's phase-modulation depth into the primary bank, in percent.
+/// The bidirectional cross-modulation depth, in percent.
+///
+/// Each oscillator phase-modulates the other with the sine of its own phase; one hundred
+/// percent is the Helm maximum of half a cycle of phase offset. The historical
+/// [`FM_AMOUNT`] name is kept as an alias.
 pub const FM_AMOUNT: ParameterId = ParameterId::new(10);
+/// The current name for the bidirectional cross-modulation parameter.
+pub const CROSS_MOD: ParameterId = FM_AMOUNT;
 /// Hard-sync the second oscillator to the primary bank's wrap.
 pub const SYNC: ParameterId = ParameterId::new(11);
-/// The output feedback into the primary phase, in percent.
+/// The Helm-style output feedback amount, in percent; negative values invert the loop.
 pub const FEEDBACK: ParameterId = ParameterId::new(12);
 /// The output soft-clip drive, in percent.
 pub const SATURATION: ParameterId = ParameterId::new(13);
@@ -56,10 +62,38 @@ pub const PULSE_WIDTH: ParameterId = ParameterId::new(14);
 pub const PORTAMENTO_MS: ParameterId = ParameterId::new(15);
 /// The sub oscillator's phase-shuffle warp, in percent.
 pub const SUB_SHUFFLE: ParameterId = ParameterId::new(16);
+/// The white-noise source level mixed into the stack, in percent.
+pub const NOISE_LEVEL: ParameterId = ParameterId::new(17);
+/// The sub oscillator's octave choice: `0` is one octave down, `1` is two octaves down.
+pub const SUB_OCTAVE: ParameterId = ParameterId::new(18);
+/// The second oscillator's unison voice count, clamped to `1..=MAX_UNISON`.
+pub const B_UNISON: ParameterId = ParameterId::new(19);
+/// The second oscillator's unison detune spread, in cents.
+pub const B_DETUNE: ParameterId = ParameterId::new(20);
+/// The second oscillator's unison stereo spread, in percent.
+pub const B_SPREAD: ParameterId = ParameterId::new(21);
+/// The primary oscillator's transpose in semitones.
+pub const TRANSPOSE: ParameterId = ParameterId::new(22);
+/// The primary oscillator's fine tune in cents.
+pub const TUNE: ParameterId = ParameterId::new(23);
+/// Whether the primary oscillator's unison voices are harmonic multiples.
+pub const HARMONIZE: ParameterId = ParameterId::new(24);
+/// The primary oscillator's level in percent.
+pub const LEVEL: ParameterId = ParameterId::new(25);
+/// The second oscillator's transpose in semitones.
+pub const B_TRANSPOSE: ParameterId = ParameterId::new(26);
+/// The second oscillator's fine tune in cents.
+pub const B_TUNE: ParameterId = ParameterId::new(27);
+/// Whether the second oscillator's unison voices are harmonic multiples.
+pub const B_HARMONIZE: ParameterId = ParameterId::new(28);
+/// The feedback oscillator's transpose in semitones, around the played note.
+pub const FEEDBACK_TRANSPOSE: ParameterId = ParameterId::new(29);
+/// The feedback oscillator's fine tune in cents.
+pub const FEEDBACK_TUNE: ParameterId = ParameterId::new(30);
 
 /// The most unison voices one stack can render.
 pub const MAX_UNISON: usize = 15;
-const PARAM_COUNT: usize = 17;
+const PARAM_COUNT: usize = 31;
 const DEFAULT_FREQUENCY: f64 = 440.0;
 const MAX_FREQUENCY: f64 = 20_000.0;
 const SMOOTHING_SECONDS: f64 = 0.005;
@@ -126,6 +160,19 @@ const SWITCH_CHOICES: &[ParameterChoice] = &[
     },
 ];
 
+const SUB_OCTAVE_CHOICES: &[ParameterChoice] = &[
+    ParameterChoice {
+        value: 0.0,
+        label: "One octave down",
+    },
+    ParameterChoice {
+        value: 1.0,
+        label: "Two octaves down",
+    },
+];
+
+const DEFAULT_NOISE_SEED: u64 = 0x4F53_435F_4E4F_4953;
+
 const DEFAULT_TARGETS: [f64; PARAM_COUNT] = [
     0.0,
     DEFAULT_FREQUENCY,
@@ -142,6 +189,20 @@ const DEFAULT_TARGETS: [f64; PARAM_COUNT] = [
     0.0,
     0.0,
     50.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    100.0,
+    0.0,
+    0.0,
+    0.0,
     0.0,
     0.0,
 ];
@@ -280,7 +341,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
     },
     ParameterDescriptor {
         id: FM_AMOUNT,
-        name: "FM amount",
+        name: "Cross mod",
         unit: "%",
         default: 0.0,
         min: 0.0,
@@ -309,7 +370,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         name: "Feedback",
         unit: "%",
         default: 0.0,
-        min: 0.0,
+        min: -100.0,
         max: 100.0,
         kind: ParameterKind::Number,
         scale: ParameterScale::Linear,
@@ -362,6 +423,188 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         unit: "%",
         default: 0.0,
         min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: NOISE_LEVEL,
+        name: "Noise level",
+        unit: "%",
+        default: 0.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: SUB_OCTAVE,
+        name: "Sub octave",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Choice,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: SUB_OCTAVE_CHOICES,
+    },
+    ParameterDescriptor {
+        id: B_UNISON,
+        name: "B unison",
+        unit: "voices",
+        default: 1.0,
+        min: 1.0,
+        max: MAX_UNISON as f64,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: B_DETUNE,
+        name: "B detune",
+        unit: "cents",
+        default: 0.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 1,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: B_SPREAD,
+        name: "B stereo spread",
+        unit: "%",
+        default: 0.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: TRANSPOSE,
+        name: "Transpose",
+        unit: "semitones",
+        default: 0.0,
+        min: -48.0,
+        max: 48.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: TUNE,
+        name: "Tune",
+        unit: "cents",
+        default: 0.0,
+        min: -100.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: HARMONIZE,
+        name: "Harmonize",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Switch,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: SWITCH_CHOICES,
+    },
+    ParameterDescriptor {
+        id: LEVEL,
+        name: "Level",
+        unit: "%",
+        default: 100.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: B_TRANSPOSE,
+        name: "B transpose",
+        unit: "semitones",
+        default: 0.0,
+        min: -48.0,
+        max: 48.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: B_TUNE,
+        name: "B tune",
+        unit: "cents",
+        default: 0.0,
+        min: -100.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: B_HARMONIZE,
+        name: "B harmonize",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Switch,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: SWITCH_CHOICES,
+    },
+    ParameterDescriptor {
+        id: FEEDBACK_TRANSPOSE,
+        name: "Feedback transpose",
+        unit: "semitones",
+        default: 0.0,
+        min: -24.0,
+        max: 24.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FEEDBACK_TUNE,
+        name: "Feedback tune",
+        unit: "cents",
+        default: 0.0,
+        min: -100.0,
         max: 100.0,
         kind: ParameterKind::Number,
         scale: ParameterScale::Linear,
@@ -452,6 +695,19 @@ impl OscWaveform {
         }
         Self::ALL.get(index as usize).copied()
     }
+
+    /// A cheap, non-band-limited sample of one cycle for drawing.
+    ///
+    /// The preview has no phase increment and no PolyBLEP correction, so a square, step or
+    /// saw edge is drawn as the naive step the shape describes. A non-finite phase previews
+    /// as zero. The pulse width is clamped exactly as it is in the render path.
+    #[must_use]
+    pub fn preview(self, phase: f64, pulse_width: f64) -> f64 {
+        if !phase.is_finite() {
+            return 0.0;
+        }
+        sample_waveform(self, phase.rem_euclid(1.0), 0.0, pulse_width)
+    }
 }
 
 /// A synthesizer oscillator stack with a bounded unison bank, second oscillator, sub oscillator,
@@ -463,13 +719,16 @@ pub struct OscStack {
     targets: [f64; PARAM_COUNT],
     currents: [f64; PARAM_COUNT],
     phases: [f64; MAX_UNISON],
-    b_phase: f64,
+    b_phases: [f64; MAX_UNISON],
     sub_phase: f64,
-    last_output: f64,
+    feedback_buffers: Vec<Vec<f64>>,
+    feedback_write: Vec<usize>,
     sample_rate: f64,
     maximum_frequency: f64,
     smoothing_coefficient: f64,
     portamento: Portamento,
+    noise_seed: u64,
+    noise_state: Vec<u64>,
 }
 
 impl OscStack {
@@ -485,13 +744,36 @@ impl OscStack {
             targets: DEFAULT_TARGETS,
             currents: DEFAULT_TARGETS,
             phases: [0.0; MAX_UNISON],
-            b_phase: 0.0,
+            b_phases: [0.0; MAX_UNISON],
             sub_phase: 0.0,
-            last_output: 0.0,
+            feedback_buffers: Vec::new(),
+            feedback_write: Vec::new(),
             sample_rate: 0.0,
             maximum_frequency: 0.0,
             smoothing_coefficient: 1.0,
             portamento: Portamento::new(0.0, 0.0, DEFAULT_FREQUENCY),
+            noise_seed: DEFAULT_NOISE_SEED,
+            noise_state: Vec::new(),
+        }
+    }
+
+    /// Set the deterministic seed for the noise source.
+    #[must_use]
+    pub fn with_seed(mut self, seed: u64) -> Self {
+        self.noise_seed = seed;
+        self
+    }
+
+    fn seed_noise(&mut self) {
+        self.noise_state.clear();
+        for channel in 0..self.channels {
+            let mut state = self
+                .noise_seed
+                .wrapping_add((channel as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            if state == 0 {
+                state = 1;
+            }
+            self.noise_state.push(state);
         }
     }
 
@@ -584,9 +866,11 @@ impl Processor for OscStack {
             .set_seconds(self.targets[PORTAMENTO_MS.get() as usize] / 1_000.0);
         self.portamento.reset(self.targets[FREQUENCY.get() as usize]);
         self.phases = [0.0; MAX_UNISON];
-        self.b_phase = 0.0;
+        self.b_phases = [0.0; MAX_UNISON];
         self.sub_phase = 0.0;
-        self.last_output = 0.0;
+        self.feedback_buffers = vec![vec![0.0; feedback_buffer_frames(self.sample_rate)]; self.channels];
+        self.feedback_write = vec![0; self.channels];
+        self.seed_noise();
     }
 
     fn reset(&mut self) {
@@ -595,9 +879,13 @@ impl Processor for OscStack {
             .set_seconds(self.targets[PORTAMENTO_MS.get() as usize] / 1_000.0);
         self.portamento.reset(self.targets[FREQUENCY.get() as usize]);
         self.phases = [0.0; MAX_UNISON];
-        self.b_phase = 0.0;
+        self.b_phases = [0.0; MAX_UNISON];
         self.sub_phase = 0.0;
-        self.last_output = 0.0;
+        for buffer in &mut self.feedback_buffers {
+            buffer.fill(0.0);
+        }
+        self.feedback_write.fill(0);
+        self.seed_noise();
     }
 
     fn process(
@@ -619,9 +907,8 @@ impl Processor for OscStack {
         let starting_targets = self.targets;
         let starting_currents = self.currents;
         let starting_phases = self.phases;
-        let starting_b_phase = self.b_phase;
+        let starting_b_phases = self.b_phases;
         let starting_sub_phase = self.sub_phase;
-        let starting_last_output = self.last_output;
         let starting_portamento = self.portamento;
         for channel in 0..channels {
             let Some(output) = outputs.channel_mut(channel) else {
@@ -630,10 +917,10 @@ impl Processor for OscStack {
             let mut targets = starting_targets;
             let mut currents = starting_currents;
             let mut phases = starting_phases;
-            let mut b_phase = starting_b_phase;
+            let mut b_phases = starting_b_phases;
             let mut sub_phase = starting_sub_phase;
-            let mut last_output = starting_last_output;
             let mut portamento = starting_portamento;
+            let mut noise_state = self.noise_state.get(channel).copied().unwrap_or(1);
             let mut event_index = 0_usize;
             for (frame, slot) in output.iter_mut().enumerate() {
                 while let Some(event) = events.get(event_index) {
@@ -658,7 +945,8 @@ impl Processor for OscStack {
                                     portamento.set_seconds(value / 1_000.0);
                                 }
                                 WAVEFORM_INDEX | UNISON_INDEX | SUB_WAVEFORM_INDEX | B_WAVEFORM_INDEX
-                                | SYNC_INDEX => {
+                                | SYNC_INDEX | SUB_OCTAVE_INDEX | B_UNISON_INDEX | HARMONIZE_INDEX
+                                | B_HARMONIZE_INDEX => {
                                     currents[index] = value;
                                 }
                                 _ => {}
@@ -687,12 +975,44 @@ impl Processor for OscStack {
                 let b_waveform = OscWaveform::from_code(currents[B_WAVEFORM_INDEX]).unwrap_or_default();
                 let sub_level = currents[SUB_LEVEL_INDEX] / 100.0;
                 let sub_shuffle = (currents[SUB_SHUFFLE_INDEX] / 100.0).clamp(0.0, 1.0) * 0.9;
+                let noise_level = currents[NOISE_LEVEL_INDEX] / 100.0;
+                let sub_ratio = if currents[SUB_OCTAVE_INDEX] >= 0.5 {
+                    0.25
+                } else {
+                    0.5
+                };
+                let a_transpose = currents[TRANSPOSE_INDEX];
+                let a_tune = currents[TUNE_INDEX];
+                let a_harmonize = currents[HARMONIZE_INDEX] >= 0.5;
+                let a_level = currents[LEVEL_INDEX] / 100.0;
+                let b_transpose = currents[B_TRANSPOSE_INDEX];
+                let b_tune = currents[B_TUNE_INDEX];
+                let b_harmonize = currents[B_HARMONIZE_INDEX] >= 0.5;
+                let a_frequency = (frequency * 2.0_f64.powf((a_transpose + a_tune / 100.0) / 12.0))
+                    .clamp(0.0, self.maximum_frequency);
+                let b_frequency = (frequency
+                    * currents[B_RATIO_INDEX]
+                    * 2.0_f64.powf((b_transpose + b_tune / 100.0) / 12.0))
+                .clamp(0.0, self.maximum_frequency);
+                let b_unison = (currents[B_UNISON_INDEX].round() as usize).clamp(1, MAX_UNISON);
+                let b_detune = currents[B_DETUNE_INDEX];
+                let b_spread = currents[B_SPREAD_INDEX] / 100.0;
                 let b_level = currents[B_LEVEL_INDEX] / 100.0;
-                let fm_amount = currents[FM_AMOUNT_INDEX] / 100.0;
+                let cross_amount = currents[FM_AMOUNT_INDEX] / 200.0;
                 let feedback = currents[FEEDBACK_INDEX] / 100.0;
+                let feedback_transpose = currents[FEEDBACK_TRANSPOSE_INDEX];
+                let feedback_tune = currents[FEEDBACK_TUNE_INDEX];
+                let feedback_frequency = (base_frequency
+                    * 2.0_f64.powf((feedback_transpose + feedback_tune / 100.0) / 12.0))
+                .clamp(0.0, self.maximum_frequency);
+                let feedback_delay = if feedback_frequency > 0.0 {
+                    self.sample_rate / feedback_frequency
+                } else {
+                    1.0
+                };
                 let saturation = currents[SATURATION_INDEX] / 100.0;
                 let sync = currents[SYNC_INDEX] >= 0.5;
-                let base_dt = (frequency / context.sample_rate).clamp(0.0, 0.45);
+                let base_dt = (a_frequency / context.sample_rate).clamp(0.0, 0.45);
                 let mut detune_ratios = [1.0; MAX_UNISON];
                 let mut pans = [0.0; MAX_UNISON];
                 for index in 0..unison {
@@ -701,7 +1021,7 @@ impl Processor for OscStack {
                     } else {
                         0.0
                     };
-                    detune_ratios[index] = 2.0_f64.powf(detune * factor / 1_200.0);
+                    detune_ratios[index] = unison_ratio(index, unison, detune, a_harmonize);
                     pans[index] = spread * factor;
                 }
                 let mut master_wrap = false;
@@ -714,13 +1034,26 @@ impl Processor for OscStack {
                     phases[index] = advanced - advanced.floor();
                 }
                 if sync && master_wrap {
-                    b_phase = 0.0;
+                    b_phases = [0.0; MAX_UNISON];
                 }
-                let b_dt = (frequency * currents[B_RATIO_INDEX] / context.sample_rate).clamp(0.0, 0.45);
-                b_phase = (b_phase + b_dt).fract();
-                let sub_dt = (frequency * 0.5 / context.sample_rate).clamp(0.0, 0.45);
+                let cross_from_primary = (TAU * phases[0]).sin() * cross_amount;
+                let mut b_channel = 0.0;
+                let b_unison_gain = 1.0 / b_unison as f64;
+                for (index, phase) in b_phases.iter_mut().enumerate().take(b_unison) {
+                    let factor = if b_unison > 1 {
+                        2.0 * index as f64 / (b_unison - 1) as f64 - 1.0
+                    } else {
+                        0.0
+                    };
+                    let ratio = unison_ratio(index, b_unison, b_detune, b_harmonize);
+                    let dt = (b_frequency * ratio / context.sample_rate).clamp(0.0, 0.45);
+                    *phase = (*phase + dt).fract();
+                    let shape_phase = (*phase + cross_from_primary).fract();
+                    let sample = self.wave(b_waveform, shape_phase, dt, pulse_width);
+                    b_channel += sample * b_unison_gain * pan_gain(b_spread * factor, channel, channels);
+                }
+                let sub_dt = (frequency * sub_ratio / context.sample_rate).clamp(0.0, 0.45);
                 sub_phase = (sub_phase + sub_dt).fract();
-                let b_sample = self.wave(b_waveform, b_phase, b_dt, pulse_width);
                 let (sub_shape_phase, sub_slope) = if sub_phase < 0.5 {
                     (sub_phase * (1.0 - sub_shuffle), 1.0 - sub_shuffle)
                 } else {
@@ -730,30 +1063,56 @@ impl Processor for OscStack {
                     )
                 };
                 let sub_sample = self.wave(sub_waveform, sub_shape_phase, sub_dt * sub_slope, pulse_width);
-                let fm_phase = fm_amount * b_sample;
-                let feedback_phase = feedback * 0.5 * last_output;
+                let noise_sample = noise_level * next_noise(&mut noise_state);
+                let cross_from_b = (TAU * b_phases[0]).sin() * cross_amount;
                 let unison_gain = 1.0 / unison as f64;
                 let mut channel_sum = 0.0;
-                let mut mono_sum = 0.0;
                 for index in 0..unison {
                     let dt = (base_dt * detune_ratios[index]).clamp(0.0, 0.45);
-                    let shape_phase = (phases[index] + fm_phase + feedback_phase).fract();
+                    let shape_phase = (phases[index] + cross_from_b).fract();
                     let sample = self.wave(waveform, shape_phase, dt, pulse_width);
-                    mono_sum += sample * unison_gain;
-                    channel_sum += sample * unison_gain * pan_gain(pans[index], channel, channels);
+                    channel_sum += sample * unison_gain * a_level * pan_gain(pans[index], channel, channels);
                 }
-                mono_sum += b_level * b_sample + sub_level * sub_sample;
-                channel_sum += b_level * b_sample + sub_level * sub_sample;
-                last_output = saturate(mono_sum, saturation).clamp(-1.0, 1.0);
-                *slot = saturate(channel_sum, saturation).clamp(-1.0, 1.0);
+                channel_sum += b_level * b_channel + sub_level * sub_sample + noise_sample;
+                let dry = saturate(channel_sum, saturation).clamp(-1.0, 1.0);
+                let delayed = if let Some(buffer) = self.feedback_buffers.get(channel) {
+                    let capacity = buffer.len();
+                    let write = self.feedback_write.get(channel).copied().unwrap_or(0);
+                    if capacity > 2 {
+                        let delay = feedback_delay.clamp(1.0, (capacity - 2) as f64);
+                        let read = (write as f64 + capacity as f64 - delay) % capacity as f64;
+                        let index = read.floor() as usize % capacity;
+                        let next = (index + 1) % capacity;
+                        let fraction = read - read.floor();
+                        buffer[index] * (1.0 - fraction) + buffer[next] * fraction
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                };
+                let output_sample = (dry + delayed * feedback).clamp(-1.0, 1.0);
+                if let Some(buffer) = self.feedback_buffers.get_mut(channel) {
+                    let capacity = buffer.len();
+                    if capacity > 2 {
+                        let write = self.feedback_write.get(channel).copied().unwrap_or(0) % capacity;
+                        buffer[write] = output_sample;
+                        if let Some(slot) = self.feedback_write.get_mut(channel) {
+                            *slot = (write + 1) % capacity;
+                        }
+                    }
+                }
+                *slot = output_sample;
             }
             self.targets = targets;
             self.currents = currents;
             self.phases = phases;
-            self.b_phase = b_phase;
+            self.b_phases = b_phases;
             self.sub_phase = sub_phase;
-            self.last_output = last_output;
             self.portamento = portamento;
+            if let Some(state) = self.noise_state.get_mut(channel) {
+                *state = noise_state;
+            }
         }
     }
 }
@@ -775,19 +1134,69 @@ const SATURATION_INDEX: usize = 13;
 const PULSE_WIDTH_INDEX: usize = 14;
 const PORTAMENTO_MS_INDEX: usize = 15;
 const SUB_SHUFFLE_INDEX: usize = 16;
+const NOISE_LEVEL_INDEX: usize = 17;
+const SUB_OCTAVE_INDEX: usize = 18;
+const B_UNISON_INDEX: usize = 19;
+const B_DETUNE_INDEX: usize = 20;
+const B_SPREAD_INDEX: usize = 21;
+const TRANSPOSE_INDEX: usize = 22;
+const TUNE_INDEX: usize = 23;
+const HARMONIZE_INDEX: usize = 24;
+const LEVEL_INDEX: usize = 25;
+const B_TRANSPOSE_INDEX: usize = 26;
+const B_TUNE_INDEX: usize = 27;
+const B_HARMONIZE_INDEX: usize = 28;
+const FEEDBACK_TRANSPOSE_INDEX: usize = 29;
+const FEEDBACK_TUNE_INDEX: usize = 30;
 
-const SMOOTHED: [usize; 10] = [
+const SMOOTHED: [usize; 20] = [
     DETUNE_INDEX,
     SPREAD_INDEX,
     SUB_LEVEL_INDEX,
     B_RATIO_INDEX,
     B_LEVEL_INDEX,
+    B_DETUNE_INDEX,
+    B_SPREAD_INDEX,
+    TRANSPOSE_INDEX,
+    TUNE_INDEX,
+    LEVEL_INDEX,
+    B_TRANSPOSE_INDEX,
+    B_TUNE_INDEX,
     FM_AMOUNT_INDEX,
     FEEDBACK_INDEX,
     SATURATION_INDEX,
     PULSE_WIDTH_INDEX,
     SUB_SHUFFLE_INDEX,
+    NOISE_LEVEL_INDEX,
+    FEEDBACK_TRANSPOSE_INDEX,
+    FEEDBACK_TUNE_INDEX,
 ];
+
+/// The longest feedback delay any supported note and feedback tuning can request.
+///
+/// The base frequency's declared minimum is 20 Hz and the feedback tuning reaches 25 semitones
+/// below it, so a four-hertz line is a safe lower bound for the one-period delay.
+fn feedback_buffer_frames(sample_rate: f64) -> usize {
+    if sample_rate.is_finite() && sample_rate > 0.0 {
+        (sample_rate / 4.0).ceil() as usize + 2
+    } else {
+        2
+    }
+}
+
+/// Helm's unison frequency ratio for one voice.
+///
+/// The detune amount is paired around the centre with alternating signs, then the optional
+/// harmonize switch adds the voice index so the bank plays the harmonic series. Zero detune
+/// and harmonize off gives exactly `1.0` for every voice.
+fn unison_ratio(index: usize, voices: usize, detune_cents: f64, harmonize: bool) -> f64 {
+    let denominator = voices.div_ceil(2).max(1) as f64;
+    let slot = index.div_ceil(2) as f64 / denominator;
+    let signed = if index % 2 == 1 { -1.0 } else { 1.0 };
+    let amount = (detune_cents * slot * signed).clamp(-100.0, 100.0);
+    let detune_ratio = 2.0_f64.powf(amount / 1_200.0);
+    detune_ratio + if harmonize { index as f64 } else { 0.0 }
+}
 
 fn clamp_parameter(index: usize, value: f64) -> f64 {
     let Some(descriptor) = PARAMETERS.get(index) else {
@@ -866,6 +1275,21 @@ fn saturate(sample: f64, amount: f64) -> f64 {
     }
     let drive = 1.0 + amount * 9.0;
     (sample * drive).tanh() / drive.tanh()
+}
+
+/// Deterministic white noise in `-1..=1`; each channel keeps its own xorshift state.
+fn next_noise(state: &mut u64) -> f64 {
+    let mut value = *state;
+    if value == 0 {
+        value = 1;
+    }
+    value ^= value >> 12;
+    value ^= value << 25;
+    value ^= value >> 27;
+    *state = value;
+    let bits = value.wrapping_mul(0x2545_F491_4F6C_DD1D);
+    let unit = (bits >> 11) as f64 / (1_u64 << 53) as f64;
+    unit * 2.0 - 1.0
 }
 
 #[cfg(test)]
@@ -1082,5 +1506,303 @@ mod tests {
         assert_ne!(dry, wet);
         assert!(wet.iter().all(|sample| sample.is_finite()));
         assert!(wet.iter().all(|sample| sample.abs() <= 1.0));
+    }
+
+    #[test]
+    fn the_noise_source_is_seeded_deterministic_and_bounded() {
+        let render = |seed: u64, noise: f64| {
+            let mut stack = OscStack::new(1).with_seed(seed);
+            assert!(stack.set_parameter(NOISE_LEVEL, noise));
+            stack.prepare(&PrepareContext {
+                sample_rate: 48_000.0,
+                max_block_frames: 1_024,
+            });
+            let mut output = [0.0; 1_024];
+            render(&mut stack, &mut output, &[]);
+            output
+        };
+        let first = render(7, 100.0);
+        let same = render(7, 100.0);
+        let other = render(8, 100.0);
+        let dry = render(7, 0.0);
+        assert_eq!(first, same);
+        assert_ne!(first, other);
+        assert_ne!(first, dry);
+        assert!(first.iter().all(|sample| sample.is_finite()));
+        assert!(first.iter().all(|sample| sample.abs() <= 1.0));
+        assert_eq!(
+            prepared(1).parameter_value(NOISE_LEVEL),
+            Some(0.0),
+            "the noise level starts at its descriptor default"
+        );
+    }
+
+    #[test]
+    fn the_sub_octave_choice_halves_the_sub_frequency() {
+        let sub_only = |octave: f64| {
+            let render_with = |level: f64| {
+                let mut stack = OscStack::new(1).with_seed(1);
+                assert!(stack.set_parameter(SUB_LEVEL, level));
+                assert!(stack.set_parameter(SUB_WAVEFORM, OscWaveform::Sine.code()));
+                assert!(stack.set_parameter(SUB_OCTAVE, octave));
+                stack.prepare(&PrepareContext {
+                    sample_rate: 48_000.0,
+                    max_block_frames: 4_096,
+                });
+                let mut output = [0.0; 4_096];
+                render(&mut stack, &mut output, &[]);
+                output
+            };
+            let wet = render_with(100.0);
+            let dry = render_with(0.0);
+            let crossings = wet.iter().zip(dry.iter()).map(|(wet, dry)| wet - dry).fold(
+                (0_usize, None::<f64>),
+                |(count, previous), sample| {
+                    let crossed = previous.is_some_and(|last| (last > 0.0) != (sample > 0.0));
+                    (count + usize::from(crossed), Some(sample))
+                },
+            );
+            crossings.0
+        };
+        let one_octave = sub_only(0.0);
+        let two_octaves = sub_only(1.0);
+        assert!(one_octave > 0 && two_octaves > 0);
+        let ratio = one_octave as f64 / two_octaves as f64;
+        assert!(
+            (ratio - 2.0).abs() < 0.2,
+            "one octave down had {one_octave} crossings, two had {two_octaves}"
+        );
+    }
+
+    #[test]
+    fn the_second_oscillator_has_its_own_unison_bank() {
+        let render = |unison: f64, detune: f64, spread: f64| {
+            let mut stack = OscStack::new(2);
+            assert!(stack.set_parameter(B_LEVEL, 100.0));
+            assert!(stack.set_parameter(B_WAVEFORM, OscWaveform::Sawtooth.code()));
+            assert!(stack.set_parameter(B_UNISON, unison));
+            assert!(stack.set_parameter(B_DETUNE, detune));
+            assert!(stack.set_parameter(B_SPREAD, spread));
+            stack.prepare(&PrepareContext {
+                sample_rate: 48_000.0,
+                max_block_frames: 512,
+            });
+            render_stereo(&mut stack, 512, &[])
+        };
+        let (left, right) = render(4.0, 20.0, 100.0);
+        assert_ne!(left, right, "the second bank's spread must reach the stereo pair");
+        assert!(left.iter().all(|sample| sample.is_finite()));
+        assert!(right.iter().all(|sample| sample.is_finite()));
+        assert!(left.iter().all(|sample| sample.abs() <= 1.0));
+        assert!(right.iter().all(|sample| sample.abs() <= 1.0));
+        let (solo, _) = render(1.0, 0.0, 0.0);
+        assert_ne!(solo, left, "the B unison count must change the output");
+    }
+
+    fn magnitude(samples: &[f64], rate: f64, frequency: f64) -> f64 {
+        let mut sine = 0.0;
+        let mut cosine = 0.0;
+        for (index, sample) in samples.iter().enumerate() {
+            let phase = TAU * frequency * index as f64 / rate;
+            sine += sample * phase.sin();
+            cosine += sample * phase.cos();
+        }
+        2.0 * (sine * sine + cosine * cosine).sqrt() / samples.len() as f64
+    }
+
+    fn render_at(waveform: OscWaveform, rate: f64) -> Vec<f64> {
+        let frames = rate as usize;
+        let mut stack = OscStack::new(1);
+        assert!(stack.set_parameter(FREQUENCY, 1_000.0));
+        assert!(stack.set_parameter(WAVEFORM, waveform.code()));
+        stack.prepare(&PrepareContext {
+            sample_rate: rate,
+            max_block_frames: frames,
+        });
+        let mut output = vec![0.0; frames];
+        stack.process(
+            &ProcessContext {
+                sample_rate: rate,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::empty(frames),
+            OutputBlock::new(&mut output, 1, frames, frames),
+            &[],
+        );
+        output
+    }
+
+    fn render_configured(rate: f64, frames: usize, configure: impl FnOnce(&mut OscStack)) -> Vec<f64> {
+        let mut stack = OscStack::new(1);
+        configure(&mut stack);
+        stack.prepare(&PrepareContext {
+            sample_rate: rate,
+            max_block_frames: frames,
+        });
+        let mut output = vec![0.0; frames];
+        stack.process(
+            &ProcessContext {
+                sample_rate: rate,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::empty(frames),
+            OutputBlock::new(&mut output, 1, frames, frames),
+            &[],
+        );
+        output
+    }
+
+    #[test]
+    fn harmonize_turns_the_unison_bank_into_the_harmonic_series() {
+        let rate = 48_000.0;
+        let frames = 48_000;
+        let plain = render_configured(rate, frames, |stack| {
+            assert!(stack.set_parameter(FREQUENCY, 1_000.0));
+            assert!(stack.set_parameter(UNISON, 4.0));
+        });
+        let harmonized = render_configured(rate, frames, |stack| {
+            assert!(stack.set_parameter(FREQUENCY, 1_000.0));
+            assert!(stack.set_parameter(UNISON, 4.0));
+            assert!(stack.set_parameter(HARMONIZE, 1.0));
+        });
+        assert!(magnitude(&plain, rate, 2_000.0) < 0.01);
+        for (harmonic, frequency) in [(1, 1_000.0), (2, 2_000.0), (3, 3_000.0), (4, 4_000.0)] {
+            let amplitude = magnitude(&harmonized, rate, frequency);
+            assert!(
+                (amplitude - 0.25).abs() < 0.05,
+                "harmonic {harmonic} amplitude {amplitude}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_oscillator_has_its_own_transpose_tune_and_level() {
+        let rate = 48_000.0;
+        let frames = 48_000;
+        let primary = render_configured(rate, frames, |stack| {
+            assert!(stack.set_parameter(FREQUENCY, 1_000.0));
+            assert!(stack.set_parameter(TRANSPOSE, 12.0));
+        });
+        assert!(magnitude(&primary, rate, 2_000.0) > 0.5);
+        assert!(magnitude(&primary, rate, 1_000.0) < 0.05);
+        let primary_detuned = render_configured(rate, frames, |stack| {
+            assert!(stack.set_parameter(FREQUENCY, 1_000.0));
+            assert!(stack.set_parameter(TUNE, 100.0));
+        });
+        let primary_plain = render_configured(rate, frames, |stack| {
+            assert!(stack.set_parameter(FREQUENCY, 1_000.0));
+        });
+        assert_ne!(primary_detuned, primary_plain);
+
+        let second = render_configured(rate, frames, |stack| {
+            assert!(stack.set_parameter(FREQUENCY, 1_000.0));
+            assert!(stack.set_parameter(LEVEL, 0.0));
+            assert!(stack.set_parameter(B_LEVEL, 100.0));
+            assert!(stack.set_parameter(B_WAVEFORM, OscWaveform::Sine.code()));
+            assert!(stack.set_parameter(B_TRANSPOSE, 12.0));
+        });
+        assert!(magnitude(&second, rate, 2_000.0) > 0.5);
+        assert!(magnitude(&second, rate, 1_000.0) < 0.05);
+
+        let muted = render_configured(rate, frames, |stack| {
+            assert!(stack.set_parameter(FREQUENCY, 1_000.0));
+            assert!(stack.set_parameter(LEVEL, 0.0));
+        });
+        assert!(muted.iter().all(|sample| sample.abs() < 1e-12));
+    }
+
+    #[test]
+    fn cross_modulation_phase_modulates_both_oscillators() {
+        let rate = 48_000.0;
+        let frames = 4_096;
+        let dry_primary = render_configured(rate, frames, |stack| {
+            assert!(stack.set_parameter(FREQUENCY, 1_000.0));
+            assert!(stack.set_parameter(B_LEVEL, 0.0));
+        });
+        let wet_primary = render_configured(rate, frames, |stack| {
+            assert!(stack.set_parameter(FREQUENCY, 1_000.0));
+            assert!(stack.set_parameter(B_LEVEL, 0.0));
+            assert!(stack.set_parameter(FM_AMOUNT, 100.0));
+        });
+        assert_ne!(dry_primary, wet_primary);
+        let dry_second = render_configured(rate, frames, |stack| {
+            assert!(stack.set_parameter(FREQUENCY, 1_000.0));
+            assert!(stack.set_parameter(LEVEL, 0.0));
+            assert!(stack.set_parameter(B_LEVEL, 100.0));
+        });
+        let wet_second = render_configured(rate, frames, |stack| {
+            assert!(stack.set_parameter(FREQUENCY, 1_000.0));
+            assert!(stack.set_parameter(LEVEL, 0.0));
+            assert!(stack.set_parameter(B_LEVEL, 100.0));
+            assert!(stack.set_parameter(FM_AMOUNT, 100.0));
+        });
+        assert_ne!(dry_second, wet_second);
+        assert!(wet_primary.iter().all(|sample| sample.is_finite()));
+        assert!(wet_second.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
+    fn the_periodic_waveforms_keep_their_harmonic_profile_at_44_48_and_96_khz() {
+        for rate in [44_100.0, 48_000.0, 96_000.0] {
+            let sine = render_at(OscWaveform::Sine, rate);
+            let fundamental = magnitude(&sine, rate, 1_000.0);
+            assert!(fundamental > 0.9, "sine fundamental at {rate}: {fundamental}");
+            assert!(magnitude(&sine, rate, 2_000.0) < 0.01);
+            assert!(magnitude(&sine, rate, 3_000.0) < 0.01);
+            assert!(magnitude(&sine, rate, 1_234.0) < 0.01, "sine alias at {rate}");
+
+            let saw = render_at(OscWaveform::Sawtooth, rate);
+            let saw_fundamental = magnitude(&saw, rate, 1_000.0);
+            let saw_second = magnitude(&saw, rate, 2_000.0) / saw_fundamental;
+            let saw_third = magnitude(&saw, rate, 3_000.0) / saw_fundamental;
+            assert!(saw_fundamental > 0.3, "saw fundamental at {rate}");
+            assert!((saw_second - 0.5).abs() < 0.08, "saw h2 at {rate}: {saw_second}");
+            assert!(
+                (saw_third - 1.0 / 3.0).abs() < 0.08,
+                "saw h3 at {rate}: {saw_third}"
+            );
+            assert!(magnitude(&saw, rate, 1_234.0) / saw_fundamental < 0.08);
+
+            let square = render_at(OscWaveform::Square, rate);
+            let square_fundamental = magnitude(&square, rate, 1_000.0);
+            assert!(square_fundamental > 0.5, "square fundamental at {rate}");
+            assert!(
+                magnitude(&square, rate, 2_000.0) / square_fundamental < 0.08,
+                "square h2 at {rate}"
+            );
+            let square_third = magnitude(&square, rate, 3_000.0) / square_fundamental;
+            assert!(
+                (square_third - 1.0 / 3.0).abs() < 0.08,
+                "square h3 at {rate}: {square_third}"
+            );
+
+            let triangle = render_at(OscWaveform::Triangle, rate);
+            let triangle_fundamental = magnitude(&triangle, rate, 1_000.0);
+            assert!(triangle_fundamental > 0.5, "triangle fundamental at {rate}");
+            assert!(
+                magnitude(&triangle, rate, 2_000.0) / triangle_fundamental < 0.08,
+                "triangle h2 at {rate}"
+            );
+            let triangle_third = magnitude(&triangle, rate, 3_000.0) / triangle_fundamental;
+            assert!(
+                (triangle_third - 1.0 / 9.0).abs() < 0.05,
+                "triangle h3 at {rate}: {triangle_third}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_oscillator_waveform_has_a_finite_bounded_preview() {
+        for waveform in OscWaveform::ALL {
+            for step in 0..128 {
+                let value = waveform.preview(step as f64 / 128.0, 35.0);
+                assert!(value.is_finite(), "{waveform:?} at step {step}");
+                assert!(value.abs() <= 1.0 + 1e-12, "{waveform:?} at step {step}: {value}");
+            }
+            assert!(waveform.preview(f64::NAN, 35.0).is_finite());
+            assert_eq!(waveform.preview(2.25, 35.0), waveform.preview(0.25, 35.0));
+        }
     }
 }

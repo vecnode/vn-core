@@ -425,6 +425,9 @@ fn a_modulated_voice_graph_allocates_nothing_after_preparation() {
                 Ok(VoiceNodes {
                     oscillator: keys.key(2),
                     envelope: keys.key(3),
+                    filter_envelope: None,
+                    mod_envelope: None,
+                    poly_lfo: None,
                     signal: Some(keys.key(0)),
                     matrix: Some(keys.key(1)),
                     filter: Some(keys.key(5)),
@@ -441,6 +444,37 @@ fn a_modulated_voice_graph_allocates_nothing_after_preparation() {
     let mut output = vec![0.0; 2 * 64];
     assert_no_alloc(|| {
         let assignment = allocator.note_on(60, 0.7);
+        let events = atlas.note_on(assignment, 0);
+        engine
+            .process(
+                InputBlock::empty(64),
+                OutputBlock::new(&mut output, 2, 64, 64),
+                events.as_slice(),
+            )
+            .unwrap();
+    });
+    assert!(output.iter().all(|sample| sample.is_finite()));
+}
+
+#[test]
+fn a_full_synth_graph_with_effects_and_readback_allocates_nothing() {
+    let graph = VoiceBuilder::new(1, 48_000.0, 64)
+        .with_shared_lfo_count(2)
+        .with_filter_envelope(true)
+        .with_mod_envelope(true)
+        .with_poly_lfo(true)
+        .with_envelope_time_modulation(true)
+        .with_effects(true)
+        .with_step_sequencer(true)
+        .with_modulation_readback(true)
+        .build()
+        .expect("the full synth graph");
+    let atlas = graph.atlas.clone();
+    let mut engine = Engine::new(graph.plan);
+    let mut allocator = VoiceAllocator::new(1);
+    let mut output = vec![0.0; 2 * 64];
+    assert_no_alloc(|| {
+        let assignment = allocator.note_on(60, 0.75);
         let events = atlas.note_on(assignment, 0);
         engine
             .process(

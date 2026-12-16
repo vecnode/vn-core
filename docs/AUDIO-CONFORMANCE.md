@@ -1,11 +1,18 @@
 # Audio conformance and measurement
 
-**Status (2026-12-15).** Current through A2 delivery, A3.1 capture and clock, A3.2 identity and
+**Status (2026-12-16).** Current through A2 delivery, A3.1 capture and clock, A3.2 identity and
 recovery, the A3.3 measurement core, the A3.4 guard/stress close and the A3.5 capture recording
 surface, the optional callback guard and the soak harness; **the recorded hardware rows and
-the 24-hour soak remain**. This page defines the terms the audio tests use, maps the contract
-in [`AUDIO.md`](AUDIO.md) to checks that exist, and records the current measurement baseline. A
-missing check is named with the phase that owns it; it is not quietly treated as covered.
+the 24-hour soak remain**. In 0.5.2 the synth-core tests also cover
+the H1 Synth graph wiring and the H2 voice-parity slices: two shared LFOs plus one per-voice
+LFO, three envelopes with envelope-time targets and graphical editing, seeded noise, sub
+octave, two full oscillators with transpose/tune/unison/detune/harmonize, bidirectional cross
+modulation, integrated mixer levels, 12/24 dB low/high/band, blended-pass and low/band/high
+shelf filters, drive, invertible keytrack, envelope depth and the 44.1/48/96 kHz harmonic
+profile. This page
+defines the terms the audio tests use, maps the contract in [`AUDIO.md`](AUDIO.md) to checks
+that exist, and records the current measurement baseline. A missing check is named with the
+phase that owns it; it is not quietly treated as covered.
 
 A0 added a test-side conformance driver, a dependency-free benchmark, and this record. A1
 slice 1 adds the target rail, compiled parameter map, readback, the DSP-only reset rule and
@@ -159,7 +166,7 @@ existing unit test, an integration test, an audit, or the record in this page.
 | Device | `vn-audio-io` unit tests check shape, rate and ring refusal before a device opens; the A3.1 tests cover the input ring, both overload paths, partition invariance at three rates and separate per-stream timing observations; the A3.2 tests cover typed selection, identity-first default matching with a name fallback, structured metadata mapping, every classified stream error and the recovery advice; the A3.5 capture tests cover the interleaved recording drain and its refusals; `restart` is the control-side stop/open operation; the protocol is recorded. | The recorded hardware rows, the real-device unplug/replug/default-change cases, the verified clock relation and the 24-hour soak. **A3.5**; contract in [`AUDIO-A3.md`](AUDIO-A3.md). |
 | Rate conversion | `vn-audio-rate` tests cover the named `Fast`/`Balanced`/`High` profiles, fitted-sine quality at 48→96 kHz and the high profile at 44.1↔48, 48↔96 and 44.1↔96 kHz, the 1:1 bit-exact bypass, the latency/tail/flush report and typed invalid-rate/channel/buffer refusals. `xtask` treats the crate as pure. `vn-audio-session` tests cover direct and 44.1→48 kHz file feeding through offline engines and the separation of declared engine/adapter latency from measured device latency. | The device session opens the real device path in code but no automated test opens a real device; no measured hardware latency is claimed. **A4.** |
 | Spectrum analysis | `vn-audio-analysis` tests sine/two-tone/DC calibration, silence floor, streamed-window parity, window sizes, power smoothing, reset, no-allocation `push`, malformed configurations and non-finite input. `vn-audio-io` tests the bounded output tap's whole-frame drops, stereo order, sanitization, shapes and callback copy under the allocation guard. `vn-ui` tests the spectrum chart's axes/bins, caps and no-data state; the demo tests both Audio tabs, L/R selection, window/smoothing display and no-device drawing. | L/R selection, 512–4096-frame Hann windows and 0/50/75/90% smoothing are implemented; Mid/Side, dual traces, overlap/zero-padding, a window-shape choice and a calibrated hardware claim remain open. **A4 extension.** |
-| Synth core | `vn-audio` `poly` tests cover free-voice selection, same-note retrigger, released/held stealing, sustain deferral/release, mono/legato, all-off, reset, velocity/note clamps, equal-temperament note mapping and portamento. `lfo` covers the five waveforms, rate, depth, phase, waveform changes, sample-and-hold seed determinism, reset and bad events; `osc` covers twelve waveforms (including the step and pyramid families), the sub-shuffle warp, unison level normalisation, detune/spread stereo separation, FM, feedback, saturation, sync, portamento, reset and bounded output. `modulation` covers the bounded matrix, 16 live signed row-depth descriptors, row sums/inversion/clamping, `VoiceSignal` and the modulated filter/gain/pan/oscillator targets. `voice` covers stable keys, a 16-voice render, no cross-voice state leak, default filter/velocity amplitude, the shared LFO reaching the filter cutoff, retrigger/sustain event order and the install-retirement path. The `no_alloc` test runs the LFO, allocator, 15-voice oscillator stack and a complete per-voice modulated graph under the allocation guard. | Live matrix source/target editing, envelope-time targets, a second shared/per-voice LFO, master effects, a second unison bank, measured harmonic/alias tables, wider oscillator/filter expansions, presets and MIDI/MPE/CLAP remain. **A7.1, A7.2, A7.3, A7.6 and the A7.4 shapes/shuffle surface delivered.** |
+| Synth core | `vn-audio` `poly` tests cover free-voice selection, same-note retrigger, released/held stealing, sustain deferral/release, mono/legato, all-off, reset, velocity/note clamps, equal-temperament note mapping, portamento, the live polyphony limit, portamento type gating and the velocity-track curve; `tempo` covers the twelve synced divisions, dotted/triplet modifiers, free step timing and the synced period. `lfo` covers thirteen waveforms, rate, depth, phase, waveform changes, sample-and-hold seed determinism, reset and bad events; `osc` covers twelve waveforms (including the step and pyramid families), the sub-shuffle warp, noise, sub octave, both unison banks, harmonize, per-oscillator transpose/tune/level, bidirectional cross modulation, unison normalisation, detune/spread stereo separation, feedback amount/transpose/tune, saturation, sync, portamento, reset, bounded output and the measured harmonic profile at 44.1/48/96 kHz. `envelope` covers delay, hold and curve; `filter` covers the 24 dB answers, drive, keytrack and response; `modulation` covers the bounded matrix, 16 live signed row-depth descriptors, row sums/inversion/clamping, `VoiceSignal` and the modulated filter/gain/pan/oscillator targets; `meter` covers signed per-voice readback and malformed slots; `effects` covers each of the five nodes, bypass, tails, impulse timing and vowel morphs. `pattern` covers the step values, smoothing, tempo, reset trigger, widened timing ranges and arpeggiator orders/octaves; `midi` covers running status, velocity-zero note-off, pressure, controllers, 14-bit pitch bend and SysEx/realtime skipping; `voice` covers stable keys, a 16-voice render, no cross-voice state leak, default filter/velocity amplitude, each shared LFO, the filter envelope, retrigger/sustain event order, the sixteen-row template with live readback including the amplitude envelope, the step-sequencer key/row, pitch-bend clamping, the effects keys and the install-retirement path. The `no_alloc` test runs the LFO, allocator, 15-voice oscillator stack, a complete per-voice modulated graph and a full effects-plus-readback-plus-step-sequencer graph under the allocation guard. | Live matrix source/target editing, mono note-priority details, MPE timbre/zones, a hardware MIDI capture and per-voice waveform/LFO views remain; plugin hosting is deferred. **A7.1, A7.2, A7.3, A7.6, the A7.4/A7.5 oscillator, sub, mixer, envelope, filter, A7.7 effects/pattern/application-patch slices and the A7.8 MIDI/MPE, OS input and pitch-bend path are delivered; the selected-voice envelope trace is delivered.** |
 | Diagnostics | `status.rs` unit tests cover finite peaks, clip, frame, error, dropped-event, input overrun/underrun and separate input/output timing observations; `output.rs` tests late-event and full-queue counting. | A named observation window for every value under real devices and a peak that is not missed between UI frames where such a claim is made. **A3.** |
 | Evidence | The existing DSP tests, `conformance.rs` including the plan-install comparison, the benchmark including the compensated-parallel row, the repeated-install soak and this record. | A performance budget, a hardware matrix and a 24-hour soak. **A3** and later. |
 | Extension and licence | `unsafe` and layering audits; MIT crate manifests; this record. | A plugin host; plugin sandboxing stays out of scope. **A5.** |
@@ -265,14 +272,15 @@ it is:
   in 0.4.9 in `vn-audio-file` and `vn-audio-rate`; the in-crate safe-Rust WAV codec covers PCM
   8/16/24/32 and IEEE float 32/64. In 0.5.0, the optional `flac` feature adds FLAC and
   `vn-audio-session` adds file+rate+device composition with separate declared/measured latency.
-  The development line also adds the two-tab Audio page, `vn-audio-analysis`, a bounded
-  `vn-audio-io` output tap and `vn-ui::chart::SpectrumChart`; the engine still has no FFT.
+  The development line also adds the three-tab Audio page (Synth, Signal & mixer, Analysis),
+  `vn-audio-analysis`, a bounded `vn-audio-io` output tap and `vn-ui::chart::SpectrumChart`;
+  the engine still has no FFT.
   The delivered slices, evidence, limits and remaining work are in
   [`AUDIO-A4.md`](AUDIO-A4.md). Other compressed codecs and a sample corpus remain deferred;
   the device session has no automated hardware test, and the spectrum offers L/R, selectable
   window sizes and smoothing but not a calibrated measurement claim.
-- A5: MIDI, transport/tempo, automation and the CLAP-first host adapter; VST3 after a licence
-  decision.
+- A5: MIDI, transport/tempo and automation; plugin hosting (VST/AU/LV2/CLAP) is deferred on
+  request.
 - A6: exclusive backends, dither, verified priority and jitter.
 
 A0–A2 are complete and A3 is in progress; no device row is claimed yet. They establish the

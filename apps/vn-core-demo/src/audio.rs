@@ -7,11 +7,29 @@
 
 use std::time::Instant;
 
+use serde::{Deserialize, Serialize};
 use vn_audio::{
-    ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope, FILTER_FORM,
-    FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan, InstallOptions, MASTER_GAIN_DB, Mixer, NodeId,
-    NodeKey, PAN, ParameterDescriptor, ParameterId, Q, RELEASE, SUSTAIN, Signal, Source, Tail, WAVEFORM,
-    Waveform,
+    ATTACK, ArpPattern, Arpeggiator, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DELAY_ENABLED,
+    DELAY_FEEDBACK, DELAY_MIX, DELAY_PARAMETERS, DELAY_TIME_MS, DISTORTION_DRIVE, DISTORTION_ENABLED,
+    DISTORTION_MIX, DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Engine, EngineBuilder,
+    Envelope, FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN,
+    FILTER_TYPE, FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB, GATE,
+    GraphPlan, HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_RESET, LFO_WAVEFORM,
+    MASTER_GAIN_DB, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS, MAX_VOICES,
+    MODULATION_SOURCE_AMPLITUDE_ENVELOPE, MODULATION_SOURCE_FILTER_ENVELOPE,
+    MODULATION_SOURCE_MODULATION_ENVELOPE, MidiMessage, MidiParser, Mixer, ModulationReadback,
+    NUM_STEPS as STEP_NUM_STEPS, NodeId, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO,
+    OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK,
+    OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL,
+    OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL,
+    OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON,
+    OSC_WAVEFORM, PAN, PATTERN_BPM, ParameterDescriptor, ParameterId, PortamentoType, Q, RELEASE,
+    REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STEP_PARAMETERS,
+    STEP_RESET, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS, STEPS_PER_BEAT, STUTTER_ENABLED,
+    STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN, ScheduledEvent,
+    Signal, Source, StepPositionReadback, Tail, TempoSync, VoiceAllocator, VoiceAssignment, VoiceAtlas,
+    VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM, Waveform, step_timing, synced_hz, synced_ms,
+    tracked_velocity,
 };
 use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
 use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
@@ -53,6 +71,9 @@ pub const FADE_MS: f64 = 20.0;
 /// Frames per channel held by the device output tap.
 pub const SPECTRUM_TAP_FRAMES: usize = 8_192;
 
+/// Frames kept for the control-side oscilloscope.
+pub const SCOPE_FRAMES: usize = 1_024;
+
 /// Frames the UI drains from the tap in one frame. This keeps analysis bounded while still
 /// covering the worst supported rate at a normal repaint cadence.
 pub const SPECTRUM_DRAIN_FRAMES: usize = 4_096;
@@ -60,8 +81,10 @@ pub const SPECTRUM_DRAIN_FRAMES: usize = 4_096;
 /// Which view of the Audio page is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AudioTab {
-    /// The existing signal, mixer, filter and meter page.
+    /// The Helm-shaped instrument surface over the live graph.
     #[default]
+    Synth,
+    /// The existing signal, mixer, filter and meter page.
     Signal,
     /// The compact spectrum and essential engineering view.
     Analysis,
@@ -81,6 +104,684 @@ pub enum SpectrumChannel {
 pub const SPECTRUM_WINDOWS: [usize; 4] = [512, 1_024, 2_048, 4_096];
 /// The selectable smoothing percentages; zero is no smoothing.
 pub const SPECTRUM_SMOOTHING: [usize; 4] = [0, 50, 75, 90];
+
+/// Voices in the demo's polyphonic Synth graph.
+///
+/// The engine allocator supports up to 64; the demo's prepared graph has thirty-two voices so
+/// the Helm polyphony range is available without rebuilding the plan. The default allocation
+/// limit is lower; [`DEFAULT_SYNTH_POLYPHONY`] is the page's starting value.
+pub const SYNTH_VOICES: usize = 32;
+/// The default active polyphony, in voices.
+pub const DEFAULT_SYNTH_POLYPHONY: usize = 16;
+/// Shared (monophonic) LFOs in the Synth graph: rows 1 and 2 route them to cutoff.
+pub const SYNTH_SHARED_LFOS: usize = 2;
+/// LFO controls the Synth page exposes: the two shared LFOs plus one per-voice LFO.
+pub const SYNTH_LFOS: usize = SYNTH_SHARED_LFOS + 1;
+/// Matrix rows the Synth page exposes: the original eight routes plus aftertouch, note and gate
+/// rows, a second envelope-time pair and two more amplitude-envelope time routes. The Synth
+/// graph is built with all of the features those rows need.
+pub const SYNTH_MATRIX_ROWS: usize = 16;
+/// Frames between the control side's queued note event and its intended frame.
+///
+/// The event must still be in the future when the callback receives it, so the lead is larger
+/// than the engine's maximum block.
+pub const NOTE_SCHEDULE_LEAD_FRAMES: u64 = 512;
+/// Extra lookahead for the control-side arpeggiator clock.
+///
+/// The page repaints slower than one audio block, so an arpeggiator note is scheduled far
+/// enough ahead that a normal repaint interval cannot miss it. The clock is still control-side
+/// and the engine receives ordinary scheduled events.
+pub const ARP_SCHEDULE_LEAD_FRAMES: u64 = 2_048;
+/// The default keyboard velocity.
+pub const DEFAULT_NOTE_VELOCITY: f64 = 0.8;
+
+/// Which prepared graph the running stream currently carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ActiveGraph {
+    /// The two test-signal voices, mixer, DC blocker and master filter of the Signal tab.
+    #[default]
+    Signal,
+    /// The polyphonic voice graph, shared LFOs and per-voice filters of the Synth tab.
+    Synth,
+}
+
+/// Oscillator-stack controls for the Synth surface.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OscControls {
+    /// The primary waveform code (`OSC_WAVEFORM`).
+    pub waveform: f64,
+    /// Primary unison voices, `1..=15`.
+    pub unison: f64,
+    /// Primary unison detune in cents.
+    pub detune: f64,
+    /// Primary stereo spread percentage.
+    pub spread: f64,
+    /// Sub oscillator level percentage.
+    pub sub_level: f64,
+    /// Sub oscillator waveform code.
+    pub sub_waveform: f64,
+    /// Sub phase shuffle percentage.
+    pub sub_shuffle: f64,
+    /// The sub oscillator's octave choice: `0` one octave down, `1` two octaves down.
+    pub sub_octave: f64,
+    /// White-noise source level percentage.
+    pub noise_level: f64,
+    /// Second oscillator waveform code.
+    pub b_waveform: f64,
+    /// Second oscillator frequency ratio.
+    pub b_ratio: f64,
+    /// Second oscillator level percentage.
+    pub b_level: f64,
+    /// Second oscillator unison voices.
+    pub b_unison: f64,
+    /// Second oscillator unison detune in cents.
+    pub b_detune: f64,
+    /// Second oscillator stereo spread percentage.
+    pub b_spread: f64,
+    /// Primary oscillator transpose in semitones.
+    pub a_transpose: f64,
+    /// Primary oscillator fine tune in cents.
+    pub a_tune: f64,
+    /// Whether the primary unison voices are harmonic multiples.
+    pub a_harmonize: bool,
+    /// Primary oscillator level percentage.
+    pub level: f64,
+    /// Second oscillator transpose in semitones.
+    pub b_transpose: f64,
+    /// Second oscillator fine tune in cents.
+    pub b_tune: f64,
+    /// Whether the second unison voices are harmonic multiples.
+    pub b_harmonize: bool,
+    /// Cross-modulation amount percentage.
+    pub fm_amount: f64,
+    /// Hard sync switch.
+    pub sync: bool,
+    /// Output feedback percentage.
+    pub feedback: f64,
+    /// Feedback oscillator transpose in semitones.
+    pub feedback_transpose: f64,
+    /// Feedback oscillator fine tune in cents.
+    pub feedback_tune: f64,
+    /// Saturation percentage.
+    pub saturation: f64,
+    /// Pulse width percentage.
+    pub pulse_width: f64,
+    /// Portamento time in milliseconds.
+    pub portamento_ms: f64,
+}
+
+impl Default for OscControls {
+    fn default() -> Self {
+        Self {
+            waveform: default_of(OSC_PARAMETERS, OSC_WAVEFORM),
+            unison: default_of(OSC_PARAMETERS, OSC_UNISON),
+            detune: default_of(OSC_PARAMETERS, OSC_DETUNE),
+            spread: default_of(OSC_PARAMETERS, OSC_SPREAD),
+            sub_level: default_of(OSC_PARAMETERS, OSC_SUB_LEVEL),
+            sub_waveform: default_of(OSC_PARAMETERS, OSC_SUB_WAVEFORM),
+            sub_shuffle: default_of(OSC_PARAMETERS, OSC_SUB_SHUFFLE),
+            sub_octave: default_of(OSC_PARAMETERS, OSC_SUB_OCTAVE),
+            noise_level: default_of(OSC_PARAMETERS, OSC_NOISE_LEVEL),
+            b_waveform: default_of(OSC_PARAMETERS, OSC_B_WAVEFORM),
+            b_ratio: default_of(OSC_PARAMETERS, OSC_B_RATIO),
+            b_level: default_of(OSC_PARAMETERS, OSC_B_LEVEL),
+            b_unison: default_of(OSC_PARAMETERS, OSC_B_UNISON),
+            b_detune: default_of(OSC_PARAMETERS, OSC_B_DETUNE),
+            b_spread: default_of(OSC_PARAMETERS, OSC_B_SPREAD),
+            a_transpose: default_of(OSC_PARAMETERS, OSC_TRANSPOSE),
+            a_tune: default_of(OSC_PARAMETERS, OSC_TUNE),
+            a_harmonize: default_of(OSC_PARAMETERS, OSC_HARMONIZE) >= 0.5,
+            level: default_of(OSC_PARAMETERS, OSC_LEVEL),
+            b_transpose: default_of(OSC_PARAMETERS, OSC_B_TRANSPOSE),
+            b_tune: default_of(OSC_PARAMETERS, OSC_B_TUNE),
+            b_harmonize: default_of(OSC_PARAMETERS, OSC_B_HARMONIZE) >= 0.5,
+            fm_amount: default_of(OSC_PARAMETERS, OSC_FM_AMOUNT),
+            sync: default_of(OSC_PARAMETERS, OSC_SYNC) >= 0.5,
+            feedback: default_of(OSC_PARAMETERS, OSC_FEEDBACK),
+            feedback_transpose: default_of(OSC_PARAMETERS, OSC_FEEDBACK_TRANSPOSE),
+            feedback_tune: default_of(OSC_PARAMETERS, OSC_FEEDBACK_TUNE),
+            saturation: default_of(OSC_PARAMETERS, OSC_SATURATION),
+            pulse_width: default_of(OSC_PARAMETERS, OSC_PULSE_WIDTH),
+            portamento_ms: default_of(OSC_PARAMETERS, OSC_PORTAMENTO_MS),
+        }
+    }
+}
+
+/// Amplitude-envelope controls for the Synth surface.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EnvelopeControls {
+    /// Attack time in milliseconds.
+    pub attack_ms: f64,
+    /// Decay time in milliseconds.
+    pub decay_ms: f64,
+    /// Sustain level percentage.
+    pub sustain_percent: f64,
+    /// Release time in milliseconds.
+    pub release_ms: f64,
+    /// Delay before the attack in milliseconds.
+    pub delay_ms: f64,
+    /// Hold at full level after the attack in milliseconds.
+    pub hold_ms: f64,
+    /// Curve amount percentage; zero is linear.
+    pub curve_percent: f64,
+}
+
+impl Default for EnvelopeControls {
+    fn default() -> Self {
+        Self {
+            attack_ms: default_of(Envelope::PARAMETERS, ATTACK),
+            decay_ms: default_of(Envelope::PARAMETERS, DECAY),
+            sustain_percent: default_of(Envelope::PARAMETERS, SUSTAIN),
+            release_ms: default_of(Envelope::PARAMETERS, RELEASE),
+            delay_ms: default_of(Envelope::PARAMETERS, DELAY),
+            hold_ms: default_of(Envelope::PARAMETERS, HOLD),
+            curve_percent: default_of(Envelope::PARAMETERS, CURVE),
+        }
+    }
+}
+
+/// Controls for one shared LFO.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LfoControls {
+    /// The waveform code (`LFO_WAVEFORM`).
+    pub waveform: f64,
+    /// The rate in hertz.
+    pub rate_hz: f64,
+    /// The depth percentage.
+    pub depth_percent: f64,
+    /// The phase offset percentage.
+    pub phase_percent: f64,
+    /// The tempo-sync style code; see [`TempoSync::code`].
+    pub sync: f64,
+    /// The synced division index; Seconds uses `rate_hz` instead.
+    pub tempo: f64,
+    /// The retrigger style for a shared LFO: Free, Retrigger or Sync to playhead.
+    pub retrigger: f64,
+}
+
+impl Default for LfoControls {
+    fn default() -> Self {
+        Self {
+            waveform: default_of(LFO_PARAMETERS, LFO_WAVEFORM),
+            rate_hz: default_of(LFO_PARAMETERS, LFO_RATE),
+            depth_percent: default_of(LFO_PARAMETERS, LFO_DEPTH),
+            phase_percent: default_of(LFO_PARAMETERS, LFO_PHASE),
+            sync: TempoSync::Seconds.code(),
+            tempo: 7.0,
+            retrigger: 0.0,
+        }
+    }
+}
+
+/// The master effects chain's controls for the Synth surface.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EffectsControls {
+    /// Distortion bypass switch.
+    pub distortion_enabled: bool,
+    /// Distortion shape code.
+    pub distortion_type: f64,
+    /// Distortion drive in decibels.
+    pub distortion_drive: f64,
+    /// Distortion wet/dry mix.
+    pub distortion_mix: f64,
+    /// Delay bypass switch.
+    pub delay_enabled: bool,
+    /// Delay time in milliseconds.
+    pub delay_time_ms: f64,
+    /// Delay feedback in percent.
+    pub delay_feedback: f64,
+    /// Delay wet/dry mix.
+    pub delay_mix: f64,
+    /// Delay tempo-sync style code.
+    pub delay_sync: f64,
+    /// Delay synced division index.
+    pub delay_tempo: f64,
+    /// Reverb bypass switch.
+    pub reverb_enabled: bool,
+    /// Reverb damping in `0..=1`.
+    pub reverb_damping: f64,
+    /// Reverb feedback.
+    pub reverb_feedback: f64,
+    /// Reverb wet/dry mix.
+    pub reverb_mix: f64,
+    /// Formant bypass switch.
+    pub formant_enabled: bool,
+    /// Formant vowel X.
+    pub formant_x: f64,
+    /// Formant vowel Y.
+    pub formant_y: f64,
+    /// Stutter bypass switch.
+    pub stutter_enabled: bool,
+    /// Stutter repeat rate in hertz.
+    pub stutter_rate: f64,
+    /// Stutter resample rate in hertz.
+    pub stutter_resample_rate: f64,
+    /// Stutter window softness in percent.
+    pub stutter_softness: f64,
+    /// Stutter repeat-rate tempo-sync style code.
+    pub stutter_sync: f64,
+    /// Stutter repeat-rate synced division index.
+    pub stutter_tempo: f64,
+    /// Stutter resample-rate tempo-sync style code.
+    pub stutter_resample_sync: f64,
+    /// Stutter resample-rate synced division index.
+    pub stutter_resample_tempo: f64,
+}
+
+impl Default for EffectsControls {
+    fn default() -> Self {
+        Self {
+            distortion_enabled: default_of(DISTORTION_PARAMETERS, DISTORTION_ENABLED) >= 0.5,
+            distortion_type: default_of(DISTORTION_PARAMETERS, DISTORTION_TYPE),
+            distortion_drive: default_of(DISTORTION_PARAMETERS, DISTORTION_DRIVE),
+            distortion_mix: default_of(DISTORTION_PARAMETERS, DISTORTION_MIX),
+            delay_enabled: default_of(DELAY_PARAMETERS, DELAY_ENABLED) >= 0.5,
+            delay_time_ms: default_of(DELAY_PARAMETERS, DELAY_TIME_MS),
+            delay_feedback: default_of(DELAY_PARAMETERS, DELAY_FEEDBACK),
+            delay_mix: default_of(DELAY_PARAMETERS, DELAY_MIX),
+            delay_sync: TempoSync::Seconds.code(),
+            delay_tempo: 9.0,
+            reverb_enabled: default_of(REVERB_PARAMETERS, REVERB_ENABLED) >= 0.5,
+            reverb_damping: default_of(REVERB_PARAMETERS, REVERB_DAMPING),
+            reverb_feedback: default_of(REVERB_PARAMETERS, REVERB_FEEDBACK),
+            reverb_mix: default_of(REVERB_PARAMETERS, REVERB_MIX),
+            formant_enabled: default_of(FORMANT_PARAMETERS, FORMANT_ENABLED) >= 0.5,
+            formant_x: default_of(FORMANT_PARAMETERS, FORMANT_X),
+            formant_y: default_of(FORMANT_PARAMETERS, FORMANT_Y),
+            stutter_enabled: default_of(STUTTER_PARAMETERS, STUTTER_ENABLED) >= 0.5,
+            stutter_rate: default_of(STUTTER_PARAMETERS, STUTTER_RATE),
+            stutter_resample_rate: default_of(STUTTER_PARAMETERS, STUTTER_RESAMPLE_RATE),
+            stutter_softness: default_of(STUTTER_PARAMETERS, STUTTER_SOFTNESS),
+            stutter_sync: TempoSync::Seconds.code(),
+            stutter_tempo: 9.0,
+            stutter_resample_sync: TempoSync::Seconds.code(),
+            stutter_resample_tempo: 9.0,
+        }
+    }
+}
+
+/// The Synth page's tempo-synced step-sequencer controls.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StepControls {
+    /// The 32 signed step values, in step order.
+    pub pattern: [f64; SYNTH_STEPS],
+    /// The number of active steps.
+    pub num_steps: f64,
+    /// The tempo-sync style code.
+    pub sync: f64,
+    /// The synced division index.
+    pub tempo: f64,
+    /// The free step rate in steps per second for the Seconds style.
+    pub free_hz: f64,
+    /// The retrigger style: Free, Retrigger or Sync to playhead.
+    pub retrigger: f64,
+    /// The smoothing time constant in milliseconds.
+    pub smoothing_ms: f64,
+}
+
+impl Default for StepControls {
+    fn default() -> Self {
+        Self {
+            pattern: [0.0; SYNTH_STEPS],
+            num_steps: default_of(STEP_SEQUENCER_PARAMETERS, STEP_NUM_STEPS),
+            sync: TempoSync::Tempo.code(),
+            tempo: 9.0,
+            free_hz: 8.0,
+            retrigger: 0.0,
+            smoothing_ms: default_of(STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS),
+        }
+    }
+}
+
+/// The Synth page's arpeggiator controls.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArpControls {
+    /// Whether the arpeggiator owns the keyboard.
+    pub enabled: bool,
+    /// The pattern code; see [`ArpPattern::code`].
+    pub pattern: f64,
+    /// How many octaves the pattern spans.
+    pub octaves: f64,
+    /// The gate length in percent.
+    pub gate_percent: f64,
+    /// The tempo-sync style code.
+    pub sync: f64,
+    /// The synced division index.
+    pub tempo: f64,
+    /// The free step rate in steps per second for the Seconds style.
+    pub free_hz: f64,
+    /// The retrigger style: Free, Retrigger or Sync to playhead.
+    pub retrigger: f64,
+}
+
+impl Default for ArpControls {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            pattern: ArpPattern::Up.code(),
+            octaves: 1.0,
+            gate_percent: 50.0,
+            sync: TempoSync::Tempo.code(),
+            tempo: 9.0,
+            free_hz: 8.0,
+            retrigger: 1.0,
+        }
+    }
+}
+
+/// One arpeggiator note whose gate is scheduled on the engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ArpScheduledNote {
+    note: u8,
+    voice: usize,
+    release_frame: u64,
+    released: bool,
+}
+
+/// The control-side arpeggiator clock: the next step and the one sounding note.
+#[derive(Debug, Default)]
+struct ArpSchedule {
+    next_step_frame: Option<u64>,
+    current: Option<ArpScheduledNote>,
+}
+
+/// The version stamped on a saved Synth patch.
+pub const PATCH_VERSION: u32 = 2;
+
+/// A versioned Synth control document.
+///
+/// The document stores control values, not graph keys or DSP state: applying it writes the
+/// Synth page's controls and the live target rail, and a missing field falls back to the
+/// control's default. The patch bank's loader checks `version`; a newer document is refused
+/// instead of guessed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SynthPatch {
+    /// The document format version.
+    pub version: u32,
+    /// The patch name inside the bank.
+    pub name: String,
+    /// Oscillator-stack controls.
+    pub osc: OscControls,
+    /// Amplitude-envelope controls.
+    pub envelope: EnvelopeControls,
+    /// Filter-envelope controls.
+    pub filter_envelope: EnvelopeControls,
+    /// Modulation-envelope controls.
+    pub mod_envelope: EnvelopeControls,
+    /// The LFO controls in page order.
+    pub lfos: [LfoControls; SYNTH_LFOS],
+    /// The signed matrix depths, one per row.
+    pub matrix_depths: [f64; SYNTH_MATRIX_ROWS],
+    /// The master effects controls.
+    pub effects: EffectsControls,
+    /// The shared transport tempo.
+    pub tempo_bpm: f64,
+    /// Step-sequencer controls.
+    pub step: StepControls,
+    /// Arpeggiator controls.
+    pub arp: ArpControls,
+    /// The active polyphony, `1..=SYNTH_VOICES`.
+    pub polyphony: f64,
+    /// The global velocity-track amount, `-1..=1`.
+    pub velocity_track: f64,
+    /// The portamento type code.
+    pub portamento_type: f64,
+    /// The mixer master gain in decibels.
+    pub master_gain_db: f64,
+    /// Whether the shared DC blocker is engaged.
+    pub dc_enabled: bool,
+    /// The filter response code.
+    pub filter_type: f64,
+    /// The filter form code.
+    pub filter_form: f64,
+    /// The filter cutoff in hertz.
+    pub filter_cutoff_hz: f64,
+    /// The filter quality factor.
+    pub filter_q: f64,
+    /// The filter drive in percent.
+    pub filter_drive: f64,
+    /// The filter keyboard tracking in percent.
+    pub filter_keytrack: f64,
+    /// The pass blend.
+    pub filter_blend: f64,
+    /// The shelf gain in decibels.
+    pub filter_shelf_gain: f64,
+    /// The filter-envelope depth in semitones.
+    pub filter_env_depth: f64,
+    /// The pitch-bend range in semitones.
+    pub pitch_bend_range: f64,
+}
+
+impl Default for SynthPatch {
+    fn default() -> Self {
+        Self {
+            version: PATCH_VERSION,
+            name: "Init".to_owned(),
+            osc: OscControls::default(),
+            envelope: EnvelopeControls::default(),
+            filter_envelope: EnvelopeControls::default(),
+            mod_envelope: EnvelopeControls::default(),
+            lfos: [LfoControls::default(); SYNTH_LFOS],
+            matrix_depths: SynthUi::default().matrix_depths,
+            effects: EffectsControls::default(),
+            tempo_bpm: default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM),
+            step: StepControls::default(),
+            arp: ArpControls::default(),
+            polyphony: DEFAULT_SYNTH_POLYPHONY as f64,
+            velocity_track: 1.0,
+            portamento_type: PortamentoType::Off.code(),
+            master_gain_db: default_of(Mixer::PARAMETERS, MASTER_GAIN_DB),
+            dc_enabled: default_of(DcBlocker::PARAMETERS, ENABLED) >= 0.5,
+            filter_type: default_of(Filter::PARAMETERS, FILTER_TYPE),
+            filter_form: default_of(Filter::PARAMETERS, FILTER_FORM),
+            filter_cutoff_hz: default_of(Filter::PARAMETERS, CUTOFF),
+            filter_q: default_of(Filter::PARAMETERS, Q),
+            filter_drive: default_of(Filter::PARAMETERS, FILTER_DRIVE),
+            filter_keytrack: default_of(Filter::PARAMETERS, FILTER_KEYTRACK),
+            filter_blend: default_of(Filter::PARAMETERS, FILTER_BLEND),
+            filter_shelf_gain: default_of(Filter::PARAMETERS, FILTER_SHELF_GAIN),
+            filter_env_depth: default_of(Filter::PARAMETERS, FILTER_ENV_DEPTH),
+            pitch_bend_range: 2.0,
+        }
+    }
+}
+
+/// How many control-side envelope samples the per-voice display keeps.
+pub const VOICE_TRACE_FRAMES: usize = 96;
+
+/// A bounded, control-side history of one voice's three envelope levels.
+///
+/// The render path never touches this buffer. Each UI frame samples the lock-free
+/// [`ModulationReadback`] for the selected voice, so the trace is block-rate rather than a
+/// per-sample waveform.
+#[derive(Debug, Clone)]
+pub struct VoiceEnvelopeHistory {
+    traces: [[f64; VOICE_TRACE_FRAMES]; 3],
+    head: usize,
+}
+
+impl Default for VoiceEnvelopeHistory {
+    fn default() -> Self {
+        Self {
+            traces: [[0.0; VOICE_TRACE_FRAMES]; 3],
+            head: 0,
+        }
+    }
+}
+
+impl VoiceEnvelopeHistory {
+    /// Push one amplitude, filter-envelope and modulation-envelope sample.
+    pub fn push(&mut self, amplitude: f64, filter: f64, modulation: f64) {
+        self.head = (self.head + 1) % VOICE_TRACE_FRAMES;
+        self.traces[0][self.head] = finite_level(amplitude);
+        self.traces[1][self.head] = finite_level(filter);
+        self.traces[2][self.head] = finite_level(modulation);
+    }
+
+    /// Forget every sample.
+    pub fn reset(&mut self) {
+        self.traces = [[0.0; VOICE_TRACE_FRAMES]; 3];
+        self.head = 0;
+    }
+
+    /// The amplitude, filter-envelope and modulation-envelope traces, oldest first.
+    #[must_use]
+    pub fn traces(&self) -> [[f64; VOICE_TRACE_FRAMES]; 3] {
+        let mut out = [[0.0; VOICE_TRACE_FRAMES]; 3];
+        let start = (self.head + 1) % VOICE_TRACE_FRAMES;
+        for (source, target) in self.traces.iter().zip(out.iter_mut()) {
+            for (offset, sample) in target.iter_mut().enumerate() {
+                *sample = source[(start + offset) % VOICE_TRACE_FRAMES];
+            }
+        }
+        out
+    }
+}
+
+fn finite_level(value: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// The Synth tab's controls and live voice-allocation state.
+///
+/// The prepared graph and allocator live here; the page owns this state, and the audio
+/// callback only receives scheduled events and parameter targets. Measuring the page or
+/// drawing it without a device never allocates on the render path.
+#[derive(Debug)]
+pub struct SynthUi {
+    /// Oscillator-stack controls broadcast to every voice.
+    pub osc: OscControls,
+    /// Amplitude-envelope controls broadcast to every voice.
+    pub envelope: EnvelopeControls,
+    /// Filter-envelope controls broadcast to every voice.
+    pub filter_envelope: EnvelopeControls,
+    /// Modulation-envelope controls broadcast to every voice.
+    pub mod_envelope: EnvelopeControls,
+    /// The LFO controls: two shared mono LFOs followed by one per-voice LFO.
+    pub lfos: [LfoControls; SYNTH_LFOS],
+    /// Live signed depths for the default matrix rows.
+    pub matrix_depths: [f64; SYNTH_MATRIX_ROWS],
+    /// The modulation source whose matrix rows and meter are highlighted.
+    pub selected_mod_source: Option<&'static str>,
+    /// Controls for the five master effects.
+    pub effects: EffectsControls,
+    /// The shared transport tempo in beats per minute.
+    pub tempo_bpm: f64,
+    /// The tempo-synced step-sequencer controls.
+    pub step: StepControls,
+    /// The active step-sequencer position readback.
+    pub step_position: Option<StepPositionReadback>,
+    /// The arpeggiator controls.
+    pub arp: ArpControls,
+    /// The held-note arpeggiator state.
+    arp_state: Arpeggiator,
+    /// The control-side arpeggiator clock.
+    arp_schedule: ArpSchedule,
+    /// The allocator's mode.
+    pub mode: VoiceMode,
+    /// The active polyphony, `1..=SYNTH_VOICES`.
+    pub polyphony: f64,
+    /// The global velocity-track amount, `-1..=1`.
+    pub velocity_track: f64,
+    /// The portamento type code.
+    pub portamento_type: f64,
+    /// The velocity the on-screen keyboard emits.
+    pub velocity: f64,
+    /// The channel aftertouch the page sends to sounding voices.
+    pub aftertouch: f64,
+    /// The pitch-wheel value, `-1..=1`, for the keyboard and channel 1 MIDI.
+    pub pitch_bend: f64,
+    /// The bend range in semitones for a full-scale pitch bend.
+    pub pitch_bend_range: f64,
+    /// Whether the sustain pedal is down.
+    pub sustain: bool,
+    /// Notes the on-screen keyboard currently holds, by MIDI note.
+    pub pressed: [bool; 128],
+    /// The fixed-capacity allocator that decides which voice plays which note.
+    pub allocator: VoiceAllocator,
+    /// The active synth plan's stable node addresses, when its graph is installed.
+    pub layout: Option<VoiceAtlas>,
+    /// The live modulation-source readback for the active Synth plan.
+    pub modulation: Option<ModulationReadback>,
+    /// The last note the page started, for the voice readout.
+    pub last_note: Option<u8>,
+    /// The voice whose envelope levels the analysis card shows.
+    pub selected_voice: usize,
+    /// The selected voice's control-side envelope history.
+    pub voice_envelopes: VoiceEnvelopeHistory,
+}
+
+impl Default for SynthUi {
+    fn default() -> Self {
+        let mut matrix_depths = [0.0; SYNTH_MATRIX_ROWS];
+        if let Some(first) = matrix_depths.first_mut() {
+            *first = 1.0;
+        }
+        if let Some(step) = matrix_depths.last_mut() {
+            *step = 0.5;
+        }
+        Self {
+            osc: OscControls::default(),
+            envelope: EnvelopeControls::default(),
+            filter_envelope: EnvelopeControls::default(),
+            mod_envelope: EnvelopeControls::default(),
+            lfos: [LfoControls::default(); SYNTH_LFOS],
+            matrix_depths,
+            selected_mod_source: None,
+            effects: EffectsControls::default(),
+            tempo_bpm: default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM),
+            step: StepControls::default(),
+            step_position: None,
+            arp: ArpControls::default(),
+            arp_state: Arpeggiator::new(),
+            arp_schedule: ArpSchedule::default(),
+            mode: VoiceMode::Poly,
+            polyphony: DEFAULT_SYNTH_POLYPHONY as f64,
+            velocity_track: 1.0,
+            portamento_type: PortamentoType::Off.code(),
+            velocity: DEFAULT_NOTE_VELOCITY,
+            aftertouch: 0.0,
+            pitch_bend: 0.0,
+            pitch_bend_range: 2.0,
+            sustain: false,
+            pressed: [false; 128],
+            allocator: {
+                let mut allocator = VoiceAllocator::new(SYNTH_VOICES);
+                allocator.set_polyphony(DEFAULT_SYNTH_POLYPHONY);
+                allocator
+            },
+            layout: None,
+            modulation: None,
+            last_note: None,
+            selected_voice: 0,
+            voice_envelopes: VoiceEnvelopeHistory::default(),
+        }
+    }
+}
+
+impl SynthUi {
+    /// Select the voice whose envelope levels the analysis card shows.
+    ///
+    /// Changing the selection clears the trace so samples from two voices are never mixed.
+    pub fn select_voice(&mut self, voice: usize) {
+        let voice = voice.min(SYNTH_VOICES.saturating_sub(1));
+        if self.selected_voice != voice {
+            self.selected_voice = voice;
+            self.voice_envelopes.reset();
+        }
+    }
+}
 
 /// One node's compiled timing, copied from the engine for the signal-flow lane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,6 +878,10 @@ pub struct FilterSettings {
     pub cutoff: f64,
     /// The quality factor.
     pub q: f64,
+    /// The pass blend for the blended response types.
+    pub blend: f64,
+    /// The shelf gain in decibels for the shelf response types.
+    pub shelf_gain: f64,
 }
 
 impl Default for FilterSettings {
@@ -187,6 +892,8 @@ impl Default for FilterSettings {
             form: default_of(Filter::PARAMETERS, FILTER_FORM),
             cutoff: default_of(Filter::PARAMETERS, CUTOFF),
             q: default_of(Filter::PARAMETERS, Q),
+            blend: default_of(Filter::PARAMETERS, FILTER_BLEND),
+            shelf_gain: default_of(Filter::PARAMETERS, FILTER_SHELF_GAIN),
         }
     }
 }
@@ -227,6 +934,52 @@ pub struct AudioReady {
     pub graph: GraphSummary,
     /// The bounded engine-output tap, when the stream was opened with one.
     pub tap: Option<OutputTapHandle>,
+}
+
+/// Parse hexadecimal MIDI bytes split by spaces, commas or semicolons.
+fn parse_midi_hex(text: &str) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    for token in
+        text.split(|character: char| character.is_whitespace() || character == ',' || character == ';')
+    {
+        let token = token.trim();
+        if token.is_empty() {
+            continue;
+        }
+        let digits = token
+            .strip_prefix("0x")
+            .or_else(|| token.strip_prefix("0X"))
+            .unwrap_or(token);
+        if digits.is_empty() || digits.len() % 2 != 0 {
+            return Err(format!("{:?} is not a pair of hexadecimal digits", token));
+        }
+        for pair in digits.as_bytes().chunks(2) {
+            let pair = std::str::from_utf8(pair).map_err(|_| "MIDI bytes must be ASCII".to_owned())?;
+            let byte = u8::from_str_radix(pair, 16).map_err(|_| format!("{:?} is not hexadecimal", pair))?;
+            bytes.push(byte);
+        }
+    }
+    Ok(bytes)
+}
+
+/// The next absolute frame on a period grid at or after `frame`.
+///
+/// Returns `frame` when the period is invalid, so a stopped clock never produces a far-future
+/// reset by accident.
+fn next_grid_frame(frame: u64, sample_rate: f64, hz: f64) -> u64 {
+    if !sample_rate.is_finite() || sample_rate <= 0.0 || !hz.is_finite() || hz <= 0.0 {
+        return frame;
+    }
+    let period = sample_rate / hz;
+    if !period.is_finite() || period <= 0.0 {
+        return frame;
+    }
+    let next = (frame as f64 / period).ceil() * period;
+    if next.is_finite() && next >= 0.0 {
+        next.round() as u64
+    } else {
+        frame
+    }
 }
 
 fn default_of(parameters: &'static [ParameterDescriptor], id: ParameterId) -> f64 {
@@ -305,7 +1058,9 @@ pub fn test_signal_plan(sample_rate: u32, filter: FilterSettings) -> Result<Grap
                 .with_type(filter.filter_type)
                 .with_form(filter.form)
                 .with_cutoff(filter.cutoff)
-                .with_q(filter.q),
+                .with_q(filter.q)
+                .with_blend(filter.blend)
+                .with_shelf_gain(filter.shelf_gain),
         ),
     );
     connect_stereo(&mut builder, filter, dc)?;
@@ -316,6 +1071,42 @@ pub fn test_signal_plan(sample_rate: u32, filter: FilterSettings) -> Result<Grap
             .map_err(|error| error.to_string())?;
     }
     builder.build_plan().map_err(|error| error.to_string())
+}
+
+/// Build the demo's polyphonic Synth graph for `sample_rate`.
+///
+/// The default voice template gives every voice its own voice signal, velocity matrix,
+/// oscillator stack, three envelopes, filter, velocity gain and channel strip. Two shared
+/// mono LFOs, one per-voice LFO and the envelope sources feed the matrix; the shared mixer and
+/// DC blocker close the graph. The plan is prepared here, off the audio thread.
+///
+/// # Errors
+///
+/// Returns the graph builder's typed refusal as a message for the page's notice.
+pub fn synth_graph(sample_rate: u32) -> Result<VoiceGraph, String> {
+    VoiceBuilder::new(SYNTH_VOICES, f64::from(sample_rate), MAX_BLOCK_FRAMES)
+        .with_shared_lfo_count(SYNTH_SHARED_LFOS.min(MAX_SHARED_LFOS))
+        .with_filter_envelope(true)
+        .with_mod_envelope(true)
+        .with_poly_lfo(true)
+        .with_envelope_time_modulation(true)
+        .with_effects(true)
+        .with_step_sequencer(true)
+        .with_modulation_readback(true)
+        .build()
+        .map_err(|error| error.to_string())
+}
+
+/// The stable addresses of the default Synth graph, without keeping a prepared plan.
+///
+/// The keys do not depend on the sample rate, so the page can hold the layout before a stream
+/// opens and still address the same nodes once it does.
+///
+/// # Errors
+///
+/// Returns the graph builder's typed refusal as a message.
+pub fn synth_layout(sample_rate: u32) -> Result<VoiceAtlas, String> {
+    synth_graph(sample_rate).map(|graph| graph.atlas)
 }
 
 /// The controls for one source/mixer channel.
@@ -421,11 +1212,53 @@ pub struct AudioUi {
     pub filter_cutoff_hz: f64,
     /// The filter quality factor.
     pub filter_q: f64,
+    /// The filter input drive in percent.
+    pub filter_drive: f64,
+    /// The per-voice filter keyboard tracking in percent.
+    pub filter_keytrack: f64,
+    /// The pass blend for the blended filter responses.
+    pub filter_blend: f64,
+    /// The shelf gain in decibels for the shelf filter responses.
+    pub filter_shelf_gain: f64,
+    /// The filter-envelope depth in semitones.
+    pub filter_env_depth: f64,
     /// Whether the page's explicit signal control is sounding. The stream can be open while
     /// this is false; then both voice gates are closed.
     pub signal_on: bool,
     /// The live stream handle; `None` while stopped.
     pub handle: Option<OutputHandle>,
+    /// The Synth surface's controls, allocator and active graph addresses.
+    pub synth: SynthUi,
+    /// Which prepared graph the running stream carries; `None` while stopped.
+    pub active_graph: Option<ActiveGraph>,
+    /// The last control-side refusal while preparing or installing the Synth graph.
+    pub synth_error: Option<String>,
+    /// The name the Synth page saves a patch under.
+    pub patch_name: String,
+    /// The patch names found in the bank.
+    pub patch_names: Vec<String>,
+    /// The last patch save/load message.
+    pub patch_notice: Option<String>,
+    /// Raw bytes typed into the page's MIDI/MPE field.
+    pub midi_hex: String,
+    /// The last MIDI/MPE message.
+    pub midi_notice: Option<String>,
+    /// The MIDI input ports the worker last listed.
+    pub midi_devices: Vec<String>,
+    /// The selected MIDI port index.
+    pub midi_port: usize,
+    /// The open MIDI input's name, when one is connected.
+    pub midi_connected: Option<String>,
+    /// Whether the page has asked the worker for the port list.
+    pub midi_devices_requested: bool,
+    /// The running MIDI byte parser.
+    midi_parser: MidiParser,
+    /// The note each MIDI channel currently holds, for MPE per-note expression.
+    midi_channel_notes: [Option<u8>; 16],
+    /// The latest pitch bend on each MIDI channel, normalized to `-1..=1`.
+    midi_channel_bend: [f64; 16],
+    /// The latest channel pressure on each MIDI channel.
+    midi_channel_pressure: [f64; 16],
     /// The selected Audio-page tab.
     pub tab: AudioTab,
     /// The displayed analysis channel.
@@ -437,6 +1270,7 @@ pub struct AudioUi {
     tap: Option<OutputTapHandle>,
     analyzers: Vec<SpectrumAnalyzer>,
     tap_buffers: Vec<Vec<f64>>,
+    scope: Vec<f64>,
     hold_left: f64,
     hold_right: f64,
     clip_mark: u64,
@@ -450,6 +1284,10 @@ impl Default for AudioUi {
         let graph = test_signal_plan(48_000, FilterSettings::default())
             .map(|plan| GraphSummary::of_plan(&plan))
             .unwrap_or_default();
+        let synth = SynthUi {
+            layout: synth_layout(48_000).ok(),
+            ..SynthUi::default()
+        };
         Self {
             devices: Vec::new(),
             device: None,
@@ -471,15 +1309,37 @@ impl Default for AudioUi {
             graph,
             filter_cutoff_hz: default_of(Filter::PARAMETERS, CUTOFF),
             filter_q: default_of(Filter::PARAMETERS, Q),
+            filter_drive: default_of(Filter::PARAMETERS, FILTER_DRIVE),
+            filter_keytrack: default_of(Filter::PARAMETERS, FILTER_KEYTRACK),
+            filter_blend: default_of(Filter::PARAMETERS, FILTER_BLEND),
+            filter_shelf_gain: default_of(Filter::PARAMETERS, FILTER_SHELF_GAIN),
+            filter_env_depth: default_of(Filter::PARAMETERS, FILTER_ENV_DEPTH),
             signal_on: false,
             handle: None,
-            tab: AudioTab::Signal,
+            synth,
+            active_graph: None,
+            synth_error: None,
+            patch_name: "Init".to_owned(),
+            patch_names: Vec::new(),
+            patch_notice: None,
+            midi_hex: String::new(),
+            midi_notice: None,
+            midi_devices: Vec::new(),
+            midi_port: 0,
+            midi_connected: None,
+            midi_devices_requested: false,
+            midi_parser: MidiParser::new(),
+            midi_channel_notes: [None; 16],
+            midi_channel_bend: [0.0; 16],
+            midi_channel_pressure: [0.0; 16],
+            tab: AudioTab::Synth,
             spectrum_channel: SpectrumChannel::Left,
             spectrum_window_frames: DEFAULT_WINDOW_FRAMES,
             spectrum_smoothing_percent: 0,
             tap: None,
             analyzers: Vec::new(),
             tap_buffers: Vec::new(),
+            scope: Vec::new(),
             hold_left: 0.0,
             hold_right: 0.0,
             clip_mark: 0,
@@ -525,6 +1385,13 @@ impl AudioUi {
         };
         if handle.is_none() {
             self.signal_on = false;
+            self.synth.allocator.reset();
+            self.synth.pressed.fill(false);
+            self.synth.sustain = false;
+            self.synth.modulation = None;
+            self.synth.step_position = None;
+            self.synth.arp_state.all_off();
+            self.synth.arp_schedule = ArpSchedule::default();
         }
         if let Some(graph) = graph {
             self.graph = graph;
@@ -534,10 +1401,124 @@ impl AudioUi {
         self.clip_mark = 0;
         self.clip_latched = false;
         self.meter_updated = None;
+        self.active_graph = handle.as_ref().map(|_| ActiveGraph::Signal);
         self.handle = handle;
         self.tap = tap;
         self.reset_spectrum();
         self.push_parameters();
+        self.ensure_graph_for_tab();
+    }
+
+    /// Change the selected Audio tab and install the graph that tab drives.
+    ///
+    /// The Analysis tab keeps whichever graph is already running. Synth and Signal & mixer each
+    /// have their own prepared plan; the switch is a control-side install at the next block
+    /// boundary, never work in the device callback.
+    pub fn select_tab(&mut self, tab: AudioTab) {
+        if self.tab == tab {
+            return;
+        }
+        self.tab = tab;
+        self.ensure_graph_for_tab();
+    }
+
+    fn ensure_graph_for_tab(&mut self) {
+        let wanted = match self.tab {
+            AudioTab::Synth => Some(ActiveGraph::Synth),
+            AudioTab::Signal => Some(ActiveGraph::Signal),
+            AudioTab::Analysis => None,
+        };
+        let Some(wanted) = wanted else {
+            return;
+        };
+        if self.handle.is_none() || self.active_graph == Some(wanted) {
+            return;
+        }
+        let result = match wanted {
+            ActiveGraph::Signal => self.install_signal_graph(),
+            ActiveGraph::Synth => self.install_synth_graph(),
+        };
+        if let Err(error) = result {
+            self.synth_error = Some(error);
+        }
+    }
+
+    fn install_synth_graph(&mut self) -> Result<(), String> {
+        let Some(handle) = self.handle.clone() else {
+            return Err("there is no open output to receive the synth graph".to_owned());
+        };
+        let sample_rate = handle.info().sample_rate;
+        let graph = synth_graph(sample_rate)?;
+        let summary = GraphSummary::of_plan(&graph.plan);
+        let layout = graph.atlas.clone();
+        let modulation = graph.modulation.clone();
+        let step_position = graph.step_position.clone();
+        match handle.install_plan(graph.plan, InstallOptions::cut_fresh()) {
+            Ok(()) => {
+                self.active_graph = Some(ActiveGraph::Synth);
+                self.graph = summary;
+                self.synth.layout = Some(layout);
+                self.synth.modulation = modulation;
+                self.synth.step_position = step_position;
+                self.synth.allocator.reset();
+                self.synth.pressed.fill(false);
+                self.synth.sustain = false;
+                self.synth.last_note = None;
+                self.synth.arp_state.all_off();
+                self.synth.arp_schedule = ArpSchedule::default();
+                self.midi_channel_notes = [None; 16];
+                self.signal_on = false;
+                self.synth_error = None;
+                self.push_parameters();
+                Ok(())
+            }
+            Err((plan, error)) => {
+                drop(plan);
+                Err(error.to_string())
+            }
+        }
+    }
+
+    fn install_signal_graph(&mut self) -> Result<(), String> {
+        let Some(handle) = self.handle.clone() else {
+            return Err("there is no open output to receive the signal graph".to_owned());
+        };
+        let sample_rate = handle.info().sample_rate;
+        let settings = FilterSettings {
+            node: self.filter_key,
+            filter_type: self.filter_type,
+            form: self.filter_form,
+            cutoff: self.filter_cutoff_hz,
+            q: self.filter_q,
+            blend: self.filter_blend,
+            shelf_gain: self.filter_shelf_gain,
+        };
+        let plan = test_signal_plan(sample_rate, settings)?;
+        let summary = GraphSummary::of_plan(&plan);
+        match handle.install_plan(plan, InstallOptions::cut_fresh()) {
+            Ok(()) => {
+                self.active_graph = Some(ActiveGraph::Signal);
+                self.graph = summary;
+                self.synth.layout = None;
+                self.synth.modulation = None;
+                self.synth.step_position = None;
+                self.synth.arp_state.all_off();
+                self.synth.arp_schedule = ArpSchedule::default();
+                self.synth.allocator.reset();
+                self.synth.pressed.fill(false);
+                self.synth.sustain = false;
+                self.synth.last_note = None;
+                self.midi_channel_notes = [None; 16];
+                self.signal_on = false;
+                self.synth_error = None;
+                self.push_parameters();
+                Ok(())
+            }
+            Err((plan, error)) => {
+                drop(plan);
+                Err(error.to_string())
+            }
+        }
     }
 
     fn selected_analyzer(&self) -> Option<&SpectrumAnalyzer> {
@@ -557,6 +1538,12 @@ impl AudioUi {
     #[must_use]
     pub fn spectrum_bins(&self) -> Option<&[f64]> {
         self.selected_analyzer().map(SpectrumAnalyzer::magnitudes_db)
+    }
+
+    /// The most recent left-channel frames drained from the output tap.
+    #[must_use]
+    pub fn scope_samples(&self) -> &[f64] {
+        &self.scope
     }
 
     /// The selected channel's spectrum bin width, in hertz.
@@ -628,12 +1615,20 @@ impl AudioUi {
             for (analyzer, buffer) in self.analyzers.iter_mut().zip(&self.tap_buffers) {
                 let _ = analyzer.push(&buffer[..read]);
             }
+            if let Some(left) = self.tap_buffers.first() {
+                self.scope.extend_from_slice(&left[..read]);
+                if self.scope.len() > SCOPE_FRAMES {
+                    let excess = self.scope.len() - SCOPE_FRAMES;
+                    self.scope.drain(..excess);
+                }
+            }
         }
     }
 
     fn reset_spectrum(&mut self) {
         self.tap_buffers = Vec::new();
         self.analyzers = Vec::new();
+        self.scope.clear();
         let Some(handle) = &self.handle else {
             return;
         };
@@ -707,7 +1702,7 @@ impl AudioUi {
     /// The signal can only sound while a stream is open; calling this with no handle leaves
     /// the page silent and does nothing else.
     pub fn set_signal(&mut self, on: bool) {
-        self.signal_on = on && self.handle.is_some();
+        self.signal_on = on && self.handle.is_some() && self.active_graph == Some(ActiveGraph::Signal);
         let gate = if self.signal_on { 1.0 } else { 0.0 };
         self.send_parameter(ENVELOPE_A_KEY, GATE, gate);
         self.send_parameter(ENVELOPE_B_KEY, GATE, gate);
@@ -751,6 +1746,11 @@ impl AudioUi {
         let Some(handle) = self.handle.clone() else {
             return Err("there is no open output to receive the graph".to_owned());
         };
+        if self.active_graph != Some(ActiveGraph::Signal) {
+            return Err(
+                "the prepared filter applies to the Signal graph; open Signal & mixer first".to_owned(),
+            );
+        }
         if !self.prepared_changed() {
             return Ok(());
         }
@@ -763,6 +1763,8 @@ impl AudioUi {
             form: self.prepared_filter_form,
             cutoff: self.filter_cutoff_hz,
             q: self.filter_q,
+            blend: self.filter_blend,
+            shelf_gain: self.filter_shelf_gain,
         };
         let plan = match test_signal_plan(self.sample_rate, settings) {
             Ok(plan) => plan,
@@ -798,15 +1800,1053 @@ impl AudioUi {
         }
     }
 
+    /// Whether the polyphonic Synth graph is the active prepared graph.
+    #[must_use]
+    pub fn synth_active(&self) -> bool {
+        self.active_graph == Some(ActiveGraph::Synth) && self.handle.is_some()
+    }
+
+    /// How many voices the allocator currently considers active.
+    #[must_use]
+    pub fn synth_active_voices(&self) -> usize {
+        self.synth.allocator.active_voices()
+    }
+
+    fn note_frame(&self) -> u64 {
+        self.handle.as_ref().map_or(0, |handle| {
+            handle.status().frames().saturating_add(NOTE_SCHEDULE_LEAD_FRAMES)
+        })
+    }
+
+    /// Start a note on the Synth graph's allocator.
+    ///
+    /// The allocator chooses the voice, then the voice atlas turns that assignment into
+    /// scheduled frequency and gate events. The events are queued a fixed lead ahead of the
+    /// rendered frame so they are still in the future when the callback receives them. A note
+    /// pressed while no stream is open updates the page and allocator state but sends nothing.
+    pub fn synth_note_on(&mut self, note: u8, velocity: f64) {
+        let note = note.min(127);
+        self.synth.pressed[note as usize] = true;
+        if self.synth.arp.enabled {
+            let was_empty = self.synth.arp_state.held_count() == 0;
+            if self.synth.arp_state.note_on(note, velocity) && was_empty {
+                let note_frame = self.note_frame();
+                let next_step_frame = match self.synth.arp.retrigger.round() as i32 {
+                    1 => note_frame,
+                    2 => {
+                        let sample_rate = self
+                            .handle
+                            .as_ref()
+                            .map_or(48_000.0, |handle| f64::from(handle.info().sample_rate));
+                        next_grid_frame(note_frame, sample_rate, self.arp_effective_hz())
+                    }
+                    _ => self.synth.arp_schedule.next_step_frame.unwrap_or(note_frame),
+                };
+                self.synth.arp_schedule = ArpSchedule {
+                    next_step_frame: Some(next_step_frame),
+                    current: None,
+                };
+            }
+            self.synth.last_note = Some(note);
+            return;
+        }
+        let frame = self.note_frame();
+        let velocity = tracked_velocity(velocity, self.synth.velocity_track);
+        let assignment = self.synth.allocator.note_on(note, velocity);
+        self.synth.last_note = Some(assignment.note);
+        if !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        let portamento = self.portamento_time(&assignment);
+        if let Some(oscillator) = layout.voice(assignment.voice).map(|nodes| nodes.oscillator) {
+            let _ = handle.send_event(ScheduledEvent::new(
+                oscillator,
+                OSC_PORTAMENTO_MS,
+                frame,
+                portamento,
+            ));
+        }
+        for event in layout.note_on(assignment, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+        if self.synth.aftertouch > 0.0 {
+            for event in layout
+                .aftertouch(assignment.voice, self.synth.aftertouch, frame)
+                .as_slice()
+            {
+                let _ = handle.send_event(*event);
+            }
+        }
+        if self.synth.pitch_bend != 0.0 {
+            for event in layout
+                .pitch_bend(
+                    assignment.voice,
+                    self.synth.pitch_bend * self.synth.pitch_bend_range,
+                    frame,
+                )
+                .as_slice()
+            {
+                let _ = handle.send_event(*event);
+            }
+        }
+        self.trigger_shared_retriggers(handle, layout, frame);
+    }
+
+    /// Set the channel aftertouch sent to every sounding Synth voice.
+    ///
+    /// The value is clamped to `0..=1` and also becomes the value applied to the next note-on.
+    /// A non-finite value is ignored.
+    pub fn set_synth_aftertouch(&mut self, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+        let value = value.clamp(0.0, 1.0);
+        self.synth.aftertouch = value;
+        if !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        for voice in 0..layout.voice_count() {
+            let sounding = self
+                .synth
+                .allocator
+                .voice_state(voice)
+                .is_some_and(|state| state.phase != VoicePhase::Idle);
+            if !sounding {
+                continue;
+            }
+            for event in layout.aftertouch(voice, value, frame).as_slice() {
+                let _ = handle.send_event(*event);
+            }
+        }
+    }
+
+    /// Set the channel pitch bend sent to every sounding Synth voice.
+    ///
+    /// The value is normalized to `-1..=1`; the selected bend range turns it into semitones.
+    /// It also becomes the bend applied to the next note-on. A non-finite value is ignored.
+    pub fn set_synth_pitch_bend(&mut self, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+        let value = value.clamp(-1.0, 1.0);
+        self.synth.pitch_bend = value;
+        if !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        for voice in 0..layout.voice_count() {
+            let sounding = self
+                .synth
+                .allocator
+                .voice_state(voice)
+                .is_some_and(|state| state.phase != VoicePhase::Idle);
+            if !sounding {
+                continue;
+            }
+            for event in layout
+                .pitch_bend(voice, value * self.synth.pitch_bend_range, frame)
+                .as_slice()
+            {
+                let _ = handle.send_event(*event);
+            }
+        }
+    }
+
+    /// Route one MIDI/MPE message through the Synth allocator.
+    ///
+    /// Channel 1 (zero-based channel 0) is the channel-wide expression path: pitch bend and
+    /// channel pressure reach every sounding voice. Channels 2–16 are MPE member channels;
+    /// their bend and pressure address the voice holding that channel's current note.
+    pub fn synth_midi_message(&mut self, message: MidiMessage) {
+        match message {
+            MidiMessage::NoteOn {
+                channel,
+                note,
+                velocity,
+            } => {
+                let channel = usize::from(channel.min(15));
+                self.midi_channel_notes[channel] = Some(note);
+                self.synth_note_on(note, velocity);
+                if channel != 0 {
+                    self.apply_channel_expression(channel);
+                }
+            }
+            MidiMessage::NoteOff { channel, note } => {
+                let channel = usize::from(channel.min(15));
+                if self.midi_channel_notes[channel] == Some(note) {
+                    self.midi_channel_notes[channel] = None;
+                }
+                self.synth_note_off(note);
+            }
+            MidiMessage::ChannelAftertouch { channel, pressure } => {
+                let channel = usize::from(channel.min(15));
+                self.midi_channel_pressure[channel] = pressure.clamp(0.0, 1.0);
+                if channel == 0 {
+                    self.set_synth_aftertouch(pressure);
+                } else {
+                    self.apply_channel_expression(channel);
+                }
+            }
+            MidiMessage::PolyAftertouch {
+                channel,
+                note,
+                pressure,
+            } => {
+                let _ = channel;
+                self.send_aftertouch_to_note(note, pressure);
+            }
+            MidiMessage::PitchBend { channel, value } => {
+                let channel = usize::from(channel.min(15));
+                self.midi_channel_bend[channel] = value.clamp(-1.0, 1.0);
+                if channel == 0 {
+                    self.set_synth_pitch_bend(value);
+                } else {
+                    self.apply_channel_expression(channel);
+                }
+            }
+            MidiMessage::ControlChange {
+                channel,
+                controller,
+                value,
+            } => {
+                let _ = channel;
+                match controller {
+                    64 => self.set_synth_sustain(value >= 64),
+                    120 | 123 => self.synth_all_off(),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn apply_channel_expression(&mut self, channel: usize) {
+        let Some(note) = self.midi_channel_notes.get(channel).copied().flatten() else {
+            return;
+        };
+        let Some(voice) = self.synth_voice_for_note(note) else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.clone() else {
+            return;
+        };
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        let bend = self.midi_channel_bend.get(channel).copied().unwrap_or(0.0) * self.synth.pitch_bend_range;
+        let pressure = self.midi_channel_pressure.get(channel).copied().unwrap_or(0.0);
+        for event in layout.pitch_bend(voice, bend, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+        for event in layout.aftertouch(voice, pressure, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+    }
+
+    fn send_aftertouch_to_note(&mut self, note: u8, pressure: f64) {
+        let Some(voice) = self.synth_voice_for_note(note) else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.clone() else {
+            return;
+        };
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        for event in layout.aftertouch(voice, pressure, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+    }
+
+    fn synth_voice_for_note(&self, note: u8) -> Option<usize> {
+        let layout = self.synth.layout.as_ref()?;
+        (0..layout.voice_count()).find(|voice| {
+            self.synth
+                .allocator
+                .voice_state(*voice)
+                .and_then(|state| state.note)
+                == Some(note)
+        })
+    }
+
+    /// Replace the listed MIDI input ports and keep the selection in range.
+    pub fn set_midi_devices(&mut self, devices: Vec<String>) {
+        self.midi_devices = devices;
+        if self.midi_devices.is_empty() {
+            self.midi_port = 0;
+        } else if self.midi_port >= self.midi_devices.len() {
+            self.midi_port = self.midi_devices.len() - 1;
+        }
+    }
+
+    /// Record the worker's MIDI connection answer.
+    pub fn set_midi_status(&mut self, connected: Option<String>, error: Option<String>) {
+        let was_connected = self.midi_connected.is_some();
+        self.midi_connected = connected;
+        if let Some(error) = error {
+            self.midi_notice = Some(error);
+        } else if let Some(name) = &self.midi_connected {
+            self.midi_notice = Some(format!("MIDI input: {name}."));
+        } else if was_connected {
+            self.midi_notice = Some("MIDI input closed.".to_owned());
+        }
+    }
+
+    /// Feed raw MIDI bytes into the parser and route every completed message.
+    ///
+    /// Returns how many complete messages were routed. The byte stream comes either from the
+    /// open OS MIDI input or from the page's hexadecimal field.
+    pub fn handle_midi_bytes(&mut self, bytes: &[u8]) -> usize {
+        let mut messages = 0_usize;
+        for byte in bytes {
+            if let Some(message) = self.midi_parser.push(*byte) {
+                self.synth_midi_message(message);
+                messages += 1;
+            }
+        }
+        messages
+    }
+
+    /// Parse the page's hexadecimal MIDI bytes and route every complete message.
+    ///
+    /// Returns the number of bytes fed to the parser, or `None` when the text is not a list of
+    /// byte pairs or no bytes remain.
+    pub fn inject_midi_hex(&mut self) -> Option<usize> {
+        let bytes = match parse_midi_hex(&self.midi_hex) {
+            Ok(bytes) if !bytes.is_empty() => bytes,
+            Ok(_) => {
+                self.midi_notice = Some("Enter hexadecimal MIDI bytes, for example 90 3C 7F.".to_owned());
+                return None;
+            }
+            Err(error) => {
+                self.midi_notice = Some(error);
+                return None;
+            }
+        };
+        let messages = self.handle_midi_bytes(&bytes);
+        self.midi_notice = Some(format!("MIDI: {} byte(s), {messages} message(s).", bytes.len()));
+        Some(bytes.len())
+    }
+
+    /// Release a note on the Synth graph's allocator.
+    pub fn synth_note_off(&mut self, note: u8) {
+        let note = note.min(127);
+        self.synth.pressed[note as usize] = false;
+        if self.synth.arp.enabled {
+            self.synth.arp_state.note_off(note);
+            return;
+        }
+        let Some(release) = self.synth.allocator.note_off(note) else {
+            return;
+        };
+        if !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        for event in layout.note_off(release, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+    }
+
+    /// Set the Synth graph's sustain pedal.
+    ///
+    /// Lifting the pedal releases every note that was held only by sustain and sends those
+    /// voices their explicit gate-offs, matching the allocator's deferred-release rule.
+    pub fn set_synth_sustain(&mut self, on: bool) {
+        if self.synth.sustain == on {
+            return;
+        }
+        self.synth.sustain = on;
+        let count = self.synth.allocator.voice_count();
+        let mut sustained = [false; MAX_VOICES];
+        for (index, flag) in sustained.iter_mut().enumerate().take(count) {
+            *flag = self
+                .synth
+                .allocator
+                .voice_state(index)
+                .is_some_and(|state| state.phase == VoicePhase::Held && state.sustained);
+        }
+        let released = self.synth.allocator.set_sustain(on);
+        if on || released == 0 || !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        for (voice, was_sustained) in sustained.iter().enumerate().take(count) {
+            if *was_sustained {
+                for event in layout.gate_off(voice, frame).as_slice() {
+                    let _ = handle.send_event(*event);
+                }
+            }
+        }
+    }
+
+    /// Change the Synth graph's allocation mode, releasing any sounding note first.
+    pub fn set_synth_mode(&mut self, mode: VoiceMode) {
+        if self.synth.mode == mode {
+            return;
+        }
+        self.synth_all_off();
+        self.synth.mode = mode;
+        self.synth.allocator.set_mode(mode);
+    }
+
+    /// Change the active polyphony, releasing sounding notes first.
+    ///
+    /// The prepared graph keeps its capacity; only the allocator's active limit moves. The
+    /// selected analysis voice is clamped to the new limit.
+    pub fn set_synth_polyphony(&mut self, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+        let count = value.round().clamp(1.0, SYNTH_VOICES as f64) as usize;
+        if count == self.synth.allocator.polyphony() {
+            self.synth.polyphony = count as f64;
+            return;
+        }
+        self.synth_all_off();
+        self.synth.allocator.set_polyphony(count);
+        self.synth.polyphony = count as f64;
+        if self.synth.selected_voice >= count {
+            self.synth.select_voice(count - 1);
+        }
+    }
+
+    fn portamento_time(&self, assignment: &VoiceAssignment) -> f64 {
+        let kind = PortamentoType::from_code(self.synth.portamento_type).unwrap_or_default();
+        let glide = assignment.retrigger || self.synth.mode == VoiceMode::Legato;
+        kind.time_ms(self.synth.osc.portamento_ms, glide)
+    }
+
+    fn lfo_effective_rate(&self, lfo: &LfoControls) -> f64 {
+        let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
+        let rate = if sync.is_synced() {
+            synced_hz(
+                self.synth.tempo_bpm,
+                lfo.tempo.round().clamp(0.0, 11.0) as usize,
+                sync,
+            )
+        } else {
+            lfo.rate_hz
+        };
+        if rate.is_finite() {
+            rate.clamp(0.01, 20.0)
+        } else {
+            0.0
+        }
+    }
+
+    fn step_effective_timing(&self) -> (f64, f64) {
+        let sync = TempoSync::from_code(self.synth.step.sync).unwrap_or(TempoSync::Seconds);
+        step_timing(
+            self.synth.tempo_bpm,
+            sync,
+            self.synth.step.tempo.round().clamp(0.0, 11.0) as usize,
+            self.synth.step.free_hz.clamp(0.5, 20.0),
+        )
+    }
+
+    fn step_effective_hz(&self) -> f64 {
+        let (bpm, steps) = self.step_effective_timing();
+        if bpm > 0.0 && steps > 0.0 {
+            bpm / 60.0 * steps
+        } else {
+            0.0
+        }
+    }
+
+    fn arp_effective_hz(&self) -> f64 {
+        let sync = TempoSync::from_code(self.synth.arp.sync).unwrap_or(TempoSync::Seconds);
+        let rate = if sync.is_synced() {
+            synced_hz(
+                self.synth.tempo_bpm,
+                self.synth.arp.tempo.round().clamp(0.0, 11.0) as usize,
+                sync,
+            )
+        } else {
+            self.synth.arp.free_hz.clamp(0.5, 20.0)
+        };
+        if rate.is_finite() && rate > 0.0 { rate } else { 0.0 }
+    }
+
+    fn arp_step_frames(&self, sample_rate: f64) -> f64 {
+        let rate = self.arp_effective_hz();
+        if sample_rate > 0.0 && rate > 0.0 {
+            sample_rate / rate
+        } else {
+            0.0
+        }
+    }
+
+    fn delay_effective_ms(&self) -> f64 {
+        let controls = &self.synth.effects;
+        let sync = TempoSync::from_code(controls.delay_sync).unwrap_or(TempoSync::Seconds);
+        let time = if sync.is_synced() {
+            synced_ms(
+                self.synth.tempo_bpm,
+                controls.delay_tempo.round().clamp(0.0, 11.0) as usize,
+                sync,
+            )
+        } else {
+            controls.delay_time_ms
+        };
+        if time.is_finite() {
+            time.clamp(1.0, 2_000.0)
+        } else {
+            1.0
+        }
+    }
+
+    fn stutter_effective_hz(&self) -> f64 {
+        let controls = &self.synth.effects;
+        let sync = TempoSync::from_code(controls.stutter_sync).unwrap_or(TempoSync::Seconds);
+        let rate = if sync.is_synced() {
+            synced_hz(
+                self.synth.tempo_bpm,
+                controls.stutter_tempo.round().clamp(0.0, 11.0) as usize,
+                sync,
+            )
+        } else {
+            controls.stutter_rate
+        };
+        if rate.is_finite() {
+            rate.clamp(1.0, 32.0)
+        } else {
+            1.0
+        }
+    }
+
+    fn stutter_resample_effective_hz(&self) -> f64 {
+        let controls = &self.synth.effects;
+        let sync = TempoSync::from_code(controls.stutter_resample_sync).unwrap_or(TempoSync::Seconds);
+        let rate = if sync.is_synced() {
+            synced_hz(
+                self.synth.tempo_bpm,
+                controls.stutter_resample_tempo.round().clamp(0.0, 11.0) as usize,
+                sync,
+            )
+        } else {
+            controls.stutter_resample_rate
+        };
+        if rate.is_finite() {
+            rate.clamp(0.25, 8.0)
+        } else {
+            0.25
+        }
+    }
+
+    fn trigger_shared_retriggers(&self, handle: &OutputHandle, layout: &VoiceAtlas, frame: u64) {
+        let sample_rate = f64::from(handle.info().sample_rate);
+        for index in 0..SYNTH_SHARED_LFOS.min(layout.shared_lfo_count()) {
+            let Some(key) = layout.shared_lfos().get(index).copied() else {
+                continue;
+            };
+            let Some(lfo) = self.synth.lfos.get(index) else {
+                continue;
+            };
+            let reset_frame = match lfo.retrigger.round() as i32 {
+                1 => Some(frame),
+                2 => Some(next_grid_frame(frame, sample_rate, self.lfo_effective_rate(lfo))),
+                _ => None,
+            };
+            if let Some(reset_frame) = reset_frame {
+                let _ = handle.send_event(ScheduledEvent::new(key, LFO_RESET, reset_frame, 1.0));
+            }
+        }
+        if let Some(step) = layout.step_sequencer() {
+            let reset_frame = match self.synth.step.retrigger.round() as i32 {
+                1 => Some(frame),
+                2 => Some(next_grid_frame(frame, sample_rate, self.step_effective_hz())),
+                _ => None,
+            };
+            if let Some(reset_frame) = reset_frame {
+                let _ = handle.send_event(ScheduledEvent::new(step, STEP_RESET, reset_frame, 1.0));
+            }
+        }
+    }
+
+    /// Turn the arpeggiator on or off.
+    ///
+    /// The keyboard hands its held notes to the arpeggiator while it is on. Toggling releases
+    /// every sounding Synth note first, so a note cannot be orphaned between the two modes.
+    pub fn set_synth_arp(&mut self, enabled: bool) {
+        if self.synth.arp.enabled == enabled {
+            return;
+        }
+        self.synth_all_off();
+        self.synth.arp.enabled = enabled;
+    }
+
+    /// Advance the control-side pattern clock and schedule the next arpeggiator note.
+    ///
+    /// The page calls this on each frame. The step sequencer itself runs inside the prepared
+    /// graph; this clock only turns held notes into scheduled arpeggiator events. Without an
+    /// open Synth stream it updates the held-note state and schedules nothing.
+    pub fn advance_patterns(&mut self) {
+        let pattern = ArpPattern::from_code(self.synth.arp.pattern).unwrap_or_default();
+        self.synth.arp_state.set_pattern(pattern);
+        self.synth
+            .arp_state
+            .set_octaves(self.synth.arp.octaves.round().clamp(1.0, 4.0) as usize);
+        if !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.clone() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.clone() else {
+            return;
+        };
+        let now = handle.status().frames();
+        let horizon = now.saturating_add(ARP_SCHEDULE_LEAD_FRAMES);
+        let sample_rate = f64::from(handle.info().sample_rate);
+        let step = self.arp_step_frames(sample_rate);
+        if !self.synth.arp.enabled {
+            self.cancel_arp_note(&layout, &handle, horizon);
+            return;
+        }
+        if self.synth.arp_state.held_count() == 0 {
+            let next_before = self.synth.arp_schedule.next_step_frame;
+            self.cancel_arp_note(&layout, &handle, horizon);
+            if self.synth.arp.retrigger.round() as i32 == 0 && step > 0.0 {
+                let mut next = next_before.unwrap_or(horizon);
+                if next <= horizon {
+                    let periods = ((horizon - next) as f64 / step).floor() as u64 + 1;
+                    next = next.saturating_add((periods as f64 * step).round().max(1.0) as u64);
+                }
+                self.synth.arp_schedule.next_step_frame = Some(next);
+            }
+            return;
+        }
+        if let Some(current) = self.synth.arp_schedule.current
+            && !current.released
+            && horizon >= current.release_frame
+        {
+            let _ = self.synth.allocator.note_off(current.note);
+            if let Some(slot) = self.synth.arp_schedule.current.as_mut() {
+                slot.released = true;
+            }
+        }
+        let ready = self
+            .synth
+            .arp_schedule
+            .current
+            .as_ref()
+            .is_none_or(|current| current.released);
+        if !ready {
+            return;
+        }
+        let Some(next_step_frame) = self.synth.arp_schedule.next_step_frame else {
+            self.synth.arp_schedule.next_step_frame = Some(horizon);
+            return;
+        };
+        if horizon < next_step_frame {
+            return;
+        }
+        if step <= 0.0 {
+            return;
+        }
+        let on_frame = next_step_frame.max(horizon);
+        let Some(note) = self.synth.arp_state.next_note() else {
+            return;
+        };
+        let assignment = self.synth.allocator.note_on(
+            note.note,
+            tracked_velocity(note.velocity, self.synth.velocity_track),
+        );
+        let portamento = self.portamento_time(&assignment);
+        if let Some(oscillator) = layout.voice(assignment.voice).map(|nodes| nodes.oscillator) {
+            let _ = handle.send_event(ScheduledEvent::new(
+                oscillator,
+                OSC_PORTAMENTO_MS,
+                on_frame,
+                portamento,
+            ));
+        }
+        for event in layout.note_on(assignment, on_frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+        if self.synth.aftertouch > 0.0 {
+            for event in layout
+                .aftertouch(assignment.voice, self.synth.aftertouch, on_frame)
+                .as_slice()
+            {
+                let _ = handle.send_event(*event);
+            }
+        }
+        if self.synth.pitch_bend != 0.0 {
+            for event in layout
+                .pitch_bend(
+                    assignment.voice,
+                    self.synth.pitch_bend * self.synth.pitch_bend_range,
+                    on_frame,
+                )
+                .as_slice()
+            {
+                let _ = handle.send_event(*event);
+            }
+        }
+        self.trigger_shared_retriggers(&handle, &layout, on_frame);
+        let gate_frames = (step * self.synth.arp.gate_percent / 100.0)
+            .round()
+            .clamp(1.0, step) as u64;
+        let release_frame = on_frame.saturating_add(gate_frames);
+        for event in layout.gate_off(assignment.voice, release_frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+        self.synth.arp_schedule.current = Some(ArpScheduledNote {
+            note: note.note,
+            voice: assignment.voice,
+            release_frame,
+            released: false,
+        });
+        self.synth.arp_schedule.next_step_frame = Some(on_frame.saturating_add(step.round().max(1.0) as u64));
+        self.synth.last_note = Some(note.note);
+    }
+
+    fn cancel_arp_note(&mut self, layout: &VoiceAtlas, handle: &OutputHandle, frame: u64) {
+        let Some(current) = self.synth.arp_schedule.current.take() else {
+            self.synth.arp_schedule.next_step_frame = None;
+            return;
+        };
+        if !current.released {
+            let _ = self.synth.allocator.note_off(current.note);
+        }
+        for event in layout.gate_off(current.voice, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+        self.synth.arp_schedule.next_step_frame = None;
+    }
+
+    /// Release every Synth voice immediately and forget its notes.
+    pub fn synth_all_off(&mut self) {
+        if self.synth_active() {
+            let frame = self.note_frame();
+            if let (Some(handle), Some(layout)) = (self.handle.as_ref(), self.synth.layout.as_ref()) {
+                for voice in 0..layout.voice_count() {
+                    for event in layout.gate_off(voice, frame).as_slice() {
+                        let _ = handle.send_event(*event);
+                    }
+                }
+            }
+        }
+        self.synth.allocator.reset();
+        self.synth.pressed.fill(false);
+        self.synth.sustain = false;
+        self.synth.last_note = None;
+        self.synth.arp_state.all_off();
+        self.synth.arp_schedule = ArpSchedule::default();
+        self.midi_channel_notes = [None; 16];
+    }
+
+    /// Capture the Synth controls as a versioned patch document.
+    #[must_use]
+    pub fn synth_patch(&self) -> SynthPatch {
+        SynthPatch {
+            version: PATCH_VERSION,
+            name: self.patch_name.trim().to_owned(),
+            osc: self.synth.osc,
+            envelope: self.synth.envelope,
+            filter_envelope: self.synth.filter_envelope,
+            mod_envelope: self.synth.mod_envelope,
+            lfos: self.synth.lfos,
+            matrix_depths: self.synth.matrix_depths,
+            effects: self.synth.effects,
+            tempo_bpm: self.synth.tempo_bpm,
+            step: self.synth.step,
+            arp: self.synth.arp,
+            polyphony: self.synth.polyphony,
+            velocity_track: self.synth.velocity_track,
+            portamento_type: self.synth.portamento_type,
+            master_gain_db: self.master_gain_db,
+            dc_enabled: self.dc_enabled,
+            filter_type: self.filter_type,
+            filter_form: self.filter_form,
+            filter_cutoff_hz: self.filter_cutoff_hz,
+            filter_q: self.filter_q,
+            filter_drive: self.filter_drive,
+            filter_keytrack: self.filter_keytrack,
+            filter_blend: self.filter_blend,
+            filter_shelf_gain: self.filter_shelf_gain,
+            filter_env_depth: self.filter_env_depth,
+            pitch_bend_range: self.synth.pitch_bend_range,
+        }
+    }
+
+    /// Apply a patch to the page's controls and live targets.
+    pub fn apply_synth_patch(&mut self, patch: &SynthPatch) {
+        if self.synth.arp.enabled != patch.arp.enabled {
+            self.set_synth_arp(patch.arp.enabled);
+        }
+        self.set_synth_polyphony(patch.polyphony);
+        self.synth.osc = patch.osc;
+        self.synth.envelope = patch.envelope;
+        self.synth.filter_envelope = patch.filter_envelope;
+        self.synth.mod_envelope = patch.mod_envelope;
+        self.synth.lfos = patch.lfos;
+        self.synth.matrix_depths = patch.matrix_depths;
+        self.synth.effects = patch.effects;
+        self.synth.tempo_bpm = patch.tempo_bpm;
+        self.synth.step = patch.step;
+        self.synth.arp = patch.arp;
+        self.synth.velocity_track = patch.velocity_track;
+        self.synth.portamento_type = patch.portamento_type;
+        self.master_gain_db = patch.master_gain_db;
+        self.dc_enabled = patch.dc_enabled;
+        self.filter_type = patch.filter_type;
+        self.filter_form = patch.filter_form;
+        self.filter_cutoff_hz = patch.filter_cutoff_hz;
+        self.filter_q = patch.filter_q;
+        self.filter_drive = patch.filter_drive;
+        self.filter_keytrack = patch.filter_keytrack;
+        self.filter_blend = patch.filter_blend;
+        self.filter_shelf_gain = patch.filter_shelf_gain;
+        self.filter_env_depth = patch.filter_env_depth;
+        self.synth.pitch_bend_range = patch.pitch_bend_range;
+        self.patch_name = patch.name.clone();
+        self.push_parameters();
+    }
+
+    /// Replace the browser's patch names.
+    pub fn set_patch_names(&mut self, names: Vec<String>) {
+        self.patch_names = names;
+    }
+
+    /// Sample the selected voice's envelope readback for the control-side trace.
+    ///
+    /// The page calls this once per frame. The trace is block-rate, bounded and read with
+    /// atomics; a closed stream pushes zero so an old trace decays away.
+    pub fn pump_synth_analysis(&mut self) {
+        let voice = self.synth.selected_voice.min(SYNTH_VOICES.saturating_sub(1));
+        let (amplitude, filter, modulation) = if self.synth_active() {
+            self.synth
+                .modulation
+                .as_ref()
+                .map_or((0.0, 0.0, 0.0), |readback| {
+                    (
+                        readback
+                            .voice_value(voice, MODULATION_SOURCE_AMPLITUDE_ENVELOPE)
+                            .unwrap_or(0.0),
+                        readback
+                            .voice_value(voice, MODULATION_SOURCE_FILTER_ENVELOPE)
+                            .unwrap_or(0.0),
+                        readback
+                            .voice_value(voice, MODULATION_SOURCE_MODULATION_ENVELOPE)
+                            .unwrap_or(0.0),
+                    )
+                })
+        } else {
+            (0.0, 0.0, 0.0)
+        };
+        self.synth.voice_envelopes.push(amplitude, filter, modulation);
+    }
+
     /// Send the current control values if a stream is running.
     pub fn push_parameters(&self) {
-        self.push_channel(SIGNAL_A_KEY, ENVELOPE_A_KEY, STRIP_A_KEY, &self.channel_a);
-        self.push_channel(SIGNAL_B_KEY, ENVELOPE_B_KEY, STRIP_B_KEY, &self.channel_b);
-        self.send_parameter(MIXER_KEY, MASTER_GAIN_DB, self.master_gain_db);
-        self.send_parameter(DC_KEY, ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
-        self.send_parameter(self.filter_key, FILTER_TYPE, self.filter_type);
-        self.send_parameter(self.filter_key, CUTOFF, self.filter_cutoff_hz);
-        self.send_parameter(self.filter_key, Q, self.filter_q);
+        match self.active_graph {
+            Some(ActiveGraph::Signal) => {
+                self.push_channel(SIGNAL_A_KEY, ENVELOPE_A_KEY, STRIP_A_KEY, &self.channel_a);
+                self.push_channel(SIGNAL_B_KEY, ENVELOPE_B_KEY, STRIP_B_KEY, &self.channel_b);
+                self.send_parameter(MIXER_KEY, MASTER_GAIN_DB, self.master_gain_db);
+                self.send_parameter(DC_KEY, ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
+                self.send_parameter(self.filter_key, FILTER_TYPE, self.filter_type);
+                self.send_parameter(self.filter_key, CUTOFF, self.filter_cutoff_hz);
+                self.send_parameter(self.filter_key, Q, self.filter_q);
+                self.send_parameter(self.filter_key, FILTER_DRIVE, self.filter_drive);
+                self.send_parameter(self.filter_key, FILTER_KEYTRACK, self.filter_keytrack);
+                self.send_parameter(self.filter_key, FILTER_BLEND, self.filter_blend);
+                self.send_parameter(self.filter_key, FILTER_SHELF_GAIN, self.filter_shelf_gain);
+                self.send_parameter(self.filter_key, FILTER_ENV_DEPTH, self.filter_env_depth);
+            }
+            Some(ActiveGraph::Synth) => self.push_synth_parameters(),
+            None => {}
+        }
+    }
+
+    fn push_synth_parameters(&self) {
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        for voice in 0..layout.voice_count() {
+            let Some(nodes) = layout.voice(voice) else {
+                continue;
+            };
+            let oscillator = nodes.oscillator;
+            self.send_parameter(oscillator, OSC_WAVEFORM, self.synth.osc.waveform);
+            self.send_parameter(oscillator, OSC_UNISON, self.synth.osc.unison);
+            self.send_parameter(oscillator, OSC_DETUNE, self.synth.osc.detune);
+            self.send_parameter(oscillator, OSC_SPREAD, self.synth.osc.spread);
+            self.send_parameter(oscillator, OSC_SUB_LEVEL, self.synth.osc.sub_level);
+            self.send_parameter(oscillator, OSC_SUB_WAVEFORM, self.synth.osc.sub_waveform);
+            self.send_parameter(oscillator, OSC_SUB_SHUFFLE, self.synth.osc.sub_shuffle);
+            self.send_parameter(oscillator, OSC_SUB_OCTAVE, self.synth.osc.sub_octave);
+            self.send_parameter(oscillator, OSC_NOISE_LEVEL, self.synth.osc.noise_level);
+            self.send_parameter(oscillator, OSC_B_WAVEFORM, self.synth.osc.b_waveform);
+            self.send_parameter(oscillator, OSC_B_RATIO, self.synth.osc.b_ratio);
+            self.send_parameter(oscillator, OSC_B_LEVEL, self.synth.osc.b_level);
+            self.send_parameter(oscillator, OSC_B_UNISON, self.synth.osc.b_unison);
+            self.send_parameter(oscillator, OSC_B_DETUNE, self.synth.osc.b_detune);
+            self.send_parameter(oscillator, OSC_B_SPREAD, self.synth.osc.b_spread);
+            self.send_parameter(oscillator, OSC_TRANSPOSE, self.synth.osc.a_transpose);
+            self.send_parameter(oscillator, OSC_TUNE, self.synth.osc.a_tune);
+            self.send_parameter(
+                oscillator,
+                OSC_HARMONIZE,
+                if self.synth.osc.a_harmonize { 1.0 } else { 0.0 },
+            );
+            self.send_parameter(oscillator, OSC_LEVEL, self.synth.osc.level);
+            self.send_parameter(oscillator, OSC_B_TRANSPOSE, self.synth.osc.b_transpose);
+            self.send_parameter(oscillator, OSC_B_TUNE, self.synth.osc.b_tune);
+            self.send_parameter(
+                oscillator,
+                OSC_B_HARMONIZE,
+                if self.synth.osc.b_harmonize { 1.0 } else { 0.0 },
+            );
+            self.send_parameter(oscillator, OSC_FM_AMOUNT, self.synth.osc.fm_amount);
+            self.send_parameter(oscillator, OSC_SYNC, if self.synth.osc.sync { 1.0 } else { 0.0 });
+            self.send_parameter(oscillator, OSC_FEEDBACK, self.synth.osc.feedback);
+            self.send_parameter(
+                oscillator,
+                OSC_FEEDBACK_TRANSPOSE,
+                self.synth.osc.feedback_transpose,
+            );
+            self.send_parameter(oscillator, OSC_FEEDBACK_TUNE, self.synth.osc.feedback_tune);
+            self.send_parameter(oscillator, OSC_SATURATION, self.synth.osc.saturation);
+            self.send_parameter(oscillator, OSC_PULSE_WIDTH, self.synth.osc.pulse_width);
+            self.send_parameter(oscillator, OSC_PORTAMENTO_MS, self.synth.osc.portamento_ms);
+            push_envelope_controls(self, nodes.envelope, &self.synth.envelope);
+            if let Some(filter_envelope) = nodes.filter_envelope {
+                push_envelope_controls(self, filter_envelope, &self.synth.filter_envelope);
+            }
+            if let Some(mod_envelope) = nodes.mod_envelope {
+                push_envelope_controls(self, mod_envelope, &self.synth.mod_envelope);
+            }
+            if let Some(filter) = nodes.filter {
+                self.send_parameter(filter, FILTER_TYPE, self.filter_type);
+                self.send_parameter(filter, FILTER_FORM, self.filter_form);
+                self.send_parameter(filter, CUTOFF, self.filter_cutoff_hz);
+                self.send_parameter(filter, Q, self.filter_q);
+                self.send_parameter(filter, FILTER_DRIVE, self.filter_drive);
+                self.send_parameter(filter, FILTER_KEYTRACK, self.filter_keytrack);
+                self.send_parameter(filter, FILTER_BLEND, self.filter_blend);
+                self.send_parameter(filter, FILTER_SHELF_GAIN, self.filter_shelf_gain);
+                self.send_parameter(filter, FILTER_ENV_DEPTH, self.filter_env_depth);
+            }
+            if let Some(matrix) = nodes.matrix {
+                for (row, depth) in self.synth.matrix_depths.iter().enumerate() {
+                    self.send_parameter(matrix, ParameterId::new(row as u16), *depth);
+                }
+            }
+        }
+        for (index, lfo_key) in layout.shared_lfos().iter().enumerate() {
+            let Some(lfo) = self.synth.lfos.get(index) else {
+                continue;
+            };
+            self.send_parameter(*lfo_key, LFO_WAVEFORM, lfo.waveform);
+            self.send_parameter(*lfo_key, LFO_RATE, self.lfo_effective_rate(lfo));
+            self.send_parameter(*lfo_key, LFO_DEPTH, lfo.depth_percent);
+            self.send_parameter(*lfo_key, LFO_PHASE, lfo.phase_percent);
+        }
+        if let Some(poly_lfo_settings) = self.synth.lfos.get(SYNTH_SHARED_LFOS) {
+            for voice in 0..layout.voice_count() {
+                let Some(poly_lfo) = layout.voice(voice).and_then(|nodes| nodes.poly_lfo) else {
+                    continue;
+                };
+                self.send_parameter(poly_lfo, LFO_WAVEFORM, poly_lfo_settings.waveform);
+                self.send_parameter(poly_lfo, LFO_RATE, self.lfo_effective_rate(poly_lfo_settings));
+                self.send_parameter(poly_lfo, LFO_DEPTH, poly_lfo_settings.depth_percent);
+                self.send_parameter(poly_lfo, LFO_PHASE, poly_lfo_settings.phase_percent);
+            }
+        }
+        self.send_parameter(layout.mixer(), MASTER_GAIN_DB, self.master_gain_db);
+        self.send_parameter(layout.dc(), ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
+        if let Some(step) = layout.step_sequencer() {
+            let (bpm, steps_per_beat) = self.step_effective_timing();
+            self.send_parameter(step, PATTERN_BPM, bpm);
+            self.send_parameter(step, STEP_NUM_STEPS, self.synth.step.num_steps);
+            self.send_parameter(step, STEPS_PER_BEAT, steps_per_beat);
+            self.send_parameter(step, STEP_SMOOTHING_MS, self.synth.step.smoothing_ms);
+            for (index, value) in self.synth.step.pattern.iter().enumerate() {
+                self.send_parameter(step, STEP_PARAMETERS[index], *value);
+            }
+        }
+        if let Some(effects) = layout.effects() {
+            let controls = &self.synth.effects;
+            self.send_parameter(
+                effects.distortion,
+                DISTORTION_ENABLED,
+                if controls.distortion_enabled { 1.0 } else { 0.0 },
+            );
+            self.send_parameter(effects.distortion, DISTORTION_TYPE, controls.distortion_type);
+            self.send_parameter(effects.distortion, DISTORTION_DRIVE, controls.distortion_drive);
+            self.send_parameter(effects.distortion, DISTORTION_MIX, controls.distortion_mix);
+            self.send_parameter(
+                effects.delay,
+                DELAY_ENABLED,
+                if controls.delay_enabled { 1.0 } else { 0.0 },
+            );
+            self.send_parameter(effects.delay, DELAY_TIME_MS, self.delay_effective_ms());
+            self.send_parameter(effects.delay, DELAY_FEEDBACK, controls.delay_feedback);
+            self.send_parameter(effects.delay, DELAY_MIX, controls.delay_mix);
+            self.send_parameter(
+                effects.reverb,
+                REVERB_ENABLED,
+                if controls.reverb_enabled { 1.0 } else { 0.0 },
+            );
+            self.send_parameter(effects.reverb, REVERB_DAMPING, controls.reverb_damping);
+            self.send_parameter(effects.reverb, REVERB_FEEDBACK, controls.reverb_feedback);
+            self.send_parameter(effects.reverb, REVERB_MIX, controls.reverb_mix);
+            self.send_parameter(
+                effects.formant,
+                FORMANT_ENABLED,
+                if controls.formant_enabled { 1.0 } else { 0.0 },
+            );
+            self.send_parameter(effects.formant, FORMANT_X, controls.formant_x);
+            self.send_parameter(effects.formant, FORMANT_Y, controls.formant_y);
+            self.send_parameter(
+                effects.stutter,
+                STUTTER_ENABLED,
+                if controls.stutter_enabled { 1.0 } else { 0.0 },
+            );
+            self.send_parameter(effects.stutter, STUTTER_RATE, self.stutter_effective_hz());
+            self.send_parameter(
+                effects.stutter,
+                STUTTER_RESAMPLE_RATE,
+                self.stutter_resample_effective_hz(),
+            );
+            self.send_parameter(effects.stutter, STUTTER_SOFTNESS, controls.stutter_softness);
+        }
     }
 
     fn push_channel(&self, signal: NodeKey, envelope: NodeKey, strip: NodeKey, channel: &ChannelUi) {
@@ -821,6 +2861,16 @@ impl AudioUi {
         self.send_parameter(strip, GAIN_DB, channel.gain_db);
         self.send_parameter(strip, PAN, channel.pan_percent);
     }
+}
+
+fn push_envelope_controls(audio: &AudioUi, node: NodeKey, controls: &EnvelopeControls) {
+    audio.send_parameter(node, ATTACK, controls.attack_ms);
+    audio.send_parameter(node, DECAY, controls.decay_ms);
+    audio.send_parameter(node, SUSTAIN, controls.sustain_percent);
+    audio.send_parameter(node, RELEASE, controls.release_ms);
+    audio.send_parameter(node, DELAY, controls.delay_ms);
+    audio.send_parameter(node, HOLD, controls.hold_ms);
+    audio.send_parameter(node, CURVE, controls.curve_percent);
 }
 
 #[cfg(test)]
@@ -985,6 +3035,250 @@ mod tests {
     }
 
     #[test]
+    fn the_synth_graph_has_two_shared_lfos_one_poly_lfo_and_a_full_matrix() {
+        let graph = synth_graph(48_000).expect("the synth graph");
+        assert_eq!(graph.atlas.voice_count(), SYNTH_VOICES);
+        assert_eq!(graph.atlas.shared_lfo_count(), SYNTH_SHARED_LFOS);
+        assert_eq!(graph.atlas.shared_lfos().len(), SYNTH_SHARED_LFOS);
+        let mixer = graph.atlas.mixer();
+        for (index, key) in graph.atlas.shared_lfos().iter().enumerate() {
+            assert_eq!(*key, NodeKey::new(mixer.get() + 2 + index as u64));
+            assert!(graph.plan.node_id(*key).is_some());
+        }
+        for voice in 0..SYNTH_VOICES {
+            let nodes = graph.atlas.voice(voice).expect("the voice");
+            let matrix = nodes.matrix.expect("the voice matrix");
+            for row in 0..SYNTH_MATRIX_ROWS {
+                let expected = if row == 0 { 1.0 } else { 0.0 };
+                assert_eq!(
+                    graph.plan.parameter_value(matrix, ParameterId::new(row as u16)),
+                    Some(expected),
+                    "voice {voice} row {row}"
+                );
+            }
+            assert!(nodes.filter.is_some());
+            assert!(nodes.filter_envelope.is_some());
+            assert!(nodes.mod_envelope.is_some());
+            assert!(nodes.poly_lfo.is_some());
+            assert!(nodes.envelope.get() > 0);
+            assert_eq!(nodes.poly_lfo, Some(NodeKey::new(voice as u64 * 1_024 + 11)));
+        }
+        let effects = graph.atlas.effects().expect("the effects chain");
+        for key in [
+            effects.distortion,
+            effects.delay,
+            effects.reverb,
+            effects.formant,
+            effects.stutter,
+        ] {
+            assert!(graph.plan.node_id(key).is_some());
+        }
+        let readback = graph.modulation.as_ref().expect("the modulation readback");
+        assert_eq!(readback.voice_count(), SYNTH_VOICES);
+    }
+
+    #[test]
+    fn the_synth_allocator_tracks_keys_without_an_open_stream() {
+        let mut audio = AudioUi::default();
+        assert!(audio.synth.layout.is_some());
+        audio.synth_note_on(60, 0.8);
+        assert!(audio.synth.pressed[60]);
+        assert_eq!(audio.synth.allocator.held_voices(), 1);
+        assert_eq!(audio.synth.last_note, Some(60));
+        audio.synth_note_on(64, 0.5);
+        assert_eq!(audio.synth.allocator.active_voices(), 2);
+        audio.synth_note_off(60);
+        assert!(!audio.synth.pressed[60]);
+        assert_eq!(audio.synth.allocator.held_voices(), 1);
+        assert_eq!(audio.synth.allocator.released_voices(), 1);
+        audio.set_synth_sustain(true);
+        audio.synth_note_off(64);
+        assert_eq!(
+            audio.synth.allocator.held_voices(),
+            1,
+            "the pedal defers the release"
+        );
+        audio.set_synth_sustain(false);
+        assert_eq!(audio.synth.allocator.held_voices(), 0);
+        assert_eq!(audio.synth.allocator.released_voices(), 2);
+        audio.synth_all_off();
+        assert_eq!(audio.synth.allocator.active_voices(), 0);
+        assert!(audio.synth.pressed.iter().all(|held| !held));
+        audio.set_synth_aftertouch(2.0);
+        assert_eq!(audio.synth.aftertouch, 1.0);
+        audio.set_synth_aftertouch(f64::NAN);
+        assert_eq!(audio.synth.aftertouch, 1.0);
+    }
+
+    #[test]
+    fn the_polyphony_limit_velocity_track_and_portamento_type_change_the_allocation() {
+        let mut audio = AudioUi::default();
+        assert_eq!(audio.synth.allocator.voice_count(), SYNTH_VOICES);
+        assert_eq!(audio.synth.allocator.polyphony(), DEFAULT_SYNTH_POLYPHONY);
+        audio.set_synth_polyphony(2.0);
+        assert_eq!(audio.synth.polyphony, 2.0);
+        assert_eq!(audio.synth.allocator.polyphony(), 2);
+        audio.synth.velocity_track = 0.0;
+        audio.synth_note_on(60, 0.5);
+        assert_eq!(audio.synth.allocator.voice_state(0).unwrap().velocity, 1.0);
+        audio.synth.velocity_track = 1.0;
+        audio.synth_note_on(64, 0.5);
+        assert_eq!(audio.synth.allocator.voice_state(1).unwrap().velocity, 0.5);
+        audio.synth_note_on(67, 0.5);
+        assert_eq!(audio.synth.allocator.active_voices(), 2);
+        assert_eq!(audio.synth.allocator.voice_state(0).unwrap().note, Some(67));
+        audio.set_synth_polyphony(4.0);
+        assert_eq!(audio.synth.allocator.polyphony(), 4);
+        assert_eq!(audio.synth.allocator.active_voices(), 0);
+
+        let reused = VoiceAssignment {
+            voice: 0,
+            note: 60,
+            velocity: 0.8,
+            stolen: None,
+            retrigger: true,
+        };
+        let fresh = VoiceAssignment {
+            retrigger: false,
+            ..reused
+        };
+        audio.synth.osc.portamento_ms = 250.0;
+        audio.synth.portamento_type = PortamentoType::Auto.code();
+        assert_eq!(audio.portamento_time(&reused), 250.0);
+        assert_eq!(audio.portamento_time(&fresh), 0.0);
+        audio.synth.mode = VoiceMode::Legato;
+        assert_eq!(audio.portamento_time(&fresh), 250.0);
+        audio.synth.portamento_type = PortamentoType::On.code();
+        assert_eq!(audio.portamento_time(&fresh), 250.0);
+        audio.synth.portamento_type = PortamentoType::Off.code();
+        assert_eq!(audio.portamento_time(&reused), 0.0);
+    }
+
+    #[test]
+    fn the_tempo_sync_controls_map_to_the_effective_targets() {
+        let mut audio = AudioUi::default();
+        audio.synth.tempo_bpm = 120.0;
+        audio.synth.lfos[0].sync = TempoSync::Tempo.code();
+        audio.synth.lfos[0].tempo = 7.0;
+        assert!((audio.lfo_effective_rate(&audio.synth.lfos[0]) - 2.0).abs() < 1e-12);
+        audio.synth.lfos[0].sync = TempoSync::TempoTriplet.code();
+        assert!((audio.lfo_effective_rate(&audio.synth.lfos[0]) - 3.0).abs() < 1e-12);
+        audio.synth.lfos[0].sync = TempoSync::Seconds.code();
+        audio.synth.lfos[0].rate_hz = 1.25;
+        assert_eq!(audio.lfo_effective_rate(&audio.synth.lfos[0]), 1.25);
+
+        audio.synth.step.sync = TempoSync::Seconds.code();
+        audio.synth.step.free_hz = 5.0;
+        assert!((audio.step_effective_hz() - 5.0).abs() < 1e-12);
+        audio.synth.step.sync = TempoSync::Tempo.code();
+        audio.synth.step.tempo = 9.0;
+        assert!((audio.step_effective_hz() - 8.0).abs() < 1e-12);
+
+        audio.synth.arp.sync = TempoSync::Tempo.code();
+        audio.synth.arp.tempo = 9.0;
+        assert!((audio.arp_effective_hz() - 8.0).abs() < 1e-12);
+        assert_eq!(audio.arp_step_frames(48_000.0), 6_000.0);
+        audio.synth.arp.sync = TempoSync::Seconds.code();
+        audio.synth.arp.free_hz = 5.0;
+        assert_eq!(audio.arp_effective_hz(), 5.0);
+
+        audio.synth.effects.delay_sync = TempoSync::Tempo.code();
+        audio.synth.effects.delay_tempo = 7.0;
+        assert_eq!(audio.delay_effective_ms(), 500.0);
+        audio.synth.effects.delay_sync = TempoSync::Seconds.code();
+        audio.synth.effects.delay_time_ms = 350.0;
+        assert_eq!(audio.delay_effective_ms(), 350.0);
+        audio.synth.effects.stutter_sync = TempoSync::Tempo.code();
+        audio.synth.effects.stutter_tempo = 9.0;
+        assert_eq!(audio.stutter_effective_hz(), 8.0);
+        audio.synth.effects.stutter_resample_sync = TempoSync::Tempo.code();
+        audio.synth.effects.stutter_resample_tempo = 7.0;
+        assert_eq!(audio.stutter_resample_effective_hz(), 2.0);
+    }
+
+    #[test]
+    fn the_tempo_grid_helper_rounds_forward_to_the_period() {
+        assert_eq!(next_grid_frame(0, 0.0, 2.0), 0);
+        assert_eq!(next_grid_frame(0, 48_000.0, 0.0), 0);
+        assert_eq!(next_grid_frame(0, 48_000.0, 2.0), 0);
+        assert_eq!(next_grid_frame(1, 48_000.0, 2.0), 24_000);
+        assert_eq!(next_grid_frame(24_000, 48_000.0, 2.0), 24_000);
+    }
+
+    #[test]
+    fn the_synth_mode_release_and_zero_time_notes_still_follow_the_descriptor_defaults() {
+        let mut audio = AudioUi::default();
+        audio.synth_note_on(60, 0.8);
+        audio.set_synth_mode(VoiceMode::Mono);
+        assert_eq!(audio.synth.allocator.mode(), VoiceMode::Mono);
+        assert_eq!(audio.synth.allocator.active_voices(), 0);
+        audio.synth_note_on(60, 0.8);
+        audio.synth_note_on(64, 0.8);
+        assert_eq!(audio.synth.allocator.active_voices(), 1);
+        assert_eq!(audio.synth.allocator.voice_state(0).unwrap().note, Some(64));
+        assert_eq!(audio.synth.osc.waveform, default_of(OSC_PARAMETERS, OSC_WAVEFORM));
+        assert_eq!(audio.synth.lfos[0].rate_hz, default_of(LFO_PARAMETERS, LFO_RATE));
+        assert_eq!(audio.synth.matrix_depths[0], 1.0);
+        assert!(
+            audio.synth.matrix_depths[1..SYNTH_MATRIX_ROWS - 1]
+                .iter()
+                .all(|depth| *depth == 0.0)
+        );
+        assert_eq!(audio.synth.matrix_depths[SYNTH_MATRIX_ROWS - 1], 0.5);
+        assert_eq!(
+            audio.synth.tempo_bpm,
+            default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM)
+        );
+        assert!(!audio.synth.arp.enabled);
+        assert_eq!(
+            audio.synth.filter_envelope.attack_ms,
+            default_of(Envelope::PARAMETERS, ATTACK)
+        );
+        assert_eq!(
+            audio.synth.mod_envelope.attack_ms,
+            default_of(Envelope::PARAMETERS, ATTACK)
+        );
+        assert_eq!(
+            audio.filter_env_depth,
+            default_of(Filter::PARAMETERS, FILTER_ENV_DEPTH)
+        );
+        assert_eq!(
+            audio.synth.osc.noise_level,
+            default_of(OSC_PARAMETERS, OSC_NOISE_LEVEL)
+        );
+        assert_eq!(
+            audio.synth.osc.a_transpose,
+            default_of(OSC_PARAMETERS, OSC_TRANSPOSE)
+        );
+        assert!(!audio.synth.osc.a_harmonize);
+        assert_eq!(audio.synth.osc.level, default_of(OSC_PARAMETERS, OSC_LEVEL));
+    }
+
+    #[test]
+    fn the_synth_graph_renders_an_allocated_note() {
+        let graph = synth_graph(48_000).expect("the synth graph");
+        let atlas = graph.atlas.clone();
+        let mut engine = Engine::new(graph.plan);
+        let mut allocator = VoiceAllocator::new(SYNTH_VOICES);
+        let assignment = allocator.note_on(60, 0.8);
+        let events = atlas.note_on(assignment, 0);
+        let mut output = [0.0; 2 * 128];
+        let mut peak = 0.0_f64;
+        for block in 0..8 {
+            let events = if block == 0 { events.as_slice() } else { &[] };
+            engine
+                .process(
+                    InputBlock::empty(128),
+                    OutputBlock::new(&mut output, 2, 128, 128),
+                    events,
+                )
+                .expect("a prepared block");
+            peak = peak.max(output.iter().fold(0.0_f64, |peak, sample| peak.max(sample.abs())));
+        }
+        assert!(peak > 1e-4, "the synth graph stayed silent: peak {peak}");
+    }
+
+    #[test]
     fn the_transition_choice_maps_to_the_install_options() {
         let fade = GraphTransition::Fade.options(48_000);
         assert_eq!(fade.transition, Transition::Fade { frames: 960 });
@@ -994,5 +3288,101 @@ mod tests {
         assert_eq!(cut.state, StateTransfer::Retain);
         let fresh = GraphTransition::CutFresh.options(48_000);
         assert_eq!(fresh.state, StateTransfer::Fresh);
+    }
+
+    #[test]
+    fn a_midi_hex_list_accepts_pairs_contiguous_bytes_and_prefixes() {
+        assert_eq!(
+            parse_midi_hex("90 3C 7F; E0,00,40").expect("the bytes"),
+            [0x90, 0x3C, 0x7F, 0xE0, 0x00, 0x40]
+        );
+        assert_eq!(parse_midi_hex("0x903C7F").expect("the bytes"), [0x90, 0x3C, 0x7F]);
+        assert!(parse_midi_hex("90 3").is_err());
+        assert!(parse_midi_hex("ZZ").is_err());
+    }
+
+    #[test]
+    fn injected_midi_reaches_the_parser_and_the_allocator() {
+        let mut audio = AudioUi {
+            midi_hex: "90 3C 7F".to_owned(),
+            ..AudioUi::default()
+        };
+        assert_eq!(audio.inject_midi_hex(), Some(3));
+        assert!(audio.synth.pressed[60]);
+        assert_eq!(audio.midi_channel_notes[0], Some(60));
+        audio.midi_hex = "80 3C 00".to_owned();
+        assert_eq!(audio.inject_midi_hex(), Some(3));
+        assert!(!audio.synth.pressed[60]);
+        assert_eq!(audio.midi_channel_notes[0], None);
+        audio.midi_hex.clear();
+        assert_eq!(audio.inject_midi_hex(), None);
+    }
+
+    #[test]
+    fn a_patch_captures_applies_and_missing_fields_fall_back() {
+        let mut original = AudioUi::default();
+        original.synth.osc.waveform = 4.0;
+        original.synth.step.pattern[0] = 0.5;
+        original.synth.effects.delay_enabled = true;
+        original.synth.pitch_bend_range = 7.0;
+        original.synth.velocity_track = 0.25;
+        original.synth.portamento_type = PortamentoType::Auto.code();
+        original.synth.lfos[0].sync = TempoSync::TempoDotted.code();
+        original.synth.effects.delay_sync = TempoSync::Tempo.code();
+        original.set_synth_polyphony(8.0);
+        original.patch_name = "Test patch".to_owned();
+        let patch = original.synth_patch();
+        assert_eq!(patch.name, "Test patch");
+        assert_eq!(patch.polyphony, 8.0);
+        let mut target = AudioUi::default();
+        target.apply_synth_patch(&patch);
+        assert_eq!(target.synth.osc.waveform, 4.0);
+        assert_eq!(target.synth.step.pattern[0], 0.5);
+        assert!(target.synth.effects.delay_enabled);
+        assert_eq!(target.synth.pitch_bend_range, 7.0);
+        assert_eq!(target.synth.velocity_track, 0.25);
+        assert_eq!(target.synth.portamento_type, PortamentoType::Auto.code());
+        assert_eq!(target.synth.lfos[0].sync, TempoSync::TempoDotted.code());
+        assert_eq!(target.synth.effects.delay_sync, TempoSync::Tempo.code());
+        assert_eq!(target.synth.allocator.polyphony(), 8);
+        let minimal: SynthPatch = serde_json::from_str(r#"{"name":"Minimal"}"#).expect("a patch");
+        assert_eq!(minimal.version, PATCH_VERSION);
+        assert_eq!(minimal.name, "Minimal");
+        assert_eq!(minimal.osc, OscControls::default());
+    }
+
+    #[test]
+    fn the_voice_envelope_history_is_bounded_oldest_first_and_resets_on_selection() {
+        let mut history = VoiceEnvelopeHistory::default();
+        for index in 0..VOICE_TRACE_FRAMES {
+            let value = index as f64 / 100.0;
+            history.push(value, value, value);
+        }
+        let traces = history.traces();
+        assert_eq!(traces[0][0], 0.0);
+        assert!((traces[0][VOICE_TRACE_FRAMES - 1] - (VOICE_TRACE_FRAMES - 1) as f64 / 100.0).abs() < 1e-12);
+        history.push(f64::NAN, -1.0, 2.0);
+        let traces = history.traces();
+        assert_eq!(traces[0][VOICE_TRACE_FRAMES - 1], 0.0);
+        assert_eq!(traces[1][VOICE_TRACE_FRAMES - 1], 0.0);
+        assert_eq!(traces[2][VOICE_TRACE_FRAMES - 1], 1.0);
+        let mut synth = SynthUi::default();
+        synth.voice_envelopes.push(0.5, 0.5, 0.5);
+        synth.select_voice(3);
+        assert_eq!(synth.selected_voice, 3);
+        assert_eq!(synth.voice_envelopes.traces()[0], [0.0; VOICE_TRACE_FRAMES]);
+    }
+
+    #[test]
+    fn arpeggiator_mode_keeps_held_notes_until_toggled_off() {
+        let mut audio = AudioUi::default();
+        audio.set_synth_arp(true);
+        audio.synth_note_on(60, 0.8);
+        assert!(audio.synth.pressed[60]);
+        assert_eq!(audio.synth.arp_state.held_count(), 1);
+        assert_eq!(audio.synth.allocator.active_voices(), 0);
+        audio.set_synth_arp(false);
+        assert_eq!(audio.synth.arp_state.held_count(), 0);
+        assert_eq!(audio.synth.allocator.active_voices(), 0);
     }
 }

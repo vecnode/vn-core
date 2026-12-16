@@ -9,9 +9,10 @@ mod common;
 
 use common::{FullChainNodes, SAMPLE_RATE, full_chain_engine};
 use vn_audio::{
-    ATTACK, CUTOFF, DECAY, ENABLED, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN, GAIN_DB, GATE, Gain,
-    InputBlock, MASTER_GAIN_DB, NodeKey, OutputBlock, PAN, ParameterId, ParameterInfo, ParameterTarget, Q,
-    RELEASE, SUSTAIN, ScheduledEvent, Sine, Source, WAVEFORM, Waveform,
+    ATTACK, CURVE, CUTOFF, DECAY, DELAY, ENABLED, FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM,
+    FILTER_KEYTRACK, FILTER_SHELF_GAIN, FILTER_TYPE, FREQUENCY, GAIN, GAIN_DB, GATE, Gain, HOLD, InputBlock,
+    MASTER_GAIN_DB, NodeKey, OutputBlock, PAN, ParameterId, ParameterInfo, ParameterTarget, Q, RELEASE,
+    SUSTAIN, ScheduledEvent, Sine, Source, WAVEFORM, Waveform,
 };
 
 /// Render `frames` from an engine with the given targets and events.
@@ -42,7 +43,7 @@ fn value(engine: &vn_audio::Engine, node: NodeKey, parameter: ParameterId) -> f6
 }
 
 /// One non-constructor value for every parameter of the reference chain.
-fn reference_targets(nodes: &FullChainNodes) -> [ParameterTarget; 24] {
+fn reference_targets(nodes: &FullChainNodes) -> [ParameterTarget; 35] {
     [
         ParameterTarget::new(nodes.signal_a, FREQUENCY, 660.0),
         ParameterTarget::new(nodes.signal_a, WAVEFORM, Waveform::Triangle.code()),
@@ -51,6 +52,9 @@ fn reference_targets(nodes: &FullChainNodes) -> [ParameterTarget; 24] {
         ParameterTarget::new(nodes.envelope_a, DECAY, 120.0),
         ParameterTarget::new(nodes.envelope_a, SUSTAIN, 80.0),
         ParameterTarget::new(nodes.envelope_a, RELEASE, 50.0),
+        ParameterTarget::new(nodes.envelope_a, DELAY, 12.0),
+        ParameterTarget::new(nodes.envelope_a, HOLD, 8.0),
+        ParameterTarget::new(nodes.envelope_a, CURVE, 40.0),
         ParameterTarget::new(nodes.strip_a, GAIN_DB, -6.0),
         ParameterTarget::new(nodes.strip_a, PAN, 35.0),
         ParameterTarget::new(nodes.signal_b, FREQUENCY, 220.0),
@@ -60,6 +64,9 @@ fn reference_targets(nodes: &FullChainNodes) -> [ParameterTarget; 24] {
         ParameterTarget::new(nodes.envelope_b, DECAY, 80.0),
         ParameterTarget::new(nodes.envelope_b, SUSTAIN, 75.0),
         ParameterTarget::new(nodes.envelope_b, RELEASE, 40.0),
+        ParameterTarget::new(nodes.envelope_b, DELAY, 4.0),
+        ParameterTarget::new(nodes.envelope_b, HOLD, 6.0),
+        ParameterTarget::new(nodes.envelope_b, CURVE, 20.0),
         ParameterTarget::new(nodes.strip_b, GAIN_DB, -9.0),
         ParameterTarget::new(nodes.strip_b, PAN, -20.0),
         ParameterTarget::new(nodes.mixer, MASTER_GAIN_DB, -9.0),
@@ -68,6 +75,11 @@ fn reference_targets(nodes: &FullChainNodes) -> [ParameterTarget; 24] {
         ParameterTarget::new(nodes.filter, FILTER_FORM, 0.0),
         ParameterTarget::new(nodes.filter, CUTOFF, 2_000.0),
         ParameterTarget::new(nodes.filter, Q, 2.0),
+        ParameterTarget::new(nodes.filter, FILTER_DRIVE, 35.0),
+        ParameterTarget::new(nodes.filter, FILTER_KEYTRACK, 50.0),
+        ParameterTarget::new(nodes.filter, FILTER_BLEND, 1.25),
+        ParameterTarget::new(nodes.filter, FILTER_SHELF_GAIN, -6.0),
+        ParameterTarget::new(nodes.filter, FILTER_ENV_DEPTH, 24.0),
     ]
 }
 
@@ -76,7 +88,7 @@ fn a_built_graph_lists_its_parameters_sorted_by_address() {
     let (engine, nodes) = full_chain_engine(SAMPLE_RATE, 64);
     let parameters = engine.parameters();
 
-    assert_eq!(parameters.len(), 24);
+    assert_eq!(parameters.len(), 35);
     assert!(
         parameters
             .windows(2)
@@ -157,6 +169,14 @@ fn targets_apply_to_every_reference_parameter_at_the_block_start() {
     assert_eq!(value(&engine, nodes.filter, FILTER_FORM), 0.0);
     assert_eq!(value(&engine, nodes.filter, CUTOFF), 2_000.0);
     assert_eq!(value(&engine, nodes.filter, Q), 2.0);
+    assert_eq!(value(&engine, nodes.envelope_a, DELAY), 12.0);
+    assert_eq!(value(&engine, nodes.envelope_a, HOLD), 8.0);
+    assert_eq!(value(&engine, nodes.envelope_a, CURVE), 40.0);
+    assert_eq!(value(&engine, nodes.filter, FILTER_DRIVE), 35.0);
+    assert_eq!(value(&engine, nodes.filter, FILTER_KEYTRACK), 50.0);
+    assert_eq!(value(&engine, nodes.filter, FILTER_BLEND), 1.25);
+    assert_eq!(value(&engine, nodes.filter, FILTER_SHELF_GAIN), -6.0);
+    assert_eq!(value(&engine, nodes.filter, FILTER_ENV_DEPTH), 24.0);
     for target in &targets {
         assert_eq!(
             engine.parameter_value(target.node(), target.parameter()),

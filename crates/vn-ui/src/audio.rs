@@ -1,0 +1,1841 @@
+//! Pure audio-instrument views for the Audio page.
+//!
+//! These are control-side drawings, not processors. They take parameter values, borrowed
+//! sample slices or a small row list and paint one frame with the kit's theme; they never
+//! touch an audio device, an engine callback or a lock. A caller can draw the same values in
+//! a headless test, and the audio render path remains exactly what `vn-audio` compiles.
+//!
+//! The module lives behind the `audio` feature, so a product that does not draw a synthesizer
+//! does not compile `vn-audio` into its interface. The views deliberately depend on the
+//! public, pure preview helpers in `vn-audio` rather than duplicating the waveform or filter
+//! equations a second time.
+
+use egui::{Align2, Color32, CursorIcon, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2};
+use vn_audio::{LfoWaveform, OscWaveform, Waveform, filter_response_db_with};
+
+use crate::theme::{self, TextRole};
+
+const PLOT_POINTS: usize = 192;
+const DEFAULT_VIEW_HEIGHT: f32 = 64.0;
+
+/// A rotary control with a label, value and a drag/keyboard gesture.
+///
+/// The knob owns no state: the caller's value is the state and the return value says whether
+/// it moved this frame. Dragging vertically changes it, Shift makes the drag fine, the arrow
+/// keys change it when focused and a supplied [`Knob::default_value`] is restored by a double
+/// click. A logarithmic knob maps its range in log space; a non-positive range falls back to
+/// linear so a bad descriptor cannot divide by zero.
+pub struct Knob<'a> {
+    label: &'a str,
+    value: &'a mut f64,
+    min: f64,
+    max: f64,
+    unit: &'a str,
+    decimals: usize,
+    logarithmic: bool,
+    size: f32,
+    default_value: Option<f64>,
+}
+
+impl<'a> Knob<'a> {
+    /// A knob over `min..=max` with no unit and no default-reset value.
+    pub fn new(label: &'a str, value: &'a mut f64, min: f64, max: f64) -> Self {
+        Self {
+            label,
+            value,
+            min,
+            max,
+            unit: "",
+            decimals: 0,
+            logarithmic: false,
+            size: 34.0,
+            default_value: None,
+        }
+    }
+
+    /// The unit appended to the value text, separated by a space.
+    #[must_use]
+    pub fn unit(mut self, unit: &'a str) -> Self {
+        self.unit = unit;
+        self
+    }
+
+    /// How many decimals the value text shows.
+    #[must_use]
+    pub fn decimals(mut self, decimals: usize) -> Self {
+        self.decimals = decimals;
+        self
+    }
+
+    /// Map the range logarithmically. It is ignored when either bound is not positive.
+    #[must_use]
+    pub fn logarithmic(mut self, logarithmic: bool) -> Self {
+        self.logarithmic = logarithmic;
+        self
+    }
+
+    /// The diameter of the dial, before the label and value lines.
+    #[must_use]
+    pub fn size(mut self, size: f32) -> Self {
+        self.size = size.clamp(24.0, 96.0);
+        self
+    }
+
+    /// The value a double click restores.
+    #[must_use]
+    pub fn default_value(mut self, default: f64) -> Self {
+        self.default_value = Some(default);
+        self
+    }
+
+    /// Draw the knob and return whether the caller's value changed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        let palette = theme::palette(ui.ctx());
+        let width = self.size.max(60.0);
+        let top_pad = 8.0;
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(width, self.size + 46.0), Sense::click_and_drag());
+        let start = *self.value;
+        let mut value = if start.is_finite() {
+            start.clamp(self.min, self.max)
+        } else if self.min.is_finite() {
+            self.min
+        } else {
+            0.0
+        };
+        let fine = if ui.input(|input| input.modifiers.shift) {
+            0.2
+        } else {
+            1.0
+        };
+        let mut fraction = value_fraction(value, self.min, self.max, self.logarithmic);
+        let mut changed = false;
+
+        if response.dragged() {
+            let delta = -f64::from(response.drag_delta().y) * fine / 160.0;
+            if delta != 0.0 {
+                fraction = (fraction + delta).clamp(0.0, 1.0);
+                changed = true;
+            }
+        }
+        if response.double_clicked()
+            && let Some(default) = self.default_value
+        {
+            value = if default.is_finite() {
+                default.clamp(self.min, self.max)
+            } else {
+                value
+            };
+            fraction = value_fraction(value, self.min, self.max, self.logarithmic);
+            changed = true;
+        }
+        if response.has_focus() {
+            let step = if fine < 1.0 { 0.002 } else { 0.01 };
+            let up = ui.input(|input| {
+                input.key_pressed(egui::Key::ArrowUp) || input.key_pressed(egui::Key::ArrowRight)
+            });
+            let down = ui.input(|input| {
+                input.key_pressed(egui::Key::ArrowDown) || input.key_pressed(egui::Key::ArrowLeft)
+            });
+            if up {
+                fraction = (fraction + step).clamp(0.0, 1.0);
+                changed = true;
+            }
+            if down {
+                fraction = (fraction - step).clamp(0.0, 1.0);
+                changed = true;
+            }
+        }
+        if changed {
+            value = value_from_fraction(fraction, self.min, self.max, self.logarithmic);
+        }
+        *self.value = value;
+        let text = value_text(value, self.decimals, self.unit);
+        let center = pos2(rect.center().x, rect.top() + top_pad + self.size * 0.5);
+        let radius = self.size * 0.5;
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.circle_filled(center, radius, palette.surface_2);
+        painter.circle_stroke(center, radius, Stroke::new(1.0, palette.border_2));
+        let start_angle = 135.0_f64.to_radians();
+        let sweep = 270.0_f64.to_radians();
+        draw_arc(
+            &painter,
+            center,
+            radius - 3.0,
+            start_angle,
+            start_angle + sweep,
+            Stroke::new(1.5, palette.border),
+        );
+        draw_arc(
+            &painter,
+            center,
+            radius - 3.0,
+            start_angle,
+            start_angle + sweep * fraction,
+            Stroke::new(2.0, palette.accent),
+        );
+        painter.circle_filled(center, radius * 0.64, palette.surface_3);
+        painter.circle_stroke(center, radius * 0.64, Stroke::new(1.0, palette.border));
+        let angle = start_angle + sweep * fraction;
+        let tip = pos2(
+            center.x + radius * 0.52 * angle.cos() as f32,
+            center.y + radius * 0.52 * angle.sin() as f32,
+        );
+        painter.line_segment([center, tip], Stroke::new(2.0, palette.accent_2));
+
+        let label_font = FontId::proportional(9.5);
+        let value_font = FontId::new(9.5, egui::FontFamily::Monospace);
+        ui.painter().text(
+            pos2(rect.center().x, rect.top() + top_pad + self.size + 4.0),
+            Align2::CENTER_TOP,
+            self.label,
+            label_font,
+            palette.text_3,
+        );
+        ui.painter().text(
+            pos2(rect.center().x, rect.bottom() - 2.0),
+            Align2::CENTER_BOTTOM,
+            &text,
+            value_font,
+            palette.text_2,
+        );
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
+        }
+        if response.clicked() {
+            response.request_focus();
+        }
+        response.widget_info(|| egui::WidgetInfo::slider(true, value, format!("{}: {text}", self.label)));
+        changed
+    }
+}
+
+/// What a [`WaveView`] draws.
+#[derive(Clone, Copy)]
+enum WaveShape<'a> {
+    Signal(Waveform),
+    Oscillator { waveform: OscWaveform, pulse_width: f64 },
+    Samples(&'a [f64]),
+}
+
+/// One cycle of a waveform, a Signal shape or a set of samples, drawn as a line.
+///
+/// The Signal and Oscillator variants use the pure `preview` helpers in `vn-audio`; the
+/// Samples variant is for a short window a caller already owns, such as the output tap. The
+/// view never starts a generator or holds a history.
+pub struct WaveView<'a> {
+    shape: WaveShape<'a>,
+    height: f32,
+}
+
+impl<'a> WaveView<'a> {
+    /// A preview of a [`Waveform`] (the Signal source's shapes).
+    #[must_use]
+    pub fn from_signal(waveform: Waveform) -> Self {
+        Self {
+            shape: WaveShape::Signal(waveform),
+            height: DEFAULT_VIEW_HEIGHT,
+        }
+    }
+
+    /// A preview of an [`OscWaveform`] using the pulse width of the render path.
+    #[must_use]
+    pub fn from_oscillator(waveform: OscWaveform, pulse_width: f64) -> Self {
+        Self {
+            shape: WaveShape::Oscillator {
+                waveform,
+                pulse_width,
+            },
+            height: DEFAULT_VIEW_HEIGHT,
+        }
+    }
+
+    /// A view of borrowed samples, normally in `-1..=1`.
+    #[must_use]
+    pub fn from_samples(samples: &'a [f64]) -> Self {
+        Self {
+            shape: WaveShape::Samples(samples),
+            height: DEFAULT_VIEW_HEIGHT,
+        }
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(32.0, 320.0);
+        self
+    }
+
+    /// Draw the waveform.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_grid(&painter, rect, palette.border, palette.border);
+        draw_center_line(&painter, rect, palette.border_2);
+
+        let points = if let WaveShape::Samples(samples) = self.shape {
+            samples
+                .iter()
+                .copied()
+                .filter(|sample| sample.is_finite())
+                .collect::<Vec<_>>()
+        } else {
+            (0..PLOT_POINTS)
+                .map(|index| {
+                    let phase = index as f64 / PLOT_POINTS as f64;
+                    match self.shape {
+                        WaveShape::Signal(waveform) => waveform.preview(phase),
+                        WaveShape::Oscillator {
+                            waveform,
+                            pulse_width,
+                        } => waveform.preview(phase, pulse_width),
+                        WaveShape::Samples(_) => 0.0,
+                    }
+                })
+                .collect()
+        };
+        if points.len() > PLOT_POINTS {
+            let stride = points.len().div_ceil(PLOT_POINTS).max(1);
+            let sampled: Vec<f64> = points.iter().copied().step_by(stride).collect();
+            draw_wave_points(&painter, rect, &sampled, palette.accent);
+        } else {
+            draw_wave_points(&painter, rect, &points, palette.accent);
+        }
+        response
+    }
+}
+
+/// A magnitude response computed from the filter's target parameters.
+///
+/// The curve is drawn on a logarithmic frequency axis from 20 Hz to 20 kHz and a fixed
+/// `-60..+24 dB` vertical range. The caller's sample rate clamps the upper frequency and the
+/// filter's own maximum cutoff; the view does not depend on a prepared graph.
+pub struct FilterResponseView {
+    filter_type: f64,
+    form: f64,
+    cutoff_hz: f64,
+    q: f64,
+    blend: f64,
+    shelf_gain_db: f64,
+    sample_rate: f64,
+    height: f32,
+}
+
+impl FilterResponseView {
+    /// A response view for the target filter values.
+    pub fn new(filter_type: f64, form: f64, cutoff_hz: f64, q: f64, sample_rate: f64) -> Self {
+        Self {
+            filter_type,
+            form,
+            cutoff_hz,
+            q,
+            blend: 0.0,
+            shelf_gain_db: 0.0,
+            sample_rate,
+            height: DEFAULT_VIEW_HEIGHT,
+        }
+    }
+
+    /// The pass blend for the blended response types.
+    #[must_use]
+    pub fn blend(mut self, blend: f64) -> Self {
+        self.blend = blend;
+        self
+    }
+
+    /// The shelf gain in decibels for the shelf response types.
+    #[must_use]
+    pub fn shelf_gain_db(mut self, decibels: f64) -> Self {
+        self.shelf_gain_db = decibels;
+        self
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(32.0, 320.0);
+        self
+    }
+
+    /// Draw the response curve.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_grid(&painter, rect, palette.border, palette.border);
+        draw_center_line(&painter, rect, palette.border_2);
+
+        let sample_rate = if self.sample_rate.is_finite() && self.sample_rate > 0.0 {
+            self.sample_rate
+        } else {
+            48_000.0
+        };
+        let upper = (sample_rate * 0.45).clamp(100.0, 20_000.0);
+        let lower = 20.0_f64.min(upper * 0.99);
+        let log_span = (upper / lower).ln();
+        let points: Vec<f64> = (0..PLOT_POINTS)
+            .map(|index| {
+                let t = index as f64 / (PLOT_POINTS - 1) as f64;
+                let frequency = lower * (upper / lower).powf(t);
+                let db = filter_response_db_with(
+                    frequency,
+                    sample_rate,
+                    self.filter_type,
+                    self.form,
+                    self.cutoff_hz,
+                    self.q,
+                    self.blend,
+                    self.shelf_gain_db,
+                );
+                if db.is_finite() { db } else { -60.0 }
+            })
+            .collect();
+        draw_response_points(&painter, rect, &points, palette.accent);
+        if self.filter_type.is_finite()
+            && self.filter_type.round() != 0.0
+            && self.cutoff_hz.is_finite()
+            && self.cutoff_hz > 0.0
+            && log_span > 0.0
+        {
+            let clamped = self.cutoff_hz.clamp(lower, upper);
+            let x = rect.left() + rect.width() * ((clamped.ln() - lower.ln()) / log_span) as f32;
+            painter.line_segment(
+                [pos2(x, rect.top()), pos2(x, rect.bottom())],
+                Stroke::new(1.0, palette.warn.gamma_multiply(0.65)),
+            );
+        }
+        response
+    }
+}
+
+/// An ADSR envelope drawn from the same milliseconds and percent values the node uses.
+///
+/// The sustain segment is drawn for a demonstrative hold of the moving part; the node's own
+/// gate opens and closes the envelope, so this is a shape view, not a timeline.
+pub struct EnvelopeView {
+    attack_ms: f64,
+    decay_ms: f64,
+    sustain_percent: f64,
+    release_ms: f64,
+    height: f32,
+}
+
+impl EnvelopeView {
+    /// An envelope view with the node's attack, decay, sustain and release values.
+    pub fn new(attack_ms: f64, decay_ms: f64, sustain_percent: f64, release_ms: f64) -> Self {
+        Self {
+            attack_ms,
+            decay_ms,
+            sustain_percent,
+            release_ms,
+            height: DEFAULT_VIEW_HEIGHT,
+        }
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(32.0, 320.0);
+        self
+    }
+
+    /// Draw the envelope.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_grid(&painter, rect, palette.border, palette.border);
+        draw_center_line(&painter, rect, palette.border_2);
+
+        let attack = finite_time(self.attack_ms);
+        let decay = finite_time(self.decay_ms);
+        let release = finite_time(self.release_ms);
+        let sustain = if self.sustain_percent.is_finite() {
+            self.sustain_percent.clamp(0.0, 100.0) / 100.0
+        } else {
+            0.0
+        };
+        let moving = attack + decay + release;
+        let total = moving + moving.max(1.0) * 0.35;
+        let top = rect.top() + 4.0;
+        let bottom = rect.bottom() - 4.0;
+        let height = (bottom - top).max(1.0);
+        let x = |fraction: f64| rect.left() + rect.width() * fraction as f32;
+        let attack_x = attack / total;
+        let decay_x = (attack + decay) / total;
+        let sustain_x = ((attack + decay) + moving.max(1.0) * 0.35) / total;
+        let points = vec![
+            pos2(x(0.0), bottom),
+            pos2(x(attack_x), top),
+            pos2(x(decay_x), bottom - height * sustain as f32),
+            pos2(x(sustain_x), bottom - height * sustain as f32),
+            pos2(x(1.0), bottom),
+        ];
+        painter.add(Shape::line(points, Stroke::new(1.7, palette.warn)));
+        response
+    }
+}
+
+struct EnvelopeShape {
+    total_ms: f64,
+    pad_ms: f64,
+    points: [egui::Pos2; 5],
+    handles: [egui::Pos2; 4],
+}
+
+fn envelope_shape(
+    rect: Rect,
+    attack_ms: f64,
+    decay_ms: f64,
+    sustain_percent: f64,
+    release_ms: f64,
+) -> EnvelopeShape {
+    let attack = finite_time(attack_ms);
+    let decay = finite_time(decay_ms);
+    let release = finite_time(release_ms);
+    let sustain = if sustain_percent.is_finite() {
+        sustain_percent.clamp(0.0, 100.0) / 100.0
+    } else {
+        0.0
+    };
+    let moving = attack + decay + release;
+    let pad = moving.max(1.0) * 0.35;
+    let total = (moving + pad).max(1.0);
+    let top = rect.top() + 4.0;
+    let bottom = rect.bottom() - 4.0;
+    let height = (bottom - top).max(1.0);
+    let x = |time: f64| rect.left() + rect.width() * (time / total) as f32;
+    let level_y = bottom - height * sustain as f32;
+    let points = [
+        pos2(rect.left(), bottom),
+        pos2(x(attack), top),
+        pos2(x(attack + decay), level_y),
+        pos2(x(attack + decay + pad), level_y),
+        pos2(rect.right(), bottom),
+    ];
+    let sustain_y = level_y;
+    let handles = [
+        pos2(x(attack), top),
+        pos2(x(attack + decay), level_y),
+        pos2(x(attack + decay + pad * 0.5), sustain_y),
+        pos2(x(attack + decay + pad + release), bottom),
+    ];
+    EnvelopeShape {
+        total_ms: total,
+        pad_ms: pad,
+        points,
+        handles,
+    }
+}
+
+/// A draggable ADSR envelope: horizontal drags change the three times, a vertical drag changes
+/// sustain.
+///
+/// The four handles are the attack peak, the decay endpoint, the middle of the sustain segment
+/// and the release endpoint. A dragged value is clamped to the node's declared ranges
+/// (`0..=5000 ms`, `0..=100 %`), so the control side can send the result straight to an
+/// [`Envelope`](vn_audio::Envelope) parameter target.
+pub struct EnvelopeEditor<'a> {
+    attack_ms: &'a mut f64,
+    decay_ms: &'a mut f64,
+    sustain_percent: &'a mut f64,
+    release_ms: &'a mut f64,
+    height: f32,
+}
+
+impl<'a> EnvelopeEditor<'a> {
+    /// An editor borrowing the four envelope values it changes.
+    pub fn new(
+        attack_ms: &'a mut f64,
+        decay_ms: &'a mut f64,
+        sustain_percent: &'a mut f64,
+        release_ms: &'a mut f64,
+    ) -> Self {
+        Self {
+            attack_ms,
+            decay_ms,
+            sustain_percent,
+            release_ms,
+            height: 88.0,
+        }
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(48.0, 320.0);
+        self
+    }
+
+    /// Draw the envelope and apply any active handle drag.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), self.height),
+            Sense::click_and_drag(),
+        );
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_grid(&painter, rect, palette.border, palette.border);
+        draw_center_line(&painter, rect, palette.border_2);
+
+        let shape = envelope_shape(
+            rect,
+            *self.attack_ms,
+            *self.decay_ms,
+            *self.sustain_percent,
+            *self.release_ms,
+        );
+        painter.add(Shape::line(shape.points.to_vec(), Stroke::new(1.7, palette.warn)));
+        for handle in shape.handles {
+            painter.circle_filled(handle, 4.0, palette.accent);
+            painter.circle_stroke(handle, 4.0, Stroke::new(1.0, palette.surface));
+        }
+
+        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let active_handle = if response.is_pointer_button_down_on() {
+            let stored = ui
+                .ctx()
+                .memory(|memory| memory.data.get_temp::<usize>(response.id));
+            let handle = stored.or_else(|| {
+                pointer.and_then(|pos| shape.handles.iter().position(|point| point.distance(pos) <= 16.0))
+            });
+            if let Some(handle) = handle {
+                ui.ctx()
+                    .memory_mut(|memory| memory.data.insert_temp(response.id, handle));
+            }
+            handle
+        } else {
+            ui.ctx()
+                .memory_mut(|memory| memory.data.remove::<usize>(response.id));
+            None
+        };
+        let dragged = response.dragged();
+        if dragged && let (Some(handle), Some(pointer)) = (active_handle, pointer) {
+            let x_fraction = ((pointer.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+            if handle == 2 {
+                let y_fraction = ((pointer.y - rect.top()) / rect.height().max(1.0)).clamp(0.0, 1.0);
+                *self.sustain_percent = (1.0 - y_fraction) as f64 * 100.0;
+            } else {
+                let time_ms = x_fraction as f64 * shape.total_ms;
+                match handle {
+                    0 => *self.attack_ms = time_ms.clamp(0.0, 5_000.0),
+                    1 => {
+                        *self.decay_ms = (time_ms - *self.attack_ms).clamp(0.0, 5_000.0);
+                    }
+                    _ => {
+                        *self.release_ms =
+                            (time_ms - *self.attack_ms - *self.decay_ms - shape.pad_ms).clamp(0.0, 5_000.0);
+                    }
+                }
+            }
+            ui.ctx().request_repaint();
+        }
+        response.on_hover_cursor(if dragged {
+            CursorIcon::Grabbing
+        } else {
+            CursorIcon::Grab
+        })
+    }
+}
+
+/// A small LFO shape preview.
+pub struct LfoView {
+    waveform: LfoWaveform,
+    cycles: usize,
+    depth_percent: f64,
+    height: f32,
+}
+
+impl LfoView {
+    /// A preview of `waveform`; the default draws two cycles at full depth.
+    #[must_use]
+    pub fn new(waveform: LfoWaveform) -> Self {
+        Self {
+            waveform,
+            cycles: 2,
+            depth_percent: 100.0,
+            height: 40.0,
+        }
+    }
+
+    /// How many cycles to draw. The default is two; sample-and-hold uses the cycle index.
+    #[must_use]
+    pub fn cycles(mut self, cycles: usize) -> Self {
+        self.cycles = cycles.clamp(1, 16);
+        self
+    }
+
+    /// Scale the waveform by a depth percentage.
+    #[must_use]
+    pub fn depth_percent(mut self, percent: f64) -> Self {
+        self.depth_percent = percent.clamp(0.0, 100.0);
+        self
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(24.0, 240.0);
+        self
+    }
+
+    /// Draw the preview.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_grid(&painter, rect, palette.border, palette.border);
+        draw_center_line(&painter, rect, palette.border_2);
+        let depth = self.depth_percent / 100.0;
+        let points: Vec<f64> = (0..PLOT_POINTS)
+            .map(|index| {
+                let phase = self.cycles as f64 * index as f64 / (PLOT_POINTS - 1) as f64;
+                self.waveform.preview(phase) * depth
+            })
+            .collect();
+        draw_wave_points(&painter, rect, &points, palette.tool);
+        response
+    }
+}
+
+/// An output oscilloscope over a borrowed slice of samples in `-1..=1`.
+pub struct ScopeView<'a> {
+    samples: &'a [f64],
+    height: f32,
+}
+
+impl<'a> ScopeView<'a> {
+    /// A scope over the samples.
+    #[must_use]
+    pub fn new(samples: &'a [f64]) -> Self {
+        Self {
+            samples,
+            height: 72.0,
+        }
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(32.0, 320.0);
+        self
+    }
+
+    /// Draw the scope.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_grid(&painter, rect, palette.border, palette.border);
+        draw_center_line(&painter, rect, palette.border_2);
+        if self.samples.is_empty() {
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "No samples yet",
+                FontId::proportional(theme::CAPTION),
+                palette.text_4,
+            );
+            return response;
+        }
+        let columns = rect.width().max(1.0).floor() as usize;
+        let columns = columns.clamp(1, PLOT_POINTS * 2);
+        let stride = self.samples.len().div_ceil(columns).max(1);
+        let top = rect.top() + 2.0;
+        let bottom = rect.bottom() - 2.0;
+        let height = (bottom - top).max(1.0);
+        let mut points = Vec::with_capacity(columns);
+        for column in 0..columns {
+            let start = column * stride;
+            if start >= self.samples.len() {
+                break;
+            }
+            let end = (start + stride).min(self.samples.len());
+            let mut low = f64::INFINITY;
+            let mut high = f64::NEG_INFINITY;
+            for sample in &self.samples[start..end] {
+                if sample.is_finite() {
+                    low = low.min(*sample);
+                    high = high.max(*sample);
+                }
+            }
+            if !low.is_finite() || !high.is_finite() {
+                continue;
+            }
+            let x = rect.left() + rect.width() * (column as f32 + 0.5) / columns as f32;
+            points.push(pos2(x, sample_y(low, top, height)));
+            points.push(pos2(x, sample_y(high, top, height)));
+        }
+        if !points.is_empty() {
+            painter.add(Shape::line(points, Stroke::new(1.0, palette.accent)));
+        }
+        response
+    }
+}
+
+/// A bar view of a step-sequencer pattern.
+pub struct StepSequencerView<'a> {
+    steps: &'a [f64],
+    playhead: Option<usize>,
+    height: f32,
+}
+
+impl<'a> StepSequencerView<'a> {
+    /// A view of the step values, normally `0..=1`.
+    #[must_use]
+    pub fn new(steps: &'a [f64]) -> Self {
+        Self {
+            steps,
+            playhead: None,
+            height: 64.0,
+        }
+    }
+
+    /// The step currently sounding, if a clock is running.
+    #[must_use]
+    pub fn playhead(mut self, playhead: usize) -> Self {
+        self.playhead = Some(playhead);
+        self
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(32.0, 240.0);
+        self
+    }
+
+    /// Draw the steps.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        if self.steps.is_empty() {
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "No steps yet",
+                FontId::proportional(theme::CAPTION),
+                palette.text_4,
+            );
+            return response;
+        }
+        let steps = &self.steps[..self.steps.len().min(64)];
+        let gap = 2.0;
+        let width = ((rect.width() - gap * (steps.len() as f32 - 1.0)) / steps.len() as f32).max(1.0);
+        let top = rect.top() + 4.0;
+        let height = (rect.height() - 8.0).max(1.0);
+        for (index, step) in steps.iter().enumerate() {
+            let value = if step.is_finite() {
+                step.clamp(0.0, 1.0)
+            } else {
+                0.0
+            } as f32;
+            let x = rect.left() + (width + gap) * index as f32;
+            let bar = Rect::from_min_size(
+                pos2(x, top + height * (1.0 - value)),
+                Vec2::new(width, (height * value).max(1.0)),
+            );
+            let colour = if self.playhead == Some(index) {
+                palette.warn
+            } else {
+                palette.accent
+            };
+            painter.rect_filled(bar, egui::CornerRadius::same(1), colour);
+        }
+        response
+    }
+}
+
+/// An editable bar view of a signed step-sequencer pattern.
+///
+/// The caller owns the step array. Clicking or dragging inside the plot writes the step under
+/// the pointer to the vertical value at the pointer, in `-1..=1`. A value outside that range
+/// is clamped; a non-finite value is shown as zero. The view returns whether it changed the
+/// caller's array this frame.
+pub struct StepSequencerEditor<'a> {
+    steps: &'a mut [f64],
+    playhead: Option<usize>,
+    height: f32,
+}
+
+impl<'a> StepSequencerEditor<'a> {
+    /// An editor over the caller's signed steps.
+    #[must_use]
+    pub fn new(steps: &'a mut [f64]) -> Self {
+        Self {
+            steps,
+            playhead: None,
+            height: 64.0,
+        }
+    }
+
+    /// The step currently sounding, if the engine published one.
+    #[must_use]
+    pub fn playhead(mut self, playhead: usize) -> Self {
+        self.playhead = Some(playhead);
+        self
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(32.0, 240.0);
+        self
+    }
+
+    /// Draw and edit the steps.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), self.height),
+            Sense::click_and_drag(),
+        );
+        let response = response.on_hover_cursor(CursorIcon::PointingHand);
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        if self.steps.is_empty() {
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "No steps yet",
+                FontId::proportional(theme::CAPTION),
+                palette.text_4,
+            );
+            return false;
+        }
+        let count = self.steps.len().min(64);
+        let gap = 2.0;
+        let width = ((rect.width() - gap * (count as f32 - 1.0)) / count as f32).max(1.0);
+        let top = rect.top() + 4.0;
+        let height = (rect.height() - 8.0).max(1.0);
+        let mid = top + height * 0.5;
+        painter.line_segment(
+            [pos2(rect.left(), mid), pos2(rect.right(), mid)],
+            Stroke::new(1.0, palette.border),
+        );
+        let mut changed = false;
+        if (response.dragged() || response.clicked())
+            && let Some(pointer) = response.interact_pointer_pos()
+            && rect.contains(pointer)
+        {
+            let index = (((pointer.x - rect.left()) / (width + gap)).floor() as usize).min(count - 1);
+            let value = ((mid - pointer.y) / (height * 0.5)).clamp(-1.0, 1.0) as f64;
+            if self.steps[index] != value {
+                self.steps[index] = value;
+                changed = true;
+            }
+        }
+        for (index, step) in self.steps.iter().take(count).enumerate() {
+            let value = if step.is_finite() {
+                step.clamp(-1.0, 1.0) as f32
+            } else {
+                0.0
+            };
+            let x = rect.left() + (width + gap) * index as f32;
+            let bar_height = (height * 0.5 * value.abs()).max(1.0);
+            let y = if value >= 0.0 { mid - bar_height } else { mid };
+            let bar = Rect::from_min_size(pos2(x, y), Vec2::new(width, bar_height));
+            let colour = if self.playhead == Some(index) {
+                palette.warn
+            } else {
+                palette.accent
+            };
+            painter.rect_filled(bar, egui::CornerRadius::same(1), colour);
+        }
+        changed
+    }
+}
+
+/// One row of a modulation matrix: where it comes from, where it goes and the signed depth.
+#[derive(Clone, Copy, Debug)]
+pub struct ModMatrixRow<'a> {
+    /// The source's display name.
+    pub source: &'a str,
+    /// The destination's display name.
+    pub destination: &'a str,
+    /// The signed depth in `-1..=1`.
+    pub depth: f64,
+    /// Whether the row's source is the selected modulation source.
+    pub highlighted: bool,
+}
+
+/// A compact matrix of modulation routes, drawn as rows with a signed depth bar.
+pub struct ModMatrixView<'a> {
+    rows: &'a [ModMatrixRow<'a>],
+}
+
+impl<'a> ModMatrixView<'a> {
+    /// A view of the rows.
+    #[must_use]
+    pub fn new(rows: &'a [ModMatrixRow<'a>]) -> Self {
+        Self { rows }
+    }
+
+    /// Draw the rows. The caller supplies stable source and destination names; the view is
+    /// read-only until the matrix has live source/target editing.
+    pub fn show(self, ui: &mut Ui) {
+        let palette = theme::palette(ui.ctx());
+        if self.rows.is_empty() {
+            ui.label(
+                egui::RichText::new("No modulation rows yet.")
+                    .size(theme::CAPTION)
+                    .color(palette.text_4),
+            );
+            return;
+        }
+        egui::Grid::new("vn-audio-mod-matrix")
+            .num_columns(3)
+            .spacing(Vec2::new(10.0, 5.0))
+            .show(ui, |ui| {
+                for row in self.rows {
+                    let source_colour = if row.highlighted {
+                        palette.accent
+                    } else {
+                        palette.accent_2
+                    };
+                    ui.label(
+                        egui::RichText::new(row.source)
+                            .size(theme::CAPTION)
+                            .color(source_colour),
+                    );
+                    ui.label(
+                        egui::RichText::new(row.destination)
+                            .size(theme::CAPTION)
+                            .color(palette.warn),
+                    );
+                    ui.horizontal(|ui| {
+                        let width = 74.0;
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 10.0), Sense::hover());
+                        draw_signed_depth(ui.painter(), rect, row.depth, &palette);
+                        ui.label(
+                            egui::RichText::new(format!("{:+.2}", row.depth))
+                                .font(FontId::new(theme::CAPTION, egui::FontFamily::Monospace))
+                                .color(palette.text_3),
+                        );
+                    });
+                    ui.end_row();
+                }
+            });
+    }
+}
+
+/// One live modulation-source reading.
+#[derive(Clone, Copy, Debug)]
+pub struct ModMeterRow<'a> {
+    /// The source's display name.
+    pub label: &'a str,
+    /// The signed value in `-1..=1`.
+    pub value: f64,
+    /// Whether this is the selected source.
+    pub highlighted: bool,
+}
+
+/// A compact set of signed modulation-source meters.
+///
+/// The caller supplies the latest values from a control-side readback; the view paints them and
+/// never reads the engine itself. A non-finite value draws as zero.
+pub struct ModMeterView<'a> {
+    rows: &'a [ModMeterRow<'a>],
+}
+
+impl<'a> ModMeterView<'a> {
+    /// A view of the source rows.
+    #[must_use]
+    pub fn new(rows: &'a [ModMeterRow<'a>]) -> Self {
+        Self { rows }
+    }
+
+    /// Draw the meters.
+    pub fn show(self, ui: &mut Ui) {
+        let palette = theme::palette(ui.ctx());
+        if self.rows.is_empty() {
+            ui.label(
+                egui::RichText::new("No live sources yet.")
+                    .size(theme::CAPTION)
+                    .color(palette.text_4),
+            );
+            return;
+        }
+        for row in self.rows {
+            ui.horizontal(|ui| {
+                let label_colour = if row.highlighted {
+                    palette.accent
+                } else {
+                    palette.text_3
+                };
+                ui.allocate_ui_with_layout(
+                    Vec2::new(68.0, 12.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_width(68.0);
+                        ui.label(
+                            egui::RichText::new(row.label)
+                                .size(theme::CAPTION)
+                                .color(label_colour),
+                        );
+                    },
+                );
+                let width = (ui.available_width() - 42.0).max(48.0);
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 8.0), Sense::hover());
+                draw_signed_depth(ui.painter(), rect, row.value, &palette);
+                ui.label(
+                    egui::RichText::new(format!("{:+.2}", finite_value(row.value)))
+                        .font(FontId::new(theme::CAPTION, egui::FontFamily::Monospace))
+                        .color(palette.text_4),
+                );
+            });
+        }
+    }
+}
+
+fn finite_value(value: f64) -> f64 {
+    if value.is_finite() { value } else { 0.0 }
+}
+
+/// A compact voice/peak meter: one tick per voice and a peak-level bar.
+pub struct VoiceMeter {
+    voices: usize,
+    capacity: usize,
+    peak_db: f64,
+}
+
+impl VoiceMeter {
+    /// A meter for `voices` of `capacity`, with the latest `peak_db`.
+    #[must_use]
+    pub fn new(voices: usize, capacity: usize, peak_db: f64) -> Self {
+        Self {
+            voices,
+            capacity: capacity.max(1),
+            peak_db,
+        }
+    }
+
+    /// Draw the meter.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        let text_font = FontId::new(theme::CAPTION, egui::FontFamily::Monospace);
+        painter.text(
+            pos2(rect.left(), rect.top()),
+            Align2::LEFT_TOP,
+            format!("{} / {} voices", self.voices.min(self.capacity), self.capacity),
+            text_font.clone(),
+            palette.text_3,
+        );
+        painter.text(
+            pos2(rect.right(), rect.top()),
+            Align2::RIGHT_TOP,
+            format!("{:.1} dBFS", self.peak_db),
+            text_font,
+            palette.text_2,
+        );
+        let ticks = self.capacity.min(32);
+        let gap = 2.0;
+        let tick_width = ((rect.width() - gap * (ticks as f32 - 1.0)) / ticks as f32).max(1.0);
+        let tick_rect =
+            Rect::from_min_size(pos2(rect.left(), rect.top() + 18.0), Vec2::new(rect.width(), 6.0));
+        for index in 0..ticks {
+            let x = tick_rect.left() + (tick_width + gap) * index as f32;
+            let bar = Rect::from_min_size(pos2(x, tick_rect.top()), Vec2::new(tick_width, 6.0));
+            let on = index < self.voices;
+            painter.rect_filled(
+                bar,
+                egui::CornerRadius::same(1),
+                if on { palette.accent } else { palette.surface_3 },
+            );
+        }
+        let peak = if self.peak_db.is_finite() {
+            ((self.peak_db + 60.0) / 60.0).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        let track = Rect::from_min_size(pos2(rect.left(), rect.top() + 30.0), Vec2::new(rect.width(), 5.0));
+        painter.rect_filled(track, egui::CornerRadius::same(2), palette.surface_3);
+        let filled = Rect::from_min_size(track.min, Vec2::new(track.width() * peak, track.height()));
+        painter.rect_filled(filled, egui::CornerRadius::same(2), palette.accent);
+        response
+    }
+}
+
+/// One note event a [`KeyboardView`] emitted this frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum KeyboardEvent {
+    /// A key went down.
+    NoteOn {
+        /// The MIDI note number.
+        note: u8,
+        /// The keyboard's velocity, clamped to `0..=1`.
+        velocity: f64,
+    },
+    /// A key came up.
+    NoteOff {
+        /// The MIDI note number.
+        note: u8,
+    },
+}
+
+/// A playable on-screen keyboard.
+///
+/// The view paints four octaves by default starting at C3 and returns the note events the
+/// pointer produced this frame. It owns no note state: the caller applies the events to its
+/// allocator and passes the notes that should stay highlighted. A press, a drag to another key
+/// and a release produce a note-off before the next note-on, so a caller can apply the events
+/// in order without tracking the pointer itself.
+pub struct KeyboardView<'a> {
+    held: &'a [bool],
+    lowest: u8,
+    octaves: usize,
+    height: f32,
+    velocity: f64,
+}
+
+const WHITE_INDEX: [Option<usize>; 12] = [
+    Some(0),
+    None,
+    Some(1),
+    None,
+    Some(2),
+    Some(3),
+    None,
+    Some(4),
+    None,
+    Some(5),
+    None,
+    Some(6),
+];
+const BLACK_ANCHOR: [Option<usize>; 12] = [
+    None,
+    Some(0),
+    None,
+    Some(1),
+    None,
+    None,
+    Some(3),
+    None,
+    Some(4),
+    None,
+    Some(5),
+    None,
+];
+
+impl<'a> KeyboardView<'a> {
+    /// A keyboard highlighting notes from `held`; index `n` is MIDI note `n`.
+    #[must_use]
+    pub fn new(held: &'a [bool]) -> Self {
+        Self {
+            held,
+            lowest: 48,
+            octaves: 4,
+            height: 64.0,
+            velocity: 0.8,
+        }
+    }
+
+    /// Start the keyboard at the C at or below `lowest`.
+    #[must_use]
+    pub fn lowest(mut self, lowest: u8) -> Self {
+        self.lowest = lowest - (lowest % 12);
+        self
+    }
+
+    /// How many octaves the keyboard spans; clamped to `1..=8` and to the MIDI range.
+    #[must_use]
+    pub fn octaves(mut self, octaves: usize) -> Self {
+        self.octaves = octaves.clamp(1, 8);
+        self
+    }
+
+    /// The keyboard's height in pixels.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(28.0, 240.0);
+        self
+    }
+
+    /// The velocity reported for a new note, clamped to `0..=1`.
+    #[must_use]
+    pub fn velocity(mut self, velocity: f64) -> Self {
+        self.velocity = if velocity.is_finite() {
+            velocity.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self
+    }
+
+    /// Draw the keyboard and return the events this frame produced.
+    pub fn show(self, ui: &mut Ui) -> Vec<KeyboardEvent> {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), self.height),
+            Sense::click_and_drag(),
+        );
+        let _ = response.on_hover_cursor(CursorIcon::PointingHand);
+        let octaves = self.octaves.min((128 - self.lowest) as usize / 12).max(1);
+        let white_count = octaves * 7;
+        let white_width = rect.width() / white_count as f32;
+        let black_height = rect.height() * 0.62;
+        let note_rect = |note_index: usize| -> Option<(Rect, bool)> {
+            let octave = note_index / 12;
+            let semitone = note_index % 12;
+            if let Some(anchor) = BLACK_ANCHOR[semitone] {
+                let centre = rect.left() + (octave * 7 + anchor + 1) as f32 * white_width;
+                let width = white_width * 0.62;
+                let key = Rect::from_min_size(
+                    pos2(centre - width * 0.5, rect.top()),
+                    Vec2::new(width, black_height),
+                );
+                Some((key, false))
+            } else {
+                let white = WHITE_INDEX[semitone]?;
+                let x = rect.left() + (octave * 7 + white) as f32 * white_width;
+                Some((
+                    Rect::from_min_size(pos2(x, rect.top()), Vec2::new(white_width, rect.height())),
+                    true,
+                ))
+            }
+        };
+        let note_count = octaves * 12;
+        let held = |note_index: usize| -> bool {
+            self.lowest as usize + note_index < 128
+                && self
+                    .held
+                    .get(self.lowest as usize + note_index)
+                    .copied()
+                    .unwrap_or(false)
+        };
+        let painter = ui.painter().with_clip_rect(rect);
+        for note_index in 0..note_count {
+            if WHITE_INDEX[note_index % 12].is_none() {
+                continue;
+            }
+            let Some((key, _)) = note_rect(note_index) else {
+                continue;
+            };
+            let on = held(note_index);
+            painter.rect_filled(
+                key.shrink(0.5),
+                egui::CornerRadius::same(2),
+                if on { palette.accent_2 } else { palette.surface_2 },
+            );
+            painter.rect_stroke(
+                key.shrink(0.5),
+                egui::CornerRadius::same(2),
+                Stroke::new(1.0, palette.border),
+                egui::StrokeKind::Inside,
+            );
+            let semitone = note_index % 12;
+            if semitone == 0 {
+                let midi = self.lowest as usize + note_index;
+                let octave = (midi / 12) as i32 - 1;
+                painter.text(
+                    pos2(key.center().x, key.bottom() - 10.0),
+                    Align2::CENTER_CENTER,
+                    format!("C{octave}"),
+                    FontId::new(theme::CAPTION - 1.0, egui::FontFamily::Monospace),
+                    palette.text_4,
+                );
+            }
+        }
+        for note_index in 0..note_count {
+            if BLACK_ANCHOR[note_index % 12].is_none() {
+                continue;
+            }
+            let Some((key, _)) = note_rect(note_index) else {
+                continue;
+            };
+            let on = held(note_index);
+            painter.rect_filled(
+                key,
+                egui::CornerRadius::same(2),
+                if on { palette.accent } else { palette.surface_3 },
+            );
+        }
+
+        let active_id =
+            ui.make_persistent_id(("vn-audio-keyboard", self.lowest, octaves, rect.left() as i32));
+        let mut active: Option<u8> = ui.ctx().data(|data| data.get_temp(active_id)).unwrap_or(None);
+        let mut events = Vec::new();
+        let hit = |position: Pos2| -> Option<u8> {
+            if !rect.contains(position) {
+                return None;
+            }
+            for note_index in 0..note_count {
+                if BLACK_ANCHOR[note_index % 12].is_none() {
+                    continue;
+                }
+                if let Some((key, _)) = note_rect(note_index)
+                    && key.contains(position)
+                {
+                    return Some(self.lowest + note_index as u8);
+                }
+            }
+            for note_index in 0..note_count {
+                if WHITE_INDEX[note_index % 12].is_none() {
+                    continue;
+                }
+                if let Some((key, _)) = note_rect(note_index)
+                    && key.contains(position)
+                {
+                    return Some(self.lowest + note_index as u8);
+                }
+            }
+            None
+        };
+        let down = ui.input(|input| input.pointer.primary_down());
+        let next = if down {
+            ui.input(|input| input.pointer.interact_pos()).and_then(hit)
+        } else {
+            None
+        };
+        if next != active {
+            if let Some(previous) = active {
+                events.push(KeyboardEvent::NoteOff { note: previous });
+            }
+            if let Some(note) = next {
+                events.push(KeyboardEvent::NoteOn {
+                    note,
+                    velocity: self.velocity,
+                });
+            }
+            active = next;
+            ui.ctx().data_mut(|data| data.insert_temp(active_id, active));
+        }
+        // A release outside the widget still has to close the note the press opened.
+        if !down && active.is_some() {
+            if let Some(previous) = active {
+                events.push(KeyboardEvent::NoteOff { note: previous });
+            }
+            active = None;
+            ui.ctx().data_mut(|data| data.insert_temp(active_id, active));
+        }
+        events
+    }
+}
+
+fn finite_time(value: f64) -> f64 {
+    if value.is_finite() && value > 0.0 {
+        value
+    } else {
+        0.0
+    }
+}
+
+fn value_fraction(value: f64, min: f64, max: f64, logarithmic: bool) -> f64 {
+    if !value.is_finite() || !min.is_finite() || !max.is_finite() || max <= min {
+        return 0.0;
+    }
+    let value = value.clamp(min, max);
+    let fraction = if logarithmic && min > 0.0 && max > 0.0 && max > min {
+        (value.ln() - min.ln()) / (max.ln() - min.ln())
+    } else {
+        (value - min) / (max - min)
+    };
+    if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+fn value_from_fraction(fraction: f64, min: f64, max: f64, logarithmic: bool) -> f64 {
+    if !min.is_finite() || !max.is_finite() || max <= min {
+        return min;
+    }
+    let fraction = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if logarithmic && min > 0.0 && max > 0.0 && max > min {
+        (min.ln() + fraction * (max.ln() - min.ln())).exp()
+    } else {
+        min + fraction * (max - min)
+    }
+}
+
+fn value_text(value: f64, decimals: usize, unit: &str) -> String {
+    let mut text = format!("{value:.decimals$}");
+    if !unit.is_empty() {
+        text.push(' ');
+        text.push_str(unit);
+    }
+    text
+}
+
+fn draw_arc(painter: &egui::Painter, center: Pos2, radius: f32, start: f64, end: f64, stroke: Stroke) {
+    if (end - start).abs() < 1e-4 {
+        return;
+    }
+    let segments = 28;
+    let mut points = Vec::with_capacity(segments + 1);
+    for index in 0..=segments {
+        let t = index as f64 / segments as f64;
+        let angle = start + (end - start) * t;
+        points.push(pos2(
+            center.x + radius * angle.cos() as f32,
+            center.y + radius * angle.sin() as f32,
+        ));
+    }
+    painter.add(Shape::line(points, stroke));
+}
+
+fn draw_grid(painter: &egui::Painter, rect: Rect, horizontal: Color32, vertical: Color32) {
+    for tick in 1..4 {
+        let y = rect.top() + rect.height() * tick as f32 / 4.0;
+        painter.line_segment(
+            [pos2(rect.left(), y), pos2(rect.right(), y)],
+            Stroke::new(1.0, horizontal.gamma_multiply(0.6)),
+        );
+        let x = rect.left() + rect.width() * tick as f32 / 4.0;
+        painter.line_segment(
+            [pos2(x, rect.top()), pos2(x, rect.bottom())],
+            Stroke::new(1.0, vertical.gamma_multiply(0.45)),
+        );
+    }
+}
+
+fn draw_center_line(painter: &egui::Painter, rect: Rect, colour: Color32) {
+    let y = rect.center().y;
+    painter.line_segment(
+        [pos2(rect.left(), y), pos2(rect.right(), y)],
+        Stroke::new(1.0, colour),
+    );
+}
+
+fn sample_y(sample: f64, top: f32, height: f32) -> f32 {
+    let sample = sample.clamp(-1.0, 1.0) as f32;
+    top + height * (0.5 - sample * 0.5)
+}
+
+fn draw_wave_points(painter: &egui::Painter, rect: Rect, values: &[f64], colour: Color32) {
+    if values.is_empty() {
+        return;
+    }
+    let top = rect.top() + 2.0;
+    let height = (rect.height() - 4.0).max(1.0);
+    let points: Vec<Pos2> = values
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let x = if values.len() == 1 {
+                rect.center().x
+            } else {
+                rect.left() + rect.width() * index as f32 / (values.len() - 1) as f32
+            };
+            pos2(x, sample_y(*value, top, height))
+        })
+        .collect();
+    painter.add(Shape::line(points, Stroke::new(1.5, colour)));
+}
+
+fn draw_response_points(painter: &egui::Painter, rect: Rect, values: &[f64], colour: Color32) {
+    if values.is_empty() {
+        return;
+    }
+    let top = rect.top() + 2.0;
+    let height = (rect.height() - 4.0).max(1.0);
+    let points: Vec<Pos2> = values
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let x = if values.len() == 1 {
+                rect.center().x
+            } else {
+                rect.left() + rect.width() * index as f32 / (values.len() - 1) as f32
+            };
+            let db = if value.is_finite() { *value } else { -60.0 };
+            let normalised = ((db + 60.0) / 84.0).clamp(0.0, 1.0) as f32;
+            pos2(x, top + height * (1.0 - normalised))
+        })
+        .collect();
+    painter.add(Shape::line(points, Stroke::new(1.5, colour)));
+}
+
+fn draw_signed_depth(painter: &egui::Painter, rect: Rect, depth: f64, palette: &theme::Palette) {
+    painter.rect_filled(rect, egui::CornerRadius::same(2), palette.surface_3);
+    let centre = rect.center().x;
+    painter.line_segment(
+        [pos2(centre, rect.top()), pos2(centre, rect.bottom())],
+        Stroke::new(1.0, palette.border_2),
+    );
+    let depth = if depth.is_finite() {
+        depth.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    let half = rect.width() * 0.5;
+    let width = (depth.abs() as f32) * half;
+    let start = if depth >= 0.0 { centre } else { centre - width };
+    let bar = Rect::from_min_size(pos2(start, rect.top()), Vec2::new(width, rect.height()));
+    painter.rect_filled(
+        bar,
+        egui::CornerRadius::same(2),
+        if depth >= 0.0 {
+            palette.accent
+        } else {
+            palette.warn
+        },
+    );
+}
+
+/// The text role used by callers that want the same caption size the views use.
+#[must_use]
+pub fn caption_size(ctx: &egui::Context) -> f32 {
+    theme::theme(ctx).size(TextRole::Caption)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vn_audio::{LfoWaveform, OscWaveform, Waveform, filter_response_db};
+
+    fn run(width: f32, height: f32, add: impl FnMut(&mut Ui)) -> egui::FullOutput {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            add,
+        );
+        output.textures_delta.clear();
+        output
+    }
+
+    #[test]
+    fn a_knob_paints_and_keeps_idle_state() {
+        let mut value = 800.0_f64;
+        let output = run(320.0, 180.0, |ui| {
+            let changed = Knob::new("Cutoff", &mut value, 20.0, 20_000.0)
+                .unit("Hz")
+                .logarithmic(true)
+                .default_value(800.0)
+                .show(ui);
+            assert!(!changed, "no gesture, no change");
+        });
+        assert_eq!(value, 800.0);
+        assert!(
+            output.shapes.len() > 6,
+            "the knob painted: {}",
+            output.shapes.len()
+        );
+        let middle = (20.0_f64 * 20_000.0).sqrt();
+        assert!((value_fraction(middle, 20.0, 20_000.0, true) - 0.5).abs() < 1e-12);
+        assert!((value_from_fraction(0.0, 20.0, 20_000.0, true) - 20.0).abs() < 1e-9);
+        assert!((value_from_fraction(1.0, 20.0, 20_000.0, true) - 20_000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn every_wave_and_filter_view_paints_from_pure_previews() {
+        let output = run(640.0, 520.0, |ui| {
+            WaveView::from_signal(Waveform::Sawtooth).height(60.0).show(ui);
+            WaveView::from_oscillator(OscWaveform::ThreePyramid, 50.0)
+                .height(60.0)
+                .show(ui);
+            FilterResponseView::new(1.0, 1.0, 1_000.0, 0.71, 48_000.0)
+                .height(80.0)
+                .show(ui);
+            EnvelopeView::new(5.0, 200.0, 70.0, 100.0).height(70.0).show(ui);
+            LfoView::new(LfoWaveform::SampleAndHold).height(50.0).show(ui);
+        });
+        assert!(
+            output.shapes.len() > 30,
+            "the views painted: {}",
+            output.shapes.len()
+        );
+        assert!(filter_response_db(100.0, 48_000.0, 1.0, 1.0, 1_000.0, 0.71) > -1.0);
+    }
+
+    #[test]
+    fn the_envelope_editor_drags_a_handle_and_keeps_the_value_in_range() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        theme::apply(&ctx, true);
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 160.0));
+        let editor_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 88.0));
+        let mut attack = 100.0_f64;
+        let mut decay = 200.0_f64;
+        let mut sustain = 50.0_f64;
+        let mut release = 300.0_f64;
+        let mut frame = |events: Vec<egui::Event>| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(editor_rect)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    let _ = EnvelopeEditor::new(&mut attack, &mut decay, &mut sustain, &mut release)
+                        .height(88.0)
+                        .show(&mut child);
+                },
+            );
+            output.textures_delta.clear();
+            output.shapes.len()
+        };
+        // With attack 100, decay 200 and release 300 ms the sustain handle sits near x = 320
+        // and the sustain level at half height.
+        let press = pos2(320.0, 44.0);
+        // The widget must exist for one frame before egui can hit-test the press against it.
+        assert!(frame(Vec::new()) > 8);
+        assert!(
+            frame(vec![egui::Event::PointerButton {
+                pos: press,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }]) > 8
+        );
+        assert!(frame(vec![egui::Event::PointerMoved(pos2(320.0, 8.0))]) > 8);
+        assert!(sustain > 50.0, "the sustain drag changed it to {sustain}");
+        assert!(sustain <= 100.0);
+        assert_eq!(attack, 100.0);
+        assert_eq!(decay, 200.0);
+        assert_eq!(release, 300.0);
+    }
+
+    #[test]
+    fn the_keyboard_paints_and_emits_note_events_for_a_press_and_release() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        theme::apply(&ctx, true);
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 160.0));
+        let held = [false; 128];
+        let key_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 80.0));
+        let position = pos2(120.0, 20.0);
+        let run = |ctx: &egui::Context, events: Vec<egui::Event>| {
+            let mut released = Vec::new();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(key_rect)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    released = KeyboardView::new(&held).height(80.0).show(&mut child);
+                },
+            );
+            output.textures_delta.clear();
+            (released, output.shapes.len())
+        };
+        let (events, shapes) = run(
+            &ctx,
+            vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert_eq!(events.len(), 1, "one press, one note-on: {events:?}");
+        assert!(matches!(events[0], KeyboardEvent::NoteOn { .. }));
+        assert!(shapes > 20, "the keyboard painted: {shapes}");
+        let (events, _) = run(
+            &ctx,
+            vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert_eq!(events.len(), 1, "one release, one note-off: {events:?}");
+        assert!(matches!(events[0], KeyboardEvent::NoteOff { .. }));
+    }
+
+    #[test]
+    fn scope_steps_matrix_and_voice_meter_paint_without_data() {
+        let samples = [0.0_f64, 0.25, -0.5, 1.0];
+        let steps = [0.2_f64, 0.8, 0.5, 0.0];
+        let mut editable = [0.2_f64, -0.4, 0.9, 0.0];
+        let rows = [
+            ModMatrixRow {
+                source: "Velocity",
+                destination: "Amp",
+                depth: 1.0,
+                highlighted: false,
+            },
+            ModMatrixRow {
+                source: "LFO",
+                destination: "Cutoff",
+                depth: -0.35,
+                highlighted: true,
+            },
+        ];
+        let meters = [
+            ModMeterRow {
+                label: "Velocity",
+                value: 0.8,
+                highlighted: true,
+            },
+            ModMeterRow {
+                label: "LFO 1",
+                value: -0.4,
+                highlighted: false,
+            },
+        ];
+        let output = run(640.0, 420.0, |ui| {
+            ScopeView::new(&samples).height(60.0).show(ui);
+            StepSequencerView::new(&steps).playhead(1).height(60.0).show(ui);
+            assert!(
+                !StepSequencerEditor::new(&mut editable)
+                    .playhead(2)
+                    .height(60.0)
+                    .show(ui)
+            );
+            ModMatrixView::new(&rows).show(ui);
+            ModMeterView::new(&meters).show(ui);
+            VoiceMeter::new(2, 32, -6.0).show(ui);
+        });
+        assert!(
+            output.shapes.len() > 20,
+            "the views painted: {}",
+            output.shapes.len()
+        );
+
+        let empty = run(320.0, 200.0, |ui| {
+            ScopeView::new(&[]).show(ui);
+            StepSequencerView::new(&[]).show(ui);
+            let mut no_steps: [f64; 0] = [];
+            assert!(!StepSequencerEditor::new(&mut no_steps).show(ui));
+            ModMatrixView::new(&[]).show(ui);
+            ModMeterView::new(&[]).show(ui);
+            VoiceMeter::new(0, 1, f64::NAN).show(ui);
+        });
+        assert!(
+            empty.shapes.len() > 8,
+            "the empty states painted: {}",
+            empty.shapes.len()
+        );
+    }
+}

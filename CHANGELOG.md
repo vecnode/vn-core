@@ -2,6 +2,144 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.5.2 — Helm-style synth parity: modulation, pattern, voice policy and tempo sync (2026-12-16)
+
+### Added
+
+- **Voice policy and tempo sync parity** — `VoiceAllocator` gains a live 1–32 polyphony limit
+  (the table keeps its capacity), a `PortamentoType` (Off/Auto/On) and a pure
+  `tracked_velocity` helper. `StepSequencer` gains a reset trigger and wider BPM/steps-per-beat
+  ranges for dotted and triplet divisions, and `vn-audio` gains a pure `tempo` module with
+  Helm's twelve synced divisions and the Seconds/Tempo/Dotted/Triplets mapping. The reference
+  application prepares 32 voices, defaults to 16, and adds Polyphony, Vel track and Porta type to
+  Voice · Dynamics. Each LFO, the step sequencer, arpeggiator, delay time, stutter repeat and
+  stutter resample choose free or synced timing; the shared LFOs, step sequencer and arpeggiator
+  also choose Free, Retrigger or Sync to playhead, with reset events scheduled from the control
+  side. `SynthPatch` is version 2 and carries the new controls (older documents load with their
+  defaults). The **Voice policy** and **Tempo sync** rows in `docs/AUDIO-HELM.md` are now
+  **(DONE)** and the dated gap audit records the closures.
+- **Per-voice analysis, panel revision and Helm gap audit** — `ModulationReadback` gains an
+  analysis-only amplitude-envelope slot (`MODULATION_SOURCE_AMPLITUDE_ENVELOPE`, source count
+  12), and `SimpleVoice` publishes the amplitude envelope through the same lock-free table as
+  the filter and modulation envelopes. The reference application gains a bounded control-side
+  `VoiceEnvelopeHistory` and a Voice · Analysis card that selects one of the 32 prepared voices and
+  draws its amplitude, filter and modulation envelope histories once per UI frame. The Synth
+  page moves the keyboard into a narrower right-hand card beside a new Voice · Dynamics card
+  (mode, portamento, velocity, aftertouch, bend, sustain, all-notes-off), and the knob view
+  reserves eight logical pixels above its circle so knob rows stop touching the displays above
+  them. The **Analysis** comparison row is **(DONE)** with a parity note, the Helm study gains
+  a dated gap audit and a Voice policy/Tempo sync table, and plugin hosting (VST/AU/LV2/CLAP)
+  is **deferred by product decision**. Section 11 of the Helm study inventories the work that
+  remains after 0.5.2.
+- **Time/pattern, presets and input parity** — `vn-audio` gains a tempo-synced `StepSequencer`
+  node (32 signed steps, active-step count, BPM, steps/beat, smoothing, value and position
+  readback) and a held-note `Arpeggiator` (up/down/up-down/as-played/random, up to four
+  octaves, deterministic random). `VoiceBuilder::with_step_sequencer` adds the optional shared
+  node after the effects and wires it to the last matrix row; the runtime has a new
+  `MODULATION_SOURCE_STEP_SEQUENCER` readback slot. `VoiceSignal` gains a normalized
+  pitch-bend channel and `PITCH_BEND` parameter, `VoiceAtlas::pitch_bend` turns semitones into
+  events, and a `MidiParser`/`MidiMessage` pair decodes MIDI 1.0 notes, pressure, controllers,
+  running status and 14-bit pitch bend while preserving channels. The reference application
+  gains a versioned `SynthPatch` document and JSON bank under its data folder, a patch strip,
+  a `StepSequencerEditor`, an arpeggiator card, pitch-bend wheel/range, a MIDI/MPE byte
+  parser/router and a MIDI input selector. The app lists MIDI inputs and opens the selected
+  port through `midir` 0.11.2 on its worker; the callback forwards raw bytes to the frame's
+  parser and the audio callback never handles MIDI. The **Time/pattern**, **Presets** and
+  **Input** comparison rows in `docs/AUDIO-HELM.md` are **(DONE)** with parity notes. A
+  hardware MIDI capture is not part of the automated tests.
+- **Modulation, feedback and effects parity** — the default Synth graph now carries sixteen
+  matrix rows (velocity, shared and per-voice LFOs, filter/modulation envelopes, aftertouch,
+  note and gate routes, and amplitude envelope-time targets). `ModulationReadback` publishes
+  each source per voice through fixed atomic slots, and `VoiceBuilder::with_modulation_readback`
+  returns the handle; `Lfo`, `Envelope` and `VoiceSignal` gained optional readback builders.
+  `OscStack::FEEDBACK` is now the Helm-shaped one-period output loop with signed amount,
+  `FEEDBACK_TRANSPOSE` and `FEEDBACK_TUNE`. `vn-audio` gains `Distortion`, `Delay`, `Reverb`,
+  `Formant` and `Stutter` processors, a `VoiceBuilder::with_effects` master-tail chain and
+  `VoiceAtlas::effects`. The Synth page wires all five effects, feedback transpose/tune,
+  channel aftertouch, source-selection chips, row highlights and live source meters;
+  `vn-ui::audio` gains `ModMeterView` and highlighted matrix rows. The **Modulation**,
+  **Feedback** and **Effects** comparison rows in `docs/AUDIO-HELM.md` are **(DONE)** with
+  parity notes.
+- **H2 Filter, Envelopes and LFOs parity** — `Filter` gains a 12/24 dB low-band-high pass
+  blend, low/band/high shelves, an explicit shelf gain, a dedicated -128..+128 semitone
+  envelope depth with an audio-rate envelope input, and invertible keytrack; the response
+  helper now takes blend and shelf gain through `filter_response_db_with`. `Envelope` gains
+  seven audio-rate time inputs, and `VoiceBuilder` adds an optional per-voice modulation
+  envelope, per-voice LFO and amplitude envelope-time targets; the default Synth graph uses
+  two shared mono LFOs plus one per-voice LFO, three envelopes and a sixteen-row matrix. `Lfo`
+  gains Helm's thirteen waveform codes, a reset parameter and deterministic smooth-random
+  state. `vn-ui::audio` gains the draggable `EnvelopeEditor`. `EnvelopeView`, the filter
+  response view and the Synth page show the expanded controls. The **Filter**,
+  **Envelopes** and **LFOs** rows in `docs/AUDIO-HELM.md` are **(DONE)** with parity notes,
+  and the review record, test inventory, README and audio design docs are reconciled with the
+  delivered state.
+- **H2 voice-parity slices** — `OscStack` gains a seeded white-noise source, a one/two-octave
+  sub choice, two full oscillators with per-oscillator transpose/tune/unison/detune/harmonize
+  and level controls, Helm's paired detune slots, bidirectional sine cross modulation, and an
+  explicit primary level alongside the second, sub and noise levels. `Envelope` gains delay,
+  hold and a curve parameter, and `VoiceBuilder` can add an optional per-voice filter envelope
+  gated with the note and routed as the last matrix source. `Filter` gains 24 dB
+  low/high/band answers, input drive and keyboard tracking with a note input; `VoiceBuilder`
+  now offers up to three shared LFOs. A harmonic-profile test measures the sine, saw, square
+  and triangle at 44.1, 48 and 96 kHz. The Synth page exposes all of these, including a
+  matrix whose last row starts at depth zero (later slices grow it to sixteen rows). The
+  **Oscillators**, **Sub** and
+  **Mixer** rows in `docs/AUDIO-HELM.md` are marked **(DONE)** with parity notes (the mixer is
+  integrated in `OscStack`, not a separate node). At that slice, filter shelves, per-voice
+  readback, the full step/pyramid alias table and the remaining A7.5–A7.8 work stayed open; the
+  modulation/feedback/effects bullet above closes readback and the effects chain.
+- **Audio review record** — `docs/AUDIO-REVIEW.md` records the scope, verification, limits
+  and Helm parity notes for the H1 wiring and H2 slices; `docs/AUDIO.md`,
+  `docs/ARCHITECTURE.md`, `docs/MODULES.md` and `docs/AUDIO-CONFORMANCE.md` were reconciled
+  with the current engine and page state.
+- **H1 Synth surface over the real voice graph** — `VoiceBuilder` now adds up to
+  `MAX_SHARED_LFOS` three shared LFOs and an optional master filter after the DC blocker, with
+  one live cutoff row per LFO in the default voice template. `vn-ui::audio` gains the playable
+  `KeyboardView` and its `KeyboardEvent`. The demo's Synth tab now owns a 16-voice prepared
+  plan: the keyboard drives a real `VoiceAllocator` and `VoiceAtlas`, the three LFO nodes and
+  the modulation matrix are live, and the oscillator, amplitude envelope and per-voice filter
+  controls broadcast to every voice. Switching between Synth and Signal &
+  mixer installs the matching prepared plan at a block boundary; the Analysis tab keeps the
+  running graph.
+- **H1 Synth tab and audio view widgets** — `vn-audio` gains pure, allocation-free preview
+  helpers (`Waveform::preview`, `OscWaveform::preview`, `LfoWaveform::preview` and
+  `filter_response_db`) for control-side drawings. `vn-ui` gains an `audio` feature with
+  pure-Rust custom views: `Knob`, `WaveView`, `FilterResponseView`, `EnvelopeView`, `LfoView`,
+  `ScopeView`, `StepSequencerView`, `ModMatrixView` and `VoiceMeter`; the existing
+  `SpectrumChart` is reused. The demo Audio page opens on a new Helm-shaped Synth tab over the
+  live graph: the two source voices, filter response and output-tap scope are wired, while at
+  that H1 slice the LFO, step sequencer, modulation matrix and effects cards were labelled
+  previews. The later modulation/feedback/effects bullet wires the LFO, matrix, meters and
+  effects, and the Time/pattern bullet closes the step sequencer and arpeggiator. The Signal &
+  mixer and Analysis tabs remain.
+- **Mockup refinement** — the Helm-shaped Audio mockup now has consistent rectangular cards,
+  tighter control rows and a compact five-cell effects rack. `docs/AUDIO-UI.md`,
+  `docs/AUDIO-HELM.md`, `docs/PLAN.md` and the README describe the H1 slice.
+
+### Upgrading
+
+- `VoiceSignal` now carries five channels and five parameters: velocity, key, aftertouch, gate
+  and normalized pitch bend. The default voice connects the fifth channel to its oscillator's
+  frequency-modulation input, so the oscillator now has one frequency input in the default
+  template. Custom voice templates that pass a `VoiceSignal` to a matrix are unaffected, but
+  code that asserts the old four-channel or four-parameter count must follow
+  `VOICE_SIGNAL_PARAMETERS`. `MODULATION_SOURCE_COUNT` grew to 12 for the step-sequencer and
+  amplitude-envelope readback slots; use the constant rather than a literal. The amplitude slot
+  is analysis-only and does not add a matrix row.
+- `VoiceBuilder` gained `with_step_sequencer`; `VoiceGraph` gained `step_position` and the
+  `VoiceKeySpace`/`VoiceAtlas` surface gained the optional step-sequencer key. Custom code that
+  builds those structs literally should account for the new fields.
+- The `vn-core-demo` `audio` feature now pulls `midir` 0.11.2 for the OS MIDI input adapter and
+  the lockfile gains nine target-specific packages. `vn-audio`, `vn-audio-io` and the other
+  engine/adapter crates keep no MIDI dependency.
+- `OscStack::FEEDBACK` now means a signed one-period delayed output loop in `-100..=100`
+  percent, not the previous phase-feedback amount. Use the new `FEEDBACK_TRANSPOSE` and
+  `FEEDBACK_TUNE` parameters to move the loop pitch.
+- `VoiceKeySpace` is now `Clone` rather than `Copy`, because it can carry the optional
+  modulation readback handle. Custom voice templates should clone it when a copy is needed.
+- `vn_ui::audio::ModMatrixRow` gained a `highlighted` field for source selection. Code that
+  builds the struct literally must set it.
+
 ## 0.5.1 — lighter CI, source-zip releases, A7.4 shapes and the Helm-shaped Audio plan (2026-12-16)
 
 ### Added

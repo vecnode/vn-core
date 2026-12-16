@@ -2,6 +2,7 @@
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
+use crate::meter::{ModulationReadback, ModulationTap};
 use crate::parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale,
 };
@@ -18,11 +19,29 @@ pub const DECAY: ParameterId = ParameterId::new(2);
 pub const SUSTAIN: ParameterId = ParameterId::new(3);
 /// The release time in milliseconds.
 pub const RELEASE: ParameterId = ParameterId::new(4);
+/// The delay before the attack starts, in milliseconds.
+pub const DELAY: ParameterId = ParameterId::new(5);
+/// The hold at full level after the attack and before the decay, in milliseconds.
+pub const HOLD: ParameterId = ParameterId::new(6);
+/// The curve amount, in percent: zero is linear and one hundred is the strongest curve.
+pub const CURVE: ParameterId = ParameterId::new(7);
+
+/// The number of modulation inputs an envelope with [`Envelope::with_modulation`] adds after
+/// its audio channels.
+pub const MODULATION_INPUT_COUNT: usize = 7;
+/// The modulation input order: attack, decay, sustain, release, delay, hold, curve.
+pub const MODULATION_PARAMETERS: [ParameterId; MODULATION_INPUT_COUNT] =
+    [ATTACK, DECAY, SUSTAIN, RELEASE, DELAY, HOLD, CURVE];
 
 const DEFAULT_ATTACK_MS: f64 = 5.0;
 const DEFAULT_DECAY_MS: f64 = 200.0;
 const DEFAULT_SUSTAIN_PERCENT: f64 = 100.0;
 const DEFAULT_RELEASE_MS: f64 = 100.0;
+const DEFAULT_DELAY_MS: f64 = 0.0;
+const DEFAULT_HOLD_MS: f64 = 0.0;
+const DEFAULT_CURVE_PERCENT: f64 = 0.0;
+const TIME_MODULATION_MS: f64 = 5_000.0;
+const MAX_TIME_MS: f64 = 60_000.0;
 
 const GATE_CHOICES: &[ParameterChoice] = &[
     ParameterChoice {
@@ -102,12 +121,53 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         format: ParameterFormat::Plain,
         choices: &[],
     },
+    ParameterDescriptor {
+        id: DELAY,
+        name: "Delay",
+        unit: "ms",
+        default: DEFAULT_DELAY_MS,
+        min: 0.0,
+        max: 5_000.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: HOLD,
+        name: "Hold",
+        unit: "ms",
+        default: DEFAULT_HOLD_MS,
+        min: 0.0,
+        max: 5_000.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: CURVE,
+        name: "Curve",
+        unit: "%",
+        default: DEFAULT_CURVE_PERCENT,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
     Idle,
+    Delay,
     Attack,
+    Hold,
     Decay,
     Sustain,
     Release,
@@ -119,6 +179,9 @@ struct Rates {
     decay: f64,
     release: f64,
     sustain: f64,
+    delay_ms: f64,
+    hold_ms: f64,
+    gamma: f64,
 }
 
 /// A linear ADSR envelope over the audio signal itself.
@@ -137,11 +200,17 @@ pub struct Envelope {
     decay_ms: f64,
     sustain_percent: f64,
     release_ms: f64,
+    delay_ms: f64,
+    hold_ms: f64,
+    curve_percent: f64,
     sample_rate: f64,
     sustain_coefficient: f64,
     stage: Stage,
+    stage_elapsed_ms: f64,
     level: f64,
     gate: bool,
+    modulation_inputs: bool,
+    readback: Option<ModulationTap>,
 }
 
 impl Envelope {
@@ -158,12 +227,43 @@ impl Envelope {
             decay_ms: DEFAULT_DECAY_MS,
             sustain_percent: DEFAULT_SUSTAIN_PERCENT,
             release_ms: DEFAULT_RELEASE_MS,
+            delay_ms: DEFAULT_DELAY_MS,
+            hold_ms: DEFAULT_HOLD_MS,
+            curve_percent: DEFAULT_CURVE_PERCENT,
             sample_rate: 0.0,
             sustain_coefficient: 1.0,
             stage: Stage::Idle,
+            stage_elapsed_ms: 0.0,
             level: 0.0,
             gate: false,
+            modulation_inputs: false,
+            readback: None,
         }
+    }
+
+    /// Publish this envelope's latest block value into `readback` at `voice` and `source`.
+    ///
+    /// The source is a matrix-source slot such as
+    /// [`MODULATION_SOURCE_FILTER_ENVELOPE`](crate::MODULATION_SOURCE_FILTER_ENVELOPE). A bad
+    /// index disables the write. The write is an atomic store and allocates nothing.
+    #[must_use]
+    pub fn with_readback(mut self, readback: ModulationReadback, voice: usize, source: usize) -> Self {
+        self.readback = readback.tap(voice, source);
+        self
+    }
+
+    /// Add seven audio-rate modulation inputs after the audio channels.
+    ///
+    /// The inputs follow [`MODULATION_PARAMETERS`]: attack, decay, sustain, release, delay,
+    /// hold and curve. A value is clamped to `-1..=1` and added as a fraction of the
+    /// parameter's declared range (5000 ms for the time controls, 100 percentage points for
+    /// sustain and curve), then the effective values are clamped to their normal ranges. The
+    /// inputs are read per sample, so the envelope can follow the modulation matrix without a
+    /// control-rate block delay.
+    #[must_use]
+    pub fn with_modulation(mut self) -> Self {
+        self.modulation_inputs = true;
+        self
     }
 
     /// Start with an attack time in milliseconds.
@@ -198,10 +298,35 @@ impl Envelope {
         self
     }
 
-    /// The current envelope level, for diagnostics and tests.
+    /// Start with a pre-attack delay in milliseconds.
+    #[must_use]
+    pub fn with_delay_ms(mut self, milliseconds: f64) -> Self {
+        self.delay_ms = clamp_time(milliseconds, DEFAULT_DELAY_MS);
+        self
+    }
+
+    /// Start with a hold at full level after the attack, in milliseconds.
+    #[must_use]
+    pub fn with_hold_ms(mut self, milliseconds: f64) -> Self {
+        self.hold_ms = clamp_time(milliseconds, DEFAULT_HOLD_MS);
+        self
+    }
+
+    /// Start with a curve amount in percent: zero is linear.
+    #[must_use]
+    pub fn with_curve_percent(mut self, percent: f64) -> Self {
+        self.curve_percent = if percent.is_finite() {
+            percent.clamp(0.0, 100.0)
+        } else {
+            DEFAULT_CURVE_PERCENT
+        };
+        self
+    }
+
+    /// The current envelope level, after the curve shaping, for diagnostics and tests.
     #[must_use]
     pub fn level(&self) -> f64 {
-        self.level
+        shape_level(self.level, curve_gamma(self.curve_percent))
     }
 
     /// Whether the gate is currently open.
@@ -214,6 +339,11 @@ impl Envelope {
 impl Processor for Envelope {
     fn input_channels(&self) -> usize {
         self.channels
+            + if self.modulation_inputs {
+                MODULATION_INPUT_COUNT
+            } else {
+                0
+            }
     }
 
     fn output_channels(&self) -> usize {
@@ -235,6 +365,9 @@ impl Processor for Envelope {
             DECAY => Some(self.decay_ms),
             SUSTAIN => Some(self.sustain_percent),
             RELEASE => Some(self.release_ms),
+            DELAY => Some(self.delay_ms),
+            HOLD => Some(self.hold_ms),
+            CURVE => Some(self.curve_percent),
             _ => None,
         }
     }
@@ -247,12 +380,14 @@ impl Processor for Envelope {
         };
         self.sustain_coefficient = smooth::coefficient(0.005, self.sample_rate);
         self.stage = Stage::Idle;
+        self.stage_elapsed_ms = 0.0;
         self.level = 0.0;
         self.gate = false;
     }
 
     fn reset(&mut self) {
         self.stage = Stage::Idle;
+        self.stage_elapsed_ms = 0.0;
         self.level = 0.0;
         // The gate is a parameter target. Keeping an open gate lets the next block start a
         // fresh attack; reset clears the envelope's history, not the owner's control value.
@@ -267,23 +402,46 @@ impl Processor for Envelope {
     ) {
         let channels = self.channels.min(inputs.channels()).min(outputs.channels());
         let starting_stage = if self.gate && matches!(self.stage, Stage::Idle) {
-            Stage::Attack
+            if self.delay_ms > 0.0 {
+                Stage::Delay
+            } else {
+                Stage::Attack
+            }
         } else {
             self.stage
         };
         let starting_level = self.level;
+        let starting_elapsed_ms = self.stage_elapsed_ms;
         let starting_gate = self.gate;
         let starting_attack_ms = self.attack_ms;
         let starting_decay_ms = self.decay_ms;
         let starting_sustain = self.sustain_percent;
         let starting_release_ms = self.release_ms;
+        let starting_delay_ms = self.delay_ms;
+        let starting_hold_ms = self.hold_ms;
+        let starting_curve = self.curve_percent;
         let starting_rates = envelope_rates(
             starting_attack_ms,
             starting_decay_ms,
             starting_sustain,
             starting_release_ms,
+            starting_delay_ms,
+            starting_hold_ms,
+            starting_curve,
             self.sample_rate,
         );
+        let delta_ms = if self.sample_rate > 0.0 {
+            1_000.0 / self.sample_rate
+        } else {
+            0.0
+        };
+        let modulation_attack = modulation_channel(inputs, self.channels, 0, self.modulation_inputs);
+        let modulation_decay = modulation_channel(inputs, self.channels, 1, self.modulation_inputs);
+        let modulation_sustain = modulation_channel(inputs, self.channels, 2, self.modulation_inputs);
+        let modulation_release = modulation_channel(inputs, self.channels, 3, self.modulation_inputs);
+        let modulation_delay = modulation_channel(inputs, self.channels, 4, self.modulation_inputs);
+        let modulation_hold = modulation_channel(inputs, self.channels, 5, self.modulation_inputs);
+        let modulation_curve = modulation_channel(inputs, self.channels, 6, self.modulation_inputs);
 
         for channel in 0..channels {
             let Some(input) = inputs.channel(channel) else {
@@ -294,12 +452,24 @@ impl Processor for Envelope {
             };
             let mut stage = starting_stage;
             let mut level = starting_level;
+            let mut elapsed_ms = starting_elapsed_ms;
             let mut gate = starting_gate;
             let mut attack_ms = starting_attack_ms;
             let mut decay_ms = starting_decay_ms;
             let mut sustain_percent = starting_sustain;
             let mut release_ms = starting_release_ms;
+            let mut delay_ms = starting_delay_ms;
+            let mut hold_ms = starting_hold_ms;
+            let mut curve_percent = starting_curve;
             let mut rates = starting_rates;
+            let mut last_attack_ms = starting_attack_ms;
+            let mut last_decay_ms = starting_decay_ms;
+            let mut last_sustain = starting_sustain;
+            let mut last_release_ms = starting_release_ms;
+            let mut last_delay_ms = starting_delay_ms;
+            let mut last_hold_ms = starting_hold_ms;
+            let mut last_curve = starting_curve;
+            let mut last_value = 0.0;
             let mut event_index = 0_usize;
             for (frame, slot) in output.iter_mut().enumerate() {
                 while let Some(event) = events.get(event_index) {
@@ -313,13 +483,19 @@ impl Processor for Envelope {
                                     if !gate {
                                         gate = true;
                                         if matches!(stage, Stage::Idle | Stage::Release) {
-                                            stage = Stage::Attack;
+                                            stage = if delay_ms > 0.0 {
+                                                Stage::Delay
+                                            } else {
+                                                Stage::Attack
+                                            };
+                                            elapsed_ms = 0.0;
                                         }
                                     }
                                 } else if gate {
                                     gate = false;
                                     if stage != Stage::Idle {
                                         stage = Stage::Release;
+                                        elapsed_ms = 0.0;
                                     }
                                 }
                             } else if parameter == ATTACK {
@@ -330,15 +506,12 @@ impl Processor for Envelope {
                                 sustain_percent = value.clamp(0.0, 100.0);
                             } else if parameter == RELEASE {
                                 release_ms = clamp_time(value, release_ms);
-                            }
-                            if parameter != GATE {
-                                rates = envelope_rates(
-                                    attack_ms,
-                                    decay_ms,
-                                    sustain_percent,
-                                    release_ms,
-                                    self.sample_rate,
-                                );
+                            } else if parameter == DELAY {
+                                delay_ms = clamp_time(value, delay_ms);
+                            } else if parameter == HOLD {
+                                hold_ms = clamp_time(value, hold_ms);
+                            } else if parameter == CURVE {
+                                curve_percent = value.clamp(0.0, 100.0);
                             }
                         }
                         _ => {}
@@ -346,15 +519,78 @@ impl Processor for Envelope {
                     event_index += 1;
                 }
 
-                (stage, level) = advance(stage, level, rates, self.sustain_coefficient);
+                let effective_attack_ms = (attack_ms
+                    + modulation_value(modulation_attack, frame) * TIME_MODULATION_MS)
+                    .clamp(0.0, MAX_TIME_MS);
+                let effective_decay_ms = (decay_ms
+                    + modulation_value(modulation_decay, frame) * TIME_MODULATION_MS)
+                    .clamp(0.0, MAX_TIME_MS);
+                let effective_sustain =
+                    (sustain_percent + modulation_value(modulation_sustain, frame) * 100.0).clamp(0.0, 100.0);
+                let effective_release_ms = (release_ms
+                    + modulation_value(modulation_release, frame) * TIME_MODULATION_MS)
+                    .clamp(0.0, MAX_TIME_MS);
+                let effective_delay_ms = (delay_ms
+                    + modulation_value(modulation_delay, frame) * TIME_MODULATION_MS)
+                    .clamp(0.0, MAX_TIME_MS);
+                let effective_hold_ms = (hold_ms
+                    + modulation_value(modulation_hold, frame) * TIME_MODULATION_MS)
+                    .clamp(0.0, MAX_TIME_MS);
+                let effective_curve =
+                    (curve_percent + modulation_value(modulation_curve, frame) * 100.0).clamp(0.0, 100.0);
+                let changed = (effective_attack_ms - last_attack_ms).abs() > 1e-12
+                    || (effective_decay_ms - last_decay_ms).abs() > 1e-12
+                    || (effective_sustain - last_sustain).abs() > 1e-12
+                    || (effective_release_ms - last_release_ms).abs() > 1e-12
+                    || (effective_delay_ms - last_delay_ms).abs() > 1e-12
+                    || (effective_hold_ms - last_hold_ms).abs() > 1e-12
+                    || (effective_curve - last_curve).abs() > 1e-12;
+                if changed {
+                    rates = envelope_rates(
+                        effective_attack_ms,
+                        effective_decay_ms,
+                        effective_sustain,
+                        effective_release_ms,
+                        effective_delay_ms,
+                        effective_hold_ms,
+                        effective_curve,
+                        self.sample_rate,
+                    );
+                    last_attack_ms = effective_attack_ms;
+                    last_decay_ms = effective_decay_ms;
+                    last_sustain = effective_sustain;
+                    last_release_ms = effective_release_ms;
+                    last_delay_ms = effective_delay_ms;
+                    last_hold_ms = effective_hold_ms;
+                    last_curve = effective_curve;
+                }
+
+                (stage, level, elapsed_ms) = advance(
+                    stage,
+                    level,
+                    rates,
+                    self.sustain_coefficient,
+                    elapsed_ms,
+                    delta_ms,
+                );
                 let sample = input.get(frame).copied().unwrap_or(0.0);
-                *slot = sample * level;
+                last_value = sample * shape_level(level, rates.gamma);
+                *slot = last_value;
+            }
+            if channel == 0
+                && let Some(readback) = &self.readback
+            {
+                readback.write(last_value);
             }
             self.attack_ms = attack_ms;
             self.decay_ms = decay_ms;
             self.sustain_percent = sustain_percent;
             self.release_ms = release_ms;
+            self.delay_ms = delay_ms;
+            self.hold_ms = hold_ms;
+            self.curve_percent = curve_percent;
             self.stage = stage;
+            self.stage_elapsed_ms = elapsed_ms;
             self.level = level;
             self.gate = gate;
         }
@@ -363,10 +599,26 @@ impl Processor for Envelope {
 
 fn clamp_time(milliseconds: f64, fallback: f64) -> f64 {
     if milliseconds.is_finite() {
-        milliseconds.clamp(0.0, 60_000.0)
+        milliseconds.clamp(0.0, MAX_TIME_MS)
     } else {
         fallback
     }
+}
+
+fn modulation_channel(inputs: InputBlock<'_>, base: usize, index: usize, enabled: bool) -> Option<&[f64]> {
+    if enabled {
+        inputs.channel(base + index)
+    } else {
+        None
+    }
+}
+
+fn modulation_value(signal: Option<&[f64]>, frame: usize) -> f64 {
+    signal
+        .and_then(|channel| channel.get(frame).copied())
+        .filter(|value| value.is_finite())
+        .unwrap_or(0.0)
+        .clamp(-1.0, 1.0)
 }
 
 fn envelope_rates(
@@ -374,15 +626,24 @@ fn envelope_rates(
     decay_ms: f64,
     sustain_percent: f64,
     release_ms: f64,
+    delay_ms: f64,
+    hold_ms: f64,
+    curve_percent: f64,
     sample_rate: f64,
 ) -> Rates {
-    let sustain = (sustain_percent / 100.0).clamp(0.0, 1.0);
+    let gamma = curve_gamma(curve_percent);
+    // The state is linear progress; the curve shapes the output. Solving the inverse at the
+    // sustain target keeps the sustain level exact for every curve.
+    let sustain = (sustain_percent / 100.0).clamp(0.0, 1.0).powf(1.0 / gamma);
     if sample_rate <= 0.0 || !sample_rate.is_finite() {
         return Rates {
             attack: 1.0,
             decay: 1.0,
             release: 1.0,
             sustain,
+            delay_ms,
+            hold_ms,
+            gamma,
         };
     }
     let attack_samples = attack_ms * 0.001 * sample_rate;
@@ -405,47 +666,214 @@ fn envelope_rates(
             1.0 / release_samples
         },
         sustain,
+        delay_ms,
+        hold_ms,
+        gamma,
     }
 }
 
-fn advance(stage: Stage, level: f64, rates: Rates, sustain_coefficient: f64) -> (Stage, f64) {
+fn curve_gamma(percent: f64) -> f64 {
+    let percent = if percent.is_finite() {
+        percent.clamp(0.0, 100.0)
+    } else {
+        DEFAULT_CURVE_PERCENT
+    };
+    1.0 + 3.0 * (percent / 100.0)
+}
+
+fn shape_level(level: f64, gamma: f64) -> f64 {
+    if !level.is_finite() || level <= 0.0 {
+        0.0
+    } else {
+        level.clamp(0.0, 1.0).powf(gamma)
+    }
+}
+
+fn advance(
+    stage: Stage,
+    level: f64,
+    rates: Rates,
+    sustain_coefficient: f64,
+    elapsed_ms: f64,
+    delta_ms: f64,
+) -> (Stage, f64, f64) {
     match stage {
-        Stage::Idle => (Stage::Idle, 0.0),
+        Stage::Idle => (Stage::Idle, 0.0, 0.0),
+        Stage::Delay => {
+            let elapsed = elapsed_ms + delta_ms;
+            if elapsed >= rates.delay_ms {
+                (Stage::Attack, level, 0.0)
+            } else {
+                (Stage::Delay, level, elapsed)
+            }
+        }
         Stage::Attack => {
             let level = level + rates.attack;
             if level >= 1.0 {
-                (Stage::Decay, 1.0)
+                if rates.hold_ms > 0.0 {
+                    (Stage::Hold, 1.0, 0.0)
+                } else {
+                    (Stage::Decay, 1.0, 0.0)
+                }
             } else {
-                (Stage::Attack, level)
+                (Stage::Attack, level, 0.0)
+            }
+        }
+        Stage::Hold => {
+            let elapsed = elapsed_ms + delta_ms;
+            if elapsed >= rates.hold_ms {
+                (Stage::Decay, level, 0.0)
+            } else {
+                (Stage::Hold, level, elapsed)
             }
         }
         Stage::Decay => {
             if level <= rates.sustain {
-                (Stage::Sustain, rates.sustain)
+                (Stage::Sustain, rates.sustain, 0.0)
             } else {
                 let level = level - rates.decay;
                 if level <= rates.sustain {
-                    (Stage::Sustain, rates.sustain)
+                    (Stage::Sustain, rates.sustain, 0.0)
                 } else {
-                    (Stage::Decay, level)
+                    (Stage::Decay, level, 0.0)
                 }
             }
         }
         Stage::Sustain => {
             let level = level + (rates.sustain - level) * sustain_coefficient;
             if (level - rates.sustain).abs() < 1e-12 {
-                (Stage::Sustain, rates.sustain)
+                (Stage::Sustain, rates.sustain, 0.0)
             } else {
-                (Stage::Sustain, level)
+                (Stage::Sustain, level, 0.0)
             }
         }
         Stage::Release => {
             let level = level - rates.release;
             if level <= 0.0 {
-                (Stage::Idle, 0.0)
+                (Stage::Idle, 0.0, 0.0)
             } else {
-                (Stage::Release, level)
+                (Stage::Release, level, 0.0)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event::NodeId;
+
+    fn render(envelope: &mut Envelope, frames: usize, events: &[Event]) -> Vec<f64> {
+        let input = vec![1.0; frames];
+        let mut output = vec![0.0; frames];
+        envelope.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::new(&input, 1, frames, frames),
+            OutputBlock::new(&mut output, 1, frames, frames),
+            events,
+        );
+        output
+    }
+
+    fn prepared(envelope: Envelope) -> Envelope {
+        let mut envelope = envelope;
+        envelope.prepare(&PrepareContext {
+            sample_rate: 48_000.0,
+            max_block_frames: 4_096,
+        });
+        envelope
+    }
+
+    #[test]
+    fn delay_holds_silence_before_the_attack_starts() {
+        let mut envelope = prepared(
+            Envelope::new(1)
+                .with_attack_ms(0.0)
+                .with_decay_ms(0.0)
+                .with_release_ms(0.0)
+                .with_delay_ms(10.0),
+        );
+        let gate = Event::parameter(NodeId::new(0), GATE, 0, 1.0);
+        let output = render(&mut envelope, 600, &[gate]);
+        // 10 ms at 48 kHz is 480 frames.
+        assert!(output[..479].iter().all(|sample| *sample == 0.0));
+        assert!((output[488] - 1.0).abs() < 1e-9, "late attack: {}", output[488]);
+        assert!((output[599] - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn hold_keeps_full_level_between_attack_and_decay() {
+        let mut envelope = prepared(
+            Envelope::new(1)
+                .with_attack_ms(0.0)
+                .with_hold_ms(10.0)
+                .with_decay_ms(10.0)
+                .with_sustain_percent(0.0)
+                .with_release_ms(0.0),
+        );
+        let gate = Event::parameter(NodeId::new(0), GATE, 0, 1.0);
+        let output = render(&mut envelope, 1_200, &[gate]);
+        // The attack finishes immediately; the hold lasts about 480 frames.
+        assert!((output[1] - 1.0).abs() < 1e-9);
+        assert!((output[400] - 1.0).abs() < 1e-9);
+        // Halfway through the decay the level is about 0.5, and it reaches zero.
+        let midpoint = output[480 + 240];
+        assert!((0.3..0.7).contains(&midpoint), "decay midpoint {midpoint}");
+        assert!(output[1_199].abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_modulation_input_adds_the_declared_parameter_range() {
+        let mut envelope = prepared(Envelope::new(1).with_attack_ms(100.0).with_modulation());
+        let frames = 4_096;
+        let mut data = vec![1.0; frames];
+        data.extend(std::iter::repeat_n(0.5, frames));
+        for _ in 0..6 {
+            data.extend(std::iter::repeat_n(0.0, frames));
+        }
+        let mut output = vec![0.0; frames];
+        envelope.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::new(&data, 8, frames, frames),
+            OutputBlock::new(&mut output, 1, frames, frames),
+            &[Event::parameter(NodeId::new(0), GATE, 0, 1.0)],
+        );
+        // A +0.5 attack input adds 2500 ms to the base 100 ms; at 85 ms the linear ramp is low.
+        assert!(
+            output[frames - 1] < 0.1,
+            "modulated attack: {}",
+            output[frames - 1]
+        );
+        assert!(output.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
+    fn curve_shapes_the_output_but_preserves_the_sustain_level() {
+        let mut envelope = prepared(
+            Envelope::new(1)
+                .with_attack_ms(100.0)
+                .with_decay_ms(0.0)
+                .with_sustain_percent(50.0)
+                .with_release_ms(0.0)
+                .with_curve_percent(100.0),
+        );
+        let gate = Event::parameter(NodeId::new(0), GATE, 0, 1.0);
+        let output = render(&mut envelope, 4_820, &[gate]);
+        // At half the attack time the raw progress is 0.5 and the curve gamma is 4.
+        let half = 2_400;
+        assert!(
+            (output[half] - 0.5_f64.powi(4)).abs() < 0.002,
+            "half-attack curve sample {}",
+            output[half]
+        );
+        assert!((output[4_819] - 0.5).abs() < 1e-6, "sustain {}", output[4_819]);
     }
 }

@@ -16,9 +16,10 @@ workspace = true
 [dependencies]
 egui = { workspace = true }
 vn-core = { workspace = true }
-# The three modules below each carry a dependency the rest of the kit does not need. They are
+# The modules below each carry a dependency the rest of the kit does not need. They are
 # features, so an application that only paints widgets, cards and charts does not compile a
-# PDF layout engine, a Markdown parser or a dataflow model it never calls.
+# PDF layout engine, a Markdown parser, a dataflow model or the audio engine it never calls.
+vn-audio = { workspace = true, optional = true }
 vn-doc = { workspace = true, optional = true }
 vn-graph = { workspace = true, optional = true }
 # Markdown is what a model writes and what a page must show as blocks rather than as the
@@ -30,10 +31,11 @@ pulldown-cmark = { workspace = true, optional = true }
 # Nothing is on by default: a crate that names what it paints compiles what it names. `kit` is
 # the whole interface, for a product that wants every module the way the suite ships it.
 default = []
+audio = ["dep:vn-audio"]
 markdown = ["dep:pulldown-cmark"]
 document = ["dep:vn-doc"]
 nodes = ["dep:vn-graph"]
-kit = ["markdown", "document", "nodes"]
+kit = ["audio", "markdown", "document", "nodes"]
 
 [dev-dependencies]
 vn-ui-test = { workspace = true }
