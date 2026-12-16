@@ -4,14 +4,19 @@ use egui::{RichText, Ui};
 
 use vn_audio::{
     ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, ENABLED, Envelope, FILTER_FORM, FILTER_TYPE, FREQUENCY,
-    Filter, GAIN_DB, LfoWaveform, MASTER_GAIN_DB, Mixer, NodeKey, PAN, ParameterDescriptor, ParameterFormat,
-    ParameterId, ParameterKind, ParameterScale, Q, RELEASE, SUSTAIN, Signal, Tail, WAVEFORM, Waveform,
+    Filter, GAIN_DB, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform,
+    MASTER_GAIN_DB, MODULATION_PARAMETERS, Mixer, NodeKey, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_WAVEFORM,
+    OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH,
+    OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_UNISON,
+    OSC_WAVEFORM, OscWaveform, PAN, ParameterDescriptor, ParameterFormat, ParameterId, ParameterKind,
+    ParameterScale, Q, RELEASE, SUSTAIN, Signal, Tail, VoiceMode, WAVEFORM, Waveform,
 };
 
 use crate::action::{Action, Screen};
 use crate::audio::{
     AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, FADE_MS, GraphTransition, MAX_BLOCK_FRAMES, MeterReading,
-    SAMPLE_RATES, SPECTRUM_SMOOTHING, SPECTRUM_WINDOWS, SpectrumChannel,
+    SAMPLE_RATES, SPECTRUM_SMOOTHING, SPECTRUM_WINDOWS, SYNTH_MATRIX_ROWS, SYNTH_VOICES, SpectrumChannel,
+    SynthUi,
 };
 use crate::icons::Icon;
 use crate::theme;
@@ -19,8 +24,8 @@ use crate::widgets::{self, ButtonKind, Tone};
 use crate::window::Window;
 use crate::world::World;
 use vn_ui::audio::{
-    EnvelopeView, FilterResponseView, Knob, LfoView, ModMatrixRow, ModMatrixView, ScopeView,
-    StepSequencerView, VoiceMeter, WaveView,
+    EnvelopeView, FilterResponseView, KeyboardEvent, KeyboardView, Knob, LfoView, ModMatrixRow,
+    ModMatrixView, ScopeView, StepSequencerView, VoiceMeter, WaveView,
 };
 use vn_ui::chart::{ChartStyle, SpectrumChart};
 
@@ -292,7 +297,7 @@ fn audio_tabs(ui: &mut Ui, audio: &mut AudioUi) {
         ui.spacing_mut().item_spacing.x = 2.0;
         let synth = audio_tab_button(ui, audio.tab == AudioTab::Synth, "01 · instrument", "Synth");
         if synth.clicked() {
-            audio.tab = AudioTab::Synth;
+            audio.select_tab(AudioTab::Synth);
         }
         let signal = audio_tab_button(
             ui,
@@ -301,11 +306,11 @@ fn audio_tabs(ui: &mut Ui, audio: &mut AudioUi) {
             "Signal & mixer",
         );
         if signal.clicked() {
-            audio.tab = AudioTab::Signal;
+            audio.select_tab(AudioTab::Signal);
         }
         let analysis = audio_tab_button(ui, audio.tab == AudioTab::Analysis, "03 · essentials", "Analysis");
         if analysis.clicked() {
-            audio.tab = AudioTab::Analysis;
+            audio.select_tab(AudioTab::Analysis);
         }
         match audio.tab {
             AudioTab::Synth => synth.rect,
@@ -397,12 +402,12 @@ fn audio_tab_button(ui: &mut Ui, selected: bool, kicker: &str, label: &str) -> e
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The Helm-shaped surface over the graph that is live today.
+/// The Helm-shaped surface over the polyphonic voice graph.
 ///
-/// The two source voices, the master filter and the output scope are the same nodes as the
-/// Signal & mixer tab: changing a knob here calls the same parameter path. The LFO, sequencer
-/// and matrix cards are honest previews because the current graph has no such nodes; they are
-/// drawn from the same pure widgets the future graph will use.
+/// The oscillator, envelope, filter, LFO, matrix and output controls write real targets on the
+/// active Synth graph. The keyboard feeds the fixed-capacity allocator, whose assignments
+/// become scheduled gate and frequency events for that voice's nodes. The step sequencer and
+/// effects rack remain labelled previews because their nodes do not exist yet.
 fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     let sample_rate = audio
         .handle
@@ -411,90 +416,189 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     audio_section(
         ui,
         "Synth",
-        Some("live graph · Helm-shaped surface"),
+        Some("polyphonic · live voice graph"),
         Some(
-            "The two source voices, the master filter and the output scope are live over the \
-             same prepared graph. The LFO, step sequencer and modulation matrix are previews \
-             of the next core slices; the Signal & mixer tab keeps the full engine detail.",
+            "Sixteen voices are summed through the Synth graph. The keyboard drives the real \
+             allocator, three shared LFOs feed the modulation matrix, and the filter, envelope \
+             and oscillator controls broadcast to every voice. The Signal & mixer tab keeps the \
+             separate test-signal graph and its prepared filter.",
         ),
     );
     engine_actions(ui, audio, actions);
     ui.add_space(6.0);
-    let mut changed = master_row(ui, audio);
+    let mut changed = synth_master_row(ui, audio);
     let meter = audio.meter_reading();
+    if let Some(error) = audio.synth_error.clone() {
+        caption(ui, &format!("Synth graph: {error}"));
+    }
     ui.add_space(8.0);
     ui.columns(3, |columns| {
-        synth_voice_card(
-            &mut columns[0],
-            "VOICE A",
-            &mut audio.channel_a,
-            "a",
-            &mut changed,
-        );
-        synth_voice_card(
-            &mut columns[0],
-            "VOICE B",
-            &mut audio.channel_b,
-            "b",
-            &mut changed,
-        );
+        synth_oscillator_card(&mut columns[0], &mut audio.synth, &mut changed);
+        synth_envelope_card(&mut columns[0], &mut audio.synth, &mut changed);
         synth_filter_card(&mut columns[1], audio, sample_rate, &mut changed);
         synth_output_card(&mut columns[1], audio, meter);
-        synth_lfo_card(&mut columns[2]);
+        synth_lfo_card(&mut columns[2], &mut audio.synth, &mut changed);
+        synth_matrix_card(&mut columns[2], &mut audio.synth, &mut changed);
         synth_step_card(&mut columns[2]);
-        synth_matrix_card(&mut columns[2]);
         synth_next_card(&mut columns[2]);
     });
+    ui.add_space(8.0);
+    synth_keyboard_card(ui, audio, &mut changed);
     if changed {
         audio.push_parameters();
     }
     ui.add_space(12.0);
     widgets::footnote(
         ui,
-        "The voice cards, filter and output scope control and read the same graph as Signal & \
-         mixer. LFO, sequencer, matrix and effects cards are previews until their engine nodes \
-         and the note-event path land.",
+        "The voice allocator, three shared LFOs and the four-row matrix are live in this graph. \
+         The step sequencer and effects rack remain previews until their engine slices land; \
+         signal and analysis detail stays in the other two tabs.",
     );
 }
 
-fn synth_voice_card(ui: &mut Ui, title: &str, channel: &mut ChannelUi, code: &str, changed: &mut bool) {
+fn synth_master_row(ui: &mut Ui, audio: &mut AudioUi) -> bool {
+    let palette = theme::palette(ui.ctx());
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        micro_label(ui, "master", palette.text_4);
+        ui.add_space(8.0);
+        let right_width = 260.0;
+        let slider_width = (ui.available_width() - right_width - 8.0).max(160.0);
+        ui.allocate_ui_with_layout(
+            egui::Vec2::new(slider_width, 56.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                if parameter_slider(ui, Mixer::PARAMETERS, MASTER_GAIN_DB, &mut audio.master_gain_db) {
+                    changed = true;
+                }
+            },
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if widgets::button_with(
+                ui,
+                ButtonKind::Secondary,
+                Some(Icon::Stop),
+                "Panic",
+                audio.is_running(),
+            )
+            .clicked()
+            {
+                audio.synth_all_off();
+            }
+            ui.add_space(6.0);
+            let state = if audio.synth_active() {
+                format!("{} voice(s)", audio.synth_active_voices())
+            } else if audio.is_running() {
+                "synth idle".to_owned()
+            } else {
+                "output closed".to_owned()
+            };
+            caption(ui, &state);
+        });
+    });
+    changed
+}
+
+fn synth_oscillator_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, title, "signal voice");
-        ui.add_space(4.0);
-        let waveform = Waveform::from_code(channel.waveform).unwrap_or(Waveform::Sine);
-        WaveView::from_signal(waveform).height(58.0).show(ui);
+        card_header(ui, "Oscillator", "one stack · every voice");
+        let waveform = OscWaveform::from_code(synth.osc.waveform).unwrap_or(OscWaveform::Sine);
+        WaveView::from_oscillator(waveform, synth.osc.pulse_width)
+            .height(58.0)
+            .show(ui);
         ui.add_space(3.0);
-        let salt = format!("synth-wave-{code}");
-        *changed |= parameter_choice(ui, Signal::PARAMETERS, WAVEFORM, &mut channel.waveform, &salt);
+        *changed |= parameter_choice(
+            ui,
+            OSC_PARAMETERS,
+            OSC_WAVEFORM,
+            &mut synth.osc.waveform,
+            "synth-osc-wave",
+        );
         ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_knob(ui, Signal::PARAMETERS, FREQUENCY, &mut channel.frequency);
-            *changed |= parameter_knob(ui, ChannelStrip::PARAMETERS, GAIN_DB, &mut channel.gain_db);
-            *changed |= parameter_knob(ui, ChannelStrip::PARAMETERS, PAN, &mut channel.pan_percent);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_UNISON, &mut synth.osc.unison);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_DETUNE, &mut synth.osc.detune);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SPREAD, &mut synth.osc.spread);
         });
         ui.add_space(2.0);
+        ui.columns(2, |columns| {
+            *changed |= parameter_choice(
+                &mut columns[0],
+                OSC_PARAMETERS,
+                OSC_SUB_WAVEFORM,
+                &mut synth.osc.sub_waveform,
+                "synth-sub-wave",
+            );
+            *changed |= parameter_choice(
+                &mut columns[1],
+                OSC_PARAMETERS,
+                OSC_B_WAVEFORM,
+                &mut synth.osc.b_waveform,
+                "synth-b-wave",
+            );
+        });
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SUB_LEVEL, &mut synth.osc.sub_level);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SUB_SHUFFLE, &mut synth.osc.sub_shuffle);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_LEVEL, &mut synth.osc.b_level);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_RATIO, &mut synth.osc.b_ratio);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_FM_AMOUNT, &mut synth.osc.fm_amount);
+        });
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_switch(ui, OSC_PARAMETERS, OSC_SYNC, &mut synth.osc.sync);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_PULSE_WIDTH, &mut synth.osc.pulse_width);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_FEEDBACK, &mut synth.osc.feedback);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SATURATION, &mut synth.osc.saturation);
+            *changed |= parameter_knob(
+                ui,
+                OSC_PARAMETERS,
+                OSC_PORTAMENTO_MS,
+                &mut synth.osc.portamento_ms,
+            );
+        });
+        caption(
+            ui,
+            "Pitch comes from the allocator's note events; the waveform, unison, sub, second \
+             oscillator, sync and feedback targets reach every voice's stack.",
+        );
+    });
+}
+
+fn synth_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+    widgets::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "Amplitude envelope", "per voice");
         EnvelopeView::new(
-            channel.attack_ms,
-            channel.decay_ms,
-            channel.sustain_percent,
-            channel.release_ms,
+            synth.envelope.attack_ms,
+            synth.envelope.decay_ms,
+            synth.envelope.sustain_percent,
+            synth.envelope.release_ms,
         )
         .height(52.0)
         .show(ui);
         ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, ATTACK, &mut channel.attack_ms);
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, DECAY, &mut channel.decay_ms);
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, SUSTAIN, &mut channel.sustain_percent);
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, RELEASE, &mut channel.release_ms);
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, ATTACK, &mut synth.envelope.attack_ms);
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, DECAY, &mut synth.envelope.decay_ms);
+            *changed |= parameter_knob(
+                ui,
+                Envelope::PARAMETERS,
+                SUSTAIN,
+                &mut synth.envelope.sustain_percent,
+            );
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, RELEASE, &mut synth.envelope.release_ms);
         });
+        caption(
+            ui,
+            "Each voice has its own envelope; the allocator's gate events open and release it.",
+        );
     });
 }
 
 fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "Filter", "master bus");
+        card_header(ui, "Filter", "per voice");
         FilterResponseView::new(
             audio.filter_type,
             audio.filter_form,
@@ -521,7 +625,8 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
         *changed |= parameter_switch(ui, DcBlocker::PARAMETERS, ENABLED, &mut audio.dc_enabled);
         caption(
             ui,
-            "Filter form stays on Signal & mixer, where its prepared graph can be applied.",
+            "The Synth graph has a filter in every voice; type, cutoff, Q and form are broadcast \
+             to all of them. The prepared node swap belongs to Signal & mixer's master filter.",
         );
     });
 }
@@ -538,8 +643,7 @@ fn synth_output_card(ui: &mut Ui, audio: &AudioUi, meter: Option<MeterReading>) 
             METER_FLOOR_DB
         };
         ui.add_space(4.0);
-        let voices = if audio.signal_on { 2 } else { 0 };
-        VoiceMeter::new(voices, 2, peak_db).show(ui);
+        VoiceMeter::new(audio.synth_active_voices(), SYNTH_VOICES, peak_db).show(ui);
         ui.add_space(4.0);
         widgets::meter(ui, level_fraction(peak), "Peak", &format_db(peak));
         ui.add_space(4.0);
@@ -548,31 +652,50 @@ fn synth_output_card(ui: &mut Ui, audio: &AudioUi, meter: Option<MeterReading>) 
             if audio.is_running() {
                 "The scope is the bounded output tap; no FFT or recording runs in the callback."
             } else {
-                "Open the output and play the signal to fill the scope."
+                "Open the output and play the keyboard to fill the scope."
             },
         );
     });
 }
 
-fn synth_lfo_card(ui: &mut Ui) {
+fn synth_lfo_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "LFO preview", "not wired yet");
+        card_header(ui, "LFOs", "three shared sources");
         let palette = theme::palette(ui.ctx());
-        ui.columns(3, |columns| {
-            for (column, (name, waveform)) in columns.iter_mut().zip([
-                ("Sine", LfoWaveform::Sine),
-                ("Triangle", LfoWaveform::Triangle),
-                ("S&H", LfoWaveform::SampleAndHold),
-            ]) {
-                column.label(RichText::new(name).size(9.5).color(palette.text_4));
-                LfoView::new(waveform).height(34.0).show(column);
+        for (index, lfo) in synth.lfos.iter_mut().enumerate() {
+            if index > 0 {
+                ui.add_space(4.0);
             }
-        });
+            ui.label(
+                RichText::new(format!("LFO {}", index + 1))
+                    .size(10.0)
+                    .color(palette.text_2),
+            );
+            let waveform = LfoWaveform::from_code(lfo.waveform).unwrap_or(LfoWaveform::Sine);
+            LfoView::new(waveform)
+                .cycles(2)
+                .depth_percent(lfo.depth_percent)
+                .height(32.0)
+                .show(ui);
+            *changed |= parameter_choice(
+                ui,
+                LFO_PARAMETERS,
+                LFO_WAVEFORM,
+                &mut lfo.waveform,
+                &format!("synth-lfo-wave-{index}"),
+            );
+            ui.horizontal_wrapped(|ui| {
+                *changed |= parameter_knob(ui, LFO_PARAMETERS, LFO_RATE, &mut lfo.rate_hz);
+                *changed |= parameter_knob(ui, LFO_PARAMETERS, LFO_DEPTH, &mut lfo.depth_percent);
+                *changed |= parameter_knob(ui, LFO_PARAMETERS, LFO_PHASE, &mut lfo.phase_percent);
+            });
+        }
         ui.add_space(4.0);
         caption(
             ui,
-            "The LFO node exists in vn-audio; this graph has not wired it into the page yet.",
+            "Three LFO nodes run before the voices. Their waveform, rate, depth and phase are \
+             live targets; the matrix below decides how much of each reaches the cutoff.",
         );
     });
 }
@@ -593,37 +716,105 @@ fn synth_step_card(ui: &mut Ui) {
     });
 }
 
-fn synth_matrix_card(ui: &mut Ui) {
+const MATRIX_SOURCES: [&str; SYNTH_MATRIX_ROWS] = ["Velocity", "LFO 1", "LFO 2", "LFO 3"];
+const MATRIX_DESTINATIONS: [&str; SYNTH_MATRIX_ROWS] = ["Amp", "Cutoff", "Cutoff", "Cutoff"];
+
+fn synth_matrix_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "Modulation matrix", "preview · next slice");
-        let rows = [
-            ModMatrixRow {
-                source: "Velocity",
-                destination: "Amp",
-                depth: 1.0,
-            },
-            ModMatrixRow {
-                source: "LFO 1",
-                destination: "Cutoff",
-                depth: 0.22,
-            },
-            ModMatrixRow {
-                source: "Filter env",
-                destination: "Cutoff",
-                depth: 0.36,
-            },
-            ModMatrixRow {
-                source: "Mod env",
-                destination: "Osc 2 tune",
-                depth: -0.14,
-            },
-        ];
+        card_header(ui, "Modulation matrix", "4 rows · live depths");
+        let rows: [ModMatrixRow<'_>; SYNTH_MATRIX_ROWS] = std::array::from_fn(|index| ModMatrixRow {
+            source: MATRIX_SOURCES[index],
+            destination: MATRIX_DESTINATIONS[index],
+            depth: synth.matrix_depths[index],
+        });
         ModMatrixView::new(&rows).show(ui);
         ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            for (row, depth) in synth.matrix_depths.iter_mut().enumerate() {
+                *changed |= parameter_knob(ui, MODULATION_PARAMETERS, ParameterId::new(row as u16), depth);
+            }
+        });
+        ui.add_space(2.0);
         caption(
             ui,
-            "The engine has the matrix and live signed depths; the source/target editing UI is next.",
+            "Row 1 is the velocity-to-amplitude law. Rows 2–4 are LFO 1–3 into the cutoff; the \
+             signed depth is a live target on every voice's matrix, so a negative value inverts it.",
+        );
+    });
+}
+
+fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
+    widgets::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let palette = theme::palette(ui.ctx());
+        ui.horizontal(|ui| {
+            micro_label(ui, "keyboard", palette.text_2);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let state = if audio.synth_active() {
+                    format!("{} / {} voices", audio.synth_active_voices(), SYNTH_VOICES)
+                } else if audio.is_running() {
+                    "synth idle".to_owned()
+                } else {
+                    "output closed".to_owned()
+                };
+                caption(ui, &state);
+            });
+        });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            let mut mode = audio.synth.mode;
+            let options = [
+                (VoiceMode::Poly, "Poly".to_owned()),
+                (VoiceMode::Mono, "Mono".to_owned()),
+                (VoiceMode::Legato, "Legato".to_owned()),
+            ];
+            if widgets::dropdown(ui, "synth-voice-mode", &mut mode, &options) {
+                audio.set_synth_mode(mode);
+            }
+            *changed |= Knob::new("Velocity", &mut audio.synth.velocity, 0.0, 1.0)
+                .decimals(2)
+                .size(30.0)
+                .show(ui);
+            let sustain = audio.synth.sustain;
+            if widgets::switch(ui, sustain, "Sustain") {
+                audio.set_synth_sustain(!sustain);
+            }
+            if widgets::button_with(
+                ui,
+                ButtonKind::Ghost,
+                Some(Icon::Stop),
+                "All notes off",
+                audio.is_running(),
+            )
+            .clicked()
+            {
+                audio.synth_all_off();
+            }
+        });
+        ui.add_space(4.0);
+        let events = KeyboardView::new(&audio.synth.pressed)
+            .octaves(4)
+            .height(74.0)
+            .velocity(audio.synth.velocity)
+            .show(ui);
+        for event in events {
+            match event {
+                KeyboardEvent::NoteOn { note, velocity } => audio.synth_note_on(note, velocity),
+                KeyboardEvent::NoteOff { note } => audio.synth_note_off(note),
+            }
+        }
+        ui.add_space(4.0);
+        let last = audio
+            .synth
+            .last_note
+            .map_or_else(|| "no note yet".to_owned(), |note| format!("last note {note}"));
+        caption(
+            ui,
+            &format!(
+                "Click or drag the keys; notes are scheduled a block ahead and the allocator \
+                 steals released voices before held ones. {last}."
+            ),
         );
     });
 }
@@ -2592,18 +2783,20 @@ mod tests {
         });
         for expected in [
             "Synth",
-            "VOICE A",
-            "VOICE B",
+            "OSCILLATOR",
+            "AMPLITUDE ENVELOPE",
             "FILTER",
             "OUTPUT",
-            "LFO PREVIEW",
-            "STEP SEQUENCER",
+            "LFOS",
             "MODULATION MATRIX",
+            "KEYBOARD",
+            "STEP SEQUENCER",
             "NEXT",
-            "Play signal",
             "Open output",
-            "Frequency",
             "Cutoff",
+            "Velocity",
+            "LFO 1",
+            "Sustain",
         ] {
             assert!(
                 drawn.contains(expected),

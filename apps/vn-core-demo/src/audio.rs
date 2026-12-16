@@ -9,9 +9,13 @@ use std::time::Instant;
 
 use vn_audio::{
     ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope, FILTER_FORM,
-    FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan, InstallOptions, MASTER_GAIN_DB, Mixer, NodeId,
-    NodeKey, PAN, ParameterDescriptor, ParameterId, Q, RELEASE, SUSTAIN, Signal, Source, Tail, WAVEFORM,
-    Waveform,
+    FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan, InstallOptions, LFO_DEPTH, LFO_PARAMETERS,
+    LFO_PHASE, LFO_RATE, LFO_WAVEFORM, MASTER_GAIN_DB, MAX_SHARED_LFOS, MAX_VOICES, Mixer, NodeId, NodeKey,
+    OSC_B_LEVEL, OSC_B_RATIO, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_PARAMETERS,
+    OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_SHUFFLE,
+    OSC_SUB_WAVEFORM, OSC_SYNC, OSC_UNISON, OSC_WAVEFORM, PAN, ParameterDescriptor, ParameterId, Q, RELEASE,
+    SUSTAIN, Signal, Source, Tail, VoiceAllocator, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode,
+    VoicePhase, WAVEFORM, Waveform,
 };
 use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
 use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
@@ -86,6 +90,195 @@ pub enum SpectrumChannel {
 pub const SPECTRUM_WINDOWS: [usize; 4] = [512, 1_024, 2_048, 4_096];
 /// The selectable smoothing percentages; zero is no smoothing.
 pub const SPECTRUM_SMOOTHING: [usize; 4] = [0, 50, 75, 90];
+
+/// Voices in the demo's polyphonic Synth graph.
+///
+/// The engine allocator supports up to 64; sixteen keeps the demo's prepared graph compact
+/// while exercising the same table, stealing and release policy as the full instrument.
+pub const SYNTH_VOICES: usize = 16;
+/// Shared LFOs in the Synth graph: the first routes to cutoff through matrix row 1, the second
+/// through row 2 and the third through row 3.
+pub const SYNTH_LFOS: usize = 3;
+/// Matrix rows the Synth page exposes: velocity to amplitude, then one cutoff row per LFO.
+pub const SYNTH_MATRIX_ROWS: usize = 1 + SYNTH_LFOS;
+/// Frames between the control side's queued note event and its intended frame.
+///
+/// The event must still be in the future when the callback receives it, so the lead is larger
+/// than the engine's maximum block.
+pub const NOTE_SCHEDULE_LEAD_FRAMES: u64 = 512;
+/// The default keyboard velocity.
+pub const DEFAULT_NOTE_VELOCITY: f64 = 0.8;
+
+/// Which prepared graph the running stream currently carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ActiveGraph {
+    /// The two test-signal voices, mixer, DC blocker and master filter of the Signal tab.
+    #[default]
+    Signal,
+    /// The polyphonic voice graph, shared LFOs and per-voice filters of the Synth tab.
+    Synth,
+}
+
+/// Oscillator-stack controls for the Synth surface.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OscControls {
+    /// The primary waveform code (`OSC_WAVEFORM`).
+    pub waveform: f64,
+    /// Primary unison voices, `1..=15`.
+    pub unison: f64,
+    /// Primary unison detune in cents.
+    pub detune: f64,
+    /// Primary stereo spread percentage.
+    pub spread: f64,
+    /// Sub oscillator level percentage.
+    pub sub_level: f64,
+    /// Sub oscillator waveform code.
+    pub sub_waveform: f64,
+    /// Sub phase shuffle percentage.
+    pub sub_shuffle: f64,
+    /// Second oscillator waveform code.
+    pub b_waveform: f64,
+    /// Second oscillator frequency ratio.
+    pub b_ratio: f64,
+    /// Second oscillator level percentage.
+    pub b_level: f64,
+    /// Cross-modulation amount percentage.
+    pub fm_amount: f64,
+    /// Hard sync switch.
+    pub sync: bool,
+    /// Output feedback percentage.
+    pub feedback: f64,
+    /// Saturation percentage.
+    pub saturation: f64,
+    /// Pulse width percentage.
+    pub pulse_width: f64,
+    /// Portamento time in milliseconds.
+    pub portamento_ms: f64,
+}
+
+impl Default for OscControls {
+    fn default() -> Self {
+        Self {
+            waveform: default_of(OSC_PARAMETERS, OSC_WAVEFORM),
+            unison: default_of(OSC_PARAMETERS, OSC_UNISON),
+            detune: default_of(OSC_PARAMETERS, OSC_DETUNE),
+            spread: default_of(OSC_PARAMETERS, OSC_SPREAD),
+            sub_level: default_of(OSC_PARAMETERS, OSC_SUB_LEVEL),
+            sub_waveform: default_of(OSC_PARAMETERS, OSC_SUB_WAVEFORM),
+            sub_shuffle: default_of(OSC_PARAMETERS, OSC_SUB_SHUFFLE),
+            b_waveform: default_of(OSC_PARAMETERS, OSC_B_WAVEFORM),
+            b_ratio: default_of(OSC_PARAMETERS, OSC_B_RATIO),
+            b_level: default_of(OSC_PARAMETERS, OSC_B_LEVEL),
+            fm_amount: default_of(OSC_PARAMETERS, OSC_FM_AMOUNT),
+            sync: default_of(OSC_PARAMETERS, OSC_SYNC) >= 0.5,
+            feedback: default_of(OSC_PARAMETERS, OSC_FEEDBACK),
+            saturation: default_of(OSC_PARAMETERS, OSC_SATURATION),
+            pulse_width: default_of(OSC_PARAMETERS, OSC_PULSE_WIDTH),
+            portamento_ms: default_of(OSC_PARAMETERS, OSC_PORTAMENTO_MS),
+        }
+    }
+}
+
+/// Amplitude-envelope controls for the Synth surface.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EnvelopeControls {
+    /// Attack time in milliseconds.
+    pub attack_ms: f64,
+    /// Decay time in milliseconds.
+    pub decay_ms: f64,
+    /// Sustain level percentage.
+    pub sustain_percent: f64,
+    /// Release time in milliseconds.
+    pub release_ms: f64,
+}
+
+impl Default for EnvelopeControls {
+    fn default() -> Self {
+        Self {
+            attack_ms: default_of(Envelope::PARAMETERS, ATTACK),
+            decay_ms: default_of(Envelope::PARAMETERS, DECAY),
+            sustain_percent: default_of(Envelope::PARAMETERS, SUSTAIN),
+            release_ms: default_of(Envelope::PARAMETERS, RELEASE),
+        }
+    }
+}
+
+/// Controls for one shared LFO.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LfoControls {
+    /// The waveform code (`LFO_WAVEFORM`).
+    pub waveform: f64,
+    /// The rate in hertz.
+    pub rate_hz: f64,
+    /// The depth percentage.
+    pub depth_percent: f64,
+    /// The phase offset percentage.
+    pub phase_percent: f64,
+}
+
+impl Default for LfoControls {
+    fn default() -> Self {
+        Self {
+            waveform: default_of(LFO_PARAMETERS, LFO_WAVEFORM),
+            rate_hz: default_of(LFO_PARAMETERS, LFO_RATE),
+            depth_percent: default_of(LFO_PARAMETERS, LFO_DEPTH),
+            phase_percent: default_of(LFO_PARAMETERS, LFO_PHASE),
+        }
+    }
+}
+
+/// The Synth tab's controls and live voice-allocation state.
+///
+/// The prepared graph and allocator live here; the page owns this state, and the audio
+/// callback only receives scheduled events and parameter targets. Measuring the page or
+/// drawing it without a device never allocates on the render path.
+#[derive(Debug)]
+pub struct SynthUi {
+    /// Oscillator-stack controls broadcast to every voice.
+    pub osc: OscControls,
+    /// Amplitude-envelope controls broadcast to every voice.
+    pub envelope: EnvelopeControls,
+    /// The shared LFO controls, in builder order.
+    pub lfos: [LfoControls; SYNTH_LFOS],
+    /// Live signed depths for the default matrix rows.
+    pub matrix_depths: [f64; SYNTH_MATRIX_ROWS],
+    /// The allocator's mode.
+    pub mode: VoiceMode,
+    /// The velocity the on-screen keyboard emits.
+    pub velocity: f64,
+    /// Whether the sustain pedal is down.
+    pub sustain: bool,
+    /// Notes the on-screen keyboard currently holds, by MIDI note.
+    pub pressed: [bool; 128],
+    /// The fixed-capacity allocator that decides which voice plays which note.
+    pub allocator: VoiceAllocator,
+    /// The active synth plan's stable node addresses, when its graph is installed.
+    pub layout: Option<VoiceAtlas>,
+    /// The last note the page started, for the voice readout.
+    pub last_note: Option<u8>,
+}
+
+impl Default for SynthUi {
+    fn default() -> Self {
+        let mut matrix_depths = [0.0; SYNTH_MATRIX_ROWS];
+        if let Some(first) = matrix_depths.first_mut() {
+            *first = 1.0;
+        }
+        Self {
+            osc: OscControls::default(),
+            envelope: EnvelopeControls::default(),
+            lfos: [LfoControls::default(); SYNTH_LFOS],
+            matrix_depths,
+            mode: VoiceMode::Poly,
+            velocity: DEFAULT_NOTE_VELOCITY,
+            sustain: false,
+            pressed: [false; 128],
+            allocator: VoiceAllocator::new(SYNTH_VOICES),
+            layout: None,
+            last_note: None,
+        }
+    }
+}
 
 /// One node's compiled timing, copied from the engine for the signal-flow lane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -323,6 +516,35 @@ pub fn test_signal_plan(sample_rate: u32, filter: FilterSettings) -> Result<Grap
     builder.build_plan().map_err(|error| error.to_string())
 }
 
+/// Build the demo's polyphonic Synth graph for `sample_rate`.
+///
+/// The default voice template gives every voice its own voice signal, velocity matrix,
+/// oscillator stack, amplitude envelope, filter, velocity gain and channel strip. Three shared
+/// LFOs feed matrix rows 1..=3 and the shared mixer and DC blocker close the graph. The plan
+/// is prepared here, off the audio thread.
+///
+/// # Errors
+///
+/// Returns the graph builder's typed refusal as a message for the page's notice.
+pub fn synth_graph(sample_rate: u32) -> Result<VoiceGraph, String> {
+    VoiceBuilder::new(SYNTH_VOICES, f64::from(sample_rate), MAX_BLOCK_FRAMES)
+        .with_shared_lfo_count(SYNTH_LFOS.min(MAX_SHARED_LFOS))
+        .build()
+        .map_err(|error| error.to_string())
+}
+
+/// The stable addresses of the default Synth graph, without keeping a prepared plan.
+///
+/// The keys do not depend on the sample rate, so the page can hold the layout before a stream
+/// opens and still address the same nodes once it does.
+///
+/// # Errors
+///
+/// Returns the graph builder's typed refusal as a message.
+pub fn synth_layout(sample_rate: u32) -> Result<VoiceAtlas, String> {
+    synth_graph(sample_rate).map(|graph| graph.atlas)
+}
+
 /// The controls for one source/mixer channel.
 ///
 /// Every value is in the unit its parameter descriptor declares: the waveform is a
@@ -431,6 +653,12 @@ pub struct AudioUi {
     pub signal_on: bool,
     /// The live stream handle; `None` while stopped.
     pub handle: Option<OutputHandle>,
+    /// The Synth surface's controls, allocator and active graph addresses.
+    pub synth: SynthUi,
+    /// Which prepared graph the running stream carries; `None` while stopped.
+    pub active_graph: Option<ActiveGraph>,
+    /// The last control-side refusal while preparing or installing the Synth graph.
+    pub synth_error: Option<String>,
     /// The selected Audio-page tab.
     pub tab: AudioTab,
     /// The displayed analysis channel.
@@ -456,6 +684,10 @@ impl Default for AudioUi {
         let graph = test_signal_plan(48_000, FilterSettings::default())
             .map(|plan| GraphSummary::of_plan(&plan))
             .unwrap_or_default();
+        let synth = SynthUi {
+            layout: synth_layout(48_000).ok(),
+            ..SynthUi::default()
+        };
         Self {
             devices: Vec::new(),
             device: None,
@@ -479,6 +711,9 @@ impl Default for AudioUi {
             filter_q: default_of(Filter::PARAMETERS, Q),
             signal_on: false,
             handle: None,
+            synth,
+            active_graph: None,
+            synth_error: None,
             tab: AudioTab::Synth,
             spectrum_channel: SpectrumChannel::Left,
             spectrum_window_frames: DEFAULT_WINDOW_FRAMES,
@@ -532,6 +767,9 @@ impl AudioUi {
         };
         if handle.is_none() {
             self.signal_on = false;
+            self.synth.allocator.reset();
+            self.synth.pressed.fill(false);
+            self.synth.sustain = false;
         }
         if let Some(graph) = graph {
             self.graph = graph;
@@ -541,10 +779,110 @@ impl AudioUi {
         self.clip_mark = 0;
         self.clip_latched = false;
         self.meter_updated = None;
+        self.active_graph = handle.as_ref().map(|_| ActiveGraph::Signal);
         self.handle = handle;
         self.tap = tap;
         self.reset_spectrum();
         self.push_parameters();
+        self.ensure_graph_for_tab();
+    }
+
+    /// Change the selected Audio tab and install the graph that tab drives.
+    ///
+    /// The Analysis tab keeps whichever graph is already running. Synth and Signal & mixer each
+    /// have their own prepared plan; the switch is a control-side install at the next block
+    /// boundary, never work in the device callback.
+    pub fn select_tab(&mut self, tab: AudioTab) {
+        if self.tab == tab {
+            return;
+        }
+        self.tab = tab;
+        self.ensure_graph_for_tab();
+    }
+
+    fn ensure_graph_for_tab(&mut self) {
+        let wanted = match self.tab {
+            AudioTab::Synth => Some(ActiveGraph::Synth),
+            AudioTab::Signal => Some(ActiveGraph::Signal),
+            AudioTab::Analysis => None,
+        };
+        let Some(wanted) = wanted else {
+            return;
+        };
+        if self.handle.is_none() || self.active_graph == Some(wanted) {
+            return;
+        }
+        let result = match wanted {
+            ActiveGraph::Signal => self.install_signal_graph(),
+            ActiveGraph::Synth => self.install_synth_graph(),
+        };
+        if let Err(error) = result {
+            self.synth_error = Some(error);
+        }
+    }
+
+    fn install_synth_graph(&mut self) -> Result<(), String> {
+        let Some(handle) = self.handle.clone() else {
+            return Err("there is no open output to receive the synth graph".to_owned());
+        };
+        let sample_rate = handle.info().sample_rate;
+        let graph = synth_graph(sample_rate)?;
+        let summary = GraphSummary::of_plan(&graph.plan);
+        let layout = graph.atlas.clone();
+        match handle.install_plan(graph.plan, InstallOptions::cut_fresh()) {
+            Ok(()) => {
+                self.active_graph = Some(ActiveGraph::Synth);
+                self.graph = summary;
+                self.synth.layout = Some(layout);
+                self.synth.allocator.reset();
+                self.synth.pressed.fill(false);
+                self.synth.sustain = false;
+                self.synth.last_note = None;
+                self.signal_on = false;
+                self.synth_error = None;
+                self.push_parameters();
+                Ok(())
+            }
+            Err((plan, error)) => {
+                drop(plan);
+                Err(error.to_string())
+            }
+        }
+    }
+
+    fn install_signal_graph(&mut self) -> Result<(), String> {
+        let Some(handle) = self.handle.clone() else {
+            return Err("there is no open output to receive the signal graph".to_owned());
+        };
+        let sample_rate = handle.info().sample_rate;
+        let settings = FilterSettings {
+            node: self.filter_key,
+            filter_type: self.filter_type,
+            form: self.filter_form,
+            cutoff: self.filter_cutoff_hz,
+            q: self.filter_q,
+        };
+        let plan = test_signal_plan(sample_rate, settings)?;
+        let summary = GraphSummary::of_plan(&plan);
+        match handle.install_plan(plan, InstallOptions::cut_fresh()) {
+            Ok(()) => {
+                self.active_graph = Some(ActiveGraph::Signal);
+                self.graph = summary;
+                self.synth.layout = None;
+                self.synth.allocator.reset();
+                self.synth.pressed.fill(false);
+                self.synth.sustain = false;
+                self.synth.last_note = None;
+                self.signal_on = false;
+                self.synth_error = None;
+                self.push_parameters();
+                Ok(())
+            }
+            Err((plan, error)) => {
+                drop(plan);
+                Err(error.to_string())
+            }
+        }
     }
 
     fn selected_analyzer(&self) -> Option<&SpectrumAnalyzer> {
@@ -728,7 +1066,7 @@ impl AudioUi {
     /// The signal can only sound while a stream is open; calling this with no handle leaves
     /// the page silent and does nothing else.
     pub fn set_signal(&mut self, on: bool) {
-        self.signal_on = on && self.handle.is_some();
+        self.signal_on = on && self.handle.is_some() && self.active_graph == Some(ActiveGraph::Signal);
         let gate = if self.signal_on { 1.0 } else { 0.0 };
         self.send_parameter(ENVELOPE_A_KEY, GATE, gate);
         self.send_parameter(ENVELOPE_B_KEY, GATE, gate);
@@ -772,6 +1110,11 @@ impl AudioUi {
         let Some(handle) = self.handle.clone() else {
             return Err("there is no open output to receive the graph".to_owned());
         };
+        if self.active_graph != Some(ActiveGraph::Signal) {
+            return Err(
+                "the prepared filter applies to the Signal graph; open Signal & mixer first".to_owned(),
+            );
+        }
         if !self.prepared_changed() {
             return Ok(());
         }
@@ -819,15 +1162,207 @@ impl AudioUi {
         }
     }
 
+    /// Whether the polyphonic Synth graph is the active prepared graph.
+    #[must_use]
+    pub fn synth_active(&self) -> bool {
+        self.active_graph == Some(ActiveGraph::Synth) && self.handle.is_some()
+    }
+
+    /// How many voices the allocator currently considers active.
+    #[must_use]
+    pub fn synth_active_voices(&self) -> usize {
+        self.synth.allocator.active_voices()
+    }
+
+    fn note_frame(&self) -> u64 {
+        self.handle.as_ref().map_or(0, |handle| {
+            handle.status().frames().saturating_add(NOTE_SCHEDULE_LEAD_FRAMES)
+        })
+    }
+
+    /// Start a note on the Synth graph's allocator.
+    ///
+    /// The allocator chooses the voice, then the voice atlas turns that assignment into
+    /// scheduled frequency and gate events. The events are queued a fixed lead ahead of the
+    /// rendered frame so they are still in the future when the callback receives them. A note
+    /// pressed while no stream is open updates the page and allocator state but sends nothing.
+    pub fn synth_note_on(&mut self, note: u8, velocity: f64) {
+        let note = note.min(127);
+        self.synth.pressed[note as usize] = true;
+        let frame = self.note_frame();
+        let assignment = self.synth.allocator.note_on(note, velocity);
+        self.synth.last_note = Some(assignment.note);
+        if !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        for event in layout.note_on(assignment, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+    }
+
+    /// Release a note on the Synth graph's allocator.
+    pub fn synth_note_off(&mut self, note: u8) {
+        let note = note.min(127);
+        self.synth.pressed[note as usize] = false;
+        let Some(release) = self.synth.allocator.note_off(note) else {
+            return;
+        };
+        if !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        for event in layout.note_off(release, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+    }
+
+    /// Set the Synth graph's sustain pedal.
+    ///
+    /// Lifting the pedal releases every note that was held only by sustain and sends those
+    /// voices their explicit gate-offs, matching the allocator's deferred-release rule.
+    pub fn set_synth_sustain(&mut self, on: bool) {
+        if self.synth.sustain == on {
+            return;
+        }
+        self.synth.sustain = on;
+        let count = self.synth.allocator.voice_count();
+        let mut sustained = [false; MAX_VOICES];
+        for (index, flag) in sustained.iter_mut().enumerate().take(count) {
+            *flag = self
+                .synth
+                .allocator
+                .voice_state(index)
+                .is_some_and(|state| state.phase == VoicePhase::Held && state.sustained);
+        }
+        let released = self.synth.allocator.set_sustain(on);
+        if on || released == 0 || !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        for (voice, was_sustained) in sustained.iter().enumerate().take(count) {
+            if *was_sustained {
+                for event in layout.gate_off(voice, frame).as_slice() {
+                    let _ = handle.send_event(*event);
+                }
+            }
+        }
+    }
+
+    /// Change the Synth graph's allocation mode, releasing any sounding note first.
+    pub fn set_synth_mode(&mut self, mode: VoiceMode) {
+        if self.synth.mode == mode {
+            return;
+        }
+        self.synth_all_off();
+        self.synth.mode = mode;
+        self.synth.allocator.set_mode(mode);
+    }
+
+    /// Release every Synth voice immediately and forget its notes.
+    pub fn synth_all_off(&mut self) {
+        if self.synth_active() {
+            let frame = self.note_frame();
+            if let (Some(handle), Some(layout)) = (self.handle.as_ref(), self.synth.layout.as_ref()) {
+                for voice in 0..layout.voice_count() {
+                    for event in layout.gate_off(voice, frame).as_slice() {
+                        let _ = handle.send_event(*event);
+                    }
+                }
+            }
+        }
+        self.synth.allocator.reset();
+        self.synth.pressed.fill(false);
+        self.synth.sustain = false;
+        self.synth.last_note = None;
+    }
+
     /// Send the current control values if a stream is running.
     pub fn push_parameters(&self) {
-        self.push_channel(SIGNAL_A_KEY, ENVELOPE_A_KEY, STRIP_A_KEY, &self.channel_a);
-        self.push_channel(SIGNAL_B_KEY, ENVELOPE_B_KEY, STRIP_B_KEY, &self.channel_b);
-        self.send_parameter(MIXER_KEY, MASTER_GAIN_DB, self.master_gain_db);
-        self.send_parameter(DC_KEY, ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
-        self.send_parameter(self.filter_key, FILTER_TYPE, self.filter_type);
-        self.send_parameter(self.filter_key, CUTOFF, self.filter_cutoff_hz);
-        self.send_parameter(self.filter_key, Q, self.filter_q);
+        match self.active_graph {
+            Some(ActiveGraph::Signal) => {
+                self.push_channel(SIGNAL_A_KEY, ENVELOPE_A_KEY, STRIP_A_KEY, &self.channel_a);
+                self.push_channel(SIGNAL_B_KEY, ENVELOPE_B_KEY, STRIP_B_KEY, &self.channel_b);
+                self.send_parameter(MIXER_KEY, MASTER_GAIN_DB, self.master_gain_db);
+                self.send_parameter(DC_KEY, ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
+                self.send_parameter(self.filter_key, FILTER_TYPE, self.filter_type);
+                self.send_parameter(self.filter_key, CUTOFF, self.filter_cutoff_hz);
+                self.send_parameter(self.filter_key, Q, self.filter_q);
+            }
+            Some(ActiveGraph::Synth) => self.push_synth_parameters(),
+            None => {}
+        }
+    }
+
+    fn push_synth_parameters(&self) {
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        for voice in 0..layout.voice_count() {
+            let Some(nodes) = layout.voice(voice) else {
+                continue;
+            };
+            let oscillator = nodes.oscillator;
+            self.send_parameter(oscillator, OSC_WAVEFORM, self.synth.osc.waveform);
+            self.send_parameter(oscillator, OSC_UNISON, self.synth.osc.unison);
+            self.send_parameter(oscillator, OSC_DETUNE, self.synth.osc.detune);
+            self.send_parameter(oscillator, OSC_SPREAD, self.synth.osc.spread);
+            self.send_parameter(oscillator, OSC_SUB_LEVEL, self.synth.osc.sub_level);
+            self.send_parameter(oscillator, OSC_SUB_WAVEFORM, self.synth.osc.sub_waveform);
+            self.send_parameter(oscillator, OSC_SUB_SHUFFLE, self.synth.osc.sub_shuffle);
+            self.send_parameter(oscillator, OSC_B_WAVEFORM, self.synth.osc.b_waveform);
+            self.send_parameter(oscillator, OSC_B_RATIO, self.synth.osc.b_ratio);
+            self.send_parameter(oscillator, OSC_B_LEVEL, self.synth.osc.b_level);
+            self.send_parameter(oscillator, OSC_FM_AMOUNT, self.synth.osc.fm_amount);
+            self.send_parameter(oscillator, OSC_SYNC, if self.synth.osc.sync { 1.0 } else { 0.0 });
+            self.send_parameter(oscillator, OSC_FEEDBACK, self.synth.osc.feedback);
+            self.send_parameter(oscillator, OSC_SATURATION, self.synth.osc.saturation);
+            self.send_parameter(oscillator, OSC_PULSE_WIDTH, self.synth.osc.pulse_width);
+            self.send_parameter(oscillator, OSC_PORTAMENTO_MS, self.synth.osc.portamento_ms);
+            self.send_parameter(nodes.envelope, ATTACK, self.synth.envelope.attack_ms);
+            self.send_parameter(nodes.envelope, DECAY, self.synth.envelope.decay_ms);
+            self.send_parameter(nodes.envelope, SUSTAIN, self.synth.envelope.sustain_percent);
+            self.send_parameter(nodes.envelope, RELEASE, self.synth.envelope.release_ms);
+            if let Some(filter) = nodes.filter {
+                self.send_parameter(filter, FILTER_TYPE, self.filter_type);
+                self.send_parameter(filter, FILTER_FORM, self.filter_form);
+                self.send_parameter(filter, CUTOFF, self.filter_cutoff_hz);
+                self.send_parameter(filter, Q, self.filter_q);
+            }
+            if let Some(matrix) = nodes.matrix {
+                for (row, depth) in self.synth.matrix_depths.iter().enumerate() {
+                    self.send_parameter(matrix, ParameterId::new(row as u16), *depth);
+                }
+            }
+        }
+        for (index, lfo_key) in layout.shared_lfos().iter().enumerate() {
+            let Some(lfo) = self.synth.lfos.get(index) else {
+                continue;
+            };
+            self.send_parameter(*lfo_key, LFO_WAVEFORM, lfo.waveform);
+            self.send_parameter(*lfo_key, LFO_RATE, lfo.rate_hz);
+            self.send_parameter(*lfo_key, LFO_DEPTH, lfo.depth_percent);
+            self.send_parameter(*lfo_key, LFO_PHASE, lfo.phase_percent);
+        }
+        self.send_parameter(layout.mixer(), MASTER_GAIN_DB, self.master_gain_db);
+        self.send_parameter(layout.dc(), ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
     }
 
     fn push_channel(&self, signal: NodeKey, envelope: NodeKey, strip: NodeKey, channel: &ChannelUi) {
@@ -1003,6 +1538,102 @@ mod tests {
         assert_eq!(audio.spectrum_smoothing_percent, 0);
         assert!(SPECTRUM_WINDOWS.contains(&audio.spectrum_window_frames));
         assert!(SPECTRUM_SMOOTHING.contains(&audio.spectrum_smoothing_percent));
+    }
+
+    #[test]
+    fn the_synth_graph_has_three_shared_lfos_and_a_four_row_matrix_in_every_voice() {
+        let graph = synth_graph(48_000).expect("the synth graph");
+        assert_eq!(graph.atlas.voice_count(), SYNTH_VOICES);
+        assert_eq!(graph.atlas.shared_lfo_count(), SYNTH_LFOS);
+        let mixer = graph.atlas.mixer();
+        for (index, key) in graph.atlas.shared_lfos().iter().enumerate() {
+            assert_eq!(*key, NodeKey::new(mixer.get() + 2 + index as u64));
+            assert!(graph.plan.node_id(*key).is_some());
+        }
+        for voice in 0..SYNTH_VOICES {
+            let nodes = graph.atlas.voice(voice).expect("the voice");
+            let matrix = nodes.matrix.expect("the voice matrix");
+            for row in 0..SYNTH_MATRIX_ROWS {
+                let expected = if row == 0 { 1.0 } else { 0.0 };
+                assert_eq!(
+                    graph.plan.parameter_value(matrix, ParameterId::new(row as u16)),
+                    Some(expected),
+                    "voice {voice} row {row}"
+                );
+            }
+            assert!(nodes.filter.is_some());
+            assert!(nodes.envelope.get() > 0);
+        }
+    }
+
+    #[test]
+    fn the_synth_allocator_tracks_keys_without_an_open_stream() {
+        let mut audio = AudioUi::default();
+        assert!(audio.synth.layout.is_some());
+        audio.synth_note_on(60, 0.8);
+        assert!(audio.synth.pressed[60]);
+        assert_eq!(audio.synth.allocator.held_voices(), 1);
+        assert_eq!(audio.synth.last_note, Some(60));
+        audio.synth_note_on(64, 0.5);
+        assert_eq!(audio.synth.allocator.active_voices(), 2);
+        audio.synth_note_off(60);
+        assert!(!audio.synth.pressed[60]);
+        assert_eq!(audio.synth.allocator.held_voices(), 1);
+        assert_eq!(audio.synth.allocator.released_voices(), 1);
+        audio.set_synth_sustain(true);
+        audio.synth_note_off(64);
+        assert_eq!(
+            audio.synth.allocator.held_voices(),
+            1,
+            "the pedal defers the release"
+        );
+        audio.set_synth_sustain(false);
+        assert_eq!(audio.synth.allocator.held_voices(), 0);
+        assert_eq!(audio.synth.allocator.released_voices(), 2);
+        audio.synth_all_off();
+        assert_eq!(audio.synth.allocator.active_voices(), 0);
+        assert!(audio.synth.pressed.iter().all(|held| !held));
+    }
+
+    #[test]
+    fn the_synth_mode_release_and_zero_time_notes_still_follow_the_descriptor_defaults() {
+        let mut audio = AudioUi::default();
+        audio.synth_note_on(60, 0.8);
+        audio.set_synth_mode(VoiceMode::Mono);
+        assert_eq!(audio.synth.allocator.mode(), VoiceMode::Mono);
+        assert_eq!(audio.synth.allocator.active_voices(), 0);
+        audio.synth_note_on(60, 0.8);
+        audio.synth_note_on(64, 0.8);
+        assert_eq!(audio.synth.allocator.active_voices(), 1);
+        assert_eq!(audio.synth.allocator.voice_state(0).unwrap().note, Some(64));
+        assert_eq!(audio.synth.osc.waveform, default_of(OSC_PARAMETERS, OSC_WAVEFORM));
+        assert_eq!(audio.synth.lfos[0].rate_hz, default_of(LFO_PARAMETERS, LFO_RATE));
+        assert_eq!(audio.synth.matrix_depths[0], 1.0);
+        assert!(audio.synth.matrix_depths[1..].iter().all(|depth| *depth == 0.0));
+    }
+
+    #[test]
+    fn the_synth_graph_renders_an_allocated_note() {
+        let graph = synth_graph(48_000).expect("the synth graph");
+        let atlas = graph.atlas.clone();
+        let mut engine = Engine::new(graph.plan);
+        let mut allocator = VoiceAllocator::new(SYNTH_VOICES);
+        let assignment = allocator.note_on(60, 0.8);
+        let events = atlas.note_on(assignment, 0);
+        let mut output = [0.0; 2 * 128];
+        let mut peak = 0.0_f64;
+        for block in 0..8 {
+            let events = if block == 0 { events.as_slice() } else { &[] };
+            engine
+                .process(
+                    InputBlock::empty(128),
+                    OutputBlock::new(&mut output, 2, 128, 128),
+                    events,
+                )
+                .expect("a prepared block");
+            peak = peak.max(output.iter().fold(0.0_f64, |peak, sample| peak.max(sample.abs())));
+        }
+        assert!(peak > 1e-4, "the synth graph stayed silent: peak {peak}");
     }
 
     #[test]

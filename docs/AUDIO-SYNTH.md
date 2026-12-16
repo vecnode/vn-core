@@ -18,9 +18,11 @@ transport and host adapters) is unchanged; A7 supplies the voice and modulation 
 that A5 and a plugin host can feed. The front-end study, visualisation inventory and
 Helm-shaped Audio page plan are in [`AUDIO-HELM.md`](AUDIO-HELM.md), with the design reference
 at [`mockups/audio-helm.html`](mockups/audio-helm.html). On the development line after 0.5.1,
-the H1 Synth tab and the pure `vn-ui::audio` view widgets are in progress; the voice, filter
-and scope cards are live, while the LFO, sequencer, matrix and effects cards are labelled
-previews.
+the H1 Synth tab and the pure `vn-ui::audio` view widgets are delivered: the page's keyboard
+drives a real 16-voice allocator over a `VoiceBuilder` plan with three shared LFOs and a
+four-row matrix, while the sequencer and effects cards remain labelled previews.
+`VoiceBuilder` now adds up to `MAX_SHARED_LFOS` (three) shared LFOs and an optional master
+filter after the DC blocker; the default voice template gives each LFO its own live cutoff row.
 
 ## 1. The comparison
 
@@ -39,7 +41,7 @@ of those primitives.
 | Dual oscillators, sub oscillator with shuffle waveshaping, unison, detune | `Signal` supplies ten calibration waveforms; `OscStack` now has a 15-voice unison bank with detune/spread, a second oscillator with FM and hard sync, a half-frequency sub oscillator with phase-shuffle, feedback, saturation, pulse width and twelve periodic waveforms, including Helm's step and pyramid families. | A second unison bank, per-voice phase reset/spread, exact fixed-point waveform tables and the full Helm oscillator surface. |
 | 12/24 dB low/band/high filters and shelves | `Filter` with off/low-pass/high-pass/band-pass/notch, one-pole and topology-preserving biquad forms; cutoff/Q smoothing, optional audio-rate cutoff/Q modulation inputs and a per-voice filter in the default template. | 4-pole or slope-blended responses, low/high shelves, filter drive/keytrack, a filter envelope path and a control-side response readout for the page. |
 | Several ADSR envelopes | One linear ADSR `Envelope` per voice, gate parameter and smoothed ranges; an envelope can be a matrix source through a DC signal. | Multiple envelopes, velocity/delay/hold stages, curve control and envelope-time modulation targets. |
-| 2 mono + 1 poly LFO, mod matrix, aftertouch sources | `Lfo` (one shared in the default voice graph), `VoiceSignal` (velocity/key/aftertouch/gate) and a bounded audio-rate `ModulationMatrix` node with live signed depth parameters; audio-rate cutoff/Q, oscillator frequency, gain and pan inputs exist on their processors. | A second shared/per-voice LFO, matrix source/target live editing (they are fixed at build), envelope-time targets and aftertouch input from MIDI/MPE. |
+| 2 mono + 1 poly LFO, mod matrix, aftertouch sources | `Lfo` (up to three shared in the default voice graph from `VoiceBuilder::with_shared_lfo_count`), `VoiceSignal` (velocity/key/aftertouch/gate) and a bounded audio-rate `ModulationMatrix` node with live signed depth parameters; audio-rate cutoff/Q, oscillator frequency, gain and pan inputs exist on their processors. | A per-voice LFO, matrix source/target live editing (they are fixed at build), envelope-time targets and aftertouch input from MIDI/MPE. |
 | Effects: formant, stutter, delay, distortion, reverb | The engine is dry; the device tap and the spectrum are the only analysis. | Effect nodes or a separate effects crate, wet/dry and lookahead where required. |
 | Step sequencer and arpeggiator | No transport or sequence clock. | Sequence/clock primitives (A5) and an arpeggiator policy on the control side. |
 | Presets and a plugin-hostable state | `GraphPlan`, parameter targets and readback exist; there is no patch document. | A versioned preset/state schema and mapping between stable node keys and voice parameters. |

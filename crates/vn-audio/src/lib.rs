@@ -118,6 +118,6 @@ pub use processor::{PrepareContext, ProcessContext, Processor, Tail};
 pub use signal::{SWEEP_END_HZ, SWEEP_SECONDS, SWEEP_START_HZ, Signal, WAVEFORM, Waveform};
 pub use sine::{FREQUENCY, Sine};
 pub use voice::{
-    MAX_VOICE_EVENTS, SimpleVoice, VOICE_KEY_STRIDE, VoiceAtlas, VoiceBuilder, VoiceEvents, VoiceGraph,
-    VoiceKeySpace, VoiceNodes, VoiceTemplate,
+    MAX_SHARED_LFOS, MAX_VOICE_EVENTS, SimpleVoice, VOICE_KEY_STRIDE, VoiceAtlas, VoiceBuilder, VoiceEvents,
+    VoiceGraph, VoiceKeySpace, VoiceNodes, VoiceTemplate,
 };

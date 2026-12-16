@@ -31,7 +31,7 @@ the screenshot.
 | Piece | Implementation | Status |
 | --- | --- | --- |
 | Three-tab Audio page | `apps/vn-core-demo`: `AudioTab`, three `Role::Tab` buttons with the mockup's two-line kickers and raised active tab, the Synth surface first, the existing Signal & mixer page second and the analysis view third | Implemented on `dev` |
-| Synth surface (H1) | `vn_ui::audio` widgets (Knob, WaveView, FilterResponseView, EnvelopeView, LfoView, ScopeView, StepSequencerView, ModMatrixView, VoiceMeter) with pure previews from `vn-audio`; voice cards, filter response, output-tap scope and peak meter are live over the current graph; LFO, sequencer, matrix and effects cards are labelled previews | In progress |
+| Synth surface (H1) | `vn_ui::audio` widgets (Knob, WaveView, FilterResponseView, EnvelopeView, LfoView, ScopeView, StepSequencerView, ModMatrixView, VoiceMeter, KeyboardView) with pure previews from `vn-audio`; the keyboard drives a 16-voice allocator over the Synth plan, three shared LFOs and the four-row matrix are live, and oscillator/envelope/per-voice filter controls broadcast to every voice; the sequencer and effects cards are labelled previews | Implemented on `dev` |
 | Summary rows and layout | The engine facts are four one-line rows inside one compact card (device, rate/block, declared latency, graph or drops), with the supporting sentence on hover; the header's live rate/channel/buffer/state chips, the signal lane, the voice and level columns, and the filter/prepared-graph/diagnostic cards below | Implemented |
 | Bounded output tap | `vn-audio-io`: `Output::start_with_tap`, `Output::start` remains the no-tap form, `OutputTapHandle` drains planar frames; the callback copies sanitized engine output into an SPSC ring and never runs an FFT | Implemented |
 | Spectrum calculation | `vn-audio-analysis`: `SpectrumAnalyzer`, selectable 512/1024/2048/4096-frame power-of-two window, periodic Hann window, 0/50/75/90% per-window power smoothing, preallocated `rustfft` plan and scratch, dBFS bins, peak, no allocation in `push` | Implemented |
@@ -99,15 +99,19 @@ the analysis adapter is on the control side.
 6. **Sample corpus and more codecs:** still deferred; they are content work, not spectrum
    work.
 
-## Synth tab (H1, in progress)
+## Synth tab (H1 complete)
 
-The Synth tab is over the graph that is live today. It has two voice cards with waveform
-views, waveform selectors, frequency/gain/pan knobs and envelope graphs; a filter card with
-the response curve and its live controls; an output card with the bounded output-tap scope
-and the voice/peak meter; and preview-only cards for the LFO, step sequencer, modulation
-matrix and the next effects rack. The voice, filter and scope controls use the same parameter
-path as Signal & mixer. The preview cards are labelled as such and do not pretend to be in
-the signal path.
+The Synth tab runs its own prepared polyphonic plan, separate from the Signal & mixer test
+graph. It has an oscillator card (waveform, unison, detune, spread, sub, second oscillator,
+sync, feedback, saturation, pulse width and portamento), an amplitude envelope card, a
+per-voice filter card, an output card with the bounded output-tap scope and voice/peak
+meter, three live shared-LFO cards, the four-row modulation matrix with live signed depths,
+a playable four-octave keyboard, and preview-only cards for the step sequencer and effects
+rack. The keyboard feeds a fixed-capacity `VoiceAllocator`; its assignments become scheduled
+gate and frequency events through the voice atlas. Selecting Synth or Signal & mixer installs
+that tab's prepared plan at the next block boundary; the Analysis tab keeps whichever graph is
+already running. The preview cards are labelled as such and do not pretend to be in the
+signal path.
 
 The visualisation inventory, the pure-Rust custom widget plan and the H0–H5 roadmap are in
 [`AUDIO-HELM.md`](AUDIO-HELM.md); the current design reference is

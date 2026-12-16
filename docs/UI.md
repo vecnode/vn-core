@@ -212,18 +212,20 @@ gate rather than reaching a screen-reader user.
 
 `vn_ui::audio` (behind the `audio` feature) draws the synth-specific views with
 `egui::Painter`/`Shape`: the rotary `Knob`, `WaveView`, `FilterResponseView`, `EnvelopeView`,
-`LfoView`, `ScopeView`, `StepSequencerView`, `ModMatrixView` and `VoiceMeter`. Every view is a
-value for one frame built from parameters, borrowed samples or a row list; none touches the
-engine, an audio callback or a lock. The wave, LFO and filter previews use the pure preview
-helpers in `vn-audio`. Generic cards, buttons, dropdowns and sliders stay in the kit.
+`LfoView`, `ScopeView`, `StepSequencerView`, `ModMatrixView`, `VoiceMeter` and the playable
+`KeyboardView`. Every view is a value for one frame built from parameters, borrowed samples or
+a row list; none touches the engine, an audio callback or a lock. The wave, LFO and filter
+previews use the pure preview helpers in `vn-audio`; the keyboard returns `KeyboardEvent`
+values for the page's allocator. Generic cards, buttons, dropdowns and sliders stay in the kit.
 
 ## The Audio page
 
 The reference application's Audio page has three tabs on the development line after 0.5.1:
-**Synth** (the Helm-shaped surface over the live graph), **Signal & mixer** (the existing
-engine page) and **Analysis** (spectrum, device, latency and diagnostics). The Synth tab's
-voice/filter/scope controls are live and its LFO, sequencer, matrix and effects cards are
-labelled previews. [`AUDIO-UI.md`](AUDIO-UI.md) records the implementation, the design
+**Synth** (the Helm-shaped surface over a 16-voice voice graph), **Signal & mixer** (the
+existing engine page) and **Analysis** (spectrum, device, latency and diagnostics). The Synth
+tab's keyboard, allocator, three shared LFOs, modulation matrix, oscillator, envelope,
+per-voice filter and output scope are live; the sequencer and effects cards are labelled
+previews. [`AUDIO-UI.md`](AUDIO-UI.md) records the implementation, the design
 reference is [`mockups/audio-helm.html`](mockups/audio-helm.html), and the 0.5.0 two-tab
 screenshots remain in [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
 [`screenshots/audio-analysis.png`](screenshots/audio-analysis.png). The page uses compact

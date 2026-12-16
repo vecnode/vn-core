@@ -1,10 +1,13 @@
 # Audio — the Helm-shaped page and the path to Helm parity
 
-**Status: H1 in progress.** The mockup is [`audio-helm.html`](mockups/audio-helm.html), with a
-rendered reference at [`audio-helm.png`](mockups/audio-helm.png). The first Synth tab and the
-pure-Rust widget kit are implemented; the LFO, sequencer, matrix and effects cards are
-previews. H2–H5 remain the plan. The engine gaps behind it are the same ones tracked in
-[`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). This note adds the front-end view: what Helm's editor is
+**Status: H1 complete; H2 in progress.** The mockup is
+[`audio-helm.html`](mockups/audio-helm.html), with a rendered reference at
+[`audio-helm.png`](mockups/audio-helm.png). The Synth tab now runs the real polyphonic voice
+graph: the keyboard feeds the allocator, three shared LFOs feed the modulation matrix, and the
+per-voice filter and envelopes are live. The step sequencer and effects cards remain labelled
+previews until their engine slices land. H2–H5 remain the plan. The engine gaps behind it are
+the same ones tracked in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). This note adds the front-end view:
+what Helm's editor is
 made of, which visualisations the page needs, which of them deserve custom widgets in pure
 Rust, and the order that gets the vn-core voice the closest to Helm's instrument.
 
@@ -83,8 +86,10 @@ exposes:
 - `Lfo`, `ModulationMatrix` (16 rows, live signed depths, fixed source/target at build),
   `VoiceSignal` (velocity, key, aftertouch, gate), `Envelope`, `Filter` (off/low/high/band/
   notch, one-pole and biquad), `Gain` and `ChannelStrip`.
-- The demo's Audio page has two tabs (Signal & mixer and Analysis), builds editors from the
-  parameter descriptors, and uses the output tap for the spectrum.
+- The demo's Audio page has three tabs on `dev` (Synth, Signal & mixer and Analysis), builds
+  editors from the parameter descriptors, and uses the output tap for the spectrum. The Synth
+  tab owns its own polyphonic prepared graph; switching between Synth and Signal & mixer is a
+  control-side plan install, never work in the device callback.
 
 The page is therefore ready for a Helm-shaped **surface** before every Helm feature exists:
 the oscillator, sub, filter, envelope, LFO, voice and matrix controls already have something
@@ -156,8 +161,8 @@ application. The missing pieces are the views that have no generic equivalent:
 - `StepSequencerView` — draw a future pattern/step cursor.
 - `ModMatrixGrid` — rows with source/destination selectors, signed depth and a small depth
   bar. The generic table is not enough because the row is a routing control.
-- `KeyboardView` — a playable keyboard that emits note-on/note-off, once A5 has the note
-  event path.
+- `KeyboardView` — a playable keyboard that emits note-on/note-off for the page's
+  allocator; it owns no DSP and returns only `KeyboardEvent` values.
 
 All of these belong in `vn-ui`, drawn with `egui::Painter`/`Shape` in the same theme tokens as
 the rest of the application. No shaders, no OpenGL, no browser runtime, no new dependency, no
@@ -183,14 +188,13 @@ order the page can show them.
 **H0 — this proposal.** The Helm study, the mockup, the visualisation inventory and the widget
 list. No engine change.
 
-**H1 — the surface over today's engine (in progress).** Build the Helm-shaped page and the parameter-only
-widgets (`Knob`, `WaveView`, `FilterResponseView`, `EnvelopeView`, `LfoView`), plus `ScopeView`
-on the existing output tap and the existing spectrum on the Analysis tab. Wire the sections
-that the core can back today: oscillators (the two oscillators the graph has), sub, mixer
-levels, filter, amplitude envelope, shared LFO, the modulation matrix, voice allocation and
-the keyboard after A5. Sections without engine support (effects, sequencer, arpeggiator,
-presets) remain visible but disabled and labelled. The existing two-tab page becomes the
-Analysis tab; the new Synth tab is the instrument surface.
+**H1 — the surface over today's engine (complete).** Built the Helm-shaped page and the
+parameter-only widgets (`Knob`, `WaveView`, `FilterResponseView`, `EnvelopeView`, `LfoView`),
+plus `ScopeView` on the existing output tap and the existing spectrum on the Analysis tab.
+The Synth tab runs the real polyphonic voice graph: oscillators, sub, filter, amplitude
+envelope, three shared LFOs, the modulation matrix, voice allocation and the playable
+`KeyboardView`. Sections without engine support (effects, sequencer, arpeggiator, presets)
+remain visible but disabled and labelled. Signal & mixer and Analysis remain available.
 
 **H2 — voice parity.** Second unison bank, per-oscillator unison/harmonize, noise source, sub
 octave, filter styles/slopes/shelves with drive/keytrack, a filter envelope, multiple
@@ -219,29 +223,34 @@ when the node exists.
 
 ## 8. H1 status on the development line
 
-H1 is underway on `dev` after 0.5.1. The first slice is the surface that today's graph can
-actually back, plus honest previews for the next nodes:
+H1 is complete on `dev` after 0.5.1. The Synth surface is the real voice graph:
 
 - `vn-audio` now exposes pure, allocation-free preview helpers: `Waveform::preview`,
   `OscWaveform::preview`, `LfoWaveform::preview` and `filter_response_db`. They are
-  control-side drawings; the render path is unchanged.
+  control-side drawings; the render path is unchanged. `VoiceBuilder` adds up to
+  `MAX_SHARED_LFOS` (three) shared LFOs and an optional master filter after the DC blocker,
+  keeps the existing mixer/DC/LFO key layout stable, and gives the default voice template one
+  live cutoff row per shared LFO.
 - `vn-ui` has an `audio` feature with pure-Rust custom widgets: `Knob`, `WaveView`,
   `FilterResponseView`, `EnvelopeView`, `LfoView`, `ScopeView`, `StepSequencerView`,
-  `ModMatrixView` and `VoiceMeter`. The existing `SpectrumChart` is reused. They paint with
-  `egui::Painter`/`Shape` and have headless tests; no new dependency, shader or browser path.
-- The demo's Audio page now opens on a **Synth** tab over the live graph: the two source
-  voices with wave views and envelopes, the master filter with a response curve, and the
-  output scope/peak meter, all using the same parameter path as Signal & mixer. The LFO,
-  step-sequencer, modulation-matrix and effects cards are explicitly previews until their
-  engine nodes land. Signal & mixer and Analysis remain available.
-- The mockup was refined after the implementation: consistent rectangular cards, tighter
+  `ModMatrixView`, `VoiceMeter` and the playable `KeyboardView` with its `KeyboardEvent`.
+  They paint with `egui::Painter`/`Shape` and have headless tests; no new dependency, shader
+  or browser path.
+- The demo's Audio page opens on a **Synth** tab over its own 16-voice prepared graph:
+  the keyboard drives a real `VoiceAllocator` and `VoiceAtlas`, three shared LFO nodes and
+  the four-row matrix are live controls, the oscillator, envelope and per-voice filter
+  controls broadcast to every voice, and the output scope/peak meter reads the bounded tap.
+  Switching tabs installs the matching prepared plan at a block boundary. Signal & mixer and
+  Analysis remain available.
+- The step-sequencer and effects cards are explicitly previews until their engine nodes land.
+  The mockup was refined after the first slice: consistent rectangular cards, tighter
   control rows, and a single compact five-cell effects rack instead of the large two-by-two
   knob grid.
 
-The next H1 work is the real voice graph: a keyboard path, the voice allocator in the page,
-an engine LFO and matrix wired to the surface, and the remaining parameter-only interaction
-(Helm's wave-phase marker and graphical-envelope handles). H2 then closes the oscillator,
-filter, envelope and LFO gaps; the plan in section 7 is unchanged.
+H2 is now the work: the second unison bank, noise source, sub octave, filter
+styles/slopes/shelves, filter envelope, multiple envelopes with delay/hold/curve, mono
+note-priority/velocity details, measured harmonic/alias tables and per-voice readback. The
+LFO count and the filter-envelope wiring begin in H2; the plan in section 7 is unchanged.
 
 ### Audit notes from the Helm components
 

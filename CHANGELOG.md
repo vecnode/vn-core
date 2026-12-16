@@ -6,6 +6,15 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Added
 
+- **H1 Synth surface over the real voice graph** — `VoiceBuilder` now adds up to
+  `MAX_SHARED_LFOS` three shared LFOs and an optional master filter after the DC blocker, with
+  one live cutoff row per LFO in the default voice template. `vn-ui::audio` gains the playable
+  `KeyboardView` and its `KeyboardEvent`. The demo's Synth tab now owns a 16-voice prepared
+  plan: the keyboard drives a real `VoiceAllocator` and `VoiceAtlas`, the three LFO nodes and
+  the four-row modulation matrix are live, and the oscillator, amplitude envelope and
+  per-voice filter controls broadcast to every voice. Switching between Synth and Signal &
+  mixer installs the matching prepared plan at a block boundary; the Analysis tab keeps the
+  running graph.
 - **H1 Synth tab and audio view widgets** — `vn-audio` gains pure, allocation-free preview
   helpers (`Waveform::preview`, `OscWaveform::preview`, `LfoWaveform::preview` and
   `filter_response_db`) for control-side drawings. `vn-ui` gains an `audio` feature with

@@ -151,13 +151,15 @@ The full inventory, per-crate breakdown and improvement targets are in
   (unison/detune/spread, sub oscillator with shuffle, FM, sync, feedback, saturation and twelve
   band-limited waves including Helm's step and pyramid families), a bounded audio-rate
   `ModulationMatrix` with live signed row-depth parameters and
-  `VoiceSignal` sources, and `VoiceBuilder`/`VoiceAtlas` for stable-key voice chains with a
-  shared LFO, a per-voice filter, a velocity→amplitude matrix and gate/frequency events. The
-  development line after 0.5.1 adds a Helm-shaped **Synth** Audio tab over the live graph:
-  pure-Rust wave, filter-response, envelope, LFO, scope, step, matrix and voice-meter views,
-  with the voice/filter/scope controls wired and the rest visibly previewed. The remaining
-  synthesizer plan is in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the Helm front-end
-  study is in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
+  `VoiceSignal` sources, and `VoiceBuilder`/`VoiceAtlas` for stable-key voice chains with up to
+  three shared LFOs, a per-voice filter, a velocity→amplitude matrix and gate/frequency events.
+  The development line after 0.5.1 adds a Helm-shaped **Synth** Audio tab over its own
+  16-voice prepared graph: the playable `KeyboardView` drives the voice allocator, three LFO
+  nodes and the modulation matrix are live, and oscillator, envelope and per-voice filter
+  controls broadcast to every voice. The step sequencer and effects rack remain visibly
+  previewed. The remaining synthesizer plan is in
+  [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the Helm front-end study is in
+  [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
 - **The engine describes its own parameters.** Each reference node declares names, units,
   ranges, defaults and choice labels in `vn-audio`, and the Audio page builds its editors from
   those descriptors rather than duplicating them. The compiled parameter map also drives target
