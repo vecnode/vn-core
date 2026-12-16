@@ -62,13 +62,16 @@ pub fn bank_path(paths: &Paths) -> PathBuf {
 }
 
 fn read_factory() -> Result<PatchBank, String> {
-    let bank: PatchBank = serde_json::from_str(FACTORY_BANK_JSON)
+    let mut bank: PatchBank = serde_json::from_str(FACTORY_BANK_JSON)
         .map_err(|error| format!("the embedded factory bank is not valid: {error}"))?;
     if !bank.valid_version() {
         return Err(format!(
             "the embedded factory bank is version {}; this build reads up to version {BANK_VERSION}",
             bank.version
         ));
+    }
+    for patch in &mut bank.patches {
+        patch.upgrade();
     }
     Ok(bank)
 }
@@ -85,13 +88,16 @@ fn read_bank(paths: &Paths) -> Result<PatchBank, String> {
         }
         Err(error) => return Err(format!("could not read {}: {error}", path.display())),
     };
-    let bank: PatchBank =
+    let mut bank: PatchBank =
         serde_json::from_str(&text).map_err(|error| format!("not a patch bank: {error}"))?;
     if !bank.valid_version() {
         return Err(format!(
             "this bank is version {}; this build reads up to version {BANK_VERSION}",
             bank.version
         ));
+    }
+    for patch in &mut bank.patches {
+        patch.upgrade();
     }
     Ok(bank)
 }
@@ -137,12 +143,16 @@ pub fn load(paths: &Paths, name: &str) -> Result<SynthPatch, String> {
         && let Some(patch) = bank.patches.iter().find(|patch| patch.name.trim() == name)
     {
         check_version(patch)?;
-        return Ok(patch.clone());
+        let mut patch = patch.clone();
+        patch.upgrade();
+        return Ok(patch);
     }
     let factory = read_factory()?;
     if let Some(patch) = factory.patches.iter().find(|patch| patch.name.trim() == name) {
         check_version(patch)?;
-        return Ok(patch.clone());
+        let mut patch = patch.clone();
+        patch.upgrade();
+        return Ok(patch);
     }
     user?;
     Err(format!("no patch named {name:?}"))
@@ -160,6 +170,7 @@ pub fn save(paths: &Paths, mut patch: SynthPatch) -> Result<(), String> {
         return Err("the patch name is empty".to_owned());
     }
     patch.name = name.clone();
+    patch.upgrade();
     let mut bank = read_bank(paths)?;
     bank.version = BANK_VERSION;
     if let Some(existing) = bank
@@ -282,6 +293,50 @@ mod tests {
     }
 
     #[test]
+    fn an_old_user_bank_is_upgraded_before_a_later_save_writes_it() {
+        let root = a_folder();
+        let paths = paths_in(root.path());
+        fs::create_dir_all(dir(&paths)).expect("the patches folder");
+        let mut depths = vec![0.0; 19];
+        depths[0] = 1.0;
+        depths[4] = 0.5;
+        let bank = serde_json::json!({
+            "version": BANK_VERSION,
+            "patches": [{
+                "name": "Old rows",
+                "version": 2,
+                "matrix_depths": depths,
+            }],
+        });
+        fs::write(
+            bank_path(&paths),
+            serde_json::to_vec(&bank).expect("the old bank serializes"),
+        )
+        .expect("the old bank is written");
+        let loaded = load(&paths, "Old rows").expect("the old patch loads");
+        assert_eq!(loaded.version, crate::audio::PATCH_VERSION);
+        assert_eq!(loaded.routes.len(), 2);
+        assert_eq!(loaded.routes[0].source, "velocity");
+        assert_eq!(loaded.routes[0].target, "amp_gain");
+        assert_eq!(loaded.routes[0].depth, 1.0);
+        assert_eq!(loaded.routes[1].source, "filter_envelope");
+        assert_eq!(loaded.routes[1].target, "cutoff");
+        assert_eq!(loaded.routes[1].depth, 0.5);
+
+        save(
+            &paths,
+            SynthPatch {
+                name: "New rows".to_owned(),
+                ..SynthPatch::default()
+            },
+        )
+        .expect("a later save rewrites the bank");
+        let reloaded = load(&paths, "Old rows").expect("the upgraded patch still loads");
+        assert_eq!(reloaded.routes, loaded.routes);
+        assert_eq!(reloaded.version, crate::audio::PATCH_VERSION);
+    }
+
+    #[test]
     fn the_factory_bank_has_at_least_twenty_named_patches() {
         let bank = read_factory().expect("the factory bank");
         assert!(bank.patches.len() >= 20, "{}", bank.patches.len());
@@ -291,12 +346,26 @@ mod tests {
             bank.patches.len(),
             "factory patch names must be unique and non-empty"
         );
+        let features = vn_audio::RouteFeatures {
+            shared_lfos: crate::audio::SYNTH_SHARED_LFOS,
+            filter_envelope: true,
+            mod_envelope: true,
+            poly_lfo: true,
+            step_sequencer: true,
+        };
         for patch in &bank.patches {
-            assert!(patch.version <= crate::audio::PATCH_VERSION);
+            assert_eq!(patch.version, crate::audio::PATCH_VERSION);
+            assert!(
+                patch.routes.iter().any(|route| route.target == "amp_gain"),
+                "{} needs an amplitude route",
+                patch.name
+            );
             assert!(patch.filter_cutoff_hz.is_finite());
             assert!(patch.filter_cutoff_hz >= 20.0 && patch.filter_cutoff_hz <= 20_000.0);
             assert!(patch.envelope.attack_ms.is_finite());
             assert!(patch.master_gain_db.is_finite());
+            let routes = patch.engine_routes().expect("factory route keys resolve");
+            vn_audio::validate_voice_routes(&routes, features).expect("the factory route list is valid");
         }
     }
 

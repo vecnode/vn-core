@@ -15,21 +15,21 @@ use vn_audio::{
     Envelope, FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN,
     FILTER_TYPE, FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB, GATE,
     GraphPlan, HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_RESET, LFO_WAVEFORM,
-    MASTER_GAIN_DB, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS, MAX_VOICES,
+    MASTER_GAIN_DB, MAX_MODULATION_ROWS, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS, MAX_VOICES,
     MODULATION_SOURCE_AMPLITUDE_ENVELOPE, MODULATION_SOURCE_FILTER_ENVELOPE,
     MODULATION_SOURCE_MODULATION_ENVELOPE, MidiMessage, MidiParser, Mixer, ModulationReadback,
-    NUM_STEPS as STEP_NUM_STEPS, NodeId, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO,
-    OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK,
-    OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL,
-    OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL,
-    OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON,
-    OSC_WAVEFORM, PAN, PATTERN_BPM, ParameterDescriptor, ParameterId, PortamentoType, Q, RELEASE,
-    REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STEP_PARAMETERS,
-    STEP_RESET, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS, STEPS_PER_BEAT, STUTTER_ENABLED,
-    STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN, ScheduledEvent,
-    Signal, Source, StepPositionReadback, Tail, TempoSync, VoiceAllocator, VoiceAssignment, VoiceAtlas,
-    VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM, Waveform, step_timing, synced_hz, synced_ms,
-    tracked_velocity,
+    ModulationRoute, ModulationSource, ModulationTarget, NUM_STEPS as STEP_NUM_STEPS, NodeId, NodeKey,
+    OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE,
+    OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE,
+    OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS,
+    OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE,
+    OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN, PATTERN_BPM,
+    ParameterDescriptor, ParameterId, PortamentoType, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED,
+    REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STEP_PARAMETERS, STEP_RESET, STEP_SEQUENCER_PARAMETERS,
+    STEP_SMOOTHING_MS, STEPS_PER_BEAT, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE,
+    STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN, ScheduledEvent, Signal, Source, StepPositionReadback,
+    Tail, TempoSync, VoiceAllocator, VoiceAssignment, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode,
+    VoicePhase, WAVEFORM, Waveform, step_timing, synced_hz, synced_ms, tracked_velocity,
 };
 use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
 use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
@@ -117,10 +117,12 @@ pub const DEFAULT_SYNTH_POLYPHONY: usize = 16;
 pub const SYNTH_SHARED_LFOS: usize = 2;
 /// LFO controls the Synth page exposes: the two shared LFOs plus one per-voice LFO.
 pub const SYNTH_LFOS: usize = SYNTH_SHARED_LFOS + 1;
-/// Matrix rows the Synth page exposes: the original eight routes plus aftertouch, note and gate
-/// rows, a second envelope-time pair and two more amplitude-envelope time routes. The Synth
-/// graph is built with all of the features those rows need.
+/// Matrix rows in the legacy fixed table: the original eight routes plus aftertouch, note and
+/// gate rows, a second envelope-time pair and two more amplitude-envelope time routes. Version-2
+/// patches are migrated from this table.
 pub const SYNTH_MATRIX_ROWS: usize = 19;
+/// The most modulation routes a Synth plan can hold.
+pub const SYNTH_ROUTE_LIMIT: usize = MAX_MODULATION_ROWS;
 /// Frames between the control side's queued note event and its intended frame.
 ///
 /// The event must still be in the future when the callback receives it, so the lead is larger
@@ -492,7 +494,116 @@ struct ArpSchedule {
 }
 
 /// The version stamped on a saved Synth patch.
-pub const PATCH_VERSION: u32 = 2;
+pub const PATCH_VERSION: u32 = 3;
+
+/// One modulation route in a Synth patch document.
+///
+/// The keys are the engine's stable source and target keys and the depth is the signed matrix
+/// depth, clamped to `-1..=1` when the plan is built. A version-3 document stores the full route
+/// list; a version-2 document is migrated from its fixed `matrix_depths` table.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SynthRoute {
+    /// The engine source key.
+    pub source: String,
+    /// The engine target key.
+    pub target: String,
+    /// The signed depth.
+    pub depth: f64,
+}
+
+impl SynthRoute {
+    /// Build a route document entry from engine catalogue values.
+    #[must_use]
+    pub fn new(source: ModulationSource, target: ModulationTarget, depth: f64) -> Self {
+        Self {
+            source: source.key().to_owned(),
+            target: target.key().to_owned(),
+            depth,
+        }
+    }
+
+    /// Resolve this route to the engine's typed route.
+    ///
+    /// # Errors
+    ///
+    /// Returns the unknown source or target key as a user-facing message.
+    pub fn engine_route(&self) -> Result<ModulationRoute, String> {
+        ModulationRoute::from_keys(&self.source, &self.target, self.depth).map_err(|error| error.to_string())
+    }
+
+    /// The catalogue source this route names, if the key is known.
+    #[must_use]
+    pub fn source_enum(&self) -> Option<ModulationSource> {
+        ModulationSource::from_key(&self.source)
+    }
+
+    /// The catalogue target this route names, if the key is known.
+    #[must_use]
+    pub fn target_enum(&self) -> Option<ModulationTarget> {
+        ModulationTarget::from_key(&self.target)
+    }
+}
+
+impl From<ModulationRoute> for SynthRoute {
+    fn from(route: ModulationRoute) -> Self {
+        Self::new(route.source, route.target, route.depth)
+    }
+}
+
+/// The version-2 fixed row table, in row order.
+const LEGACY_MATRIX_ROUTES: [(ModulationSource, ModulationTarget); SYNTH_MATRIX_ROWS] = [
+    (ModulationSource::Velocity, ModulationTarget::AmpGain),
+    (ModulationSource::MonoLfo1, ModulationTarget::Cutoff),
+    (ModulationSource::MonoLfo2, ModulationTarget::Cutoff),
+    (ModulationSource::PolyLfo, ModulationTarget::Cutoff),
+    (ModulationSource::FilterEnvelope, ModulationTarget::Cutoff),
+    (ModulationSource::ModEnvelope, ModulationTarget::Cutoff),
+    (ModulationSource::Velocity, ModulationTarget::AmpAttack),
+    (ModulationSource::ModEnvelope, ModulationTarget::AmpDecay),
+    (ModulationSource::Aftertouch, ModulationTarget::Cutoff),
+    (ModulationSource::Aftertouch, ModulationTarget::AmpGain),
+    (ModulationSource::Note, ModulationTarget::Cutoff),
+    (ModulationSource::Gate, ModulationTarget::AmpGain),
+    (ModulationSource::Velocity, ModulationTarget::AmpDecay),
+    (ModulationSource::Aftertouch, ModulationTarget::AmpAttack),
+    (ModulationSource::ModEnvelope, ModulationTarget::AmpRelease),
+    (ModulationSource::PitchWheel, ModulationTarget::Cutoff),
+    (ModulationSource::ModWheel, ModulationTarget::Cutoff),
+    (ModulationSource::Random, ModulationTarget::Cutoff),
+    (ModulationSource::StepSequencer, ModulationTarget::Cutoff),
+];
+
+fn default_legacy_depths() -> [f64; SYNTH_MATRIX_ROWS] {
+    let mut depths = [0.0; SYNTH_MATRIX_ROWS];
+    if let Some(first) = depths.first_mut() {
+        *first = 1.0;
+    }
+    if let Some(step) = depths.last_mut() {
+        *step = 0.5;
+    }
+    depths
+}
+
+fn legacy_routes_from_depths(depths: &[f64; SYNTH_MATRIX_ROWS]) -> Vec<SynthRoute> {
+    LEGACY_MATRIX_ROUTES
+        .iter()
+        .zip(depths)
+        .filter(|(_, depth)| depth.is_finite() && depth.abs() > 0.0)
+        .map(|((source, target), depth)| SynthRoute::new(*source, *target, *depth))
+        .collect()
+}
+
+fn default_synth_routes() -> Vec<SynthRoute> {
+    legacy_routes_from_depths(&default_legacy_depths())
+}
+
+fn same_route_shape(left: &[SynthRoute], right: &[SynthRoute]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(left, right)| left.source == right.source && left.target == right.target)
+}
 
 /// A versioned Synth control document.
 ///
@@ -517,7 +628,12 @@ pub struct SynthPatch {
     pub mod_envelope: EnvelopeControls,
     /// The LFO controls in page order.
     pub lfos: [LfoControls; SYNTH_LFOS],
-    /// The signed matrix depths, one per row.
+    /// The modulation routes, in matrix row order.
+    #[serde(default = "default_synth_routes")]
+    pub routes: Vec<SynthRoute>,
+    /// The version-2 fixed matrix depths. Read only so old documents can be migrated; new
+    /// documents do not write this field.
+    #[serde(default = "default_legacy_depths", skip_serializing)]
     pub matrix_depths: [f64; SYNTH_MATRIX_ROWS],
     /// The master effects controls.
     pub effects: EffectsControls,
@@ -569,7 +685,8 @@ impl Default for SynthPatch {
             filter_envelope: EnvelopeControls::default(),
             mod_envelope: EnvelopeControls::default(),
             lfos: [LfoControls::default(); SYNTH_LFOS],
-            matrix_depths: SynthUi::default().matrix_depths,
+            routes: default_synth_routes(),
+            matrix_depths: default_legacy_depths(),
             effects: EffectsControls::default(),
             tempo_bpm: default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM),
             step: StepControls::default(),
@@ -590,6 +707,32 @@ impl Default for SynthPatch {
             filter_env_depth: default_of(Filter::PARAMETERS, FILTER_ENV_DEPTH),
             pitch_bend_range: 2.0,
         }
+    }
+}
+
+impl SynthPatch {
+    /// Migrate a version-2 document to the route list.
+    ///
+    /// A version-2 document has no route list; its fixed row depths become the version-3 routes,
+    /// and rows at depth zero are dropped. Version-3 documents are left as loaded, so an
+    /// explicitly empty route list stays empty.
+    pub fn upgrade(&mut self) {
+        if self.version < PATCH_VERSION {
+            self.routes = legacy_routes_from_depths(&self.matrix_depths);
+            self.version = PATCH_VERSION;
+        }
+    }
+
+    /// Resolve every route in this document to the engine's typed route.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first unknown source or target key as a user-facing message.
+    pub fn engine_routes(&self) -> Result<Vec<ModulationRoute>, String> {
+        self.routes
+            .iter()
+            .map(SynthRoute::engine_route)
+            .collect::<Result<Vec<_>, _>>()
     }
 }
 
@@ -670,8 +813,8 @@ pub struct SynthUi {
     pub mod_envelope: EnvelopeControls,
     /// The LFO controls: two shared mono LFOs followed by one per-voice LFO.
     pub lfos: [LfoControls; SYNTH_LFOS],
-    /// Live signed depths for the default matrix rows.
-    pub matrix_depths: [f64; SYNTH_MATRIX_ROWS],
+    /// The modulation routes, in matrix row order.
+    pub routes: Vec<SynthRoute>,
     /// The modulation source whose matrix rows and meter are highlighted.
     pub selected_mod_source: Option<&'static str>,
     /// Controls for the five master effects.
@@ -726,20 +869,13 @@ pub struct SynthUi {
 
 impl Default for SynthUi {
     fn default() -> Self {
-        let mut matrix_depths = [0.0; SYNTH_MATRIX_ROWS];
-        if let Some(first) = matrix_depths.first_mut() {
-            *first = 1.0;
-        }
-        if let Some(step) = matrix_depths.last_mut() {
-            *step = 0.5;
-        }
         Self {
             osc: OscControls::default(),
             envelope: EnvelopeControls::default(),
             filter_envelope: EnvelopeControls::default(),
             mod_envelope: EnvelopeControls::default(),
             lfos: [LfoControls::default(); SYNTH_LFOS],
-            matrix_depths,
+            routes: default_synth_routes(),
             selected_mod_source: None,
             effects: EffectsControls::default(),
             tempo_bpm: default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM),
@@ -1087,6 +1223,22 @@ pub fn test_signal_plan(sample_rate: u32, filter: FilterSettings) -> Result<Grap
 ///
 /// Returns the graph builder's typed refusal as a message for the page's notice.
 pub fn synth_graph(sample_rate: u32) -> Result<VoiceGraph, String> {
+    let routes = default_synth_routes()
+        .iter()
+        .map(SynthRoute::engine_route)
+        .collect::<Result<Vec<_>, _>>()?;
+    synth_graph_with_routes(sample_rate, &routes)
+}
+
+/// Build the Synth graph for an explicit route list.
+///
+/// The route list fixes the matrix source and target wires and the initial depths. A route set
+/// change prepares a new plan; the caller installs it at a block boundary.
+///
+/// # Errors
+///
+/// Returns a route or graph refusal as a user-facing message.
+pub fn synth_graph_with_routes(sample_rate: u32, routes: &[ModulationRoute]) -> Result<VoiceGraph, String> {
     VoiceBuilder::new(SYNTH_VOICES, f64::from(sample_rate), MAX_BLOCK_FRAMES)
         .with_shared_lfo_count(SYNTH_SHARED_LFOS.min(MAX_SHARED_LFOS))
         .with_filter_envelope(true)
@@ -1096,7 +1248,7 @@ pub fn synth_graph(sample_rate: u32) -> Result<VoiceGraph, String> {
         .with_effects(true)
         .with_step_sequencer(true)
         .with_modulation_readback(true)
-        .build()
+        .build_routed(routes)
         .map_err(|error| error.to_string())
 }
 
@@ -1449,12 +1601,29 @@ impl AudioUi {
         }
     }
 
+    fn reset_synth_runtime(&mut self) {
+        self.synth.allocator.reset();
+        self.synth.pressed.fill(false);
+        self.synth.sustain = false;
+        self.synth.last_note = None;
+        self.synth.arp_state.all_off();
+        self.synth.arp_schedule = ArpSchedule::default();
+        self.midi_channel_notes = [None; 16];
+        self.signal_on = false;
+    }
+
     fn install_synth_graph(&mut self) -> Result<(), String> {
         let Some(handle) = self.handle.clone() else {
             return Err("there is no open output to receive the synth graph".to_owned());
         };
         let sample_rate = handle.info().sample_rate;
-        let graph = synth_graph(sample_rate)?;
+        let routes = self
+            .synth
+            .routes
+            .iter()
+            .map(SynthRoute::engine_route)
+            .collect::<Result<Vec<_>, _>>()?;
+        let graph = synth_graph_with_routes(sample_rate, &routes)?;
         let summary = GraphSummary::of_plan(&graph.plan);
         let layout = graph.atlas.clone();
         let modulation = graph.modulation.clone();
@@ -1466,14 +1635,7 @@ impl AudioUi {
                 self.synth.layout = Some(layout);
                 self.synth.modulation = modulation;
                 self.synth.step_position = step_position;
-                self.synth.allocator.reset();
-                self.synth.pressed.fill(false);
-                self.synth.sustain = false;
-                self.synth.last_note = None;
-                self.synth.arp_state.all_off();
-                self.synth.arp_schedule = ArpSchedule::default();
-                self.midi_channel_notes = [None; 16];
-                self.signal_on = false;
+                self.reset_synth_runtime();
                 self.synth_error = None;
                 self.push_parameters();
                 Ok(())
@@ -2657,6 +2819,58 @@ impl AudioUi {
         self.midi_channel_notes = [None; 16];
     }
 
+    /// Rebuild and install the Synth plan for a new route list.
+    ///
+    /// The route list is validated and prepared before the page state changes. When the Synth
+    /// graph is the running graph the new plan is installed at the next block boundary with a
+    /// fresh cut; otherwise the layout is updated for the next Synth start. Depths inside a row
+    /// stay live parameters; this method is for a changed source/target set.
+    ///
+    /// # Errors
+    ///
+    /// Returns a route or graph refusal as a message and leaves the current routes in place.
+    pub fn apply_synth_routes(&mut self, routes: Vec<SynthRoute>) -> Result<(), String> {
+        let engine_routes = routes
+            .iter()
+            .map(SynthRoute::engine_route)
+            .collect::<Result<Vec<_>, _>>()?;
+        let sample_rate = self
+            .handle
+            .as_ref()
+            .map_or(self.sample_rate, |handle| handle.info().sample_rate);
+        let graph = synth_graph_with_routes(sample_rate, &engine_routes)?;
+        let summary = GraphSummary::of_plan(&graph.plan);
+        let layout = graph.atlas.clone();
+        let modulation = graph.modulation.clone();
+        let step_position = graph.step_position.clone();
+        let installing = self.active_graph == Some(ActiveGraph::Synth) && self.handle.is_some();
+        if installing {
+            let Some(handle) = self.handle.clone() else {
+                return Err("there is no open output to receive the synth graph".to_owned());
+            };
+            match handle.install_plan(graph.plan, InstallOptions::cut_fresh()) {
+                Ok(()) => {
+                    self.active_graph = Some(ActiveGraph::Synth);
+                    self.graph = summary;
+                    self.reset_synth_runtime();
+                }
+                Err((plan, error)) => {
+                    drop(plan);
+                    return Err(error.to_string());
+                }
+            }
+        } else {
+            drop(graph.plan);
+        }
+        self.synth.routes = routes;
+        self.synth.layout = Some(layout);
+        self.synth.modulation = modulation;
+        self.synth.step_position = step_position;
+        self.synth_error = None;
+        self.push_parameters();
+        Ok(())
+    }
+
     /// Capture the Synth controls as a versioned patch document.
     #[must_use]
     pub fn synth_patch(&self) -> SynthPatch {
@@ -2668,7 +2882,8 @@ impl AudioUi {
             filter_envelope: self.synth.filter_envelope,
             mod_envelope: self.synth.mod_envelope,
             lfos: self.synth.lfos,
-            matrix_depths: self.synth.matrix_depths,
+            routes: self.synth.routes.clone(),
+            matrix_depths: default_legacy_depths(),
             effects: self.synth.effects,
             tempo_bpm: self.synth.tempo_bpm,
             step: self.synth.step,
@@ -2692,7 +2907,32 @@ impl AudioUi {
     }
 
     /// Apply a patch to the page's controls and live targets.
-    pub fn apply_synth_patch(&mut self, patch: &SynthPatch) {
+    ///
+    /// A version-2 patch is migrated first. A changed route set is prepared before the rest of
+    /// the patch is applied, so a route refusal leaves the current patch untouched. A depth-only
+    /// route change stays on the live parameter rail.
+    ///
+    /// # Errors
+    ///
+    /// Returns a route or graph refusal, or the newer-version sentence, as a message.
+    pub fn apply_synth_patch(&mut self, patch: &SynthPatch) -> Result<(), String> {
+        if patch.version > PATCH_VERSION {
+            return Err(format!(
+                "this patch is version {}; this build reads up to version {}",
+                patch.version, PATCH_VERSION
+            ));
+        }
+        let mut patch = patch.clone();
+        patch.upgrade();
+        let _ = patch.engine_routes()?;
+        if !same_route_shape(&self.synth.routes, &patch.routes) {
+            self.apply_synth_routes(patch.routes.clone())?;
+        } else {
+            if patch.routes.iter().any(|route| !route.depth.is_finite()) {
+                return Err("a modulation route has a non-finite depth".to_owned());
+            }
+            self.synth.routes = patch.routes.clone();
+        }
         if self.synth.arp.enabled != patch.arp.enabled {
             self.set_synth_arp(patch.arp.enabled);
         }
@@ -2702,7 +2942,6 @@ impl AudioUi {
         self.synth.filter_envelope = patch.filter_envelope;
         self.synth.mod_envelope = patch.mod_envelope;
         self.synth.lfos = patch.lfos;
-        self.synth.matrix_depths = patch.matrix_depths;
         self.synth.effects = patch.effects;
         self.synth.tempo_bpm = patch.tempo_bpm;
         self.synth.step = patch.step;
@@ -2723,6 +2962,7 @@ impl AudioUi {
         self.synth.pitch_bend_range = patch.pitch_bend_range;
         self.patch_name = patch.name.clone();
         self.push_parameters();
+        Ok(())
     }
 
     /// Replace the browser's patch names.
@@ -2851,8 +3091,8 @@ impl AudioUi {
                 self.send_parameter(filter, FILTER_ENV_DEPTH, self.filter_env_depth);
             }
             if let Some(matrix) = nodes.matrix {
-                for (row, depth) in self.synth.matrix_depths.iter().enumerate() {
-                    self.send_parameter(matrix, ParameterId::new(row as u16), *depth);
+                for (row, route) in self.synth.routes.iter().enumerate() {
+                    self.send_parameter(matrix, ParameterId::new(row as u16), route.depth);
                 }
             }
         }
@@ -3122,8 +3362,9 @@ mod tests {
     }
 
     #[test]
-    fn the_synth_graph_has_two_shared_lfos_one_poly_lfo_and_a_full_matrix() {
+    fn the_synth_graph_has_two_shared_lfos_one_poly_lfo_and_the_default_routes() {
         let graph = synth_graph(48_000).expect("the synth graph");
+        let routes = default_synth_routes();
         assert_eq!(graph.atlas.voice_count(), SYNTH_VOICES);
         assert_eq!(graph.atlas.shared_lfo_count(), SYNTH_SHARED_LFOS);
         assert_eq!(graph.atlas.shared_lfos().len(), SYNTH_SHARED_LFOS);
@@ -3135,8 +3376,8 @@ mod tests {
         for voice in 0..SYNTH_VOICES {
             let nodes = graph.atlas.voice(voice).expect("the voice");
             let matrix = nodes.matrix.expect("the voice matrix");
-            for row in 0..SYNTH_MATRIX_ROWS {
-                let expected = if row == 0 { 1.0 } else { 0.0 };
+            for row in 0..SYNTH_ROUTE_LIMIT {
+                let expected = routes.get(row).map_or(0.0, |route| route.depth);
                 assert_eq!(
                     graph.plan.parameter_value(matrix, ParameterId::new(row as u16)),
                     Some(expected),
@@ -3305,13 +3546,13 @@ mod tests {
         assert_eq!(audio.synth.allocator.voice_state(0).unwrap().note, Some(64));
         assert_eq!(audio.synth.osc.waveform, default_of(OSC_PARAMETERS, OSC_WAVEFORM));
         assert_eq!(audio.synth.lfos[0].rate_hz, default_of(LFO_PARAMETERS, LFO_RATE));
-        assert_eq!(audio.synth.matrix_depths[0], 1.0);
-        assert!(
-            audio.synth.matrix_depths[1..SYNTH_MATRIX_ROWS - 1]
-                .iter()
-                .all(|depth| *depth == 0.0)
+        assert_eq!(
+            audio.synth.routes,
+            vec![
+                SynthRoute::new(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+                SynthRoute::new(ModulationSource::StepSequencer, ModulationTarget::Cutoff, 0.5),
+            ]
         );
-        assert_eq!(audio.synth.matrix_depths[SYNTH_MATRIX_ROWS - 1], 0.5);
         assert_eq!(
             audio.synth.tempo_bpm,
             default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM)
@@ -3438,7 +3679,7 @@ mod tests {
         assert_eq!(patch.name, "Test patch");
         assert_eq!(patch.polyphony, 8.0);
         let mut target = AudioUi::default();
-        target.apply_synth_patch(&patch);
+        target.apply_synth_patch(&patch).expect("the captured patch");
         assert_eq!(target.synth.osc.waveform, 4.0);
         assert_eq!(target.synth.step.pattern[0], 0.5);
         assert!(target.synth.effects.delay_enabled);
@@ -3487,5 +3728,91 @@ mod tests {
         audio.set_synth_arp(false);
         assert_eq!(audio.synth.arp_state.held_count(), 0);
         assert_eq!(audio.synth.allocator.active_voices(), 0);
+    }
+
+    #[test]
+    fn a_version_2_patch_migrates_its_fixed_rows_to_routes() {
+        let mut patch = SynthPatch {
+            version: 2,
+            matrix_depths: [0.0; SYNTH_MATRIX_ROWS],
+            routes: Vec::new(),
+            ..SynthPatch::default()
+        };
+        patch.matrix_depths[0] = 1.0;
+        patch.matrix_depths[4] = 0.25;
+        patch.upgrade();
+        assert_eq!(patch.version, PATCH_VERSION);
+        assert_eq!(
+            patch.routes,
+            vec![
+                SynthRoute::new(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+                SynthRoute::new(ModulationSource::FilterEnvelope, ModulationTarget::Cutoff, 0.25),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_minimal_patch_defaults_to_the_current_version_and_routes() {
+        let minimal: SynthPatch = serde_json::from_str(r#"{"name":"Minimal"}"#).expect("a patch");
+        assert_eq!(minimal.version, PATCH_VERSION);
+        assert_eq!(minimal.routes, default_synth_routes());
+        let value = serde_json::to_value(&minimal).expect("a serialized patch");
+        assert!(value.get("routes").is_some());
+        assert!(value.get("matrix_depths").is_none());
+    }
+
+    #[test]
+    fn applying_a_version_2_patch_upgrades_its_routes_offline() {
+        let mut audio = AudioUi::default();
+        let mut patch = SynthPatch {
+            version: 2,
+            matrix_depths: [0.0; SYNTH_MATRIX_ROWS],
+            routes: Vec::new(),
+            ..SynthPatch::default()
+        };
+        patch.matrix_depths[0] = 1.0;
+        patch.matrix_depths[4] = 0.5;
+        audio.apply_synth_patch(&patch).expect("the migrated patch");
+        assert_eq!(
+            audio.synth.routes,
+            vec![
+                SynthRoute::new(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+                SynthRoute::new(ModulationSource::FilterEnvelope, ModulationTarget::Cutoff, 0.5),
+            ]
+        );
+        assert!(audio.synth.layout.is_some());
+    }
+
+    #[test]
+    fn an_invalid_route_set_is_refused_and_leaves_the_current_route_list() {
+        let mut audio = AudioUi::default();
+        let before = audio.synth.routes.clone();
+        let patch = SynthPatch {
+            routes: vec![SynthRoute {
+                source: "velocity".to_owned(),
+                target: "not_a_target".to_owned(),
+                depth: 0.5,
+            }],
+            ..SynthPatch::default()
+        };
+        let error = audio
+            .apply_synth_patch(&patch)
+            .expect_err("the unknown target is refused");
+        assert!(error.contains("unknown modulation target"));
+        assert_eq!(audio.synth.routes, before);
+    }
+
+    #[test]
+    fn apply_synth_routes_updates_the_offline_layout() {
+        let mut audio = AudioUi::default();
+        let routes = vec![
+            SynthRoute::new(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+            SynthRoute::new(ModulationSource::MonoLfo1, ModulationTarget::Cutoff, 0.3),
+        ];
+        audio
+            .apply_synth_routes(routes.clone())
+            .expect("the offline route plan");
+        assert_eq!(audio.synth.routes, routes);
+        assert!(audio.synth.layout.is_some());
     }
 }

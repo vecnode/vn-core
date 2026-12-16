@@ -4,6 +4,10 @@
 //! module names the sources and targets a patch may use, validates a route list before a plan
 //! is built and keeps the kind rules in one place. It is control-side data: nothing here runs
 //! on the audio callback.
+//!
+//! The voice matrix owns up to [`MAX_MODULATION_ROWS`] rows. The shared matrix that will carry
+//! shared targets in R3 is bounded by [`MAX_SHARED_MODULATION_ROWS`]; the catalogue already
+//! names the shared target kind so validation can split the two lists when that matrix arrives.
 
 use core::fmt;
 
@@ -19,6 +23,12 @@ use crate::voice::{
     MATRIX_TARGET_MOD_DECAY, MATRIX_TARGET_MOD_DELAY, MATRIX_TARGET_MOD_HOLD, MATRIX_TARGET_MOD_RELEASE,
     MATRIX_TARGET_MOD_SUSTAIN,
 };
+
+/// The most routes a future shared matrix can hold.
+///
+/// The shared matrix itself arrives with the shared targets in R3; the bound is part of the
+/// R1 route contract so a plan cannot be promised more rows than the shared stage will hold.
+pub const MAX_SHARED_MODULATION_ROWS: usize = 16;
 
 /// The full-scale time offered by one envelope-time modulation input, in milliseconds.
 const ENVELOPE_TIME_SCALE_MS: f64 = 5_000.0;

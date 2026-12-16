@@ -2381,6 +2381,28 @@ mod tests {
     }
 
     #[test]
+    fn routed_nonzero_legacy_routes_match_the_fixed_template() {
+        let routes: Vec<_> = legacy_routes()
+            .into_iter()
+            .filter(|route| route.depth != 0.0)
+            .collect();
+        let fixed = routed_builder().build().expect("the fixed template");
+        let routed = routed_builder()
+            .build_routed(&routes)
+            .expect("the routed template");
+        let fixed_output = render_note(fixed, 8);
+        let routed_output = render_note(routed, 8);
+        assert_eq!(fixed_output.len(), routed_output.len());
+        assert!(
+            fixed_output
+                .iter()
+                .zip(&routed_output)
+                .all(|(left, right)| left.to_bits() == right.to_bits()),
+            "dropping zero-depth legacy rows must not change the sound of the default graph"
+        );
+    }
+
+    #[test]
     fn routed_builder_accepts_a_filter_time_target_without_its_envelope_source() {
         let mut routes = legacy_routes();
         routes.retain(|route| {
@@ -2431,6 +2453,22 @@ mod tests {
         let graph = routed_builder()
             .build_routed(&[])
             .expect("a route-free graph still prepares");
+        assert_eq!(graph.atlas.voice_count(), 1);
+    }
+
+    #[test]
+    fn routed_builder_accepts_a_full_route_list() {
+        let mut routes = Vec::new();
+        for target in ModulationTarget::ALL {
+            routes.push(routed_route(ModulationSource::Velocity, target, 0.0));
+        }
+        for target in ModulationTarget::ALL.into_iter().take(9) {
+            routes.push(routed_route(ModulationSource::Note, target, 0.0));
+        }
+        assert_eq!(routes.len(), MAX_MODULATION_ROWS);
+        let graph = routed_builder()
+            .build_routed(&routes)
+            .expect("a 32-route graph still prepares");
         assert_eq!(graph.atlas.voice_count(), 1);
     }
 }

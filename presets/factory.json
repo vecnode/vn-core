@@ -3,6 +3,7 @@
   "patches": [
     {
       "name": "Glass Horizon",
+      "version": 3,
       "osc": {
         "waveform": 3,
         "unison": 5,
@@ -61,7 +62,6 @@
           "retrigger": 0
         }
       ],
-      "matrix_depths": [0.6, 0.22, 0.18, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "reverb_enabled": true,
         "reverb_damping": 0.45,
@@ -83,10 +83,33 @@
       "filter_drive": 10,
       "filter_keytrack": 35,
       "filter_env_depth": 16,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.6
+        },
+        {
+          "source": "mono_lfo_1",
+          "target": "cutoff",
+          "depth": 0.22
+        },
+        {
+          "source": "mono_lfo_2",
+          "target": "cutoff",
+          "depth": 0.18
+        },
+        {
+          "source": "poly_lfo",
+          "target": "cutoff",
+          "depth": 0.1
+        }
+      ]
     },
     {
       "name": "Neon Reed",
+      "version": 3,
       "osc": {
         "waveform": 5,
         "unison": 3,
@@ -142,7 +165,6 @@
           "retrigger": 0
         }
       ],
-      "matrix_depths": [0.8, 0.08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "delay_enabled": true,
         "delay_time_ms": 360,
@@ -164,10 +186,23 @@
       "filter_drive": 8,
       "filter_keytrack": 30,
       "filter_env_depth": 24,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.8
+        },
+        {
+          "source": "mono_lfo_1",
+          "target": "cutoff",
+          "depth": 0.08
+        }
+      ]
     },
     {
       "name": "Rubber Bass",
+      "version": 3,
       "osc": {
         "waveform": 2,
         "unison": 2,
@@ -196,7 +231,6 @@
         "sustain_percent": 18,
         "release_ms": 140
       },
-      "matrix_depths": [0.7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "tempo_bpm": 120,
       "polyphony": 6,
       "velocity_track": 0.5,
@@ -209,10 +243,18 @@
       "filter_drive": 15,
       "filter_keytrack": 40,
       "filter_env_depth": 28,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.7
+        }
+      ]
     },
     {
       "name": "Submerge",
+      "version": 3,
       "osc": {
         "waveform": 0,
         "sub_level": 85,
@@ -237,7 +279,6 @@
         "sustain_percent": 35,
         "release_ms": 200
       },
-      "matrix_depths": [0.7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "tempo_bpm": 120,
       "polyphony": 4,
       "velocity_track": 0.45,
@@ -250,10 +291,18 @@
       "filter_drive": 22,
       "filter_keytrack": 20,
       "filter_env_depth": 34,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.7
+        }
+      ]
     },
     {
       "name": "Arcade Stairs",
+      "version": 3,
       "osc": {
         "waveform": 5,
         "level": 80,
@@ -277,7 +326,6 @@
         "sustain_percent": 20,
         "release_ms": 100
       },
-      "matrix_depths": [0.7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "delay_enabled": true,
         "delay_time_ms": 180,
@@ -305,10 +353,18 @@
       "filter_drive": 8,
       "filter_keytrack": 25,
       "filter_env_depth": 20,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.7
+        }
+      ]
     },
     {
       "name": "Bellwether",
+      "version": 3,
       "osc": {
         "waveform": 0,
         "level": 70,
@@ -331,7 +387,6 @@
         "sustain_percent": 0,
         "release_ms": 600
       },
-      "matrix_depths": [0.7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "delay_enabled": true,
         "delay_time_ms": 380,
@@ -352,10 +407,18 @@
       "filter_q": 1.4,
       "filter_keytrack": 20,
       "filter_env_depth": 0,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.7
+        }
+      ]
     },
     {
       "name": "Copper Flute",
+      "version": 3,
       "osc": {
         "waveform": 1,
         "unison": 2,
@@ -409,7 +472,6 @@
           "retrigger": 0
         }
       ],
-      "matrix_depths": [0.75, 0.04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "reverb_enabled": true,
         "reverb_damping": 0.5,
@@ -431,10 +493,23 @@
       "filter_drive": 6,
       "filter_keytrack": 25,
       "filter_env_depth": 12,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.75
+        },
+        {
+          "source": "mono_lfo_1",
+          "target": "cutoff",
+          "depth": 0.04
+        }
+      ]
     },
     {
       "name": "Glass Choir",
+      "version": 3,
       "osc": {
         "waveform": 3,
         "unison": 6,
@@ -489,7 +564,6 @@
           "retrigger": 0
         }
       ],
-      "matrix_depths": [0.55, 0.18, 0.12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "reverb_enabled": true,
         "reverb_damping": 0.5,
@@ -511,10 +585,28 @@
       "filter_drive": 8,
       "filter_keytrack": 30,
       "filter_env_depth": 14,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.55
+        },
+        {
+          "source": "mono_lfo_1",
+          "target": "cutoff",
+          "depth": 0.18
+        },
+        {
+          "source": "mono_lfo_2",
+          "target": "cutoff",
+          "depth": 0.12
+        }
+      ]
     },
     {
       "name": "Tape String",
+      "version": 3,
       "osc": {
         "waveform": 3,
         "unison": 5,
@@ -570,7 +662,6 @@
           "retrigger": 0
         }
       ],
-      "matrix_depths": [0.65, 0.12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "reverb_enabled": true,
         "reverb_damping": 0.45,
@@ -592,10 +683,23 @@
       "filter_drive": 8,
       "filter_keytrack": 30,
       "filter_env_depth": 18,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.65
+        },
+        {
+          "source": "mono_lfo_1",
+          "target": "cutoff",
+          "depth": 0.12
+        }
+      ]
     },
     {
       "name": "Pluck Circuit",
+      "version": 3,
       "osc": {
         "waveform": 3,
         "unison": 2,
@@ -619,7 +723,6 @@
         "sustain_percent": 0,
         "release_ms": 120
       },
-      "matrix_depths": [0.8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "delay_enabled": true,
         "delay_time_ms": 240,
@@ -641,10 +744,18 @@
       "filter_drive": 14,
       "filter_keytrack": 35,
       "filter_env_depth": 38,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.8
+        }
+      ]
     },
     {
       "name": "PWM Drift",
+      "version": 3,
       "osc": {
         "waveform": 5,
         "unison": 3,
@@ -699,7 +810,6 @@
           "retrigger": 0
         }
       ],
-      "matrix_depths": [0.6, 0.25, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "delay_enabled": true,
         "delay_time_ms": 300,
@@ -721,10 +831,28 @@
       "filter_drive": 10,
       "filter_keytrack": 30,
       "filter_env_depth": 14,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.6
+        },
+        {
+          "source": "mono_lfo_1",
+          "target": "cutoff",
+          "depth": 0.25
+        },
+        {
+          "source": "mono_lfo_2",
+          "target": "cutoff",
+          "depth": 0.1
+        }
+      ]
     },
     {
       "name": "Formant Ghost",
+      "version": 3,
       "osc": {
         "waveform": 3,
         "unison": 2,
@@ -777,7 +905,6 @@
           "retrigger": 0
         }
       ],
-      "matrix_depths": [0.65, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "formant_enabled": true,
         "formant_x": 0.22,
@@ -802,10 +929,23 @@
       "filter_drive": 4,
       "filter_keytrack": 20,
       "filter_env_depth": 0,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.65
+        },
+        {
+          "source": "mono_lfo_1",
+          "target": "cutoff",
+          "depth": 0.1
+        }
+      ]
     },
     {
       "name": "Stutter Machine",
+      "version": 3,
       "osc": {
         "waveform": 3,
         "unison": 2,
@@ -827,7 +967,6 @@
         "sustain_percent": 10,
         "release_ms": 160
       },
-      "matrix_depths": [0.75, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "stutter_enabled": true,
         "stutter_rate": 12,
@@ -849,10 +988,18 @@
       "filter_drive": 14,
       "filter_keytrack": 30,
       "filter_env_depth": 26,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.75
+        }
+      ]
     },
     {
       "name": "Random Walk",
+      "version": 3,
       "osc": {
         "waveform": 3,
         "unison": 2,
@@ -905,7 +1052,6 @@
           "retrigger": 0
         }
       ],
-      "matrix_depths": [0.5, 0.28, 0.15, 0.12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "delay_enabled": true,
         "delay_time_ms": 460,
@@ -927,10 +1073,33 @@
       "filter_drive": 10,
       "filter_keytrack": 20,
       "filter_env_depth": 14,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.5
+        },
+        {
+          "source": "mono_lfo_1",
+          "target": "cutoff",
+          "depth": 0.28
+        },
+        {
+          "source": "mono_lfo_2",
+          "target": "cutoff",
+          "depth": 0.15
+        },
+        {
+          "source": "poly_lfo",
+          "target": "cutoff",
+          "depth": 0.12
+        }
+      ]
     },
     {
       "name": "Sequencer Pulse",
+      "version": 3,
       "osc": {
         "waveform": 2,
         "level": 82,
@@ -951,7 +1120,6 @@
         "sustain_percent": 20,
         "release_ms": 140
       },
-      "matrix_depths": [0.75, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.35],
       "effects": {
         "delay_enabled": true,
         "delay_time_ms": 220,
@@ -959,7 +1127,40 @@
         "delay_mix": 0.16
       },
       "step": {
-        "pattern": [0.8, -0.4, 0.3, 0.6, -0.2, 0.7, -0.5, 0.2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "pattern": [
+          0.8,
+          -0.4,
+          0.3,
+          0.6,
+          -0.2,
+          0.7,
+          -0.5,
+          0.2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
         "num_steps": 8,
         "sync": 1,
         "tempo": 9,
@@ -978,10 +1179,23 @@
       "filter_drive": 14,
       "filter_keytrack": 30,
       "filter_env_depth": 22,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.75
+        },
+        {
+          "source": "step_sequencer",
+          "target": "cutoff",
+          "depth": 0.35
+        }
+      ]
     },
     {
       "name": "Velocity Keys",
+      "version": 3,
       "osc": {
         "waveform": 3,
         "unison": 2,
@@ -1005,7 +1219,6 @@
         "sustain_percent": 30,
         "release_ms": 260
       },
-      "matrix_depths": [0.95, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "delay_enabled": true,
         "delay_time_ms": 280,
@@ -1027,10 +1240,18 @@
       "filter_drive": 8,
       "filter_keytrack": 45,
       "filter_env_depth": 26,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.95
+        }
+      ]
     },
     {
       "name": "Deep Pad",
+      "version": 3,
       "osc": {
         "waveform": 3,
         "unison": 6,
@@ -1085,7 +1306,6 @@
           "retrigger": 0
         }
       ],
-      "matrix_depths": [0.5, 0.15, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "reverb_enabled": true,
         "reverb_damping": 0.55,
@@ -1107,10 +1327,28 @@
       "filter_drive": 6,
       "filter_keytrack": 25,
       "filter_env_depth": 10,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.5
+        },
+        {
+          "source": "mono_lfo_1",
+          "target": "cutoff",
+          "depth": 0.15
+        },
+        {
+          "source": "mono_lfo_2",
+          "target": "cutoff",
+          "depth": 0.1
+        }
+      ]
     },
     {
       "name": "Shimmer Lead",
+      "version": 3,
       "osc": {
         "waveform": 3,
         "unison": 4,
@@ -1163,7 +1401,6 @@
           "retrigger": 0
         }
       ],
-      "matrix_depths": [0.8, 0.06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "delay_enabled": true,
         "delay_time_ms": 360,
@@ -1185,10 +1422,23 @@
       "filter_drive": 10,
       "filter_keytrack": 30,
       "filter_env_depth": 24,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.8
+        },
+        {
+          "source": "mono_lfo_1",
+          "target": "cutoff",
+          "depth": 0.06
+        }
+      ]
     },
     {
       "name": "Hard Sync",
+      "version": 3,
       "osc": {
         "waveform": 3,
         "unison": 2,
@@ -1216,7 +1466,6 @@
         "sustain_percent": 20,
         "release_ms": 140
       },
-      "matrix_depths": [0.8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "distortion_enabled": true,
         "distortion_type": 0,
@@ -1238,10 +1487,18 @@
       "filter_drive": 30,
       "filter_keytrack": 30,
       "filter_env_depth": 42,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.8
+        }
+      ]
     },
     {
       "name": "Soft Horn",
+      "version": 3,
       "osc": {
         "waveform": 3,
         "unison": 3,
@@ -1293,7 +1550,6 @@
           "retrigger": 0
         }
       ],
-      "matrix_depths": [0.7, 0.04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "reverb_enabled": true,
         "reverb_damping": 0.5,
@@ -1311,10 +1567,23 @@
       "filter_drive": 6,
       "filter_keytrack": 30,
       "filter_env_depth": 18,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.7
+        },
+        {
+          "source": "mono_lfo_1",
+          "target": "cutoff",
+          "depth": 0.04
+        }
+      ]
     },
     {
       "name": "Metal Scrape",
+      "version": 3,
       "osc": {
         "waveform": 6,
         "level": 76,
@@ -1340,7 +1609,6 @@
         "sustain_percent": 15,
         "release_ms": 150
       },
-      "matrix_depths": [0.8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "distortion_enabled": true,
         "distortion_type": 3,
@@ -1362,10 +1630,18 @@
       "filter_drive": 25,
       "filter_keytrack": 20,
       "filter_env_depth": 30,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.8
+        }
+      ]
     },
     {
       "name": "Air Synth",
+      "version": 3,
       "osc": {
         "waveform": 0,
         "unison": 2,
@@ -1419,7 +1695,6 @@
           "retrigger": 0
         }
       ],
-      "matrix_depths": [0.5, 0.12, 0.08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "reverb_enabled": true,
         "reverb_damping": 0.55,
@@ -1441,10 +1716,28 @@
       "filter_drive": 4,
       "filter_keytrack": 20,
       "filter_env_depth": 14,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.5
+        },
+        {
+          "source": "mono_lfo_1",
+          "target": "cutoff",
+          "depth": 0.12
+        },
+        {
+          "source": "mono_lfo_2",
+          "target": "cutoff",
+          "depth": 0.08
+        }
+      ]
     },
     {
       "name": "Night Arp",
+      "version": 3,
       "osc": {
         "waveform": 3,
         "unison": 3,
@@ -1470,7 +1763,6 @@
         "sustain_percent": 20,
         "release_ms": 220
       },
-      "matrix_depths": [0.75, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "effects": {
         "delay_enabled": true,
         "delay_time_ms": 320,
@@ -1502,10 +1794,18 @@
       "filter_drive": 10,
       "filter_keytrack": 30,
       "filter_env_depth": 26,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.75
+        }
+      ]
     },
     {
       "name": "Drop Bass",
+      "version": 3,
       "osc": {
         "waveform": 0,
         "level": 75,
@@ -1531,7 +1831,6 @@
         "sustain_percent": 40,
         "release_ms": 190
       },
-      "matrix_depths": [0.6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "tempo_bpm": 120,
       "polyphony": 4,
       "velocity_track": 0.4,
@@ -1544,7 +1843,14 @@
       "filter_drive": 16,
       "filter_keytrack": 20,
       "filter_env_depth": 36,
-      "pitch_bend_range": 2
+      "pitch_bend_range": 2,
+      "routes": [
+        {
+          "source": "velocity",
+          "target": "amp_gain",
+          "depth": 0.6
+        }
+      ]
     }
   ]
 }
