@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1367 tests" src="https://img.shields.io/badge/tests-1367-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1379 tests" src="https://img.shields.io/badge/tests-1379-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -101,13 +101,13 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,367 tests** — 1,260 unit, 101 integration and 6
-doctests. The default workspace run is 1,363; the feature-gated tests account for the
+The all-features workspace suite is **1,379 tests** — 1,272 unit, 101 integration and 6
+doctests. The default workspace run is 1,375; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
-| Audio engine | 174 |
+| Audio engine | 182 |
 | Audio device | 48 |
 | Audio file, rate and session | 34 |
 | Audio analysis | 14 |
@@ -118,7 +118,7 @@ difference.
 | Platform and system | 110 |
 | Shell and reference app | 164 |
 | UI kit and headless | 169 |
-| **Total** | **1,367** |
+| **Total** | **1,379** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
@@ -153,8 +153,11 @@ The full inventory, per-crate breakdown and improvement targets are in
   `ModulationMatrix` with live signed row-depth parameters and
   `VoiceSignal` sources, and `VoiceBuilder`/`VoiceAtlas` for stable-key voice chains with a
   shared LFO, a per-voice filter, a velocity→amplitude matrix and gate/frequency events. The
-  remaining synthesizer plan is in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the
-  Helm-shaped Audio page study is in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
+  development line after 0.5.1 adds a Helm-shaped **Synth** Audio tab over the live graph:
+  pure-Rust wave, filter-response, envelope, LFO, scope, step, matrix and voice-meter views,
+  with the voice/filter/scope controls wired and the rest visibly previewed. The remaining
+  synthesizer plan is in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the Helm front-end
+  study is in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
 - **The engine describes its own parameters.** Each reference node declares names, units,
   ranges, defaults and choice labels in `vn-audio`, and the Audio page builds its editors from
   those descriptors rather than duplicating them. The compiled parameter map also drives target
@@ -206,9 +209,9 @@ platform binary and no signing. Only the newest release keeps its attached zip.
 | [`docs/AUDIO-PLATFORM.md`](docs/AUDIO-PLATFORM.md) | the Windows/macOS/Linux backend order, cpal audit and work after A2 |
 | [`docs/AUDIO-CONFORMANCE.md`](docs/AUDIO-CONFORMANCE.md) | the audio conformance harness, contract check map and current measurement baseline |
 | [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
-| [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the two-tab Audio page, the spectrum implementation and its limits |
+| [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the three-tab Audio page, the Synth surface, the spectrum implementation and its limits |
 | [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the Helm comparison, the synthesizer-core gaps and the A7 plan |
-| [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) | the Helm front-end study, the visualisations, custom widget plan and Helm-shaped Audio page proposal |
+| [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) | the Helm front-end study, the visualisations, the pure-Rust widget plan and the H1 Synth-tab status |
 | [`docs/TESTS.md`](docs/TESTS.md) | the categorized test inventory, counts and improvement targets |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |

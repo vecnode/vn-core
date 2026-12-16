@@ -272,7 +272,7 @@
   .card {
     min-width: 0;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 5px;
     background: linear-gradient(180deg, rgba(20, 36, 58, .88), rgba(11, 22, 36, .96));
     overflow: hidden;
   }
@@ -283,6 +283,7 @@
     gap: 10px;
     padding: 6px 9px 5px;
     border-bottom: 1px solid rgba(29, 48, 72, .8);
+    background: rgba(25, 43, 68, .28);
   }
   .card-head h3 {
     margin: 0;
@@ -410,10 +411,25 @@
   .depth i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
   .matrix .inv { color: var(--text-4); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 8px; text-align: right; }
 
-  .fx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-  .fx { border: 1px solid #1a2c44; border-radius: 5px; padding: 6px 7px; background: #0a1523; min-width: 0; }
-  .fx h4 { margin: 0 0 5px; color: var(--text-4); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 8px; font-weight: 400; letter-spacing: .06em; }
-  .fx .ctrl-row { gap: 6px; }
+  .fx-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+  .fx-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 2px 6px;
+    border: 1px solid #1a2c44;
+    border-radius: 4px;
+    background: #0a1523;
+    color: var(--text-4);
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 7.5px;
+    letter-spacing: .04em;
+    text-align: center;
+  }
+  .fx-cell .toggle { width: 18px; height: 10px; }
+  .fx-cell .toggle::after { width: 6px; height: 6px; top: 1px; left: 2px; }
+  .fx-cell .toggle.on::after { left: 9px; }
 
   .keyboard-row { display: grid; grid-template-columns: 1fr 180px; gap: 8px; margin-top: 8px; align-items: stretch; }
   .keyboard {
@@ -732,12 +748,15 @@
           </section>
 
           <section class="card">
-            <div class="card-head"><h3>Effects</h3><span class="meta">next core slices</span></div>
-            <div class="card-body fx-grid">
-              <div class="fx"><h4>DISTORTION</h4><div class="ctrl-row"><div class="ctrl"><div class="knob small amber" style="--p:.26"></div><span class="lbl">Drive</span></div><div class="ctrl"><div class="knob small" style="--p:.18"></div><span class="lbl">Mix</span></div></div></div>
-              <div class="fx"><h4>DELAY</h4><div class="ctrl-row"><div class="ctrl"><div class="knob small" style="--p:.32"></div><span class="lbl">Time</span></div><div class="ctrl"><div class="knob small" style="--p:.30"></div><span class="lbl">Feedback</span></div></div></div>
-              <div class="fx"><h4>REVERB</h4><div class="ctrl-row"><div class="ctrl"><div class="knob small" style="--p:.28"></div><span class="lbl">Size</span></div><div class="ctrl"><div class="knob small" style="--p:.24"></div><span class="lbl">Mix</span></div></div></div>
-              <div class="fx"><h4>FORMANT</h4><div class="ctrl-row"><div class="ctrl"><div class="knob small" style="--p:.5"></div><span class="lbl">X</span></div><div class="ctrl"><div class="knob small" style="--p:.4"></div><span class="lbl">Y</span></div></div></div>
+            <div class="card-head"><h3>Effects</h3><span class="meta">rack · next slices</span></div>
+            <div class="card-body">
+              <div class="fx-strip">
+                <div class="fx-cell"><span class="toggle"></span>DISTORTION</div>
+                <div class="fx-cell"><span class="toggle"></span>DELAY</div>
+                <div class="fx-cell"><span class="toggle"></span>REVERB</div>
+                <div class="fx-cell"><span class="toggle"></span>FORMANT</div>
+                <div class="fx-cell"><span class="toggle"></span>STUTTER</div>
+              </div>
             </div>
           </section>
         </div>

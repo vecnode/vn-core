@@ -6,22 +6,22 @@ of code.
 
 ## Measurement
 
-Measured on 2026-12-16 with the workspace at `0.5.1`:
+Measured on 2026-12-16 with the workspace at `0.5.1` plus the H1 Synth-tab slice:
 
 ```text
 cargo test --workspace --all-features -- --list
 ```
 
-The all-features workspace is **1,367 tests**:
+The all-features workspace is **1,379 tests**:
 
 | Type | Count |
 | --- | --- |
-| Unit tests (`#[test]` in libraries and the reference application) | 1,260 |
+| Unit tests (`#[test]` in libraries and the reference application) | 1,272 |
 | Integration tests (`crates/*/tests/*.rs`) | 101 |
 | Doctests | 6 |
-| **Total** | **1,367** |
+| **Total** | **1,379** |
 
-The default workspace run is 1,363 tests; the feature-gated tests account for the difference.
+The default workspace run is 1,375 tests; the feature-gated tests account for the difference.
 The gate runs the default workspace suite and the all-features suites for `vn-ui`,
 `vn-core-demo`, `vn-audio-file` and `vn-audio-session`.
 
@@ -31,7 +31,7 @@ The categories are assigned by test binary so a test is counted once.
 
 | Category | Tests | What it protects |
 | --- | ---: | --- |
-| Audio engine | 174 | Planning, graph install/fade, events, targets, parameter metadata, offline rendering, DSP quality, voice allocation, LFO generation, oscillator stack, modulation matrix, voice builder and allocation-free render paths. |
+| Audio engine | 182 | Planning, graph install/fade, events, targets, parameter metadata, offline rendering, DSP quality, voice allocation, LFO generation, oscillator stack, modulation matrix, voice builder, pure waveform/filter-response previews and allocation-free render paths. |
 | Audio device | 48 | Device/format selection, cpal callback paths, bounded input/output rings, the output tap, overload counters, capture, classification and recovery advice. |
 | Audio file, rate and session | 34 | WAV RIFF/codec tests, FLAC feature tests, file/live rings, rate profiles, adaptive feeding and latency aggregation. |
 | Audio analysis | 14 | Spectrum calculation: sine/two-tone/DC calibration, silence floor, streaming parity, window sizes, power smoothing, reset, no-allocation push, configuration and non-finite input. |
@@ -40,15 +40,15 @@ The categories are assigned by test binary so a test is counted once.
 | Graph | 77 | Value graph compilation, cycles, budgets, evaluation, memoization and the versioned graph document. |
 | Network and media | 125 | Bounded HTTP, downloads, cache, Ollama data, HTML/HLS/media parsing and network failure paths. |
 | Platform and system | 110 | Files, locks, processes, paths, jobs, hashing, autostart, watches, git, machine inventory. |
-| Shell and reference app | 164 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests. |
-| UI kit and headless | 169 | Palette/contrast, widgets, charts (including the spectrum chart and peak label), document painting, node canvas and the headless egui harness. |
-| **Total** | **1,367** | |
+| Shell and reference app | 165 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests, including the Synth surface. |
+| UI kit and headless | 172 | Palette/contrast, widgets, charts (including the spectrum chart and peak label), the pure audio-instrument views, document painting, node canvas and the headless egui harness. |
+| **Total** | **1,379** | |
 
 Audio subcategory detail:
 
 | Subcategory | Tests | Where |
 | --- | ---: | --- |
-| Engine unit and integration | 174 | `vn-audio` (including the voice allocator, LFO, oscillator stack, modulation matrix, voice builder and their allocation guard) |
+| Engine unit and integration | 182 | `vn-audio` (including the voice allocator, LFO, oscillator stack, modulation matrix, voice builder, preview helpers and their allocation guard) |
 | Device layer | 48 | `vn-audio-io` (including the output tap and stereo order) |
 | File codec and live rings | 25 | `vn-audio-file` (including the `no_alloc_live` integration and doctest) |
 | Rate adapter | 5 | `vn-audio-rate` |
@@ -82,8 +82,9 @@ Audio subcategory detail:
   controls.
 - **Core primitives and document/parsers carry the largest test counts.** The foundation and
   the parsers are well protected by unit tests.
-- **UI is tested headlessly.** The suite asserts what the egui kit draws and the Audio page's
-  controls/transitions without a window or a device.
+- **UI is tested headlessly.** The suite asserts what the egui kit draws, the pure audio
+  instrument views (knob, wave, filter response, envelope, LFO, scope, step, matrix, voice
+  meter) and the Audio page's Synth/engine/analysis controls without a window or a device.
 
 ## What is missing or should be improved
 
@@ -103,10 +104,12 @@ Audio subcategory detail:
 6. **The spectrum has L/R, window and smoothing controls, not a full analyser.** Mid/Side,
    dual traces, overlap/zero-padding, a window-shape choice and a calibrated measurement claim
    are not implemented. Those are extension work, not hidden behavior.
-7. **The UI test suite is headless and behavioral, not visual.** The two-tab Audio page is
-   implemented and its dark-theme screenshots are captured from the running window in
-   [`AUDIO-UI.md`](AUDIO-UI.md); pixel/visual-regression review and a complete accessibility
-   review of the tab strip are still open.
+7. **The UI test suite is headless and behavioral, not visual.** The three-tab Audio page is
+   implemented and the Signal/Analysis tab screenshots are captured from the running window in
+   [`AUDIO-UI.md`](AUDIO-UI.md); the Synth tab has a headless render test and the design
+   reference in [`AUDIO-HELM.md`](AUDIO-HELM.md), but a running-window capture of it is still
+   open. Pixel/visual-regression review and a complete accessibility review of the tab strip
+   are also open.
 8. **Property tests are light outside audio.** The graph, parsers and codecs would benefit
    from small randomized/property suites; the existing fuzz tests are concentrated in the PDF
    reader.

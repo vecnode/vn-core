@@ -1,0 +1,1089 @@
+//! Pure audio-instrument views for the Audio page.
+//!
+//! These are control-side drawings, not processors. They take parameter values, borrowed
+//! sample slices or a small row list and paint one frame with the kit's theme; they never
+//! touch an audio device, an engine callback or a lock. A caller can draw the same values in
+//! a headless test, and the audio render path remains exactly what `vn-audio` compiles.
+//!
+//! The module lives behind the `audio` feature, so a product that does not draw a synthesizer
+//! does not compile `vn-audio` into its interface. The views deliberately depend on the
+//! public, pure preview helpers in `vn-audio` rather than duplicating the waveform or filter
+//! equations a second time.
+
+use egui::{Align2, Color32, CursorIcon, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2};
+use vn_audio::{LfoWaveform, OscWaveform, Waveform, filter_response_db};
+
+use crate::theme::{self, TextRole};
+
+const PLOT_POINTS: usize = 192;
+const DEFAULT_VIEW_HEIGHT: f32 = 64.0;
+
+/// A rotary control with a label, value and a drag/keyboard gesture.
+///
+/// The knob owns no state: the caller's value is the state and the return value says whether
+/// it moved this frame. Dragging vertically changes it, Shift makes the drag fine, the arrow
+/// keys change it when focused and a supplied [`Knob::default_value`] is restored by a double
+/// click. A logarithmic knob maps its range in log space; a non-positive range falls back to
+/// linear so a bad descriptor cannot divide by zero.
+pub struct Knob<'a> {
+    label: &'a str,
+    value: &'a mut f64,
+    min: f64,
+    max: f64,
+    unit: &'a str,
+    decimals: usize,
+    logarithmic: bool,
+    size: f32,
+    default_value: Option<f64>,
+}
+
+impl<'a> Knob<'a> {
+    /// A knob over `min..=max` with no unit and no default-reset value.
+    pub fn new(label: &'a str, value: &'a mut f64, min: f64, max: f64) -> Self {
+        Self {
+            label,
+            value,
+            min,
+            max,
+            unit: "",
+            decimals: 0,
+            logarithmic: false,
+            size: 34.0,
+            default_value: None,
+        }
+    }
+
+    /// The unit appended to the value text, separated by a space.
+    #[must_use]
+    pub fn unit(mut self, unit: &'a str) -> Self {
+        self.unit = unit;
+        self
+    }
+
+    /// How many decimals the value text shows.
+    #[must_use]
+    pub fn decimals(mut self, decimals: usize) -> Self {
+        self.decimals = decimals;
+        self
+    }
+
+    /// Map the range logarithmically. It is ignored when either bound is not positive.
+    #[must_use]
+    pub fn logarithmic(mut self, logarithmic: bool) -> Self {
+        self.logarithmic = logarithmic;
+        self
+    }
+
+    /// The diameter of the dial, before the label and value lines.
+    #[must_use]
+    pub fn size(mut self, size: f32) -> Self {
+        self.size = size.clamp(24.0, 96.0);
+        self
+    }
+
+    /// The value a double click restores.
+    #[must_use]
+    pub fn default_value(mut self, default: f64) -> Self {
+        self.default_value = Some(default);
+        self
+    }
+
+    /// Draw the knob and return whether the caller's value changed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        let palette = theme::palette(ui.ctx());
+        let width = self.size.max(60.0);
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(width, self.size + 38.0), Sense::click_and_drag());
+        let start = *self.value;
+        let mut value = if start.is_finite() {
+            start.clamp(self.min, self.max)
+        } else if self.min.is_finite() {
+            self.min
+        } else {
+            0.0
+        };
+        let fine = if ui.input(|input| input.modifiers.shift) {
+            0.2
+        } else {
+            1.0
+        };
+        let mut fraction = value_fraction(value, self.min, self.max, self.logarithmic);
+        let mut changed = false;
+
+        if response.dragged() {
+            let delta = -f64::from(response.drag_delta().y) * fine / 160.0;
+            if delta != 0.0 {
+                fraction = (fraction + delta).clamp(0.0, 1.0);
+                changed = true;
+            }
+        }
+        if response.double_clicked()
+            && let Some(default) = self.default_value
+        {
+            value = if default.is_finite() {
+                default.clamp(self.min, self.max)
+            } else {
+                value
+            };
+            fraction = value_fraction(value, self.min, self.max, self.logarithmic);
+            changed = true;
+        }
+        if response.has_focus() {
+            let step = if fine < 1.0 { 0.002 } else { 0.01 };
+            let up = ui.input(|input| {
+                input.key_pressed(egui::Key::ArrowUp) || input.key_pressed(egui::Key::ArrowRight)
+            });
+            let down = ui.input(|input| {
+                input.key_pressed(egui::Key::ArrowDown) || input.key_pressed(egui::Key::ArrowLeft)
+            });
+            if up {
+                fraction = (fraction + step).clamp(0.0, 1.0);
+                changed = true;
+            }
+            if down {
+                fraction = (fraction - step).clamp(0.0, 1.0);
+                changed = true;
+            }
+        }
+        if changed {
+            value = value_from_fraction(fraction, self.min, self.max, self.logarithmic);
+        }
+        *self.value = value;
+        let text = value_text(value, self.decimals, self.unit);
+        let center = pos2(rect.center().x, rect.top() + self.size * 0.5 + 2.0);
+        let radius = self.size * 0.5;
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.circle_filled(center, radius, palette.surface_2);
+        painter.circle_stroke(center, radius, Stroke::new(1.0, palette.border_2));
+        let start_angle = 135.0_f64.to_radians();
+        let sweep = 270.0_f64.to_radians();
+        draw_arc(
+            &painter,
+            center,
+            radius - 3.0,
+            start_angle,
+            start_angle + sweep,
+            Stroke::new(1.5, palette.border),
+        );
+        draw_arc(
+            &painter,
+            center,
+            radius - 3.0,
+            start_angle,
+            start_angle + sweep * fraction,
+            Stroke::new(2.0, palette.accent),
+        );
+        painter.circle_filled(center, radius * 0.64, palette.surface_3);
+        painter.circle_stroke(center, radius * 0.64, Stroke::new(1.0, palette.border));
+        let angle = start_angle + sweep * fraction;
+        let tip = pos2(
+            center.x + radius * 0.52 * angle.cos() as f32,
+            center.y + radius * 0.52 * angle.sin() as f32,
+        );
+        painter.line_segment([center, tip], Stroke::new(2.0, palette.accent_2));
+
+        let label_font = FontId::proportional(9.5);
+        let value_font = FontId::new(9.5, egui::FontFamily::Monospace);
+        ui.painter().text(
+            pos2(rect.center().x, rect.top() + self.size + 4.0),
+            Align2::CENTER_TOP,
+            self.label,
+            label_font,
+            palette.text_3,
+        );
+        ui.painter().text(
+            pos2(rect.center().x, rect.bottom() - 2.0),
+            Align2::CENTER_BOTTOM,
+            &text,
+            value_font,
+            palette.text_2,
+        );
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
+        }
+        if response.clicked() {
+            response.request_focus();
+        }
+        response.widget_info(|| egui::WidgetInfo::slider(true, value, format!("{}: {text}", self.label)));
+        changed
+    }
+}
+
+/// What a [`WaveView`] draws.
+#[derive(Clone, Copy)]
+enum WaveShape<'a> {
+    Signal(Waveform),
+    Oscillator { waveform: OscWaveform, pulse_width: f64 },
+    Samples(&'a [f64]),
+}
+
+/// One cycle of a waveform, a Signal shape or a set of samples, drawn as a line.
+///
+/// The Signal and Oscillator variants use the pure `preview` helpers in `vn-audio`; the
+/// Samples variant is for a short window a caller already owns, such as the output tap. The
+/// view never starts a generator or holds a history.
+pub struct WaveView<'a> {
+    shape: WaveShape<'a>,
+    height: f32,
+}
+
+impl<'a> WaveView<'a> {
+    /// A preview of a [`Waveform`] (the Signal source's shapes).
+    #[must_use]
+    pub fn from_signal(waveform: Waveform) -> Self {
+        Self {
+            shape: WaveShape::Signal(waveform),
+            height: DEFAULT_VIEW_HEIGHT,
+        }
+    }
+
+    /// A preview of an [`OscWaveform`] using the pulse width of the render path.
+    #[must_use]
+    pub fn from_oscillator(waveform: OscWaveform, pulse_width: f64) -> Self {
+        Self {
+            shape: WaveShape::Oscillator {
+                waveform,
+                pulse_width,
+            },
+            height: DEFAULT_VIEW_HEIGHT,
+        }
+    }
+
+    /// A view of borrowed samples, normally in `-1..=1`.
+    #[must_use]
+    pub fn from_samples(samples: &'a [f64]) -> Self {
+        Self {
+            shape: WaveShape::Samples(samples),
+            height: DEFAULT_VIEW_HEIGHT,
+        }
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(32.0, 320.0);
+        self
+    }
+
+    /// Draw the waveform.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_grid(&painter, rect, palette.border, palette.border);
+        draw_center_line(&painter, rect, palette.border_2);
+
+        let points = if let WaveShape::Samples(samples) = self.shape {
+            samples
+                .iter()
+                .copied()
+                .filter(|sample| sample.is_finite())
+                .collect::<Vec<_>>()
+        } else {
+            (0..PLOT_POINTS)
+                .map(|index| {
+                    let phase = index as f64 / PLOT_POINTS as f64;
+                    match self.shape {
+                        WaveShape::Signal(waveform) => waveform.preview(phase),
+                        WaveShape::Oscillator {
+                            waveform,
+                            pulse_width,
+                        } => waveform.preview(phase, pulse_width),
+                        WaveShape::Samples(_) => 0.0,
+                    }
+                })
+                .collect()
+        };
+        if points.len() > PLOT_POINTS {
+            let stride = points.len().div_ceil(PLOT_POINTS).max(1);
+            let sampled: Vec<f64> = points.iter().copied().step_by(stride).collect();
+            draw_wave_points(&painter, rect, &sampled, palette.accent);
+        } else {
+            draw_wave_points(&painter, rect, &points, palette.accent);
+        }
+        response
+    }
+}
+
+/// A magnitude response computed from the filter's target parameters.
+///
+/// The curve is drawn on a logarithmic frequency axis from 20 Hz to 20 kHz and a fixed
+/// `-60..+24 dB` vertical range. The caller's sample rate clamps the upper frequency and the
+/// filter's own maximum cutoff; the view does not depend on a prepared graph.
+pub struct FilterResponseView {
+    filter_type: f64,
+    form: f64,
+    cutoff_hz: f64,
+    q: f64,
+    sample_rate: f64,
+    height: f32,
+}
+
+impl FilterResponseView {
+    /// A response view for the target filter values.
+    pub fn new(filter_type: f64, form: f64, cutoff_hz: f64, q: f64, sample_rate: f64) -> Self {
+        Self {
+            filter_type,
+            form,
+            cutoff_hz,
+            q,
+            sample_rate,
+            height: DEFAULT_VIEW_HEIGHT,
+        }
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(32.0, 320.0);
+        self
+    }
+
+    /// Draw the response curve.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_grid(&painter, rect, palette.border, palette.border);
+        draw_center_line(&painter, rect, palette.border_2);
+
+        let sample_rate = if self.sample_rate.is_finite() && self.sample_rate > 0.0 {
+            self.sample_rate
+        } else {
+            48_000.0
+        };
+        let upper = (sample_rate * 0.45).clamp(100.0, 20_000.0);
+        let lower = 20.0_f64.min(upper * 0.99);
+        let log_span = (upper / lower).ln();
+        let points: Vec<f64> = (0..PLOT_POINTS)
+            .map(|index| {
+                let t = index as f64 / (PLOT_POINTS - 1) as f64;
+                let frequency = lower * (upper / lower).powf(t);
+                let db = filter_response_db(
+                    frequency,
+                    sample_rate,
+                    self.filter_type,
+                    self.form,
+                    self.cutoff_hz,
+                    self.q,
+                );
+                if db.is_finite() { db } else { -60.0 }
+            })
+            .collect();
+        draw_response_points(&painter, rect, &points, palette.accent);
+        if self.filter_type.is_finite()
+            && self.filter_type.round() != 0.0
+            && self.cutoff_hz.is_finite()
+            && self.cutoff_hz > 0.0
+            && log_span > 0.0
+        {
+            let clamped = self.cutoff_hz.clamp(lower, upper);
+            let x = rect.left() + rect.width() * ((clamped.ln() - lower.ln()) / log_span) as f32;
+            painter.line_segment(
+                [pos2(x, rect.top()), pos2(x, rect.bottom())],
+                Stroke::new(1.0, palette.warn.gamma_multiply(0.65)),
+            );
+        }
+        response
+    }
+}
+
+/// An ADSR envelope drawn from the same milliseconds and percent values the node uses.
+///
+/// The sustain segment is drawn for a demonstrative hold of the moving part; the node's own
+/// gate opens and closes the envelope, so this is a shape view, not a timeline.
+pub struct EnvelopeView {
+    attack_ms: f64,
+    decay_ms: f64,
+    sustain_percent: f64,
+    release_ms: f64,
+    height: f32,
+}
+
+impl EnvelopeView {
+    /// An envelope view with the node's attack, decay, sustain and release values.
+    pub fn new(attack_ms: f64, decay_ms: f64, sustain_percent: f64, release_ms: f64) -> Self {
+        Self {
+            attack_ms,
+            decay_ms,
+            sustain_percent,
+            release_ms,
+            height: DEFAULT_VIEW_HEIGHT,
+        }
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(32.0, 320.0);
+        self
+    }
+
+    /// Draw the envelope.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_grid(&painter, rect, palette.border, palette.border);
+        draw_center_line(&painter, rect, palette.border_2);
+
+        let attack = finite_time(self.attack_ms);
+        let decay = finite_time(self.decay_ms);
+        let release = finite_time(self.release_ms);
+        let sustain = if self.sustain_percent.is_finite() {
+            self.sustain_percent.clamp(0.0, 100.0) / 100.0
+        } else {
+            0.0
+        };
+        let moving = attack + decay + release;
+        let total = moving + moving.max(1.0) * 0.35;
+        let top = rect.top() + 4.0;
+        let bottom = rect.bottom() - 4.0;
+        let height = (bottom - top).max(1.0);
+        let x = |fraction: f64| rect.left() + rect.width() * fraction as f32;
+        let attack_x = attack / total;
+        let decay_x = (attack + decay) / total;
+        let sustain_x = ((attack + decay) + moving.max(1.0) * 0.35) / total;
+        let points = vec![
+            pos2(x(0.0), bottom),
+            pos2(x(attack_x), top),
+            pos2(x(decay_x), bottom - height * sustain as f32),
+            pos2(x(sustain_x), bottom - height * sustain as f32),
+            pos2(x(1.0), bottom),
+        ];
+        painter.add(Shape::line(points, Stroke::new(1.7, palette.warn)));
+        response
+    }
+}
+
+/// A small LFO shape preview.
+pub struct LfoView {
+    waveform: LfoWaveform,
+    cycles: usize,
+    depth_percent: f64,
+    height: f32,
+}
+
+impl LfoView {
+    /// A preview of `waveform`; the default draws two cycles at full depth.
+    #[must_use]
+    pub fn new(waveform: LfoWaveform) -> Self {
+        Self {
+            waveform,
+            cycles: 2,
+            depth_percent: 100.0,
+            height: 40.0,
+        }
+    }
+
+    /// How many cycles to draw. The default is two; sample-and-hold uses the cycle index.
+    #[must_use]
+    pub fn cycles(mut self, cycles: usize) -> Self {
+        self.cycles = cycles.clamp(1, 16);
+        self
+    }
+
+    /// Scale the waveform by a depth percentage.
+    #[must_use]
+    pub fn depth_percent(mut self, percent: f64) -> Self {
+        self.depth_percent = percent.clamp(0.0, 100.0);
+        self
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(24.0, 240.0);
+        self
+    }
+
+    /// Draw the preview.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_grid(&painter, rect, palette.border, palette.border);
+        draw_center_line(&painter, rect, palette.border_2);
+        let depth = self.depth_percent / 100.0;
+        let points: Vec<f64> = (0..PLOT_POINTS)
+            .map(|index| {
+                let phase = self.cycles as f64 * index as f64 / (PLOT_POINTS - 1) as f64;
+                self.waveform.preview(phase) * depth
+            })
+            .collect();
+        draw_wave_points(&painter, rect, &points, palette.tool);
+        response
+    }
+}
+
+/// An output oscilloscope over a borrowed slice of samples in `-1..=1`.
+pub struct ScopeView<'a> {
+    samples: &'a [f64],
+    height: f32,
+}
+
+impl<'a> ScopeView<'a> {
+    /// A scope over the samples.
+    #[must_use]
+    pub fn new(samples: &'a [f64]) -> Self {
+        Self {
+            samples,
+            height: 72.0,
+        }
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(32.0, 320.0);
+        self
+    }
+
+    /// Draw the scope.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_grid(&painter, rect, palette.border, palette.border);
+        draw_center_line(&painter, rect, palette.border_2);
+        if self.samples.is_empty() {
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "No samples yet",
+                FontId::proportional(theme::CAPTION),
+                palette.text_4,
+            );
+            return response;
+        }
+        let columns = rect.width().max(1.0).floor() as usize;
+        let columns = columns.clamp(1, PLOT_POINTS * 2);
+        let stride = self.samples.len().div_ceil(columns).max(1);
+        let top = rect.top() + 2.0;
+        let bottom = rect.bottom() - 2.0;
+        let height = (bottom - top).max(1.0);
+        let mut points = Vec::with_capacity(columns);
+        for column in 0..columns {
+            let start = column * stride;
+            if start >= self.samples.len() {
+                break;
+            }
+            let end = (start + stride).min(self.samples.len());
+            let mut low = f64::INFINITY;
+            let mut high = f64::NEG_INFINITY;
+            for sample in &self.samples[start..end] {
+                if sample.is_finite() {
+                    low = low.min(*sample);
+                    high = high.max(*sample);
+                }
+            }
+            if !low.is_finite() || !high.is_finite() {
+                continue;
+            }
+            let x = rect.left() + rect.width() * (column as f32 + 0.5) / columns as f32;
+            points.push(pos2(x, sample_y(low, top, height)));
+            points.push(pos2(x, sample_y(high, top, height)));
+        }
+        if !points.is_empty() {
+            painter.add(Shape::line(points, Stroke::new(1.0, palette.accent)));
+        }
+        response
+    }
+}
+
+/// A bar view of a step-sequencer pattern.
+pub struct StepSequencerView<'a> {
+    steps: &'a [f64],
+    playhead: Option<usize>,
+    height: f32,
+}
+
+impl<'a> StepSequencerView<'a> {
+    /// A view of the step values, normally `0..=1`.
+    #[must_use]
+    pub fn new(steps: &'a [f64]) -> Self {
+        Self {
+            steps,
+            playhead: None,
+            height: 64.0,
+        }
+    }
+
+    /// The step currently sounding, if a clock is running.
+    #[must_use]
+    pub fn playhead(mut self, playhead: usize) -> Self {
+        self.playhead = Some(playhead);
+        self
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(32.0, 240.0);
+        self
+    }
+
+    /// Draw the steps.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        if self.steps.is_empty() {
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "No steps yet",
+                FontId::proportional(theme::CAPTION),
+                palette.text_4,
+            );
+            return response;
+        }
+        let steps = &self.steps[..self.steps.len().min(64)];
+        let gap = 2.0;
+        let width = ((rect.width() - gap * (steps.len() as f32 - 1.0)) / steps.len() as f32).max(1.0);
+        let top = rect.top() + 4.0;
+        let height = (rect.height() - 8.0).max(1.0);
+        for (index, step) in steps.iter().enumerate() {
+            let value = if step.is_finite() {
+                step.clamp(0.0, 1.0)
+            } else {
+                0.0
+            } as f32;
+            let x = rect.left() + (width + gap) * index as f32;
+            let bar = Rect::from_min_size(
+                pos2(x, top + height * (1.0 - value)),
+                Vec2::new(width, (height * value).max(1.0)),
+            );
+            let colour = if self.playhead == Some(index) {
+                palette.warn
+            } else {
+                palette.accent
+            };
+            painter.rect_filled(bar, egui::CornerRadius::same(1), colour);
+        }
+        response
+    }
+}
+
+/// One row of a modulation matrix: where it comes from, where it goes and the signed depth.
+#[derive(Clone, Copy, Debug)]
+pub struct ModMatrixRow<'a> {
+    /// The source's display name.
+    pub source: &'a str,
+    /// The destination's display name.
+    pub destination: &'a str,
+    /// The signed depth in `-1..=1`.
+    pub depth: f64,
+}
+
+/// A compact matrix of modulation routes, drawn as rows with a signed depth bar.
+pub struct ModMatrixView<'a> {
+    rows: &'a [ModMatrixRow<'a>],
+}
+
+impl<'a> ModMatrixView<'a> {
+    /// A view of the rows.
+    #[must_use]
+    pub fn new(rows: &'a [ModMatrixRow<'a>]) -> Self {
+        Self { rows }
+    }
+
+    /// Draw the rows. The caller supplies stable source and destination names; the view is
+    /// read-only until the matrix has live source/target editing.
+    pub fn show(self, ui: &mut Ui) {
+        let palette = theme::palette(ui.ctx());
+        if self.rows.is_empty() {
+            ui.label(
+                egui::RichText::new("No modulation rows yet.")
+                    .size(theme::CAPTION)
+                    .color(palette.text_4),
+            );
+            return;
+        }
+        egui::Grid::new("vn-audio-mod-matrix")
+            .num_columns(3)
+            .spacing(Vec2::new(10.0, 5.0))
+            .show(ui, |ui| {
+                for row in self.rows {
+                    ui.label(
+                        egui::RichText::new(row.source)
+                            .size(theme::CAPTION)
+                            .color(palette.accent_2),
+                    );
+                    ui.label(
+                        egui::RichText::new(row.destination)
+                            .size(theme::CAPTION)
+                            .color(palette.warn),
+                    );
+                    ui.horizontal(|ui| {
+                        let width = 74.0;
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 10.0), Sense::hover());
+                        draw_signed_depth(ui.painter(), rect, row.depth, &palette);
+                        ui.label(
+                            egui::RichText::new(format!("{:+.2}", row.depth))
+                                .font(FontId::new(theme::CAPTION, egui::FontFamily::Monospace))
+                                .color(palette.text_3),
+                        );
+                    });
+                    ui.end_row();
+                }
+            });
+    }
+}
+
+/// A compact voice/peak meter: one tick per voice and a peak-level bar.
+pub struct VoiceMeter {
+    voices: usize,
+    capacity: usize,
+    peak_db: f64,
+}
+
+impl VoiceMeter {
+    /// A meter for `voices` of `capacity`, with the latest `peak_db`.
+    #[must_use]
+    pub fn new(voices: usize, capacity: usize, peak_db: f64) -> Self {
+        Self {
+            voices,
+            capacity: capacity.max(1),
+            peak_db,
+        }
+    }
+
+    /// Draw the meter.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        let text_font = FontId::new(theme::CAPTION, egui::FontFamily::Monospace);
+        painter.text(
+            pos2(rect.left(), rect.top()),
+            Align2::LEFT_TOP,
+            format!("{} / {} voices", self.voices.min(self.capacity), self.capacity),
+            text_font.clone(),
+            palette.text_3,
+        );
+        painter.text(
+            pos2(rect.right(), rect.top()),
+            Align2::RIGHT_TOP,
+            format!("{:.1} dBFS", self.peak_db),
+            text_font,
+            palette.text_2,
+        );
+        let ticks = self.capacity.min(32);
+        let gap = 2.0;
+        let tick_width = ((rect.width() - gap * (ticks as f32 - 1.0)) / ticks as f32).max(1.0);
+        let tick_rect =
+            Rect::from_min_size(pos2(rect.left(), rect.top() + 18.0), Vec2::new(rect.width(), 6.0));
+        for index in 0..ticks {
+            let x = tick_rect.left() + (tick_width + gap) * index as f32;
+            let bar = Rect::from_min_size(pos2(x, tick_rect.top()), Vec2::new(tick_width, 6.0));
+            let on = index < self.voices;
+            painter.rect_filled(
+                bar,
+                egui::CornerRadius::same(1),
+                if on { palette.accent } else { palette.surface_3 },
+            );
+        }
+        let peak = if self.peak_db.is_finite() {
+            ((self.peak_db + 60.0) / 60.0).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        let track = Rect::from_min_size(pos2(rect.left(), rect.top() + 30.0), Vec2::new(rect.width(), 5.0));
+        painter.rect_filled(track, egui::CornerRadius::same(2), palette.surface_3);
+        let filled = Rect::from_min_size(track.min, Vec2::new(track.width() * peak, track.height()));
+        painter.rect_filled(filled, egui::CornerRadius::same(2), palette.accent);
+        response
+    }
+}
+
+fn finite_time(value: f64) -> f64 {
+    if value.is_finite() && value > 0.0 {
+        value
+    } else {
+        0.0
+    }
+}
+
+fn value_fraction(value: f64, min: f64, max: f64, logarithmic: bool) -> f64 {
+    if !value.is_finite() || !min.is_finite() || !max.is_finite() || max <= min {
+        return 0.0;
+    }
+    let value = value.clamp(min, max);
+    let fraction = if logarithmic && min > 0.0 && max > 0.0 && max > min {
+        (value.ln() - min.ln()) / (max.ln() - min.ln())
+    } else {
+        (value - min) / (max - min)
+    };
+    if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+fn value_from_fraction(fraction: f64, min: f64, max: f64, logarithmic: bool) -> f64 {
+    if !min.is_finite() || !max.is_finite() || max <= min {
+        return min;
+    }
+    let fraction = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if logarithmic && min > 0.0 && max > 0.0 && max > min {
+        (min.ln() + fraction * (max.ln() - min.ln())).exp()
+    } else {
+        min + fraction * (max - min)
+    }
+}
+
+fn value_text(value: f64, decimals: usize, unit: &str) -> String {
+    let mut text = format!("{value:.decimals$}");
+    if !unit.is_empty() {
+        text.push(' ');
+        text.push_str(unit);
+    }
+    text
+}
+
+fn draw_arc(painter: &egui::Painter, center: Pos2, radius: f32, start: f64, end: f64, stroke: Stroke) {
+    if (end - start).abs() < 1e-4 {
+        return;
+    }
+    let segments = 28;
+    let mut points = Vec::with_capacity(segments + 1);
+    for index in 0..=segments {
+        let t = index as f64 / segments as f64;
+        let angle = start + (end - start) * t;
+        points.push(pos2(
+            center.x + radius * angle.cos() as f32,
+            center.y + radius * angle.sin() as f32,
+        ));
+    }
+    painter.add(Shape::line(points, stroke));
+}
+
+fn draw_grid(painter: &egui::Painter, rect: Rect, horizontal: Color32, vertical: Color32) {
+    for tick in 1..4 {
+        let y = rect.top() + rect.height() * tick as f32 / 4.0;
+        painter.line_segment(
+            [pos2(rect.left(), y), pos2(rect.right(), y)],
+            Stroke::new(1.0, horizontal.gamma_multiply(0.6)),
+        );
+        let x = rect.left() + rect.width() * tick as f32 / 4.0;
+        painter.line_segment(
+            [pos2(x, rect.top()), pos2(x, rect.bottom())],
+            Stroke::new(1.0, vertical.gamma_multiply(0.45)),
+        );
+    }
+}
+
+fn draw_center_line(painter: &egui::Painter, rect: Rect, colour: Color32) {
+    let y = rect.center().y;
+    painter.line_segment(
+        [pos2(rect.left(), y), pos2(rect.right(), y)],
+        Stroke::new(1.0, colour),
+    );
+}
+
+fn sample_y(sample: f64, top: f32, height: f32) -> f32 {
+    let sample = sample.clamp(-1.0, 1.0) as f32;
+    top + height * (0.5 - sample * 0.5)
+}
+
+fn draw_wave_points(painter: &egui::Painter, rect: Rect, values: &[f64], colour: Color32) {
+    if values.is_empty() {
+        return;
+    }
+    let top = rect.top() + 2.0;
+    let height = (rect.height() - 4.0).max(1.0);
+    let points: Vec<Pos2> = values
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let x = if values.len() == 1 {
+                rect.center().x
+            } else {
+                rect.left() + rect.width() * index as f32 / (values.len() - 1) as f32
+            };
+            pos2(x, sample_y(*value, top, height))
+        })
+        .collect();
+    painter.add(Shape::line(points, Stroke::new(1.5, colour)));
+}
+
+fn draw_response_points(painter: &egui::Painter, rect: Rect, values: &[f64], colour: Color32) {
+    if values.is_empty() {
+        return;
+    }
+    let top = rect.top() + 2.0;
+    let height = (rect.height() - 4.0).max(1.0);
+    let points: Vec<Pos2> = values
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let x = if values.len() == 1 {
+                rect.center().x
+            } else {
+                rect.left() + rect.width() * index as f32 / (values.len() - 1) as f32
+            };
+            let db = if value.is_finite() { *value } else { -60.0 };
+            let normalised = ((db + 60.0) / 84.0).clamp(0.0, 1.0) as f32;
+            pos2(x, top + height * (1.0 - normalised))
+        })
+        .collect();
+    painter.add(Shape::line(points, Stroke::new(1.5, colour)));
+}
+
+fn draw_signed_depth(painter: &egui::Painter, rect: Rect, depth: f64, palette: &theme::Palette) {
+    painter.rect_filled(rect, egui::CornerRadius::same(2), palette.surface_3);
+    let centre = rect.center().x;
+    painter.line_segment(
+        [pos2(centre, rect.top()), pos2(centre, rect.bottom())],
+        Stroke::new(1.0, palette.border_2),
+    );
+    let depth = if depth.is_finite() {
+        depth.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    let half = rect.width() * 0.5;
+    let width = (depth.abs() as f32) * half;
+    let start = if depth >= 0.0 { centre } else { centre - width };
+    let bar = Rect::from_min_size(pos2(start, rect.top()), Vec2::new(width, rect.height()));
+    painter.rect_filled(
+        bar,
+        egui::CornerRadius::same(2),
+        if depth >= 0.0 {
+            palette.accent
+        } else {
+            palette.warn
+        },
+    );
+}
+
+/// The text role used by callers that want the same caption size the views use.
+#[must_use]
+pub fn caption_size(ctx: &egui::Context) -> f32 {
+    theme::theme(ctx).size(TextRole::Caption)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vn_audio::{LfoWaveform, OscWaveform, Waveform, filter_response_db};
+
+    fn run(width: f32, height: f32, add: impl FnMut(&mut Ui)) -> egui::FullOutput {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            add,
+        );
+        output.textures_delta.clear();
+        output
+    }
+
+    #[test]
+    fn a_knob_paints_and_keeps_idle_state() {
+        let mut value = 800.0_f64;
+        let output = run(320.0, 180.0, |ui| {
+            let changed = Knob::new("Cutoff", &mut value, 20.0, 20_000.0)
+                .unit("Hz")
+                .logarithmic(true)
+                .default_value(800.0)
+                .show(ui);
+            assert!(!changed, "no gesture, no change");
+        });
+        assert_eq!(value, 800.0);
+        assert!(
+            output.shapes.len() > 6,
+            "the knob painted: {}",
+            output.shapes.len()
+        );
+        let middle = (20.0_f64 * 20_000.0).sqrt();
+        assert!((value_fraction(middle, 20.0, 20_000.0, true) - 0.5).abs() < 1e-12);
+        assert!((value_from_fraction(0.0, 20.0, 20_000.0, true) - 20.0).abs() < 1e-9);
+        assert!((value_from_fraction(1.0, 20.0, 20_000.0, true) - 20_000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn every_wave_and_filter_view_paints_from_pure_previews() {
+        let output = run(640.0, 520.0, |ui| {
+            WaveView::from_signal(Waveform::Sawtooth).height(60.0).show(ui);
+            WaveView::from_oscillator(OscWaveform::ThreePyramid, 50.0)
+                .height(60.0)
+                .show(ui);
+            FilterResponseView::new(1.0, 1.0, 1_000.0, 0.71, 48_000.0)
+                .height(80.0)
+                .show(ui);
+            EnvelopeView::new(5.0, 200.0, 70.0, 100.0).height(70.0).show(ui);
+            LfoView::new(LfoWaveform::SampleAndHold).height(50.0).show(ui);
+        });
+        assert!(
+            output.shapes.len() > 30,
+            "the views painted: {}",
+            output.shapes.len()
+        );
+        assert!(filter_response_db(100.0, 48_000.0, 1.0, 1.0, 1_000.0, 0.71) > -1.0);
+    }
+
+    #[test]
+    fn scope_steps_matrix_and_voice_meter_paint_without_data() {
+        let samples = [0.0_f64, 0.25, -0.5, 1.0];
+        let steps = [0.2_f64, 0.8, 0.5, 0.0];
+        let rows = [
+            ModMatrixRow {
+                source: "Velocity",
+                destination: "Amp",
+                depth: 1.0,
+            },
+            ModMatrixRow {
+                source: "LFO",
+                destination: "Cutoff",
+                depth: -0.35,
+            },
+        ];
+        let output = run(640.0, 420.0, |ui| {
+            ScopeView::new(&samples).height(60.0).show(ui);
+            StepSequencerView::new(&steps).playhead(1).height(60.0).show(ui);
+            ModMatrixView::new(&rows).show(ui);
+            VoiceMeter::new(2, 32, -6.0).show(ui);
+        });
+        assert!(
+            output.shapes.len() > 20,
+            "the views painted: {}",
+            output.shapes.len()
+        );
+
+        let empty = run(320.0, 200.0, |ui| {
+            ScopeView::new(&[]).show(ui);
+            StepSequencerView::new(&[]).show(ui);
+            ModMatrixView::new(&[]).show(ui);
+            VoiceMeter::new(0, 1, f64::NAN).show(ui);
+        });
+        assert!(
+            empty.shapes.len() > 8,
+            "the empty states painted: {}",
+            empty.shapes.len()
+        );
+    }
+}

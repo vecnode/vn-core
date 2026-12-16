@@ -452,6 +452,19 @@ impl OscWaveform {
         }
         Self::ALL.get(index as usize).copied()
     }
+
+    /// A cheap, non-band-limited sample of one cycle for drawing.
+    ///
+    /// The preview has no phase increment and no PolyBLEP correction, so a square, step or
+    /// saw edge is drawn as the naive step the shape describes. A non-finite phase previews
+    /// as zero. The pulse width is clamped exactly as it is in the render path.
+    #[must_use]
+    pub fn preview(self, phase: f64, pulse_width: f64) -> f64 {
+        if !phase.is_finite() {
+            return 0.0;
+        }
+        sample_waveform(self, phase.rem_euclid(1.0), 0.0, pulse_width)
+    }
 }
 
 /// A synthesizer oscillator stack with a bounded unison bank, second oscillator, sub oscillator,
@@ -1082,5 +1095,18 @@ mod tests {
         assert_ne!(dry, wet);
         assert!(wet.iter().all(|sample| sample.is_finite()));
         assert!(wet.iter().all(|sample| sample.abs() <= 1.0));
+    }
+
+    #[test]
+    fn every_oscillator_waveform_has_a_finite_bounded_preview() {
+        for waveform in OscWaveform::ALL {
+            for step in 0..128 {
+                let value = waveform.preview(step as f64 / 128.0, 35.0);
+                assert!(value.is_finite(), "{waveform:?} at step {step}");
+                assert!(value.abs() <= 1.0 + 1e-12, "{waveform:?} at step {step}: {value}");
+            }
+            assert!(waveform.preview(f64::NAN, 35.0).is_finite());
+            assert_eq!(waveform.preview(2.25, 35.0), waveform.preview(0.25, 35.0));
+        }
     }
 }

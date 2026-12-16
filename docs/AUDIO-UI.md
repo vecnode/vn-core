@@ -1,11 +1,14 @@
-# Audio page — two-tab design and implemented analysis
+# Audio page — the Synth surface, Signal & mixer and analysis
 
-The Audio page has two tabs in 0.5.0: the existing
-**Signal & mixer** page and a compact **Analysis** page with a live spectrum. The mockup remains
-the design reference; this note records what is actually implemented and what is still open.
+The Audio page has three tabs on the development line after 0.5.1: the
+Helm-shaped **Synth** surface, the existing **Signal & mixer** page, and a compact
+**Analysis** page with a live spectrum. 0.5.0 shipped the Signal & mixer and Analysis tabs;
+the Synth tab is the H1 slice over the same prepared graph. This note records what is
+actually implemented and what is still open.
 
-The mockup is [`mockups/audio-studio.html`](mockups/audio-studio.html) (interactive tabs, no
-network requests). Values in the sheet are illustrative; no hardware row is claimed.
+The older two-tab mockup is [`mockups/audio-studio.html`](mockups/audio-studio.html); the
+current Synth design reference is [`mockups/audio-helm.html`](mockups/audio-helm.html)
+(described below). Values in the sheets are illustrative; no hardware row is claimed.
 
 ![Audio page, Signal tab, dark](mockups/audio-studio.png)
 
@@ -27,7 +30,8 @@ the screenshot.
 
 | Piece | Implementation | Status |
 | --- | --- | --- |
-| Two-tab Audio page | `apps/vn-core-demo`: `AudioTab`, two `Role::Tab` buttons with the mockup's two-line kickers and raised active tab, the existing signal page as the first tab and the analysis view as the second | Implemented |
+| Three-tab Audio page | `apps/vn-core-demo`: `AudioTab`, three `Role::Tab` buttons with the mockup's two-line kickers and raised active tab, the Synth surface first, the existing Signal & mixer page second and the analysis view third | Implemented on `dev` |
+| Synth surface (H1) | `vn_ui::audio` widgets (Knob, WaveView, FilterResponseView, EnvelopeView, LfoView, ScopeView, StepSequencerView, ModMatrixView, VoiceMeter) with pure previews from `vn-audio`; voice cards, filter response, output-tap scope and peak meter are live over the current graph; LFO, sequencer, matrix and effects cards are labelled previews | In progress |
 | Summary rows and layout | The engine facts are four one-line rows inside one compact card (device, rate/block, declared latency, graph or drops), with the supporting sentence on hover; the header's live rate/channel/buffer/state chips, the signal lane, the voice and level columns, and the filter/prepared-graph/diagnostic cards below | Implemented |
 | Bounded output tap | `vn-audio-io`: `Output::start_with_tap`, `Output::start` remains the no-tap form, `OutputTapHandle` drains planar frames; the callback copies sanitized engine output into an SPSC ring and never runs an FFT | Implemented |
 | Spectrum calculation | `vn-audio-analysis`: `SpectrumAnalyzer`, selectable 512/1024/2048/4096-frame power-of-two window, periodic Hann window, 0/50/75/90% per-window power smoothing, preallocated `rustfft` plan and scratch, dBFS bins, peak, no allocation in `push` | Implemented |
@@ -71,10 +75,11 @@ the analysis adapter is on the control side.
   guard.
 - `vn-ui`: spectrum chart axes/bins, peak marker and label, long-series cap, non-finite bins,
   empty/malformed no-data state.
-- `vn-core-demo`: both tabs draw without a device, the analysis tab does not duplicate the
+- `vn-core-demo`: all three tabs draw without a device, the analysis tab does not duplicate the
   signal controls, the L/R selector switches analyzers and the selected window/smoothing are
-  shown. The header chips, the narrow-width fit of both tabs, and the current audio-page cards
-  and controls are covered headlessly.
+  shown. The Synth tab's live controls and preview cards, the header chips, the narrow-width
+  fit of the two engine tabs, and the current audio-page cards and controls are covered
+  headlessly.
 
 ## Still open
 
@@ -94,15 +99,20 @@ the analysis adapter is on the control side.
 6. **Sample corpus and more codecs:** still deferred; they are content work, not spectrum
    work.
 
-## Proposed Helm-shaped page
+## Synth tab (H1, in progress)
 
-This document describes the implemented two-tab page. A Helm-shaped synth surface has been
-studied and mocked up separately: the Synth tab would carry the oscillator/sub/mixer/filter/
-envelope/LFO/voice controls and the Analysis tab would keep the existing spectrum. The
-visualisation inventory and the pure-Rust custom widget plan are in
-[`AUDIO-HELM.md`](AUDIO-HELM.md); the design reference is
-[`mockups/audio-helm.html`](mockups/audio-helm.html). This is a proposal, not the current
-page, and the engine gaps it exposes stay tracked in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
+The Synth tab is over the graph that is live today. It has two voice cards with waveform
+views, waveform selectors, frequency/gain/pan knobs and envelope graphs; a filter card with
+the response curve and its live controls; an output card with the bounded output-tap scope
+and the voice/peak meter; and preview-only cards for the LFO, step sequencer, modulation
+matrix and the next effects rack. The voice, filter and scope controls use the same parameter
+path as Signal & mixer. The preview cards are labelled as such and do not pretend to be in
+the signal path.
+
+The visualisation inventory, the pure-Rust custom widget plan and the H0–H5 roadmap are in
+[`AUDIO-HELM.md`](AUDIO-HELM.md); the current design reference is
+[`mockups/audio-helm.html`](mockups/audio-helm.html). The engine gaps the previews expose
+stay tracked in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
 
 ## Related
 

@@ -208,17 +208,29 @@ in the accessibility tree, focusable with `Tab`, activated by `Enter` or `Space`
 focus ring. A test reads the tree and asserts the labels, so a regression there fails the
 gate rather than reaching a screen-reader user.
 
-## The Audio page proposal
+## Audio instrument views
 
-The reference application's Audio page has two tabs in 0.5.0:
-**Signal & mixer** (the existing page) and **Analysis** (spectrum, device, latency and
-diagnostics). [`AUDIO-UI.md`](AUDIO-UI.md) records the implementation, the mockup is
-[`mockups/audio-studio.html`](mockups/audio-studio.html), and the shipped dark-theme window is
-captured in [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
+`vn_ui::audio` (behind the `audio` feature) draws the synth-specific views with
+`egui::Painter`/`Shape`: the rotary `Knob`, `WaveView`, `FilterResponseView`, `EnvelopeView`,
+`LfoView`, `ScopeView`, `StepSequencerView`, `ModMatrixView` and `VoiceMeter`. Every view is a
+value for one frame built from parameters, borrowed samples or a row list; none touches the
+engine, an audio callback or a lock. The wave, LFO and filter previews use the pure preview
+helpers in `vn-audio`. Generic cards, buttons, dropdowns and sliders stay in the kit.
+
+## The Audio page
+
+The reference application's Audio page has three tabs on the development line after 0.5.1:
+**Synth** (the Helm-shaped surface over the live graph), **Signal & mixer** (the existing
+engine page) and **Analysis** (spectrum, device, latency and diagnostics). The Synth tab's
+voice/filter/scope controls are live and its LFO, sequencer, matrix and effects cards are
+labelled previews. [`AUDIO-UI.md`](AUDIO-UI.md) records the implementation, the design
+reference is [`mockups/audio-helm.html`](mockups/audio-helm.html), and the 0.5.0 two-tab
+screenshots remain in [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
 [`screenshots/audio-analysis.png`](screenshots/audio-analysis.png). The page uses compact
 summary rows for the engine facts, the mockup's two-line tab strip, signal lane, voice/level
 columns and analysis cards; the rows stay readable at narrow widths where four large cards
-would have pushed the page sideways.
+would have pushed the page sideways. The older two-tab mockup is
+[`mockups/audio-studio.html`](mockups/audio-studio.html).
 The spectrum is drawn by the new `vn_ui::chart::SpectrumChart` widget from `vn-audio-analysis`
 bins, fed by a bounded `vn-audio-io` output tap; `vn-audio` still has no FFT API. The page
 follows the same palette, type and table rules as the rest of the kit, uses a slightly smaller

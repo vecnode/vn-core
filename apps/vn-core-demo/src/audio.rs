@@ -53,6 +53,9 @@ pub const FADE_MS: f64 = 20.0;
 /// Frames per channel held by the device output tap.
 pub const SPECTRUM_TAP_FRAMES: usize = 8_192;
 
+/// Frames kept for the control-side oscilloscope.
+pub const SCOPE_FRAMES: usize = 1_024;
+
 /// Frames the UI drains from the tap in one frame. This keeps analysis bounded while still
 /// covering the worst supported rate at a normal repaint cadence.
 pub const SPECTRUM_DRAIN_FRAMES: usize = 4_096;
@@ -60,8 +63,10 @@ pub const SPECTRUM_DRAIN_FRAMES: usize = 4_096;
 /// Which view of the Audio page is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AudioTab {
-    /// The existing signal, mixer, filter and meter page.
+    /// The Helm-shaped instrument surface over the live graph.
     #[default]
+    Synth,
+    /// The existing signal, mixer, filter and meter page.
     Signal,
     /// The compact spectrum and essential engineering view.
     Analysis,
@@ -437,6 +442,7 @@ pub struct AudioUi {
     tap: Option<OutputTapHandle>,
     analyzers: Vec<SpectrumAnalyzer>,
     tap_buffers: Vec<Vec<f64>>,
+    scope: Vec<f64>,
     hold_left: f64,
     hold_right: f64,
     clip_mark: u64,
@@ -473,13 +479,14 @@ impl Default for AudioUi {
             filter_q: default_of(Filter::PARAMETERS, Q),
             signal_on: false,
             handle: None,
-            tab: AudioTab::Signal,
+            tab: AudioTab::Synth,
             spectrum_channel: SpectrumChannel::Left,
             spectrum_window_frames: DEFAULT_WINDOW_FRAMES,
             spectrum_smoothing_percent: 0,
             tap: None,
             analyzers: Vec::new(),
             tap_buffers: Vec::new(),
+            scope: Vec::new(),
             hold_left: 0.0,
             hold_right: 0.0,
             clip_mark: 0,
@@ -559,6 +566,12 @@ impl AudioUi {
         self.selected_analyzer().map(SpectrumAnalyzer::magnitudes_db)
     }
 
+    /// The most recent left-channel frames drained from the output tap.
+    #[must_use]
+    pub fn scope_samples(&self) -> &[f64] {
+        &self.scope
+    }
+
     /// The selected channel's spectrum bin width, in hertz.
     #[must_use]
     pub fn spectrum_bin_hz(&self) -> Option<f64> {
@@ -628,12 +641,20 @@ impl AudioUi {
             for (analyzer, buffer) in self.analyzers.iter_mut().zip(&self.tap_buffers) {
                 let _ = analyzer.push(&buffer[..read]);
             }
+            if let Some(left) = self.tap_buffers.first() {
+                self.scope.extend_from_slice(&left[..read]);
+                if self.scope.len() > SCOPE_FRAMES {
+                    let excess = self.scope.len() - SCOPE_FRAMES;
+                    self.scope.drain(..excess);
+                }
+            }
         }
     }
 
     fn reset_spectrum(&mut self) {
         self.tap_buffers = Vec::new();
         self.analyzers = Vec::new();
+        self.scope.clear();
         let Some(handle) = &self.handle else {
             return;
         };

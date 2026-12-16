@@ -13,7 +13,11 @@ Helm's step and pyramid waveform families and a sub-oscillator shuffle, replaces
 pipeline with a source zip on a single Ubuntu gate, and records the Helm front-end study, the
 visualisation inventory and the Helm-shaped Audio page proposal in
 [`AUDIO-HELM.md`](AUDIO-HELM.md), with the design reference at
-[`mockups/audio-helm.html`](mockups/audio-helm.html). The remaining A7 gaps are still open.
+[`mockups/audio-helm.html`](mockups/audio-helm.html). The remaining A7 gaps are still open. On
+the development line after 0.5.1 the Audio page opens on a Helm-shaped Synth tab over the live
+graph, backed by the new `vn-ui` audio widget module and pure preview helpers in `vn-audio`;
+the voice, filter and scope controls are live, while the LFO, sequencer, matrix and effects
+cards are labelled previews.
 The release keeps the capability work of this line: Processar previews the file it is
 converting and reads as four steps, the assistant owns the page while its Ollama panel docks
 beside it, keeps its conversations in `data/sessions`, trims the prompt to the model's window
@@ -635,7 +639,7 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M12 | Downstream ports | **delivered**: launcher 0.1.3, personal 0.1.4, finance 0.1.8, ranger 0.1.9, each on an exact tag; the 0.3.x line closed the seams they found |
 | M13 | The node graph | **N1 in 0.3.3, N2 in 0.3.4, N3–N5 in 0.3.5–0.3.6, and 0.4.5 polishes the canvas**: the model, the engine, the worksheet, the canvas, the file format and the Graph screen; N6 stays deferred — [`PLAN-NODES.md`](PLAN-NODES.md) |
 | M14 | Polyphonic synthesizer core | **in progress under audio A7**: voice allocation with sustain, mono/legato and portamento (A7.1), an LFO (A7.2), a bounded audio-rate modulation matrix and per-voice routing (A7.3), the oscillator stack (A7.4, now 12 waveforms with sub shuffle) and a voice builder/atlas (A7.6) are delivered; further oscillator/filter expansions, effects/presets and the MIDI/host path remain — [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) |
-| M15 | Helm-shaped Audio page | **proposal in 0.5.1**: front-end study, visualisation inventory and pure-Rust widget plan; the mockup is [`mockups/audio-helm.html`](mockups/audio-helm.html); the H1–H5 page slices remain — [`AUDIO-HELM.md`](AUDIO-HELM.md) |
+| M15 | Helm-shaped Audio page | **H1 in progress on `dev`**: the Synth tab and the pure-Rust widget kit are implemented over the live voice/filter/scope graph; LFO, sequencer, matrix and effects cards are previews. The remaining H1–H5 work is in [`AUDIO-HELM.md`](AUDIO-HELM.md); the mockup is [`mockups/audio-helm.html`](mockups/audio-helm.html) |
 
 The first three milestones were the first pull request. M4 shipped in 0.1.1, M5 across
 0.1.2–0.1.4, M6 in 0.1.3, M7's five modules in 0.1.4, the seven wave-two vocabulary modules in

@@ -2,6 +2,23 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased
+
+### Added
+
+- **H1 Synth tab and audio view widgets** — `vn-audio` gains pure, allocation-free preview
+  helpers (`Waveform::preview`, `OscWaveform::preview`, `LfoWaveform::preview` and
+  `filter_response_db`) for control-side drawings. `vn-ui` gains an `audio` feature with
+  pure-Rust custom views: `Knob`, `WaveView`, `FilterResponseView`, `EnvelopeView`, `LfoView`,
+  `ScopeView`, `StepSequencerView`, `ModMatrixView` and `VoiceMeter`; the existing
+  `SpectrumChart` is reused. The demo Audio page opens on a new Helm-shaped Synth tab over the
+  live graph: the two source voices, filter response and output-tap scope are wired, while the
+  LFO, step sequencer, modulation matrix and effects cards are labelled previews. The Signal &
+  mixer and Analysis tabs remain.
+- **Mockup refinement** — the Helm-shaped Audio mockup now has consistent rectangular cards,
+  tighter control rows and a compact five-cell effects rack. `docs/AUDIO-UI.md`,
+  `docs/AUDIO-HELM.md`, `docs/PLAN.md` and the README describe the H1 slice.
+
 ## 0.5.1 — lighter CI, source-zip releases, A7.4 shapes and the Helm-shaped Audio plan (2026-12-16)
 
 ### Added

@@ -4,8 +4,8 @@ use egui::{RichText, Ui};
 
 use vn_audio::{
     ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, ENABLED, Envelope, FILTER_FORM, FILTER_TYPE, FREQUENCY,
-    Filter, GAIN_DB, MASTER_GAIN_DB, Mixer, NodeKey, PAN, ParameterDescriptor, ParameterFormat, ParameterId,
-    ParameterKind, ParameterScale, Q, RELEASE, SUSTAIN, Signal, Tail, WAVEFORM, Waveform,
+    Filter, GAIN_DB, LfoWaveform, MASTER_GAIN_DB, Mixer, NodeKey, PAN, ParameterDescriptor, ParameterFormat,
+    ParameterId, ParameterKind, ParameterScale, Q, RELEASE, SUSTAIN, Signal, Tail, WAVEFORM, Waveform,
 };
 
 use crate::action::{Action, Screen};
@@ -18,6 +18,10 @@ use crate::theme;
 use crate::widgets::{self, ButtonKind, Tone};
 use crate::window::Window;
 use crate::world::World;
+use vn_ui::audio::{
+    EnvelopeView, FilterResponseView, Knob, LfoView, ModMatrixRow, ModMatrixView, ScopeView,
+    StepSequencerView, VoiceMeter, WaveView,
+};
 use vn_ui::chart::{ChartStyle, SpectrumChart};
 
 /// The bottom of the meter's scale; anything quieter reads as silence.
@@ -272,6 +276,7 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
 
     audio_tabs(ui, &mut window.audio);
     match window.audio.tab {
+        AudioTab::Synth => synth_tab(ui, &mut window.audio, &mut actions),
         AudioTab::Signal => signal_tab(ui, &mut window.audio, &mut actions),
         AudioTab::Analysis => analysis_tab(ui, &mut window.audio, &mut actions),
     }
@@ -285,23 +290,27 @@ fn audio_tabs(ui: &mut Ui, audio: &mut AudioUi) {
     let palette = theme::palette(ui.ctx());
     let row = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
+        let synth = audio_tab_button(ui, audio.tab == AudioTab::Synth, "01 · instrument", "Synth");
+        if synth.clicked() {
+            audio.tab = AudioTab::Synth;
+        }
         let signal = audio_tab_button(
             ui,
             audio.tab == AudioTab::Signal,
-            "01 · what we have",
+            "02 · what we have",
             "Signal & mixer",
         );
         if signal.clicked() {
             audio.tab = AudioTab::Signal;
         }
-        let analysis = audio_tab_button(ui, audio.tab == AudioTab::Analysis, "02 · essentials", "Analysis");
+        let analysis = audio_tab_button(ui, audio.tab == AudioTab::Analysis, "03 · essentials", "Analysis");
         if analysis.clicked() {
             audio.tab = AudioTab::Analysis;
         }
-        if audio.tab == AudioTab::Signal {
-            signal.rect
-        } else {
-            analysis.rect
+        match audio.tab {
+            AudioTab::Synth => synth.rect,
+            AudioTab::Signal => signal.rect,
+            AudioTab::Analysis => analysis.rect,
         }
     });
     let row_rect = row.response.rect;
@@ -386,6 +395,255 @@ fn audio_tab_button(ui: &mut Ui, selected: bool, kicker: &str, label: &str) -> e
         );
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The Helm-shaped surface over the graph that is live today.
+///
+/// The two source voices, the master filter and the output scope are the same nodes as the
+/// Signal & mixer tab: changing a knob here calls the same parameter path. The LFO, sequencer
+/// and matrix cards are honest previews because the current graph has no such nodes; they are
+/// drawn from the same pure widgets the future graph will use.
+fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
+    let sample_rate = audio
+        .handle
+        .as_ref()
+        .map_or(audio.sample_rate, |handle| handle.info().sample_rate);
+    audio_section(
+        ui,
+        "Synth",
+        Some("live graph · Helm-shaped surface"),
+        Some(
+            "The two source voices, the master filter and the output scope are live over the \
+             same prepared graph. The LFO, step sequencer and modulation matrix are previews \
+             of the next core slices; the Signal & mixer tab keeps the full engine detail.",
+        ),
+    );
+    engine_actions(ui, audio, actions);
+    ui.add_space(6.0);
+    let mut changed = master_row(ui, audio);
+    let meter = audio.meter_reading();
+    ui.add_space(8.0);
+    ui.columns(3, |columns| {
+        synth_voice_card(
+            &mut columns[0],
+            "VOICE A",
+            &mut audio.channel_a,
+            "a",
+            &mut changed,
+        );
+        synth_voice_card(
+            &mut columns[0],
+            "VOICE B",
+            &mut audio.channel_b,
+            "b",
+            &mut changed,
+        );
+        synth_filter_card(&mut columns[1], audio, sample_rate, &mut changed);
+        synth_output_card(&mut columns[1], audio, meter);
+        synth_lfo_card(&mut columns[2]);
+        synth_step_card(&mut columns[2]);
+        synth_matrix_card(&mut columns[2]);
+        synth_next_card(&mut columns[2]);
+    });
+    if changed {
+        audio.push_parameters();
+    }
+    ui.add_space(12.0);
+    widgets::footnote(
+        ui,
+        "The voice cards, filter and output scope control and read the same graph as Signal & \
+         mixer. LFO, sequencer, matrix and effects cards are previews until their engine nodes \
+         and the note-event path land.",
+    );
+}
+
+fn synth_voice_card(ui: &mut Ui, title: &str, channel: &mut ChannelUi, code: &str, changed: &mut bool) {
+    widgets::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, title, "signal voice");
+        ui.add_space(4.0);
+        let waveform = Waveform::from_code(channel.waveform).unwrap_or(Waveform::Sine);
+        WaveView::from_signal(waveform).height(58.0).show(ui);
+        ui.add_space(3.0);
+        let salt = format!("synth-wave-{code}");
+        *changed |= parameter_choice(ui, Signal::PARAMETERS, WAVEFORM, &mut channel.waveform, &salt);
+        ui.add_space(2.0);
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(ui, Signal::PARAMETERS, FREQUENCY, &mut channel.frequency);
+            *changed |= parameter_knob(ui, ChannelStrip::PARAMETERS, GAIN_DB, &mut channel.gain_db);
+            *changed |= parameter_knob(ui, ChannelStrip::PARAMETERS, PAN, &mut channel.pan_percent);
+        });
+        ui.add_space(2.0);
+        EnvelopeView::new(
+            channel.attack_ms,
+            channel.decay_ms,
+            channel.sustain_percent,
+            channel.release_ms,
+        )
+        .height(52.0)
+        .show(ui);
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, ATTACK, &mut channel.attack_ms);
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, DECAY, &mut channel.decay_ms);
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, SUSTAIN, &mut channel.sustain_percent);
+            *changed |= parameter_knob(ui, Envelope::PARAMETERS, RELEASE, &mut channel.release_ms);
+        });
+    });
+}
+
+fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed: &mut bool) {
+    widgets::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "Filter", "master bus");
+        FilterResponseView::new(
+            audio.filter_type,
+            audio.filter_form,
+            audio.filter_cutoff_hz,
+            audio.filter_q,
+            f64::from(sample_rate),
+        )
+        .height(84.0)
+        .show(ui);
+        ui.add_space(2.0);
+        *changed |= parameter_choice(
+            ui,
+            Filter::PARAMETERS,
+            FILTER_TYPE,
+            &mut audio.filter_type,
+            "synth-filter-type",
+        );
+        ui.add_space(2.0);
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(ui, Filter::PARAMETERS, CUTOFF, &mut audio.filter_cutoff_hz);
+            *changed |= parameter_knob(ui, Filter::PARAMETERS, Q, &mut audio.filter_q);
+        });
+        ui.add_space(4.0);
+        *changed |= parameter_switch(ui, DcBlocker::PARAMETERS, ENABLED, &mut audio.dc_enabled);
+        caption(
+            ui,
+            "Filter form stays on Signal & mixer, where its prepared graph can be applied.",
+        );
+    });
+}
+
+fn synth_output_card(ui: &mut Ui, audio: &AudioUi, meter: Option<MeterReading>) {
+    widgets::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "Output", "left channel · output tap");
+        ScopeView::new(audio.scope_samples()).height(88.0).show(ui);
+        let peak = meter.map_or(0.0, |reading| reading.left.max(reading.right));
+        let peak_db = if peak > 0.0 {
+            to_db(peak).max(METER_FLOOR_DB)
+        } else {
+            METER_FLOOR_DB
+        };
+        ui.add_space(4.0);
+        let voices = if audio.signal_on { 2 } else { 0 };
+        VoiceMeter::new(voices, 2, peak_db).show(ui);
+        ui.add_space(4.0);
+        widgets::meter(ui, level_fraction(peak), "Peak", &format_db(peak));
+        ui.add_space(4.0);
+        caption(
+            ui,
+            if audio.is_running() {
+                "The scope is the bounded output tap; no FFT or recording runs in the callback."
+            } else {
+                "Open the output and play the signal to fill the scope."
+            },
+        );
+    });
+}
+
+fn synth_lfo_card(ui: &mut Ui) {
+    widgets::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "LFO preview", "not wired yet");
+        let palette = theme::palette(ui.ctx());
+        ui.columns(3, |columns| {
+            for (column, (name, waveform)) in columns.iter_mut().zip([
+                ("Sine", LfoWaveform::Sine),
+                ("Triangle", LfoWaveform::Triangle),
+                ("S&H", LfoWaveform::SampleAndHold),
+            ]) {
+                column.label(RichText::new(name).size(9.5).color(palette.text_4));
+                LfoView::new(waveform).height(34.0).show(column);
+            }
+        });
+        ui.add_space(4.0);
+        caption(
+            ui,
+            "The LFO node exists in vn-audio; this graph has not wired it into the page yet.",
+        );
+    });
+}
+
+fn synth_step_card(ui: &mut Ui) {
+    widgets::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "Step sequencer", "preview · no clock");
+        let steps = [
+            0.78, 0.18, 0.34, 0.62, 0.14, 0.48, 0.88, 0.26, 0.42, 0.20, 0.70, 0.30, 0.36, 0.58, 0.28, 0.44,
+        ];
+        StepSequencerView::new(&steps).playhead(3).height(54.0).show(ui);
+        ui.add_space(4.0);
+        caption(
+            ui,
+            "A drawing of the pattern language; the clock and sequence policy are A5 work.",
+        );
+    });
+}
+
+fn synth_matrix_card(ui: &mut Ui) {
+    widgets::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "Modulation matrix", "preview · next slice");
+        let rows = [
+            ModMatrixRow {
+                source: "Velocity",
+                destination: "Amp",
+                depth: 1.0,
+            },
+            ModMatrixRow {
+                source: "LFO 1",
+                destination: "Cutoff",
+                depth: 0.22,
+            },
+            ModMatrixRow {
+                source: "Filter env",
+                destination: "Cutoff",
+                depth: 0.36,
+            },
+            ModMatrixRow {
+                source: "Mod env",
+                destination: "Osc 2 tune",
+                depth: -0.14,
+            },
+        ];
+        ModMatrixView::new(&rows).show(ui);
+        ui.add_space(4.0);
+        caption(
+            ui,
+            "The engine has the matrix and live signed depths; the source/target editing UI is next.",
+        );
+    });
+}
+
+fn synth_next_card(ui: &mut Ui) {
+    widgets::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "Next", "effects · presets · input");
+        chip(ui, "Distortion", Tone::Slate);
+        chip(ui, "Delay", Tone::Slate);
+        chip(ui, "Reverb", Tone::Slate);
+        chip(ui, "Formant", Tone::Slate);
+        chip(ui, "Stutter", Tone::Slate);
+        ui.add_space(4.0);
+        caption(
+            ui,
+            "The compact effect strip waits for effect nodes. Presets, arpeggiator and MIDI/MPE \
+             belong to the later slices; the page keeps them visibly out of the signal path.",
+        );
+    });
 }
 
 /// The existing Audio page, laid out as the mockup's first tab: four summary cards, the signal
@@ -1674,6 +1932,26 @@ fn parameter_choice(
     widgets::dropdown(ui, salt, value, &options)
 }
 
+fn parameter_knob(
+    ui: &mut Ui,
+    parameters: &'static [ParameterDescriptor],
+    id: ParameterId,
+    value: &mut f64,
+) -> bool {
+    let Some(description) = descriptor(parameters, id) else {
+        return false;
+    };
+    if description.kind != ParameterKind::Number {
+        return false;
+    }
+    Knob::new(description.name, value, description.min, description.max)
+        .unit(description.unit)
+        .decimals(usize::from(description.precision))
+        .logarithmic(description.scale == ParameterScale::Logarithmic)
+        .default_value(description.default)
+        .show(ui)
+}
+
 fn parameter_slider(
     ui: &mut Ui,
     parameters: &'static [ParameterDescriptor],
@@ -2279,6 +2557,7 @@ mod tests {
         let drawn = vn_ui_test::draw(1400.0, 2300.0, |ui| {
             let world = World::default();
             let mut window = Window::new(ui.ctx(), &world);
+            window.audio.tab = AudioTab::Signal;
             let _ = show(&mut window, ui, &world);
         });
         for expected in [
@@ -2305,7 +2584,42 @@ mod tests {
     }
 
     #[test]
-    fn the_audio_page_has_two_tabs_and_an_analysis_view() {
+    fn the_synth_tab_draws_the_helm_shaped_surface() {
+        let drawn = vn_ui_test::draw(1400.0, 2200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in [
+            "Synth",
+            "VOICE A",
+            "VOICE B",
+            "FILTER",
+            "OUTPUT",
+            "LFO PREVIEW",
+            "STEP SEQUENCER",
+            "MODULATION MATRIX",
+            "NEXT",
+            "Play signal",
+            "Open output",
+            "Frequency",
+            "Cutoff",
+        ] {
+            assert!(
+                drawn.contains(expected),
+                "missing {expected:?}: {}",
+                drawn.transcript()
+            );
+        }
+        assert!(
+            !drawn.contains("Audio engine"),
+            "the Synth tab should not be the Signal tab: {}",
+            drawn.transcript()
+        );
+    }
+
+    #[test]
+    fn the_audio_page_has_the_synth_engine_and_analysis_tabs() {
         let drawn = vn_ui_test::draw(1400.0, 1800.0, |ui| {
             let world = World::default();
             let mut window = Window::new(ui.ctx(), &world);
@@ -2313,6 +2627,7 @@ mod tests {
             let _ = show(&mut window, ui, &world);
         });
         for expected in [
+            "Synth",
             "Signal & mixer",
             "Analysis",
             "SPECTRUM",
@@ -2360,6 +2675,7 @@ mod tests {
         let drawn = vn_ui_test::draw(1400.0, 2400.0, |ui| {
             let world = World::default();
             let mut window = Window::new(ui.ctx(), &world);
+            window.audio.tab = AudioTab::Signal;
             window.audio.prepared_filter_form = 0.0;
             let _ = show(&mut window, ui, &world);
         });
@@ -2384,6 +2700,7 @@ mod tests {
         let drawn = vn_ui_test::draw(1100.0, 2800.0, |ui| {
             let world = World::default();
             let mut window = Window::new(ui.ctx(), &world);
+            window.audio.tab = AudioTab::Signal;
             let _ = show(&mut window, ui, &world);
         });
         let rect = drawn

@@ -13,12 +13,16 @@
 //! The node canvas (`nodes`, behind the `nodes` feature) is the exception to "the kit draws
 //! data the application owns": it edits the graph it is given, which is why it borrows a
 //! `vn_graph::Graph` for one call rather than storing one. It still does no I/O: the document
-//! is the application's `JsonFile`.
+//! is the application's `JsonFile`. The audio views (`audio`, behind the `audio` feature) are
+//! the other optional family: pure waveform, filter, envelope, scope, sequencer, matrix and
+//! meter drawings for an instrument page, driven by the caller's parameter values and samples.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+#[cfg(feature = "audio")]
+pub mod audio;
 pub mod brand;
 pub mod chart;
 pub mod code;

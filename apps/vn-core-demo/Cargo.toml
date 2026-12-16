@@ -19,7 +19,7 @@ vn-graph = { workspace = true }
 vn-platform = { workspace = true }
 # The canvas is one of the reference application's screens, so its module is always named; the
 # other two are behind the capability that paints them.
-vn-ui = { workspace = true, features = ["nodes"] }
+vn-ui = { workspace = true, features = ["nodes", "audio"] }
 vn-shell = { workspace = true }
 egui = { workspace = true }
 eframe = { workspace = true }

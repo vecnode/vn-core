@@ -1,8 +1,9 @@
 # Audio — the Helm-shaped page and the path to Helm parity
 
-**Status: proposal.** The mockup is [`audio-helm.html`](mockups/audio-helm.html), with a
-rendered reference at [`audio-helm.png`](mockups/audio-helm.png). It is a layout and widget
-study, not the implemented Audio page. The engine gaps behind it are the same ones tracked in
+**Status: H1 in progress.** The mockup is [`audio-helm.html`](mockups/audio-helm.html), with a
+rendered reference at [`audio-helm.png`](mockups/audio-helm.png). The first Synth tab and the
+pure-Rust widget kit are implemented; the LFO, sequencer, matrix and effects cards are
+previews. H2–H5 remain the plan. The engine gaps behind it are the same ones tracked in
 [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). This note adds the front-end view: what Helm's editor is
 made of, which visualisations the page needs, which of them deserve custom widgets in pure
 Rust, and the order that gets the vn-core voice the closest to Helm's instrument.
@@ -182,7 +183,7 @@ order the page can show them.
 **H0 — this proposal.** The Helm study, the mockup, the visualisation inventory and the widget
 list. No engine change.
 
-**H1 — the surface over today's engine.** Build the Helm-shaped page and the parameter-only
+**H1 — the surface over today's engine (in progress).** Build the Helm-shaped page and the parameter-only
 widgets (`Knob`, `WaveView`, `FilterResponseView`, `EnvelopeView`, `LfoView`), plus `ScopeView`
 on the existing output tap and the existing spectrum on the Analysis tab. Wire the sections
 that the core can back today: oscillators (the two oscillators the graph has), sub, mixer
@@ -216,7 +217,47 @@ and draws the same preview for the same values. **For H2–H4:** each engine sli
 `no_alloc` guard, adds its rule tests and documentation, and its page section is enabled only
 when the node exists.
 
-## 8. What this does not do
+## 8. H1 status on the development line
+
+H1 is underway on `dev` after 0.5.1. The first slice is the surface that today's graph can
+actually back, plus honest previews for the next nodes:
+
+- `vn-audio` now exposes pure, allocation-free preview helpers: `Waveform::preview`,
+  `OscWaveform::preview`, `LfoWaveform::preview` and `filter_response_db`. They are
+  control-side drawings; the render path is unchanged.
+- `vn-ui` has an `audio` feature with pure-Rust custom widgets: `Knob`, `WaveView`,
+  `FilterResponseView`, `EnvelopeView`, `LfoView`, `ScopeView`, `StepSequencerView`,
+  `ModMatrixView` and `VoiceMeter`. The existing `SpectrumChart` is reused. They paint with
+  `egui::Painter`/`Shape` and have headless tests; no new dependency, shader or browser path.
+- The demo's Audio page now opens on a **Synth** tab over the live graph: the two source
+  voices with wave views and envelopes, the master filter with a response curve, and the
+  output scope/peak meter, all using the same parameter path as Signal & mixer. The LFO,
+  step-sequencer, modulation-matrix and effects cards are explicitly previews until their
+  engine nodes land. Signal & mixer and Analysis remain available.
+- The mockup was refined after the implementation: consistent rectangular cards, tighter
+  control rows, and a single compact five-cell effects rack instead of the large two-by-two
+  knob grid.
+
+The next H1 work is the real voice graph: a keyboard path, the voice allocator in the page,
+an engine LFO and matrix wired to the surface, and the remaining parameter-only interaction
+(Helm's wave-phase marker and graphical-envelope handles). H2 then closes the oscillator,
+filter, envelope and LFO gaps; the plan in section 7 is unchanged.
+
+### Audit notes from the Helm components
+
+- Helm's wave viewer draws the selected shape with a grid and a live phase/amplitude marker;
+  the current `WaveView` preview is the static shape, and the marker belongs with the
+  per-voice readback.
+- Helm's graphical envelope has draggable attack/decay/sustain/release handles. `EnvelopeView`
+  is a read-only graph for H1; handle editing is the next interaction.
+- Helm's filter response fills the area under the curve. The current `FilterResponseView`
+  draws the line, cutoff marker and grid; the fill is a visual polish item.
+- Helm's modulation UX is not a table: it selects a modulation source button, overlays a
+  modulation slider on each destination, and draws a modulation meter/highlight on the
+  control. The page's matrix card is an overview over the engine's 16-row matrix; the
+  destination overlay is H5 work.
+
+## 9. What this does not do
 
 - It does not copy Helm's skin, icons, fonts, presets or source. The mockup is an original
   composition using the vn-core design system and the feature vocabulary above.

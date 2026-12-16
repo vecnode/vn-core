@@ -85,6 +85,7 @@ pub use error::{GraphError, InstallError, OfflineError, RenderError};
 pub use event::{Event, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledEvent};
 pub use filter::{
     CUTOFF, CUTOFF_MODULATION_OCTAVES, FILTER_FORM, FILTER_TYPE, Filter, Q, Q_MODULATION_OCTAVES,
+    filter_response_db,
 };
 pub use gain::{GAIN, GAIN_MODULATION_OCTAVES, Gain};
 pub use graph::{Engine, EngineBuilder, GraphPlan, InstallOptions, Source, StateTransfer, Transition};

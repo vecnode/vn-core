@@ -5039,6 +5039,7 @@ version = "0.5.1"
 dependencies = [
  "egui",
  "pulldown-cmark",
+ "vn-audio",
  "vn-core",
  "vn-doc",
  "vn-graph",

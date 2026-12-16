@@ -179,6 +179,47 @@ impl LfoWaveform {
         }
         Self::ALL.get(index as usize).copied()
     }
+
+    /// A cheap shape sample for drawing; `phase` is measured in cycles, not wrapped.
+    ///
+    /// The preview has no depth, rate or smooth state. Periodic shapes repeat every cycle;
+    /// sample-and-hold changes with the cycle index so a view that draws several cycles shows
+    /// the steps. A non-finite phase previews as zero. The hold value is a deterministic hash,
+    /// not the node's seeded stream.
+    #[must_use]
+    pub fn preview(self, phase: f64) -> f64 {
+        if !phase.is_finite() {
+            return 0.0;
+        }
+        let cycle = phase.floor();
+        let within = phase - cycle;
+        match self {
+            Self::Sine => (TAU * within).sin(),
+            Self::Triangle => 1.0 - 4.0 * (within - 0.5).abs(),
+            Self::Square => {
+                if within < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            Self::Sawtooth => 2.0 * within - 1.0,
+            Self::SampleAndHold => {
+                let index = (cycle as i64).rem_euclid(256) as u32;
+                preview_hold(index)
+            }
+        }
+    }
+}
+
+fn preview_hold(index: u32) -> f64 {
+    let mut hash = index.wrapping_mul(0x9E37_79B9) ^ 0x4C46_4F31;
+    hash ^= hash >> 16;
+    hash = hash.wrapping_mul(0x7FEB_352D);
+    hash ^= hash >> 15;
+    hash = hash.wrapping_mul(0x846C_A68B);
+    hash ^= hash >> 16;
+    f64::from(hash & 0xFFFF) / 32_767.5 - 1.0
 }
 
 /// A low-frequency oscillator that copies the same waveform to every output channel.
@@ -625,5 +666,26 @@ mod tests {
         assert_eq!(lfo.parameter_value(DEPTH), Some(100.0));
         assert_eq!(lfo.parameter_value(PHASE), Some(0.0));
         assert_eq!(lfo.parameter_value(ParameterId::new(99)), None);
+    }
+
+    #[test]
+    fn every_lfo_waveform_has_a_finite_bounded_preview() {
+        for waveform in LfoWaveform::ALL {
+            for step in 0..128 {
+                let value = waveform.preview(step as f64 / 32.0);
+                assert!(value.is_finite(), "{waveform:?} at step {step}");
+                assert!(value.abs() <= 1.0 + 1e-12, "{waveform:?} at step {step}: {value}");
+            }
+            assert!(waveform.preview(f64::NAN).is_finite());
+        }
+        assert_eq!(LfoWaveform::Sine.preview(2.25), LfoWaveform::Sine.preview(0.25));
+        assert_eq!(
+            LfoWaveform::SampleAndHold.preview(0.2),
+            LfoWaveform::SampleAndHold.preview(0.9)
+        );
+        assert_ne!(
+            LfoWaveform::SampleAndHold.preview(0.2),
+            LfoWaveform::SampleAndHold.preview(1.2)
+        );
     }
 }

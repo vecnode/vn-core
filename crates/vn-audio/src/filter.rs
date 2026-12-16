@@ -489,6 +489,145 @@ fn modulation_sample(signal: Option<&[f64]>, frame: usize) -> f64 {
         .clamp(-1.0, 1.0)
 }
 
+/// The magnitude response of the filter's target settings at one frequency, in decibels.
+///
+/// This is a control-side calculation for a response curve. It evaluates the same one-pole
+/// and topology-preserving biquad equations the render path uses, with the target cutoff, Q,
+/// form and response. It is pure, allocates nothing and does not touch a [`Filter`]. A
+/// non-finite query, an off filter or an invalid response returns `0 dB`.
+///
+/// The render path smooths every parameter; this reports the settings the filter is heading
+/// toward, which is what a response view should draw.
+#[must_use]
+pub fn filter_response_db(
+    frequency_hz: f64,
+    sample_rate: f64,
+    filter_type: f64,
+    form: f64,
+    cutoff_hz: f64,
+    q: f64,
+) -> f64 {
+    if !frequency_hz.is_finite() || !sample_rate.is_finite() || sample_rate <= 0.0 {
+        return 0.0;
+    }
+    let response = type_code(filter_type).unwrap_or(0);
+    if response == 0 {
+        return 0.0;
+    }
+    let frequency = frequency_hz.abs().clamp(0.0, sample_rate * 0.499_999);
+    let maximum_cutoff = sample_rate * 0.45;
+    let cutoff = if cutoff_hz.is_finite() {
+        cutoff_hz.clamp(0.0, maximum_cutoff)
+    } else {
+        DEFAULT_CUTOFF.clamp(0.0, maximum_cutoff)
+    };
+    let q = if q.is_finite() {
+        q.clamp(MIN_Q, MAX_Q)
+    } else {
+        DEFAULT_Q
+    };
+    let form = if form.is_finite() && form >= 0.5 { 1.0 } else { 0.0 };
+    let g = smooth::tangent(cutoff, sample_rate);
+    let alpha = g / (1.0 + g);
+    let angle = std::f64::consts::TAU * frequency / sample_rate;
+    let z = Complex::exp(angle);
+    let one_pole_state = Complex::new(2.0 * alpha, 0.0) / (z - Complex::new(1.0 - 2.0 * alpha, 0.0));
+    let one_pole_low = Complex::new(alpha, 0.0) + Complex::new(1.0 - alpha, 0.0) * one_pole_state;
+    let one_pole_high = Complex::new(1.0, 0.0) - one_pole_low;
+
+    let k = 1.0 / q;
+    let a1 = 1.0 / (1.0 + g * (g + k));
+    let a2 = g * a1;
+    let a3 = g * a2;
+    let half_z = (z + Complex::new(1.0, 0.0)) * Complex::new(0.5, 0.0);
+    let b1 = half_z - Complex::new(a1, 0.0);
+    let b2 = half_z - Complex::new(1.0 - a3, 0.0);
+    let determinant = b1 * b2 + Complex::new(a2 * a2, 0.0);
+    let ic1 = Complex::new(a2, 0.0) * (b2 - Complex::new(a3, 0.0)) / determinant;
+    let ic2 = (Complex::new(a3, 0.0) * b1 + Complex::new(a2 * a2, 0.0)) / determinant;
+    let v1 = half_z * ic1;
+    let v2 = half_z * ic2;
+    let low = v2;
+    let high = Complex::new(1.0, 0.0) - Complex::new(k, 0.0) * v1 - v2;
+    let band = v1;
+    let notch = Complex::new(1.0, 0.0) - Complex::new(k, 0.0) * v1;
+
+    let gain = match response {
+        1 => one_pole_low * Complex::new(1.0 - form, 0.0) + low * Complex::new(form, 0.0),
+        2 => one_pole_high * Complex::new(1.0 - form, 0.0) + high * Complex::new(form, 0.0),
+        3 => band,
+        _ => notch,
+    };
+    let magnitude = gain.re.hypot(gain.im);
+    if magnitude > 0.0 {
+        20.0 * magnitude.log10()
+    } else {
+        f64::NEG_INFINITY
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Complex {
+    re: f64,
+    im: f64,
+}
+
+impl Complex {
+    const fn new(re: f64, im: f64) -> Self {
+        Self { re, im }
+    }
+
+    fn exp(angle: f64) -> Self {
+        Self {
+            re: angle.cos(),
+            im: angle.sin(),
+        }
+    }
+}
+
+impl std::ops::Add for Complex {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self::new(self.re + other.re, self.im + other.im)
+    }
+}
+
+impl std::ops::Sub for Complex {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        Self::new(self.re - other.re, self.im - other.im)
+    }
+}
+
+impl std::ops::Mul for Complex {
+    type Output = Self;
+
+    fn mul(self, other: Self) -> Self {
+        Self::new(
+            self.re * other.re - self.im * other.im,
+            self.re * other.im + self.im * other.re,
+        )
+    }
+}
+
+impl std::ops::Div for Complex {
+    type Output = Self;
+
+    fn div(self, other: Self) -> Self {
+        let norm = other.re * other.re + other.im * other.im;
+        if norm > 0.0 {
+            Self::new(
+                (self.re * other.re + self.im * other.im) / norm,
+                (self.im * other.re - self.re * other.im) / norm,
+            )
+        } else {
+            Self::new(0.0, 0.0)
+        }
+    }
+}
+
 fn type_code(value: f64) -> Option<usize> {
     if !value.is_finite() {
         return None;
@@ -503,4 +642,56 @@ fn type_weights(target: usize) -> [f64; 5] {
         *weight = 1.0;
     }
     weights
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATE: f64 = 48_000.0;
+
+    #[test]
+    fn the_off_filter_has_a_flat_response() {
+        assert_eq!(filter_response_db(100.0, RATE, 0.0, 1.0, 1_000.0, 0.71), 0.0);
+        assert_eq!(filter_response_db(10_000.0, RATE, 0.0, 1.0, 1_000.0, 0.71), 0.0);
+    }
+
+    #[test]
+    fn the_low_pass_keeps_the_low_end_and_removes_the_high_end() {
+        let low = filter_response_db(100.0, RATE, 1.0, 1.0, 1_000.0, 0.71);
+        let high = filter_response_db(10_000.0, RATE, 1.0, 1.0, 1_000.0, 0.71);
+        assert!(low > -1.0, "low end: {low}");
+        assert!(high < -30.0, "high end: {high}");
+        let one_pole_high = filter_response_db(10_000.0, RATE, 1.0, 0.0, 1_000.0, 0.71);
+        assert!(one_pole_high > high, "one pole is gentler than the biquad");
+    }
+
+    #[test]
+    fn the_high_pass_keeps_the_high_end_and_removes_the_low_end() {
+        let low = filter_response_db(100.0, RATE, 2.0, 1.0, 1_000.0, 0.71);
+        let high = filter_response_db(10_000.0, RATE, 2.0, 1.0, 1_000.0, 0.71);
+        assert!(low < -30.0, "low end: {low}");
+        assert!(high > -1.0, "high end: {high}");
+    }
+
+    #[test]
+    fn the_band_pass_peaks_near_the_cutoff_and_the_notch_falls_there() {
+        let band_peak = filter_response_db(1_000.0, RATE, 3.0, 1.0, 1_000.0, 0.71);
+        let band_far = filter_response_db(100.0, RATE, 3.0, 1.0, 1_000.0, 0.71);
+        assert!(band_peak > -3.0, "band peak: {band_peak}");
+        assert!(band_far < -20.0, "band far: {band_far}");
+        let notch = filter_response_db(1_000.0, RATE, 4.0, 1.0, 1_000.0, 0.71);
+        assert!(notch < -30.0, "notch: {notch}");
+    }
+
+    #[test]
+    fn a_hostile_query_still_returns_a_finite_number() {
+        for value in [
+            filter_response_db(f64::NAN, RATE, 1.0, 1.0, 1_000.0, 0.71),
+            filter_response_db(1_000.0, 0.0, 1.0, 1.0, 1_000.0, 0.71),
+            filter_response_db(1_000.0, RATE, 1.0, f64::NAN, f64::NAN, f64::NAN),
+        ] {
+            assert!(value.is_finite() || value == f64::NEG_INFINITY);
+        }
+    }
 }

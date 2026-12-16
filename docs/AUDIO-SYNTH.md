@@ -17,7 +17,10 @@ The contract and the earlier phases are in [`AUDIO.md`](AUDIO.md). The A5 plan (
 transport and host adapters) is unchanged; A7 supplies the voice and modulation primitives
 that A5 and a plugin host can feed. The front-end study, visualisation inventory and
 Helm-shaped Audio page plan are in [`AUDIO-HELM.md`](AUDIO-HELM.md), with the design reference
-at [`mockups/audio-helm.html`](mockups/audio-helm.html).
+at [`mockups/audio-helm.html`](mockups/audio-helm.html). On the development line after 0.5.1,
+the H1 Synth tab and the pure `vn-ui::audio` view widgets are in progress; the voice, filter
+and scope cards are live, while the LFO, sequencer, matrix and effects cards are labelled
+previews.
 
 ## 1. The comparison
 
