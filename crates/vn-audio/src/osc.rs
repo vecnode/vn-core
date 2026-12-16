@@ -52,7 +52,7 @@ pub const FM_AMOUNT: ParameterId = ParameterId::new(10);
 pub const CROSS_MOD: ParameterId = FM_AMOUNT;
 /// Hard-sync the second oscillator to the primary bank's wrap.
 pub const SYNC: ParameterId = ParameterId::new(11);
-/// The output feedback into the primary phase, in percent.
+/// The Helm-style output feedback amount, in percent; negative values invert the loop.
 pub const FEEDBACK: ParameterId = ParameterId::new(12);
 /// The output soft-clip drive, in percent.
 pub const SATURATION: ParameterId = ParameterId::new(13);
@@ -86,10 +86,14 @@ pub const B_TRANSPOSE: ParameterId = ParameterId::new(26);
 pub const B_TUNE: ParameterId = ParameterId::new(27);
 /// Whether the second oscillator's unison voices are harmonic multiples.
 pub const B_HARMONIZE: ParameterId = ParameterId::new(28);
+/// The feedback oscillator's transpose in semitones, around the played note.
+pub const FEEDBACK_TRANSPOSE: ParameterId = ParameterId::new(29);
+/// The feedback oscillator's fine tune in cents.
+pub const FEEDBACK_TUNE: ParameterId = ParameterId::new(30);
 
 /// The most unison voices one stack can render.
 pub const MAX_UNISON: usize = 15;
-const PARAM_COUNT: usize = 29;
+const PARAM_COUNT: usize = 31;
 const DEFAULT_FREQUENCY: f64 = 440.0;
 const MAX_FREQUENCY: f64 = 20_000.0;
 const SMOOTHING_SECONDS: f64 = 0.005;
@@ -196,6 +200,8 @@ const DEFAULT_TARGETS: [f64; PARAM_COUNT] = [
     0.0,
     0.0,
     100.0,
+    0.0,
+    0.0,
     0.0,
     0.0,
     0.0,
@@ -364,7 +370,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         name: "Feedback",
         unit: "%",
         default: 0.0,
-        min: 0.0,
+        min: -100.0,
         max: 100.0,
         kind: ParameterKind::Number,
         scale: ParameterScale::Linear,
@@ -580,6 +586,32 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         format: ParameterFormat::Plain,
         choices: SWITCH_CHOICES,
     },
+    ParameterDescriptor {
+        id: FEEDBACK_TRANSPOSE,
+        name: "Feedback transpose",
+        unit: "semitones",
+        default: 0.0,
+        min: -24.0,
+        max: 24.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FEEDBACK_TUNE,
+        name: "Feedback tune",
+        unit: "cents",
+        default: 0.0,
+        min: -100.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
 ];
 
 /// The periodic waveforms the stack can generate.
@@ -689,7 +721,8 @@ pub struct OscStack {
     phases: [f64; MAX_UNISON],
     b_phases: [f64; MAX_UNISON],
     sub_phase: f64,
-    last_output: f64,
+    feedback_buffers: Vec<Vec<f64>>,
+    feedback_write: Vec<usize>,
     sample_rate: f64,
     maximum_frequency: f64,
     smoothing_coefficient: f64,
@@ -713,7 +746,8 @@ impl OscStack {
             phases: [0.0; MAX_UNISON],
             b_phases: [0.0; MAX_UNISON],
             sub_phase: 0.0,
-            last_output: 0.0,
+            feedback_buffers: Vec::new(),
+            feedback_write: Vec::new(),
             sample_rate: 0.0,
             maximum_frequency: 0.0,
             smoothing_coefficient: 1.0,
@@ -834,7 +868,8 @@ impl Processor for OscStack {
         self.phases = [0.0; MAX_UNISON];
         self.b_phases = [0.0; MAX_UNISON];
         self.sub_phase = 0.0;
-        self.last_output = 0.0;
+        self.feedback_buffers = vec![vec![0.0; feedback_buffer_frames(self.sample_rate)]; self.channels];
+        self.feedback_write = vec![0; self.channels];
         self.seed_noise();
     }
 
@@ -846,7 +881,10 @@ impl Processor for OscStack {
         self.phases = [0.0; MAX_UNISON];
         self.b_phases = [0.0; MAX_UNISON];
         self.sub_phase = 0.0;
-        self.last_output = 0.0;
+        for buffer in &mut self.feedback_buffers {
+            buffer.fill(0.0);
+        }
+        self.feedback_write.fill(0);
         self.seed_noise();
     }
 
@@ -871,7 +909,6 @@ impl Processor for OscStack {
         let starting_phases = self.phases;
         let starting_b_phases = self.b_phases;
         let starting_sub_phase = self.sub_phase;
-        let starting_last_output = self.last_output;
         let starting_portamento = self.portamento;
         for channel in 0..channels {
             let Some(output) = outputs.channel_mut(channel) else {
@@ -882,7 +919,6 @@ impl Processor for OscStack {
             let mut phases = starting_phases;
             let mut b_phases = starting_b_phases;
             let mut sub_phase = starting_sub_phase;
-            let mut last_output = starting_last_output;
             let mut portamento = starting_portamento;
             let mut noise_state = self.noise_state.get(channel).copied().unwrap_or(1);
             let mut event_index = 0_usize;
@@ -964,6 +1000,16 @@ impl Processor for OscStack {
                 let b_level = currents[B_LEVEL_INDEX] / 100.0;
                 let cross_amount = currents[FM_AMOUNT_INDEX] / 200.0;
                 let feedback = currents[FEEDBACK_INDEX] / 100.0;
+                let feedback_transpose = currents[FEEDBACK_TRANSPOSE_INDEX];
+                let feedback_tune = currents[FEEDBACK_TUNE_INDEX];
+                let feedback_frequency = (base_frequency
+                    * 2.0_f64.powf((feedback_transpose + feedback_tune / 100.0) / 12.0))
+                .clamp(0.0, self.maximum_frequency);
+                let feedback_delay = if feedback_frequency > 0.0 {
+                    self.sample_rate / feedback_frequency
+                } else {
+                    1.0
+                };
                 let saturation = currents[SATURATION_INDEX] / 100.0;
                 let sync = currents[SYNC_INDEX] >= 0.5;
                 let base_dt = (a_frequency / context.sample_rate).clamp(0.0, 0.45);
@@ -991,7 +1037,6 @@ impl Processor for OscStack {
                     b_phases = [0.0; MAX_UNISON];
                 }
                 let cross_from_primary = (TAU * phases[0]).sin() * cross_amount;
-                let mut b_sample = 0.0;
                 let mut b_channel = 0.0;
                 let b_unison_gain = 1.0 / b_unison as f64;
                 for (index, phase) in b_phases.iter_mut().enumerate().take(b_unison) {
@@ -1005,7 +1050,6 @@ impl Processor for OscStack {
                     *phase = (*phase + dt).fract();
                     let shape_phase = (*phase + cross_from_primary).fract();
                     let sample = self.wave(b_waveform, shape_phase, dt, pulse_width);
-                    b_sample += sample * b_unison_gain;
                     b_channel += sample * b_unison_gain * pan_gain(b_spread * factor, channel, channels);
                 }
                 let sub_dt = (frequency * sub_ratio / context.sample_rate).clamp(0.0, 0.45);
@@ -1021,28 +1065,50 @@ impl Processor for OscStack {
                 let sub_sample = self.wave(sub_waveform, sub_shape_phase, sub_dt * sub_slope, pulse_width);
                 let noise_sample = noise_level * next_noise(&mut noise_state);
                 let cross_from_b = (TAU * b_phases[0]).sin() * cross_amount;
-                let feedback_phase = feedback * 0.5 * last_output;
                 let unison_gain = 1.0 / unison as f64;
                 let mut channel_sum = 0.0;
-                let mut mono_sum = 0.0;
                 for index in 0..unison {
                     let dt = (base_dt * detune_ratios[index]).clamp(0.0, 0.45);
-                    let shape_phase = (phases[index] + cross_from_b + feedback_phase).fract();
+                    let shape_phase = (phases[index] + cross_from_b).fract();
                     let sample = self.wave(waveform, shape_phase, dt, pulse_width);
-                    mono_sum += sample * unison_gain * a_level;
                     channel_sum += sample * unison_gain * a_level * pan_gain(pans[index], channel, channels);
                 }
-                mono_sum += b_level * b_sample + sub_level * sub_sample + noise_sample;
                 channel_sum += b_level * b_channel + sub_level * sub_sample + noise_sample;
-                last_output = saturate(mono_sum, saturation).clamp(-1.0, 1.0);
-                *slot = saturate(channel_sum, saturation).clamp(-1.0, 1.0);
+                let dry = saturate(channel_sum, saturation).clamp(-1.0, 1.0);
+                let delayed = if let Some(buffer) = self.feedback_buffers.get(channel) {
+                    let capacity = buffer.len();
+                    let write = self.feedback_write.get(channel).copied().unwrap_or(0);
+                    if capacity > 2 {
+                        let delay = feedback_delay.clamp(1.0, (capacity - 2) as f64);
+                        let read = (write as f64 + capacity as f64 - delay) % capacity as f64;
+                        let index = read.floor() as usize % capacity;
+                        let next = (index + 1) % capacity;
+                        let fraction = read - read.floor();
+                        buffer[index] * (1.0 - fraction) + buffer[next] * fraction
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                };
+                let output_sample = (dry + delayed * feedback).clamp(-1.0, 1.0);
+                if let Some(buffer) = self.feedback_buffers.get_mut(channel) {
+                    let capacity = buffer.len();
+                    if capacity > 2 {
+                        let write = self.feedback_write.get(channel).copied().unwrap_or(0) % capacity;
+                        buffer[write] = output_sample;
+                        if let Some(slot) = self.feedback_write.get_mut(channel) {
+                            *slot = (write + 1) % capacity;
+                        }
+                    }
+                }
+                *slot = output_sample;
             }
             self.targets = targets;
             self.currents = currents;
             self.phases = phases;
             self.b_phases = b_phases;
             self.sub_phase = sub_phase;
-            self.last_output = last_output;
             self.portamento = portamento;
             if let Some(state) = self.noise_state.get_mut(channel) {
                 *state = noise_state;
@@ -1080,8 +1146,10 @@ const LEVEL_INDEX: usize = 25;
 const B_TRANSPOSE_INDEX: usize = 26;
 const B_TUNE_INDEX: usize = 27;
 const B_HARMONIZE_INDEX: usize = 28;
+const FEEDBACK_TRANSPOSE_INDEX: usize = 29;
+const FEEDBACK_TUNE_INDEX: usize = 30;
 
-const SMOOTHED: [usize; 18] = [
+const SMOOTHED: [usize; 20] = [
     DETUNE_INDEX,
     SPREAD_INDEX,
     SUB_LEVEL_INDEX,
@@ -1100,7 +1168,21 @@ const SMOOTHED: [usize; 18] = [
     PULSE_WIDTH_INDEX,
     SUB_SHUFFLE_INDEX,
     NOISE_LEVEL_INDEX,
+    FEEDBACK_TRANSPOSE_INDEX,
+    FEEDBACK_TUNE_INDEX,
 ];
+
+/// The longest feedback delay any supported note and feedback tuning can request.
+///
+/// The base frequency's declared minimum is 20 Hz and the feedback tuning reaches 25 semitones
+/// below it, so a four-hertz line is a safe lower bound for the one-period delay.
+fn feedback_buffer_frames(sample_rate: f64) -> usize {
+    if sample_rate.is_finite() && sample_rate > 0.0 {
+        (sample_rate / 4.0).ceil() as usize + 2
+    } else {
+        2
+    }
+}
 
 /// Helm's unison frequency ratio for one voice.
 ///

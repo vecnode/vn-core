@@ -15,6 +15,7 @@ use std::f64::consts::{PI, TAU};
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
+use crate::meter::{ModulationReadback, ModulationTap};
 use crate::osc::OscWaveform;
 use crate::parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale,
@@ -329,6 +330,7 @@ pub struct Lfo {
     rng: Vec<u64>,
     sample_hold: Vec<f64>,
     previous_hold: Vec<f64>,
+    readback: Option<ModulationTap>,
 }
 
 impl Lfo {
@@ -360,7 +362,18 @@ impl Lfo {
             rng: Vec::new(),
             sample_hold: Vec::new(),
             previous_hold: Vec::new(),
+            readback: None,
         }
+    }
+
+    /// Publish this LFO's latest block value into `readback` at `voice` and `source`.
+    ///
+    /// A `source` at or beyond [`MODULATION_SOURCE_COUNT`](crate::MODULATION_SOURCE_COUNT)
+    /// disables the write. The write is an atomic store and allocates nothing.
+    #[must_use]
+    pub fn with_readback(mut self, readback: ModulationReadback, voice: usize, source: usize) -> Self {
+        self.readback = readback.tap(voice, source);
+        self
     }
 
     /// Set the rate/depth/phase smoother's time constant in seconds. Zero disables smoothing.
@@ -505,6 +518,7 @@ impl Processor for Lfo {
             let mut rng_state = self.rng.get(channel).copied().unwrap_or(1);
             let mut sample_hold = self.sample_hold.get(channel).copied().unwrap_or(0.0);
             let mut previous_hold = self.previous_hold.get(channel).copied().unwrap_or(0.0);
+            let mut last_value = 0.0;
             let mut event_index = 0_usize;
             for (frame, slot) in output.iter_mut().enumerate() {
                 while let Some(event) = events.get(event_index) {
@@ -562,7 +576,13 @@ impl Processor for Lfo {
                     let shape = LfoWaveform::ALL[index].value(shape_phase, sample_hold, previous_hold);
                     value += *weight * shape;
                 }
-                *slot = value * (depth / 100.0);
+                last_value = value * (depth / 100.0);
+                *slot = last_value;
+            }
+            if channel == 0
+                && let Some(readback) = &self.readback
+            {
+                readback.write(last_value);
             }
             self.phase = phase;
             self.rate_current = rate;

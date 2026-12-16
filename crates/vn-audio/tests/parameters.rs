@@ -7,10 +7,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use vn_audio::{
-    ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, ENABLED, Envelope, FILTER_FORM, FILTER_TYPE, FREQUENCY,
-    Filter, GAIN, GAIN_DB, GATE, Gain, MASTER_GAIN_DB, Mixer, PAN, ParameterDescriptor, ParameterFormat,
-    ParameterId, ParameterKind, ParameterScale, Processor, Q, RELEASE, SUSTAIN, Signal, Sine, WAVEFORM,
-    Waveform,
+    ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, Delay, Distortion, ENABLED, Envelope, FILTER_FORM,
+    FILTER_TYPE, FREQUENCY, Filter, Formant, GAIN, GAIN_DB, GATE, Gain, MASTER_GAIN_DB, Mixer, PAN,
+    ParameterDescriptor, ParameterFormat, ParameterId, ParameterKind, ParameterScale, Processor, Q, RELEASE,
+    Reverb, STUTTER_SOFTNESS, SUSTAIN, Signal, Sine, Stutter, WAVEFORM, Waveform,
 };
 
 fn validate(name: &str, parameters: &[ParameterDescriptor]) {
@@ -84,7 +84,7 @@ fn validate(name: &str, parameters: &[ParameterDescriptor]) {
 
 #[test]
 fn every_reference_processor_declares_self_consistent_metadata() {
-    let instances: [(&str, &'static [ParameterDescriptor]); 8] = [
+    let instances: [(&str, &'static [ParameterDescriptor]); 13] = [
         ("Signal", Signal::new(1, 440.0, Waveform::Sine).parameters()),
         ("Envelope", Envelope::new(1).parameters()),
         ("ChannelStrip", ChannelStrip::new(-12.0, 0.0).parameters()),
@@ -93,6 +93,11 @@ fn every_reference_processor_declares_self_consistent_metadata() {
         ("Filter", Filter::new(1).parameters()),
         ("Gain", Gain::new(1, 1.0).parameters()),
         ("Sine", Sine::new(1, 440.0).parameters()),
+        ("Distortion", Distortion::new(1).parameters()),
+        ("Delay", Delay::new(1).parameters()),
+        ("Reverb", Reverb::new(1).parameters()),
+        ("Formant", Formant::new(1).parameters()),
+        ("Stutter", Stutter::new(1).parameters()),
     ];
     for (name, parameters) in instances {
         assert!(!parameters.is_empty(), "{name} reports no parameters");
@@ -117,6 +122,7 @@ fn parameter_ids_match_the_event_constants() {
     assert!(Filter::PARAMETERS.iter().any(|p| p.id == CUTOFF));
     assert!(Filter::PARAMETERS.iter().any(|p| p.id == Q));
     assert!(Gain::PARAMETERS.iter().any(|p| p.id == GAIN));
+    assert!(Stutter::PARAMETERS.iter().any(|p| p.id == STUTTER_SOFTNESS));
 }
 
 #[test]

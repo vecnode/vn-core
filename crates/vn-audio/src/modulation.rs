@@ -12,6 +12,10 @@
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
+use crate::meter::{
+    MODULATION_SOURCE_AFTERTOUCH, MODULATION_SOURCE_GATE, MODULATION_SOURCE_KEY, MODULATION_SOURCE_VELOCITY,
+    ModulationReadback,
+};
 use crate::parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale,
 };
@@ -110,6 +114,7 @@ const DEFAULT_SIGNAL: [f64; SIGNAL_PARAMETERS] = [0.0, 60.0, 0.0, 0.0];
 #[derive(Debug)]
 pub struct VoiceSignal {
     targets: [f64; SIGNAL_PARAMETERS],
+    readback: Option<(ModulationReadback, usize)>,
 }
 
 impl VoiceSignal {
@@ -118,7 +123,18 @@ impl VoiceSignal {
     pub fn new() -> Self {
         Self {
             targets: DEFAULT_SIGNAL,
+            readback: None,
         }
+    }
+
+    /// Publish the latest velocity, key, aftertouch and gate values into `readback`.
+    ///
+    /// The voice index addresses the readback table; a voice outside the table disables the
+    /// writes. The writes are atomic stores and allocate nothing.
+    #[must_use]
+    pub fn with_readback(mut self, readback: ModulationReadback, voice: usize) -> Self {
+        self.readback = Some((readback, voice));
+        self
     }
 
     /// Set one control value before the graph is prepared.
@@ -200,8 +216,23 @@ impl Processor for VoiceSignal {
                 }
                 *slot = signal_value(channel, &targets);
             }
+            if let Some((readback, voice)) = &self.readback
+                && let Some(source) = signal_source(channel)
+            {
+                readback.write(*voice, source, signal_value(channel, &targets));
+            }
             self.targets = targets;
         }
+    }
+}
+
+fn signal_source(channel: usize) -> Option<usize> {
+    match channel {
+        0 => Some(MODULATION_SOURCE_VELOCITY),
+        1 => Some(MODULATION_SOURCE_KEY),
+        2 => Some(MODULATION_SOURCE_AFTERTOUCH),
+        3 => Some(MODULATION_SOURCE_GATE),
+        _ => None,
     }
 }
 

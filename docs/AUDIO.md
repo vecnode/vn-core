@@ -33,9 +33,10 @@ allocator, two shared mono LFOs plus one per-voice LFO, amplitude, filter and mo
 envelopes with delay/hold/curve and draggable ADSR editing, envelope-time targets, a filter
 with 12/24 dB low/high/band, blended-pass and low/band/high shelf responses, drive, invertible
 keytrack and envelope depth, oscillator/sub/noise levels, per-oscillator
-transpose/tune/unison/harmonize and bidirectional cross modulation. The Oscillators, Sub,
-Mixer, Filter, Envelopes and LFOs comparison rows are recorded as done in
-[`AUDIO-HELM.md`](AUDIO-HELM.md). This
+transpose/tune/unison/harmonize, bidirectional cross modulation, the sixteen-row matrix with
+aftertouch and live source readback, feedback with transpose/tune, and the five-node master
+effects chain. The Oscillators, Sub, Mixer, Filter, Envelopes, LFOs, Modulation, Feedback and
+Effects comparison rows are recorded as done in [`AUDIO-HELM.md`](AUDIO-HELM.md). This
 page is the contract for
 the audio crates, the record of what has been measured, and the plan for what comes next. The
 reference application's Audio screen is a consumer and a test of the engine, not the engine's
@@ -241,8 +242,8 @@ prepared-graph transition. The page is implemented since 0.4.8 for A2. 0.5.0 add
 **Signal & mixer** page and a compact **Analysis** page with a live L/R spectrum, selectable
 512–4096-frame Hann windows and 0/50/75/90% power smoothing; the development line after 0.5.1
 adds the **Synth** tab first, over a separate 16-voice prepared graph (keyboard/allocator,
-two shared LFOs plus one per-voice LFO, three envelopes, an eight-row matrix, oscillator stack
-and per-voice filter). The design record
+two shared LFOs plus one per-voice LFO, three envelopes, a sixteen-row matrix, oscillator stack,
+per-voice filter and the master effects chain). The design record
 is [`AUDIO-UI.md`](AUDIO-UI.md) with [`mockups/audio-studio.html`](mockups/audio-studio.html).
 The spectrum is computed by the separate [`vn-audio-analysis`](../crates/vn-audio-analysis)
 crate from a bounded `vn-audio-io` output tap; `vn-audio` itself still has no FFT API or
@@ -605,8 +606,12 @@ with envelope-time targets and graphical editing, seeded noise, sub octave, two 
 oscillators with transpose/tune/unison/detune/harmonize, bidirectional cross modulation,
 integrated mixer levels, 12/24 dB low/high/band, blended-pass and low/band/high shelf
 filters, drive, invertible keytrack, envelope depth, and a measured harmonic/alias profile.
-The Oscillators, Sub, Mixer, Filter, Envelopes and LFOs comparison rows are marked done in
-[`AUDIO-HELM.md`](AUDIO-HELM.md).
+The H3 effects slice adds `Distortion`, `Delay`, `Reverb`, `Formant` and `Stutter` to the
+master tail, the default Synth template grows to sixteen matrix rows, `ModulationReadback`
+publishes live sources per voice, and `OscStack` gains feedback transpose/tune. The
+Oscillators, Sub, Mixer, Filter, Envelopes, LFOs, Modulation, Feedback and Effects comparison
+rows are marked done in [`AUDIO-HELM.md`](AUDIO-HELM.md). Presets, the step sequencer,
+MIDI/MPE input and host adapters remain open.
 
 **Exit.** A fixed-capacity allocator compiles note on/off into voice assignments without
 allocating after construction; an LFO renders each declared waveform allocation-free and
@@ -615,9 +620,9 @@ saturation path without allocating; the modulation matrix routes audio-rate sour
 oscillator frequency, filter cutoff/Q, gain and pan while target processors apply their own
 bounded scale; the voice builder and atlas turn allocator assignments into gate/frequency
 events without allocating after preparation. Later slices add the wider oscillator/filter
-expansions, effects/presets and the MIDI/host path through A5. The existing allocation guards,
-graph install tests and pure-crate audits still pass, and no synth node gains I/O, `unsafe` or a
-device dependency.
+expansions, the five effect nodes, preset/state work and the MIDI/host path through A5. The
+existing allocation guards, graph install tests and pure-crate audits still pass, and no synth
+node gains I/O, `unsafe` or a device dependency.
 
 ## 7. Risks and decisions
 
@@ -661,10 +666,11 @@ stable-key addressing) are delivered.
 
 The current DSP is deliberately small: the reference nodes plus the A7 voice allocator, LFO,
 modulation matrix/VoiceSignal, `OscStack` (two full oscillators, sub, noise and integrated
-levels), envelope delay/hold/curve, filter envelope and 24 dB/drive/keytrack filter, and the
-`VoiceBuilder`/`VoiceAtlas` polyphonic graph on the development line. There is still no effect
-chain, resampler or plugin host behind them. The resampler lives in `vn-audio-rate` and is used
-only at an explicit adapter edge; codecs and file I/O live in `vn-audio-file`.
+levels), envelope delay/hold/curve, filter envelope and 24 dB/drive/keytrack filter, the
+master-tail effects chain, modulation-source readback, and the `VoiceBuilder`/`VoiceAtlas`
+polyphonic graph on the development line. There is still no preset document, sequencer/arpeggiator
+transport or plugin host behind them. The resampler lives in `vn-audio-rate` and is used only
+at an explicit adapter edge; codecs and file I/O live in `vn-audio-file`.
 
 `fundsp`, `symphonia`, `midir`, other compressed-codec adapters and the plugin adapters are
 **candidate** dependencies of later phases, not commitments. The A4 WAV container and sample

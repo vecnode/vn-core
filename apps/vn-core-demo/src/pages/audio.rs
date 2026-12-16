@@ -3,16 +3,24 @@
 use egui::{RichText, Ui};
 
 use vn_audio::{
-    ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DcBlocker, ENABLED, Envelope, FILTER_BLEND,
-    FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN, FILTER_TYPE, FREQUENCY,
-    Filter, GAIN_DB, HOLD, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform,
-    MASTER_GAIN_DB, MODULATION_PARAMETERS, Mixer, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL,
-    OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE,
-    OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS,
+    ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DELAY_ENABLED, DELAY_FEEDBACK, DELAY_MIX,
+    DELAY_PARAMETERS, DELAY_TIME_MS, DISTORTION_DRIVE, DISTORTION_ENABLED, DISTORTION_MIX,
+    DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Envelope, FILTER_BLEND, FILTER_DRIVE,
+    FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN, FILTER_TYPE, FORMANT_ENABLED,
+    FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB, HOLD, LFO_DEPTH, LFO_PARAMETERS,
+    LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform, MASTER_GAIN_DB, MODULATION_PARAMETERS,
+    MODULATION_SOURCE_AFTERTOUCH, MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_GATE,
+    MODULATION_SOURCE_KEY, MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_LFO_2,
+    MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_VELOCITY, Mixer,
+    NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE,
+    OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE,
+    OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS,
     OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE,
     OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM,
     OscWaveform, PAN, ParameterDescriptor, ParameterFormat, ParameterId, ParameterKind, ParameterScale, Q,
-    RELEASE, SUSTAIN, Signal, Tail, VoiceMode, WAVEFORM, Waveform,
+    RELEASE, REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STUTTER_ENABLED,
+    STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN, Signal, Tail,
+    VoiceMode, WAVEFORM, Waveform,
 };
 
 use crate::action::{Action, Screen};
@@ -28,7 +36,7 @@ use crate::window::Window;
 use crate::world::World;
 use vn_ui::audio::{
     EnvelopeEditor, FilterResponseView, KeyboardEvent, KeyboardView, Knob, LfoView, ModMatrixRow,
-    ModMatrixView, ScopeView, StepSequencerView, VoiceMeter, WaveView,
+    ModMatrixView, ModMeterRow, ModMeterView, ScopeView, StepSequencerView, VoiceMeter, WaveView,
 };
 use vn_ui::chart::{ChartStyle, SpectrumChart};
 
@@ -407,10 +415,10 @@ fn audio_tab_button(ui: &mut Ui, selected: bool, kicker: &str, label: &str) -> e
 
 /// The Helm-shaped surface over the polyphonic voice graph.
 ///
-/// The oscillator, envelope, filter, LFO, matrix and output controls write real targets on the
-/// active Synth graph. The keyboard feeds the fixed-capacity allocator, whose assignments
-/// become scheduled gate and frequency events for that voice's nodes. The step sequencer and
-/// effects rack remain labelled previews because their nodes do not exist yet.
+/// The oscillator, envelope, filter, LFO, matrix, effects and output controls write real targets
+/// on the active Synth graph. The keyboard feeds the fixed-capacity allocator, whose assignments
+/// become scheduled gate and frequency events for that voice's nodes. Only the step sequencer
+/// remains a labelled preview.
 fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     let sample_rate = audio
         .handle
@@ -423,9 +431,9 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         Some(
             "Sixteen voices are summed through the Synth graph. The keyboard drives the real \
              allocator; two shared LFOs, one per-voice LFO, and the amplitude, filter and \
-             modulation envelopes feed the matrix. The filter, envelope and oscillator controls \
-             broadcast to every voice. The Signal & mixer tab keeps the separate test-signal \
-             graph and its prepared filter.",
+             modulation envelopes feed the matrix. The filter, envelope, oscillator and master \
+             effects controls broadcast to every voice. The Signal & mixer tab keeps the separate \
+             test-signal graph and its prepared filter.",
         ),
     );
     engine_actions(ui, audio, actions);
@@ -443,10 +451,10 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         synth_filter_card(&mut columns[1], audio, sample_rate, &mut changed);
         synth_mod_envelope_card(&mut columns[1], &mut audio.synth, &mut changed);
         synth_output_card(&mut columns[1], audio, meter);
+        synth_effects_card(&mut columns[1], &mut audio.synth, &mut changed);
         synth_lfo_card(&mut columns[2], &mut audio.synth, &mut changed);
         synth_matrix_card(&mut columns[2], &mut audio.synth, &mut changed);
         synth_step_card(&mut columns[2]);
-        synth_next_card(&mut columns[2]);
     });
     ui.add_space(8.0);
     synth_keyboard_card(ui, audio, &mut changed);
@@ -456,10 +464,10 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     ui.add_space(12.0);
     widgets::footnote(
         ui,
-        "The voice allocator, two shared LFOs plus one per-voice LFO, three envelopes and the \
-         eight-row matrix are live in this graph. The step sequencer and effects rack remain \
-         previews until their engine slices land; signal and analysis detail stays in the other \
-         two tabs.",
+        "The voice allocator, two shared LFOs plus one per-voice LFO, three envelopes, the \
+         sixteen-row matrix, live modulation-source meters and the five-node effects chain are \
+         live in this graph. The step sequencer remains a preview until the A5 transport; signal \
+         and analysis detail stays in the other two tabs.",
     );
 }
 
@@ -574,6 +582,18 @@ fn synth_oscillator_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
             *changed |= parameter_switch(ui, OSC_PARAMETERS, OSC_SYNC, &mut synth.osc.sync);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_PULSE_WIDTH, &mut synth.osc.pulse_width);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_FEEDBACK, &mut synth.osc.feedback);
+            *changed |= parameter_knob(
+                ui,
+                OSC_PARAMETERS,
+                OSC_FEEDBACK_TRANSPOSE,
+                &mut synth.osc.feedback_transpose,
+            );
+            *changed |= parameter_knob(
+                ui,
+                OSC_PARAMETERS,
+                OSC_FEEDBACK_TUNE,
+                &mut synth.osc.feedback_tune,
+            );
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SATURATION, &mut synth.osc.saturation);
             *changed |= parameter_knob(
                 ui,
@@ -587,7 +607,8 @@ fn synth_oscillator_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
             "Pitch comes from the allocator's note events; each oscillator has its own \
              waveform, transpose, tune, unison/detune/spread, harmonize and level, the cross-mod \
              control phase-modulates both directions, and the sub, noise, sync and feedback \
-             targets reach every voice's stack.",
+             targets reach every voice's stack. Feedback is the Helm-style one-period loop; \
+             transpose and tune move the loop's delay pitch around the played note.",
         );
     });
 }
@@ -902,6 +923,14 @@ const MATRIX_SOURCES: [&str; SYNTH_MATRIX_ROWS] = [
     "Mod env",
     "Velocity",
     "Mod env",
+    "Aftertouch",
+    "Aftertouch",
+    "Note",
+    "Gate",
+    "Velocity",
+    "Aftertouch",
+    "Mod env",
+    "LFO 1",
 ];
 const MATRIX_DESTINATIONS: [&str; SYNTH_MATRIX_ROWS] = [
     "Amp",
@@ -912,16 +941,59 @@ const MATRIX_DESTINATIONS: [&str; SYNTH_MATRIX_ROWS] = [
     "Cutoff",
     "Amp attack",
     "Amp decay",
+    "Cutoff",
+    "Amp",
+    "Cutoff",
+    "Amp",
+    "Amp decay",
+    "Amp attack",
+    "Amp release",
+    "Amp attack",
+];
+
+/// The mod buttons and source meters: a display name and its readback slot.
+const MOD_SOURCES: [(&str, usize); 9] = [
+    ("Velocity", MODULATION_SOURCE_VELOCITY),
+    ("LFO 1", MODULATION_SOURCE_LFO_1),
+    ("LFO 2", MODULATION_SOURCE_LFO_2),
+    ("Poly LFO", MODULATION_SOURCE_POLY_LFO),
+    ("Filter env", MODULATION_SOURCE_FILTER_ENVELOPE),
+    ("Mod env", MODULATION_SOURCE_MODULATION_ENVELOPE),
+    ("Aftertouch", MODULATION_SOURCE_AFTERTOUCH),
+    ("Note", MODULATION_SOURCE_KEY),
+    ("Gate", MODULATION_SOURCE_GATE),
 ];
 
 fn synth_matrix_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "Modulation matrix", "8 rows · live depths");
+        card_header(ui, "Modulation matrix", "16 rows · live depths");
+        let selected = synth.selected_mod_source;
+        ui.horizontal_wrapped(|ui| {
+            for (label, _) in MOD_SOURCES {
+                let is_selected = selected == Some(label);
+                if widgets::chip(ui, is_selected, label).clicked() {
+                    synth.selected_mod_source = if is_selected { None } else { Some(label) };
+                }
+            }
+        });
+        ui.add_space(4.0);
+        if let Some(readback) = &synth.modulation {
+            let meters: [ModMeterRow<'_>; MOD_SOURCES.len()] = std::array::from_fn(|index| ModMeterRow {
+                label: MOD_SOURCES[index].0,
+                value: readback.value(MOD_SOURCES[index].1),
+                highlighted: selected == Some(MOD_SOURCES[index].0),
+            });
+            ModMeterView::new(&meters).show(ui);
+        } else {
+            caption(ui, "Open the output to feed the live modulation-source meters.");
+        }
+        ui.add_space(6.0);
         let rows: [ModMatrixRow<'_>; SYNTH_MATRIX_ROWS] = std::array::from_fn(|index| ModMatrixRow {
             source: MATRIX_SOURCES[index],
             destination: MATRIX_DESTINATIONS[index],
             depth: synth.matrix_depths[index],
+            highlighted: selected == Some(MATRIX_SOURCES[index]),
         });
         ModMatrixView::new(&rows).show(ui);
         ui.add_space(4.0);
@@ -934,10 +1006,13 @@ fn synth_matrix_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         caption(
             ui,
             "Row 1 is the velocity-to-amplitude law. Rows 2–4 are LFO 1, LFO 2 and the \
-             per-voice LFO; rows 5 and 6 are the filter and modulation envelopes into the \
-             cutoff. Rows 7 and 8 are envelope-time targets: velocity into the amplitude attack \
-             and the modulation envelope into the amplitude decay. The signed depth is a live \
-             target on every voice's matrix, so a negative value inverts it.",
+             per-voice LFO; rows 5 and 6 are the filter and modulation envelopes into cutoff. \
+             Rows 7–8 are velocity into amplitude attack and the modulation envelope into \
+             amplitude decay. Rows 9–12 add aftertouch to cutoff and amplitude, note to cutoff \
+             and gate to amplitude. Rows 13–16 add velocity into decay, aftertouch into attack, \
+             the modulation envelope into release and LFO 1 into attack. Pick a source chip to \
+             highlight its rows; the meters show the latest voice value for each source. Every \
+             signed depth is live, so a negative value inverts it.",
         );
     });
 }
@@ -974,6 +1049,14 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                 .decimals(2)
                 .size(30.0)
                 .show(ui);
+            let aftertouch_before = audio.synth.aftertouch;
+            *changed |= Knob::new("Aftertouch", &mut audio.synth.aftertouch, 0.0, 1.0)
+                .decimals(2)
+                .size(30.0)
+                .show(ui);
+            if (audio.synth.aftertouch - aftertouch_before).abs() > 1e-9 {
+                audio.set_synth_aftertouch(audio.synth.aftertouch);
+            }
             let sustain = audio.synth.sustain;
             if widgets::switch(ui, sustain, "Sustain") {
                 audio.set_synth_sustain(!sustain);
@@ -1011,26 +1094,116 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
             ui,
             &format!(
                 "Click or drag the keys; notes are scheduled a block ahead and the allocator \
-                 steals released voices before held ones. {last}."
+                 steals released voices before held ones. Aftertouch is a channel value sent to \
+                 every sounding voice and applied to the next note-on. {last}."
             ),
         );
     });
 }
 
-fn synth_next_card(ui: &mut Ui) {
+fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "Next", "effects · presets · input");
-        chip(ui, "Distortion", Tone::Slate);
-        chip(ui, "Delay", Tone::Slate);
-        chip(ui, "Reverb", Tone::Slate);
-        chip(ui, "Formant", Tone::Slate);
-        chip(ui, "Stutter", Tone::Slate);
+        card_header(ui, "Effects", "master tail · five nodes");
+        let controls = &mut synth.effects;
+        *changed |= parameter_switch(
+            ui,
+            DISTORTION_PARAMETERS,
+            DISTORTION_ENABLED,
+            &mut controls.distortion_enabled,
+        );
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_choice(
+                ui,
+                DISTORTION_PARAMETERS,
+                DISTORTION_TYPE,
+                &mut controls.distortion_type,
+                "synth-distortion-type",
+            );
+            *changed |= parameter_knob(
+                ui,
+                DISTORTION_PARAMETERS,
+                DISTORTION_DRIVE,
+                &mut controls.distortion_drive,
+            );
+            *changed |= parameter_knob(
+                ui,
+                DISTORTION_PARAMETERS,
+                DISTORTION_MIX,
+                &mut controls.distortion_mix,
+            );
+        });
+        ui.add_space(3.0);
+        *changed |= parameter_switch(ui, DELAY_PARAMETERS, DELAY_ENABLED, &mut controls.delay_enabled);
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_TIME_MS, &mut controls.delay_time_ms);
+            *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_FEEDBACK, &mut controls.delay_feedback);
+            *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_MIX, &mut controls.delay_mix);
+        });
+        ui.add_space(3.0);
+        *changed |= parameter_switch(
+            ui,
+            REVERB_PARAMETERS,
+            REVERB_ENABLED,
+            &mut controls.reverb_enabled,
+        );
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(
+                ui,
+                REVERB_PARAMETERS,
+                REVERB_DAMPING,
+                &mut controls.reverb_damping,
+            );
+            *changed |= parameter_knob(
+                ui,
+                REVERB_PARAMETERS,
+                REVERB_FEEDBACK,
+                &mut controls.reverb_feedback,
+            );
+            *changed |= parameter_knob(ui, REVERB_PARAMETERS, REVERB_MIX, &mut controls.reverb_mix);
+        });
+        ui.add_space(3.0);
+        *changed |= parameter_switch(
+            ui,
+            FORMANT_PARAMETERS,
+            FORMANT_ENABLED,
+            &mut controls.formant_enabled,
+        );
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(ui, FORMANT_PARAMETERS, FORMANT_X, &mut controls.formant_x);
+            *changed |= parameter_knob(ui, FORMANT_PARAMETERS, FORMANT_Y, &mut controls.formant_y);
+        });
+        ui.add_space(3.0);
+        *changed |= parameter_switch(
+            ui,
+            STUTTER_PARAMETERS,
+            STUTTER_ENABLED,
+            &mut controls.stutter_enabled,
+        );
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(ui, STUTTER_PARAMETERS, STUTTER_RATE, &mut controls.stutter_rate);
+            *changed |= parameter_knob(
+                ui,
+                STUTTER_PARAMETERS,
+                STUTTER_RESAMPLE_RATE,
+                &mut controls.stutter_resample_rate,
+            );
+            *changed |= parameter_knob(
+                ui,
+                STUTTER_PARAMETERS,
+                STUTTER_SOFTNESS,
+                &mut controls.stutter_softness,
+            );
+        });
         ui.add_space(4.0);
         caption(
             ui,
-            "The compact effect strip waits for effect nodes. Presets, arpeggiator and MIDI/MPE \
-             belong to the later slices; the page keeps them visibly out of the signal path.",
+            "The five nodes run after the shared DC blocker in the order distortion, delay, \
+             reverb, formant, stutter; every node starts bypassed. Distortion offers the four \
+             Helm shapes, delay is one feedback line, reverb is a damped comb/all-pass network, \
+             formant morphs four vowel bands on X/Y, and stutter captures at Resample and loops \
+             at Repeat rate. The buttons write live targets; the dry path is untouched while a \
+             switch is off.",
         );
     });
 }
@@ -2974,7 +3147,7 @@ mod tests {
 
     #[test]
     fn the_synth_tab_draws_the_helm_shaped_surface() {
-        let drawn = vn_ui_test::draw(1400.0, 2200.0, |ui| {
+        let drawn = vn_ui_test::draw(1400.0, 3200.0, |ui| {
             let world = World::default();
             let mut window = Window::new(ui.ctx(), &world);
             let _ = show(&mut window, ui, &world);
@@ -2987,11 +3160,11 @@ mod tests {
             "MODULATION ENVELOPE",
             "FILTER",
             "OUTPUT",
+            "EFFECTS",
             "LFOS",
             "MODULATION MATRIX",
             "KEYBOARD",
             "STEP SEQUENCER",
-            "NEXT",
             "Open output",
             "Cutoff",
             "Velocity",
@@ -3007,6 +3180,13 @@ mod tests {
             "Harmonize",
             "Cross mod",
             "Noise level",
+            "Feedback transpose",
+            "Aftertouch",
+            "Distortion",
+            "Reverb",
+            "Formant",
+            "Stutter",
+            "Resample",
         ] {
             assert!(
                 drawn.contains(expected),

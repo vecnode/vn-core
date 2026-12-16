@@ -312,24 +312,28 @@ synth-core primitives are `poly::VoiceAllocator` (fixed-capacity note policy wit
 mono/legato and `Portamento`), the `Lfo` generator (thirteen waveform codes, rate, depth,
 phase, reset and deterministic random state), `OscStack` (primary and second unison banks with
 detune/spread, harmonize and transpose/tune controls, bidirectional cross modulation, hard
-sync and a seeded noise source, plus a sub oscillator with a one/two-octave switch and
-phase-shuffle, feedback, saturation, pulse width and twelve band-limited periodic waveforms),
-`ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 16 live signed row depths
-and per-voice velocity/key/aftertouch/gate), `Envelope` (delay, hold, ADSR, curve and seven
-audio-rate time inputs), `Filter` (one-pole/biquad, 12/24 dB low/high/band, blended pass and
-low/band/high shelf answers, drive, invertible keytrack, envelope depth and optional modulation
-inputs), and `VoiceBuilder`/`VoiceAtlas` (templated voice chains with stable keys, up to three
-shared LFOs, an optional per-voice LFO, optional filter and modulation envelopes, an optional
-master filter, amplitude envelope-time targets, and velocity→amplitude matrix plus
-allocation-free note-event mapping). The allocation test also
+sync, a seeded noise source and feedback with transpose/tune, plus a sub oscillator with a
+one/two-octave switch and phase-shuffle, saturation, pulse width and twelve band-limited
+periodic waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 16 live
+signed row depths and per-voice velocity/key/aftertouch/gate), `ModulationReadback` (fixed
+atomic slots that publish the latest source value per voice), `Envelope` (delay, hold, ADSR,
+curve and seven audio-rate time inputs), `Filter` (one-pole/biquad, 12/24 dB low/high/band,
+blended pass and low/band/high shelf answers, drive, invertible keytrack, envelope depth and
+optional modulation inputs), the master-tail `Distortion`, `Delay`, `Reverb`, `Formant` and
+`Stutter` processors, and `VoiceBuilder`/`VoiceAtlas` (templated voice chains with stable keys,
+up to three shared LFOs, an optional per-voice LFO, optional filter and modulation envelopes,
+an optional master filter, an optional effects chain, optional modulation-source readback,
+amplitude envelope-time targets, and a sixteen-row matrix plus allocation-free note-event
+mapping). The allocation test also
 runs a complete modulated voice graph. The ABI-shaped guarantees are checked by
 the `assert_no_alloc` test binary, including the full two-voice chain, the target path and the
 scheduled event path, not only by review. `vn-audio`
 deliberately does not depend on `vn-graph`: the value graph is an authoring model, not a block
 scheduler. The reference application exposes the H1 Synth surface over its own 16-voice
 prepared graph: a playable `KeyboardView` feeds the allocator, two shared LFOs and one
-per-voice LFO, three envelopes and an eight-row matrix are live, and the Synth and Signal &
-mixer tabs install their matching prepared plan at a block boundary.
+per-voice LFO, three envelopes, the sixteen-row matrix, aftertouch, the five-node effects chain
+and live modulation-source meters are wired, and the Synth and Signal & mixer tabs install
+their matching prepared plan at a block boundary.
 
 `vn-audio-io` is the only crate that opens an audio device. `output_devices` lists cpal outputs.
 `Output::start(request, engine)` checks the engine's shape, builds one target slot per declared

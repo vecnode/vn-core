@@ -148,25 +148,29 @@ The full inventory, per-crate breakdown and improvement targets are in
   a decaying peak hold and a latched clip count; the hold and the latch stay on the control
   side. The A7 synth-core has a fixed-capacity `VoiceAllocator` (note on/off, retrigger,
   stealing, sustain, mono/legato and `Portamento`), an allocation-free `Lfo`, an `OscStack`
-  (unison/detune/spread, sub oscillator with shuffle, FM, sync, feedback, saturation and twelve
-  band-limited waves including Helm's step and pyramid families), a bounded audio-rate
-  `ModulationMatrix` with live signed row-depth parameters and
-  `VoiceSignal` sources, and `VoiceBuilder`/`VoiceAtlas` for stable-key voice chains with up to
-  three shared LFOs, an optional per-voice LFO, optional filter/modulation envelopes, a
-  per-voice filter, velocity→amplitude and envelope-time matrix rows and gate/frequency events.
-  The development line after 0.5.1 adds a Helm-shaped **Synth** Audio tab over its own
-  16-voice prepared graph: the playable `KeyboardView` drives the voice allocator, two shared
-  LFOs plus one per-voice LFO, three envelopes and the modulation matrix are live, and
-  oscillator, envelope and per-voice filter controls broadcast to every voice. The H2 slices
-  add envelope delay/hold/curve with draggable ADSR editing, a per-voice filter envelope and
-  modulation envelope, seeded noise, a sub-octave choice, two full oscillators with
-  transpose/tune/unison/detune/harmonize, bidirectional cross modulation, integrated
-  osc1/osc2/sub/noise levels, 12/24 dB low/high/band, blended-pass and low/band/high shelf
-  filters with drive, invertible keytrack and envelope depth, and a harmonic/alias profile at
-  44.1/48/96 kHz. The Oscillators, Sub, Mixer, Filter, Envelopes and LFOs comparison rows are
-  marked done in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md). The step sequencer and effects
-  rack remain visibly previewed. The remaining synthesizer plan is in
-  [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the Helm front-end study is in
+  (unison/detune/spread, sub oscillator with shuffle, FM, sync, feedback amount with
+  transpose/tune, saturation and twelve band-limited waves including Helm's step and pyramid
+  families), a bounded audio-rate `ModulationMatrix` with live signed row-depth parameters and
+  `VoiceSignal` sources, the `Distortion`, `Delay`, `Reverb`, `Formant` and `Stutter` master
+  effects, a lock-free `ModulationReadback`, and `VoiceBuilder`/`VoiceAtlas` for stable-key
+  voice chains with up to three shared LFOs, an optional per-voice LFO, optional
+  filter/modulation envelopes, a per-voice filter, a sixteen-row matrix, an optional effects
+  chain, gate/frequency events and an optional live readback. The development line after
+  0.5.1 adds a Helm-shaped **Synth** Audio tab over its own 16-voice prepared graph: the
+  playable `KeyboardView` drives the voice allocator, two shared LFOs plus one per-voice LFO,
+  three envelopes, the sixteen-row matrix and the five-node effects chain are live, the
+  feedback and aftertouch controls are wired, source chips highlight matrix rows and live
+  source meters read the readback, and oscillator, envelope, per-voice filter and effects
+  controls broadcast to every voice. The H2 slices add envelope delay/hold/curve with
+  draggable ADSR editing, a per-voice filter envelope and modulation envelope, seeded noise, a
+  sub-octave choice, two full oscillators with transpose/tune/unison/detune/harmonize,
+  bidirectional cross modulation, integrated osc1/osc2/sub/noise levels, 12/24 dB
+  low/high/band, blended-pass and low/band/high shelf filters with drive, invertible keytrack
+  and envelope depth, and a harmonic/alias profile at 44.1/48/96 kHz. The Oscillators, Sub,
+  Mixer, Filter, Envelopes, LFOs, Modulation, Feedback and Effects comparison rows are marked
+  done in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md); the step sequencer, arpeggiator, presets
+  and MIDI/MPE input remain visibly out of the signal path. The remaining synthesizer plan is
+  in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the Helm front-end study is in
   [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
 - **The engine describes its own parameters.** Each reference node declares names, units,
   ranges, defaults and choice labels in `vn-audio`, and the Audio page builds its editors from

@@ -5,7 +5,9 @@
 change that closes the **Filter**, **Envelopes** and **LFOs** rows in
 [`AUDIO-HELM.md`](AUDIO-HELM.md). The review checks the engine contract, the behavioural Helm
 comparison and the repository gate. It is **not** a recorded hardware row and it is not a
-listening or perceptual test.
+listening or perceptual test. **Follow-up:** the later modulation, feedback and effects change
+closes the **Modulation**, **Feedback** and **Effects** rows and supersedes the open items
+called out below; see section 6.
 
 ## 1. Scope
 
@@ -14,7 +16,7 @@ The reviewed changes are:
 - `VoiceBuilder` gained up to three shared LFOs, an optional master filter, an optional
   per-voice LFO, optional filter and modulation envelopes, and amplitude envelope-time
   targets. The default local template used by the demo now carries two shared LFOs, one
-  per-voice LFO, three envelopes and an eight-row matrix.
+  per-voice LFO, three envelopes and an eight-row matrix (sixteen rows after the follow-up).
 - `Envelope` gained seven audio-rate modulation inputs (attack, decay, sustain, release,
   delay, hold, curve) alongside delay, hold and curve parameters. `Filter` gained 12/24 dB
   low-band-high blends, low/band/high shelves, pass blend, shelf gain, a dedicated envelope
@@ -63,10 +65,10 @@ The reviewed changes are:
 - **LFO behaviour against Helm.** The thirteen waveform codes, phase, rate/depth smoothing,
   deterministic random state, reset parameter, per-voice note reset and waveform crossfade are
   tested. The oscillator stack's twelve periodic waveforms were not changed by this slice.
-- **UI wiring.** Headless tests cover the three tabs, the Synth controls, the eight-row matrix,
-  the three envelope editors, the keyboard press/release event path, the allocator state, the
-  synth plan render, the previews and narrow-width fit. The UI remains a consumer of
-  parameters and events; it does not duplicate the DSP.
+- **UI wiring.** Headless tests cover the three tabs, the Synth controls, the matrix (later
+  sixteen rows), the three envelope editors, the keyboard press/release event path, the
+  allocator state, the synth plan render, the previews and narrow-width fit. The UI remains a
+  consumer of parameters and events; it does not duplicate the DSP.
 
 ## 3. Verification
 
@@ -83,10 +85,10 @@ The reviewed changes are:
 - **Helm parity is behavioural, not byte-for-byte.** The oscillator waveform tables remain
   floating-point band-limited implementation, not Helm's fixed-point tables; the unison level
   normalisation stays `1/voices` where Helm uses `sqrt(1/voices)`; the oscillator feedback
-  transpose/tune surface is still open; the LFO periodic shapes are floating-point and the
-  random generator is a deterministic xorshift; Helm's LFO tempo-sync and retrigger modes are
-  not implemented. These differences are recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md) and
-  [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
+  transpose/tune surface is delivered in the follow-up; the LFO periodic shapes are
+  floating-point and the random generator is a deterministic xorshift; Helm's LFO tempo-sync
+  and retrigger modes are not implemented. These differences are recorded in
+  [`AUDIO-HELM.md`](AUDIO-HELM.md) and [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
 - **Filter response and drive.** `filter_response_db` and `filter_response_db_with` report
   the small-signal linear magnitude and do not model nonlinear drive, keytrack, envelope
   depth or the blended 24 dB inter-stage tanh. The drawn curve is the linear response of the
@@ -95,15 +97,42 @@ The reviewed changes are:
   all three envelopes. The default acyclic template wires only the amplitude envelope's
   inputs; the filter and modulation envelopes are matrix sources, so wiring the same matrix
   back into their time inputs would be a cycle.
-- **Open H2 work.** Mono note-priority/velocity details, the full step/pyramid alias table,
-  oscillator feedback transpose/tune, Helm's LFO tempo-sync/retrigger controls and per-voice
-  modulation/envelope readback remain open.
-- **No preset or host path.** Presets, effects, the step sequencer/arpeggiator and the
-  MIDI/MPE/CLAP input path remain outside this review.
+- **Open H2 work.** Mono note-priority/velocity details, the full step/pyramid alias table and
+  Helm's LFO tempo-sync/retrigger controls remain open. The modulation-source readback and
+  feedback transpose/tune delivered in the follow-up close the readback part of this item.
+- **No preset or host path.** Presets, the step sequencer/arpeggiator and the MIDI/MPE/CLAP
+  input path remain outside this review. The five effects are delivered in the follow-up.
 
 ## 5. Recommendation
 
 The H1 wiring and the Oscillators, Sub, Mixer, Filter, Envelopes and LFOs comparison rows are
-ready to stay marked done on `dev` with the parity notes above. The next slice should be
-chosen by user-visible value: per-voice readback for the modulation/envelope visuals, then
-oscillator feedback transpose/tune and the remaining voice-policy details.
+ready to stay marked done on `dev` with the parity notes above. The follow-up delivered the
+modulation readback, feedback transpose/tune and effects chain; the remaining voice-policy
+details, LFO tempo-sync/retrigger modes, the step/pyramid alias table and the product slices
+(presets, sequencer, MIDI/MPE and host) are the next work.
+
+## 6. Follow-up — Modulation, Feedback and Effects
+
+**Scope.** The follow-up closes the **Modulation**, **Feedback** and **Effects** rows:
+`OscStack` gains the Helm-shaped delayed feedback loop with transpose/tune; the default Synth
+template grows to sixteen rows and gains aftertouch, note and gate sources; `ModulationReadback`
+publishes the matrix sources per voice through fixed atomic slots; the five effect nodes and
+`VoiceBuilder::with_effects` add a master-tail chain; and the Synth page wires the effects,
+feedback controls, aftertouch, source chips, row highlights and source meters. `vn-ui::audio`
+gains `ModMeterView` and highlighted matrix rows.
+
+**Verification.** Unit tests cover each effect's bypass and behaviour, the feedback
+transpose/tune change, the sixteen-row template with live readback (including aftertouch), the
+`VoiceBuilder` effects keys and bypass defaults, and a full effects-plus-readback graph under
+the allocation guard. The app tests cover the Synth tab's new effects card, feedback controls,
+aftertouch label, sixteen-row matrix and source chips; the `vn-ui` tests cover the highlighted
+matrix and meter view. The workspace gate is the final check.
+
+**Limits.** This is not a listening review. The effects are Helm-shaped, not literal ports:
+distortion follows the four shapes, but delay time is in milliseconds and has no tempo sync,
+reverb uses a Freeverb-style comb/all-pass network with its own tunings, formant uses this
+crate's own vowel table, stutter's two-rate loop is not Helm's resample loop, and the chain is a
+master tail after the DC blocker rather than Helm's per-voice formant/stutter placement.
+Matrix source/target routes remain fixed at build, source chips only highlight rows, and
+aftertouch is channel aftertouch from the page knob rather than MIDI/MPE input. The readback is
+block-rate and optional; it is not a per-sample trace or a stored preset field.

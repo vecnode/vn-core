@@ -869,6 +869,8 @@ pub struct ModMatrixRow<'a> {
     pub destination: &'a str,
     /// The signed depth in `-1..=1`.
     pub depth: f64,
+    /// Whether the row's source is the selected modulation source.
+    pub highlighted: bool,
 }
 
 /// A compact matrix of modulation routes, drawn as rows with a signed depth bar.
@@ -900,10 +902,15 @@ impl<'a> ModMatrixView<'a> {
             .spacing(Vec2::new(10.0, 5.0))
             .show(ui, |ui| {
                 for row in self.rows {
+                    let source_colour = if row.highlighted {
+                        palette.accent
+                    } else {
+                        palette.accent_2
+                    };
                     ui.label(
                         egui::RichText::new(row.source)
                             .size(theme::CAPTION)
-                            .color(palette.accent_2),
+                            .color(source_colour),
                     );
                     ui.label(
                         egui::RichText::new(row.destination)
@@ -924,6 +931,79 @@ impl<'a> ModMatrixView<'a> {
                 }
             });
     }
+}
+
+/// One live modulation-source reading.
+#[derive(Clone, Copy, Debug)]
+pub struct ModMeterRow<'a> {
+    /// The source's display name.
+    pub label: &'a str,
+    /// The signed value in `-1..=1`.
+    pub value: f64,
+    /// Whether this is the selected source.
+    pub highlighted: bool,
+}
+
+/// A compact set of signed modulation-source meters.
+///
+/// The caller supplies the latest values from a control-side readback; the view paints them and
+/// never reads the engine itself. A non-finite value draws as zero.
+pub struct ModMeterView<'a> {
+    rows: &'a [ModMeterRow<'a>],
+}
+
+impl<'a> ModMeterView<'a> {
+    /// A view of the source rows.
+    #[must_use]
+    pub fn new(rows: &'a [ModMeterRow<'a>]) -> Self {
+        Self { rows }
+    }
+
+    /// Draw the meters.
+    pub fn show(self, ui: &mut Ui) {
+        let palette = theme::palette(ui.ctx());
+        if self.rows.is_empty() {
+            ui.label(
+                egui::RichText::new("No live sources yet.")
+                    .size(theme::CAPTION)
+                    .color(palette.text_4),
+            );
+            return;
+        }
+        for row in self.rows {
+            ui.horizontal(|ui| {
+                let label_colour = if row.highlighted {
+                    palette.accent
+                } else {
+                    palette.text_3
+                };
+                ui.allocate_ui_with_layout(
+                    Vec2::new(68.0, 12.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_width(68.0);
+                        ui.label(
+                            egui::RichText::new(row.label)
+                                .size(theme::CAPTION)
+                                .color(label_colour),
+                        );
+                    },
+                );
+                let width = (ui.available_width() - 42.0).max(48.0);
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 8.0), Sense::hover());
+                draw_signed_depth(ui.painter(), rect, row.value, &palette);
+                ui.label(
+                    egui::RichText::new(format!("{:+.2}", finite_value(row.value)))
+                        .font(FontId::new(theme::CAPTION, egui::FontFamily::Monospace))
+                        .color(palette.text_4),
+                );
+            });
+        }
+    }
+}
+
+fn finite_value(value: f64) -> f64 {
+    if value.is_finite() { value } else { 0.0 }
 }
 
 /// A compact voice/peak meter: one tick per voice and a peak-level bar.
@@ -1601,17 +1681,32 @@ mod tests {
                 source: "Velocity",
                 destination: "Amp",
                 depth: 1.0,
+                highlighted: false,
             },
             ModMatrixRow {
                 source: "LFO",
                 destination: "Cutoff",
                 depth: -0.35,
+                highlighted: true,
+            },
+        ];
+        let meters = [
+            ModMeterRow {
+                label: "Velocity",
+                value: 0.8,
+                highlighted: true,
+            },
+            ModMeterRow {
+                label: "LFO 1",
+                value: -0.4,
+                highlighted: false,
             },
         ];
         let output = run(640.0, 420.0, |ui| {
             ScopeView::new(&samples).height(60.0).show(ui);
             StepSequencerView::new(&steps).playhead(1).height(60.0).show(ui);
             ModMatrixView::new(&rows).show(ui);
+            ModMeterView::new(&meters).show(ui);
             VoiceMeter::new(2, 32, -6.0).show(ui);
         });
         assert!(
@@ -1624,6 +1719,7 @@ mod tests {
             ScopeView::new(&[]).show(ui);
             StepSequencerView::new(&[]).show(ui);
             ModMatrixView::new(&[]).show(ui);
+            ModMeterView::new(&[]).show(ui);
             VoiceMeter::new(0, 1, f64::NAN).show(ui);
         });
         assert!(

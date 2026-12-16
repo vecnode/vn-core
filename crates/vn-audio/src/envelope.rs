@@ -2,6 +2,7 @@
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
+use crate::meter::{ModulationReadback, ModulationTap};
 use crate::parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale,
 };
@@ -209,6 +210,7 @@ pub struct Envelope {
     level: f64,
     gate: bool,
     modulation_inputs: bool,
+    readback: Option<ModulationTap>,
 }
 
 impl Envelope {
@@ -235,7 +237,19 @@ impl Envelope {
             level: 0.0,
             gate: false,
             modulation_inputs: false,
+            readback: None,
         }
+    }
+
+    /// Publish this envelope's latest block value into `readback` at `voice` and `source`.
+    ///
+    /// The source is a matrix-source slot such as
+    /// [`MODULATION_SOURCE_FILTER_ENVELOPE`](crate::MODULATION_SOURCE_FILTER_ENVELOPE). A bad
+    /// index disables the write. The write is an atomic store and allocates nothing.
+    #[must_use]
+    pub fn with_readback(mut self, readback: ModulationReadback, voice: usize, source: usize) -> Self {
+        self.readback = readback.tap(voice, source);
+        self
     }
 
     /// Add seven audio-rate modulation inputs after the audio channels.
@@ -455,6 +469,7 @@ impl Processor for Envelope {
             let mut last_delay_ms = starting_delay_ms;
             let mut last_hold_ms = starting_hold_ms;
             let mut last_curve = starting_curve;
+            let mut last_value = 0.0;
             let mut event_index = 0_usize;
             for (frame, slot) in output.iter_mut().enumerate() {
                 while let Some(event) = events.get(event_index) {
@@ -559,7 +574,13 @@ impl Processor for Envelope {
                     delta_ms,
                 );
                 let sample = input.get(frame).copied().unwrap_or(0.0);
-                *slot = sample * shape_level(level, rates.gamma);
+                last_value = sample * shape_level(level, rates.gamma);
+                *slot = last_value;
+            }
+            if channel == 0
+                && let Some(readback) = &self.readback
+            {
+                readback.write(last_value);
             }
             self.attack_ms = attack_ms;
             self.decay_ms = decay_ms;

@@ -8,17 +8,21 @@
 use std::time::Instant;
 
 use vn_audio::{
-    ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope,
+    ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DELAY_ENABLED, DELAY_FEEDBACK, DELAY_MIX,
+    DELAY_PARAMETERS, DELAY_TIME_MS, DISTORTION_DRIVE, DISTORTION_ENABLED, DISTORTION_MIX,
+    DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope,
     FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN,
-    FILTER_TYPE, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan, HOLD, InstallOptions, LFO_DEPTH,
-    LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM, MASTER_GAIN_DB, MAX_SHARED_LFOS, MAX_VOICES, Mixer,
-    NodeId, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE,
-    OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_HARMONIZE,
-    OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION,
-    OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE,
-    OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN, ParameterDescriptor, ParameterId, Q, RELEASE, SUSTAIN, Signal,
-    Source, Tail, VoiceAllocator, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM,
-    Waveform,
+    FILTER_TYPE, FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB, GATE,
+    GraphPlan, HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM,
+    MASTER_GAIN_DB, MAX_SHARED_LFOS, MAX_VOICES, Mixer, ModulationReadback, NodeId, NodeKey, OSC_B_DETUNE,
+    OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON,
+    OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT,
+    OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH,
+    OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC,
+    OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN, ParameterDescriptor, ParameterId, Q, RELEASE,
+    REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STUTTER_ENABLED,
+    STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN, Signal, Source, Tail,
+    VoiceAllocator, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM, Waveform,
 };
 use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
 use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
@@ -103,10 +107,10 @@ pub const SYNTH_VOICES: usize = 16;
 pub const SYNTH_SHARED_LFOS: usize = 2;
 /// LFO controls the Synth page exposes: the two shared LFOs plus one per-voice LFO.
 pub const SYNTH_LFOS: usize = SYNTH_SHARED_LFOS + 1;
-/// Matrix rows the Synth page exposes: velocity to amplitude, one cutoff row per shared and
-/// per-voice LFO, filter and modulation envelopes to cutoff, then two amplitude-envelope time
-/// rows (velocity to attack, modulation envelope to decay).
-pub const SYNTH_MATRIX_ROWS: usize = 1 + SYNTH_LFOS + 4;
+/// Matrix rows the Synth page exposes: the original eight routes plus aftertouch, note and gate
+/// rows, a second envelope-time pair and two more amplitude-envelope time routes. The Synth
+/// graph is built with all of the features those rows need.
+pub const SYNTH_MATRIX_ROWS: usize = 16;
 /// Frames between the control side's queued note event and its intended frame.
 ///
 /// The event must still be in the future when the callback receives it, so the lead is larger
@@ -178,6 +182,10 @@ pub struct OscControls {
     pub sync: bool,
     /// Output feedback percentage.
     pub feedback: f64,
+    /// Feedback oscillator transpose in semitones.
+    pub feedback_transpose: f64,
+    /// Feedback oscillator fine tune in cents.
+    pub feedback_tune: f64,
     /// Saturation percentage.
     pub saturation: f64,
     /// Pulse width percentage.
@@ -214,6 +222,8 @@ impl Default for OscControls {
             fm_amount: default_of(OSC_PARAMETERS, OSC_FM_AMOUNT),
             sync: default_of(OSC_PARAMETERS, OSC_SYNC) >= 0.5,
             feedback: default_of(OSC_PARAMETERS, OSC_FEEDBACK),
+            feedback_transpose: default_of(OSC_PARAMETERS, OSC_FEEDBACK_TRANSPOSE),
+            feedback_tune: default_of(OSC_PARAMETERS, OSC_FEEDBACK_TUNE),
             saturation: default_of(OSC_PARAMETERS, OSC_SATURATION),
             pulse_width: default_of(OSC_PARAMETERS, OSC_PULSE_WIDTH),
             portamento_ms: default_of(OSC_PARAMETERS, OSC_PORTAMENTO_MS),
@@ -278,6 +288,75 @@ impl Default for LfoControls {
     }
 }
 
+/// The master effects chain's controls for the Synth surface.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EffectsControls {
+    /// Distortion bypass switch.
+    pub distortion_enabled: bool,
+    /// Distortion shape code.
+    pub distortion_type: f64,
+    /// Distortion drive in decibels.
+    pub distortion_drive: f64,
+    /// Distortion wet/dry mix.
+    pub distortion_mix: f64,
+    /// Delay bypass switch.
+    pub delay_enabled: bool,
+    /// Delay time in milliseconds.
+    pub delay_time_ms: f64,
+    /// Delay feedback in percent.
+    pub delay_feedback: f64,
+    /// Delay wet/dry mix.
+    pub delay_mix: f64,
+    /// Reverb bypass switch.
+    pub reverb_enabled: bool,
+    /// Reverb damping in `0..=1`.
+    pub reverb_damping: f64,
+    /// Reverb feedback.
+    pub reverb_feedback: f64,
+    /// Reverb wet/dry mix.
+    pub reverb_mix: f64,
+    /// Formant bypass switch.
+    pub formant_enabled: bool,
+    /// Formant vowel X.
+    pub formant_x: f64,
+    /// Formant vowel Y.
+    pub formant_y: f64,
+    /// Stutter bypass switch.
+    pub stutter_enabled: bool,
+    /// Stutter repeat rate in hertz.
+    pub stutter_rate: f64,
+    /// Stutter resample rate in hertz.
+    pub stutter_resample_rate: f64,
+    /// Stutter window softness in percent.
+    pub stutter_softness: f64,
+}
+
+impl Default for EffectsControls {
+    fn default() -> Self {
+        Self {
+            distortion_enabled: default_of(DISTORTION_PARAMETERS, DISTORTION_ENABLED) >= 0.5,
+            distortion_type: default_of(DISTORTION_PARAMETERS, DISTORTION_TYPE),
+            distortion_drive: default_of(DISTORTION_PARAMETERS, DISTORTION_DRIVE),
+            distortion_mix: default_of(DISTORTION_PARAMETERS, DISTORTION_MIX),
+            delay_enabled: default_of(DELAY_PARAMETERS, DELAY_ENABLED) >= 0.5,
+            delay_time_ms: default_of(DELAY_PARAMETERS, DELAY_TIME_MS),
+            delay_feedback: default_of(DELAY_PARAMETERS, DELAY_FEEDBACK),
+            delay_mix: default_of(DELAY_PARAMETERS, DELAY_MIX),
+            reverb_enabled: default_of(REVERB_PARAMETERS, REVERB_ENABLED) >= 0.5,
+            reverb_damping: default_of(REVERB_PARAMETERS, REVERB_DAMPING),
+            reverb_feedback: default_of(REVERB_PARAMETERS, REVERB_FEEDBACK),
+            reverb_mix: default_of(REVERB_PARAMETERS, REVERB_MIX),
+            formant_enabled: default_of(FORMANT_PARAMETERS, FORMANT_ENABLED) >= 0.5,
+            formant_x: default_of(FORMANT_PARAMETERS, FORMANT_X),
+            formant_y: default_of(FORMANT_PARAMETERS, FORMANT_Y),
+            stutter_enabled: default_of(STUTTER_PARAMETERS, STUTTER_ENABLED) >= 0.5,
+            stutter_rate: default_of(STUTTER_PARAMETERS, STUTTER_RATE),
+            stutter_resample_rate: default_of(STUTTER_PARAMETERS, STUTTER_RESAMPLE_RATE),
+            stutter_softness: default_of(STUTTER_PARAMETERS, STUTTER_SOFTNESS),
+        }
+    }
+}
+
 /// The Synth tab's controls and live voice-allocation state.
 ///
 /// The prepared graph and allocator live here; the page owns this state, and the audio
@@ -297,10 +376,16 @@ pub struct SynthUi {
     pub lfos: [LfoControls; SYNTH_LFOS],
     /// Live signed depths for the default matrix rows.
     pub matrix_depths: [f64; SYNTH_MATRIX_ROWS],
+    /// The modulation source whose matrix rows and meter are highlighted.
+    pub selected_mod_source: Option<&'static str>,
+    /// Controls for the five master effects.
+    pub effects: EffectsControls,
     /// The allocator's mode.
     pub mode: VoiceMode,
     /// The velocity the on-screen keyboard emits.
     pub velocity: f64,
+    /// The channel aftertouch the page sends to sounding voices.
+    pub aftertouch: f64,
     /// Whether the sustain pedal is down.
     pub sustain: bool,
     /// Notes the on-screen keyboard currently holds, by MIDI note.
@@ -309,6 +394,8 @@ pub struct SynthUi {
     pub allocator: VoiceAllocator,
     /// The active synth plan's stable node addresses, when its graph is installed.
     pub layout: Option<VoiceAtlas>,
+    /// The live modulation-source readback for the active Synth plan.
+    pub modulation: Option<ModulationReadback>,
     /// The last note the page started, for the voice readout.
     pub last_note: Option<u8>,
 }
@@ -326,12 +413,16 @@ impl Default for SynthUi {
             mod_envelope: EnvelopeControls::default(),
             lfos: [LfoControls::default(); SYNTH_LFOS],
             matrix_depths,
+            selected_mod_source: None,
+            effects: EffectsControls::default(),
             mode: VoiceMode::Poly,
             velocity: DEFAULT_NOTE_VELOCITY,
+            aftertouch: 0.0,
             sustain: false,
             pressed: [false; 128],
             allocator: VoiceAllocator::new(SYNTH_VOICES),
             layout: None,
+            modulation: None,
             last_note: None,
         }
     }
@@ -598,6 +689,8 @@ pub fn synth_graph(sample_rate: u32) -> Result<VoiceGraph, String> {
         .with_mod_envelope(true)
         .with_poly_lfo(true)
         .with_envelope_time_modulation(true)
+        .with_effects(true)
+        .with_modulation_readback(true)
         .build()
         .map_err(|error| error.to_string())
 }
@@ -854,6 +947,7 @@ impl AudioUi {
             self.synth.allocator.reset();
             self.synth.pressed.fill(false);
             self.synth.sustain = false;
+            self.synth.modulation = None;
         }
         if let Some(graph) = graph {
             self.graph = graph;
@@ -913,11 +1007,13 @@ impl AudioUi {
         let graph = synth_graph(sample_rate)?;
         let summary = GraphSummary::of_plan(&graph.plan);
         let layout = graph.atlas.clone();
+        let modulation = graph.modulation.clone();
         match handle.install_plan(graph.plan, InstallOptions::cut_fresh()) {
             Ok(()) => {
                 self.active_graph = Some(ActiveGraph::Synth);
                 self.graph = summary;
                 self.synth.layout = Some(layout);
+                self.synth.modulation = modulation;
                 self.synth.allocator.reset();
                 self.synth.pressed.fill(false);
                 self.synth.sustain = false;
@@ -955,6 +1051,7 @@ impl AudioUi {
                 self.active_graph = Some(ActiveGraph::Signal);
                 self.graph = summary;
                 self.synth.layout = None;
+                self.synth.modulation = None;
                 self.synth.allocator.reset();
                 self.synth.pressed.fill(false);
                 self.synth.sustain = false;
@@ -1292,6 +1389,49 @@ impl AudioUi {
         for event in layout.note_on(assignment, frame).as_slice() {
             let _ = handle.send_event(*event);
         }
+        if self.synth.aftertouch > 0.0 {
+            for event in layout
+                .aftertouch(assignment.voice, self.synth.aftertouch, frame)
+                .as_slice()
+            {
+                let _ = handle.send_event(*event);
+            }
+        }
+    }
+
+    /// Set the channel aftertouch sent to every sounding Synth voice.
+    ///
+    /// The value is clamped to `0..=1` and also becomes the value applied to the next note-on.
+    /// A non-finite value is ignored.
+    pub fn set_synth_aftertouch(&mut self, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+        let value = value.clamp(0.0, 1.0);
+        self.synth.aftertouch = value;
+        if !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        for voice in 0..layout.voice_count() {
+            let sounding = self
+                .synth
+                .allocator
+                .voice_state(voice)
+                .is_some_and(|state| state.phase != VoicePhase::Idle);
+            if !sounding {
+                continue;
+            }
+            for event in layout.aftertouch(voice, value, frame).as_slice() {
+                let _ = handle.send_event(*event);
+            }
+        }
     }
 
     /// Release a note on the Synth graph's allocator.
@@ -1446,6 +1586,12 @@ impl AudioUi {
             self.send_parameter(oscillator, OSC_FM_AMOUNT, self.synth.osc.fm_amount);
             self.send_parameter(oscillator, OSC_SYNC, if self.synth.osc.sync { 1.0 } else { 0.0 });
             self.send_parameter(oscillator, OSC_FEEDBACK, self.synth.osc.feedback);
+            self.send_parameter(
+                oscillator,
+                OSC_FEEDBACK_TRANSPOSE,
+                self.synth.osc.feedback_transpose,
+            );
+            self.send_parameter(oscillator, OSC_FEEDBACK_TUNE, self.synth.osc.feedback_tune);
             self.send_parameter(oscillator, OSC_SATURATION, self.synth.osc.saturation);
             self.send_parameter(oscillator, OSC_PULSE_WIDTH, self.synth.osc.pulse_width);
             self.send_parameter(oscillator, OSC_PORTAMENTO_MS, self.synth.osc.portamento_ms);
@@ -1495,6 +1641,52 @@ impl AudioUi {
         }
         self.send_parameter(layout.mixer(), MASTER_GAIN_DB, self.master_gain_db);
         self.send_parameter(layout.dc(), ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
+        if let Some(effects) = layout.effects() {
+            let controls = &self.synth.effects;
+            self.send_parameter(
+                effects.distortion,
+                DISTORTION_ENABLED,
+                if controls.distortion_enabled { 1.0 } else { 0.0 },
+            );
+            self.send_parameter(effects.distortion, DISTORTION_TYPE, controls.distortion_type);
+            self.send_parameter(effects.distortion, DISTORTION_DRIVE, controls.distortion_drive);
+            self.send_parameter(effects.distortion, DISTORTION_MIX, controls.distortion_mix);
+            self.send_parameter(
+                effects.delay,
+                DELAY_ENABLED,
+                if controls.delay_enabled { 1.0 } else { 0.0 },
+            );
+            self.send_parameter(effects.delay, DELAY_TIME_MS, controls.delay_time_ms);
+            self.send_parameter(effects.delay, DELAY_FEEDBACK, controls.delay_feedback);
+            self.send_parameter(effects.delay, DELAY_MIX, controls.delay_mix);
+            self.send_parameter(
+                effects.reverb,
+                REVERB_ENABLED,
+                if controls.reverb_enabled { 1.0 } else { 0.0 },
+            );
+            self.send_parameter(effects.reverb, REVERB_DAMPING, controls.reverb_damping);
+            self.send_parameter(effects.reverb, REVERB_FEEDBACK, controls.reverb_feedback);
+            self.send_parameter(effects.reverb, REVERB_MIX, controls.reverb_mix);
+            self.send_parameter(
+                effects.formant,
+                FORMANT_ENABLED,
+                if controls.formant_enabled { 1.0 } else { 0.0 },
+            );
+            self.send_parameter(effects.formant, FORMANT_X, controls.formant_x);
+            self.send_parameter(effects.formant, FORMANT_Y, controls.formant_y);
+            self.send_parameter(
+                effects.stutter,
+                STUTTER_ENABLED,
+                if controls.stutter_enabled { 1.0 } else { 0.0 },
+            );
+            self.send_parameter(effects.stutter, STUTTER_RATE, controls.stutter_rate);
+            self.send_parameter(
+                effects.stutter,
+                STUTTER_RESAMPLE_RATE,
+                controls.stutter_resample_rate,
+            );
+            self.send_parameter(effects.stutter, STUTTER_SOFTNESS, controls.stutter_softness);
+        }
     }
 
     fn push_channel(&self, signal: NodeKey, envelope: NodeKey, strip: NodeKey, channel: &ChannelUi) {
@@ -1711,6 +1903,18 @@ mod tests {
             assert!(nodes.envelope.get() > 0);
             assert_eq!(nodes.poly_lfo, Some(NodeKey::new(voice as u64 * 1_024 + 11)));
         }
+        let effects = graph.atlas.effects().expect("the effects chain");
+        for key in [
+            effects.distortion,
+            effects.delay,
+            effects.reverb,
+            effects.formant,
+            effects.stutter,
+        ] {
+            assert!(graph.plan.node_id(key).is_some());
+        }
+        let readback = graph.modulation.as_ref().expect("the modulation readback");
+        assert_eq!(readback.voice_count(), SYNTH_VOICES);
     }
 
     #[test]
@@ -1740,6 +1944,10 @@ mod tests {
         audio.synth_all_off();
         assert_eq!(audio.synth.allocator.active_voices(), 0);
         assert!(audio.synth.pressed.iter().all(|held| !held));
+        audio.set_synth_aftertouch(2.0);
+        assert_eq!(audio.synth.aftertouch, 1.0);
+        audio.set_synth_aftertouch(f64::NAN);
+        assert_eq!(audio.synth.aftertouch, 1.0);
     }
 
     #[test]
