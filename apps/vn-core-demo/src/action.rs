@@ -395,6 +395,30 @@ pub enum Action {
     /// Stop the moving stream, keeping the page's controls.
     #[cfg(feature = "audio")]
     AudioStop,
+    /// Save the current Synth controls under a patch name.
+    #[cfg(feature = "audio")]
+    AudioPatchSave {
+        /// The name shown in the browser.
+        name: String,
+    },
+    /// Load a named Synth patch over the page's controls.
+    #[cfg(feature = "audio")]
+    AudioPatchLoad {
+        /// The name in the browser.
+        name: String,
+    },
+    /// Ask the worker to list the machine's MIDI input ports.
+    #[cfg(feature = "audio")]
+    AudioMidiRefresh,
+    /// Open one MIDI input port by its current list index.
+    #[cfg(feature = "audio")]
+    AudioMidiStart {
+        /// The index in the last device list.
+        port: usize,
+    },
+    /// Close the MIDI input port.
+    #[cfg(feature = "audio")]
+    AudioMidiStop,
 }
 
 #[cfg(test)]

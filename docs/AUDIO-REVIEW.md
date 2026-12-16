@@ -1,13 +1,13 @@
-# Audio review — H1 Synth wiring and the H2 voice-parity slices
+# Audio review — H1 Synth wiring, the H2 voice-parity slices and the H3/input follow-ups
 
 **Status (2026-12-16).** Review of the work on `dev` after 0.5.1: the H1 Synth wiring commits
 `bde946a`, `55f2e71` and `fa17693`, the oscillator/sub/mixer parity change `5818a7d`, and the
 change that closes the **Filter**, **Envelopes** and **LFOs** rows in
 [`AUDIO-HELM.md`](AUDIO-HELM.md). The review checks the engine contract, the behavioural Helm
 comparison and the repository gate. It is **not** a recorded hardware row and it is not a
-listening or perceptual test. **Follow-up:** the later modulation, feedback and effects change
-closes the **Modulation**, **Feedback** and **Effects** rows and supersedes the open items
-called out below; see section 6.
+listening or perceptual test. **Follow-ups:** section 6 covers the modulation, feedback and
+effects change; section 7 covers the time/pattern, presets and input change. They supersede
+the open items called out below.
 
 ## 1. Scope
 
@@ -73,8 +73,8 @@ The reviewed changes are:
 ## 3. Verification
 
 - `cargo xtask ci` passes (fmt, clippy with warnings denied, tests, docs and the four audits).
-- `cargo test --workspace` passes 1,404 tests; `cargo test --workspace --all-features` passes
-  1,408 tests. The `Audio engine` category is 205 tests.
+- `cargo test --workspace` passes 1,436 tests; `cargo test --workspace --all-features` passes
+  1,440 tests. The `Audio engine` category is 229 tests.
 
 ## 4. Known limits and honest statements
 
@@ -100,16 +100,20 @@ The reviewed changes are:
 - **Open H2 work.** Mono note-priority/velocity details, the full step/pyramid alias table and
   Helm's LFO tempo-sync/retrigger controls remain open. The modulation-source readback and
   feedback transpose/tune delivered in the follow-up close the readback part of this item.
-- **No preset or host path.** Presets, the step sequencer/arpeggiator and the MIDI/MPE/CLAP
-  input path remain outside this review. The five effects are delivered in the follow-up.
+- **No host path, and no hardware MIDI capture.** The second follow-up delivers the step
+  sequencer, arpeggiator, local patch bank, MIDI/MPE parser/router, pitch-bend range and an
+  operating-system MIDI input adapter on the worker. No CLAP host is opened, and a real MIDI
+  device capture is not part of this review.
 
 ## 5. Recommendation
 
-The H1 wiring and the Oscillators, Sub, Mixer, Filter, Envelopes and LFOs comparison rows are
-ready to stay marked done on `dev` with the parity notes above. The follow-up delivered the
-modulation readback, feedback transpose/tune and effects chain; the remaining voice-policy
-details, LFO tempo-sync/retrigger modes, the step/pyramid alias table and the product slices
-(presets, sequencer, MIDI/MPE and host) are the next work.
+The H1 wiring and the Oscillators, Sub, Mixer, Filter, Envelopes, LFOs, Modulation, Feedback,
+Effects, Time/pattern, Presets and Input comparison rows are ready to stay marked done on
+`dev` with the parity notes above. The two follow-ups delivered the modulation readback,
+feedback transpose/tune, effects chain, step sequencer, arpeggiator, patch bank, MIDI/MPE
+parser, pitch-bend path and OS MIDI input adapter; the remaining voice-policy details, LFO
+tempo-sync/retrigger modes, the step/pyramid alias table, a hardware MIDI capture and host
+adapters are the next work.
 
 ## 6. Follow-up — Modulation, Feedback and Effects
 
@@ -133,6 +137,33 @@ distortion follows the four shapes, but delay time is in milliseconds and has no
 reverb uses a Freeverb-style comb/all-pass network with its own tunings, formant uses this
 crate's own vowel table, stutter's two-rate loop is not Helm's resample loop, and the chain is a
 master tail after the DC blocker rather than Helm's per-voice formant/stutter placement.
-Matrix source/target routes remain fixed at build, source chips only highlight rows, and
-aftertouch is channel aftertouch from the page knob rather than MIDI/MPE input. The readback is
-block-rate and optional; it is not a per-sample trace or a stored preset field.
+Matrix source/target routes remain fixed at build and source chips only highlight rows;
+aftertouch reaches sounding voices from the page, the MIDI parser or the app's OS MIDI input
+adapter, and a hardware MIDI capture is not part of this review. The readback is block-rate and
+optional; it is not a per-sample trace or a stored patch field.
+
+## 7. Follow-up — Time/pattern, Presets and Input
+
+**Scope.** The second follow-up closes the **Time/pattern**, **Presets** and **Input** rows.
+`StepSequencer` adds a tempo-synced 32-step generator with value/position readback and a new
+matrix row; `Arpeggiator` schedules held notes through the existing allocator; the Synth page
+gains editable step bars, tempo/steps/smoothing controls, an arpeggiator card and a local
+`SynthPatch` bank; the keyboard gains a bend wheel and 0–48 semitone range; `VoiceSignal` gains
+a normalized pitch-bend channel; and `MidiParser`/`MidiMessage` decode MIDI 1.0 channels,
+notes, pressure, controllers and 14-bit bend. The page routes channel 1 broadly and channels
+2–16 per member note through an in-process byte field.
+
+**Verification.** `vn-audio` tests the step value/position rule, arpeggiator orders/octaves
+and the MIDI parser (running status, velocity-zero note-off, pressure, controllers, 14-bit
+pitch bend and SysEx/realtime skipping); the full graph, readback and allocation guard include
+the sequencer; the app tests pattern/patch/arp/midi-hex/defaults, the patch bank round trip,
+damage preservation and a newer-version refusal. The workspace gate is the final check.
+
+**Limits.** This is not a hardware MIDI test and not a Helm patch-format compatibility claim.
+The app opens an OS MIDI input through `midir` 0.11.2 on its worker and forwards raw bytes to
+the frame; no hardware capture verifies a physical device. MPE timbre, zone configuration and
+RPN bend range are not implemented. The
+arpeggiator clock is control-side and can be late on a stalled UI; the step sequencer itself
+is sample-rate. Helm's free-run/dotted/triplet sequencer modes and note-retrigger arp are not
+reproduced. The patch document is the application's control format, not an engine graph or
+host-state serialization.

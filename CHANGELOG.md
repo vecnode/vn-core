@@ -6,6 +6,22 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Added
 
+- **Time/pattern, presets and input parity** — `vn-audio` gains a tempo-synced `StepSequencer`
+  node (32 signed steps, active-step count, BPM, steps/beat, smoothing, value and position
+  readback) and a held-note `Arpeggiator` (up/down/up-down/as-played/random, up to four
+  octaves, deterministic random). `VoiceBuilder::with_step_sequencer` adds the optional shared
+  node after the effects and wires it to the last matrix row; the runtime has a new
+  `MODULATION_SOURCE_STEP_SEQUENCER` readback slot. `VoiceSignal` gains a normalized
+  pitch-bend channel and `PITCH_BEND` parameter, `VoiceAtlas::pitch_bend` turns semitones into
+  events, and a `MidiParser`/`MidiMessage` pair decodes MIDI 1.0 notes, pressure, controllers,
+  running status and 14-bit pitch bend while preserving channels. The reference application
+  gains a versioned `SynthPatch` document and JSON bank under its data folder, a patch strip,
+  a `StepSequencerEditor`, an arpeggiator card, pitch-bend wheel/range, a MIDI/MPE byte
+  parser/router and a MIDI input selector. The app lists MIDI inputs and opens the selected
+  port through `midir` 0.11.2 on its worker; the callback forwards raw bytes to the frame's
+  parser and the audio callback never handles MIDI. The **Time/pattern**, **Presets** and
+  **Input** comparison rows in `docs/AUDIO-HELM.md` are **(DONE)** with parity notes. A
+  hardware MIDI capture is not part of the automated tests.
 - **Modulation, feedback and effects parity** — the default Synth graph now carries sixteen
   matrix rows (velocity, shared and per-voice LFOs, filter/modulation envelopes, aftertouch,
   note and gate routes, and amplitude envelope-time targets). `ModulationReadback` publishes
@@ -69,14 +85,27 @@ The suite follows a single workspace version: every crate is released together.
   live graph: the two source voices, filter response and output-tap scope are wired, while at
   that H1 slice the LFO, step sequencer, modulation matrix and effects cards were labelled
   previews. The later modulation/feedback/effects bullet wires the LFO, matrix, meters and
-  effects; only the step sequencer card stays a preview. The Signal & mixer and Analysis tabs
-  remain.
+  effects, and the Time/pattern bullet closes the step sequencer and arpeggiator. The Signal &
+  mixer and Analysis tabs remain.
 - **Mockup refinement** — the Helm-shaped Audio mockup now has consistent rectangular cards,
   tighter control rows and a compact five-cell effects rack. `docs/AUDIO-UI.md`,
   `docs/AUDIO-HELM.md`, `docs/PLAN.md` and the README describe the H1 slice.
 
 ### Upgrading
 
+- `VoiceSignal` now carries five channels and five parameters: velocity, key, aftertouch, gate
+  and normalized pitch bend. The default voice connects the fifth channel to its oscillator's
+  frequency-modulation input, so the oscillator now has one frequency input in the default
+  template. Custom voice templates that pass a `VoiceSignal` to a matrix are unaffected, but
+  code that asserts the old four-channel or four-parameter count must follow
+  `VOICE_SIGNAL_PARAMETERS`. `MODULATION_SOURCE_COUNT` grew to 11 for the step-sequencer
+  readback slot; use the constant rather than a literal.
+- `VoiceBuilder` gained `with_step_sequencer`; `VoiceGraph` gained `step_position` and the
+  `VoiceKeySpace`/`VoiceAtlas` surface gained the optional step-sequencer key. Custom code that
+  builds those structs literally should account for the new fields.
+- The `vn-core-demo` `audio` feature now pulls `midir` 0.11.2 for the OS MIDI input adapter and
+  the lockfile gains nine target-specific packages. `vn-audio`, `vn-audio-io` and the other
+  engine/adapter crates keep no MIDI dependency.
 - `OscStack::FEEDBACK` now means a signed one-period delayed output loop in `-100..=100`
   percent, not the previous phase-feedback amount. Use the new `FEEDBACK_TRANSPOSE` and
   `FEEDBACK_TUNE` parameters to move the loop pitch.

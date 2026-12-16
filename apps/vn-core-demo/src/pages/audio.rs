@@ -3,7 +3,7 @@
 use egui::{RichText, Ui};
 
 use vn_audio::{
-    ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DELAY_ENABLED, DELAY_FEEDBACK, DELAY_MIX,
+    ATTACK, ArpPattern, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DELAY_ENABLED, DELAY_FEEDBACK, DELAY_MIX,
     DELAY_PARAMETERS, DELAY_TIME_MS, DISTORTION_DRIVE, DISTORTION_ENABLED, DISTORTION_MIX,
     DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Envelope, FILTER_BLEND, FILTER_DRIVE,
     FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN, FILTER_TYPE, FORMANT_ENABLED,
@@ -11,16 +11,17 @@ use vn_audio::{
     LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform, MASTER_GAIN_DB, MODULATION_PARAMETERS,
     MODULATION_SOURCE_AFTERTOUCH, MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_GATE,
     MODULATION_SOURCE_KEY, MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_LFO_2,
-    MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_VELOCITY, Mixer,
-    NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE,
-    OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE,
-    OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS,
-    OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE,
-    OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM,
-    OscWaveform, PAN, ParameterDescriptor, ParameterFormat, ParameterId, ParameterKind, ParameterScale, Q,
-    RELEASE, REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STUTTER_ENABLED,
-    STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN, Signal, Tail,
-    VoiceMode, WAVEFORM, Waveform,
+    MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_STEP_SEQUENCER,
+    MODULATION_SOURCE_VELOCITY, Mixer, NUM_STEPS as STEP_NUM_STEPS, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE,
+    OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM,
+    OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE,
+    OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION,
+    OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE,
+    OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN, PATTERN_BPM, ParameterDescriptor, ParameterFormat,
+    ParameterId, ParameterKind, ParameterScale, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK,
+    REVERB_MIX, REVERB_PARAMETERS, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS, STEPS_PER_BEAT,
+    STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN,
+    Signal, StepPositionReadback, Tail, VoiceMode, WAVEFORM, Waveform,
 };
 
 use crate::action::{Action, Screen};
@@ -36,7 +37,7 @@ use crate::window::Window;
 use crate::world::World;
 use vn_ui::audio::{
     EnvelopeEditor, FilterResponseView, KeyboardEvent, KeyboardView, Knob, LfoView, ModMatrixRow,
-    ModMatrixView, ModMeterRow, ModMeterView, ScopeView, StepSequencerView, VoiceMeter, WaveView,
+    ModMatrixView, ModMeterRow, ModMeterView, ScopeView, StepSequencerEditor, VoiceMeter, WaveView,
 };
 use vn_ui::chart::{ChartStyle, SpectrumChart};
 
@@ -283,10 +284,15 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
         let audio = &mut window.audio;
         audio.reclaim_retired();
         audio.pump_spectrum();
+        audio.advance_patterns();
         if !audio.devices_requested {
             audio.devices_requested = true;
             audio.refreshing = true;
             actions.push(Action::AudioRefreshDevices);
+        }
+        if !audio.midi_devices_requested {
+            audio.midi_devices_requested = true;
+            actions.push(Action::AudioMidiRefresh);
         }
     }
 
@@ -415,10 +421,9 @@ fn audio_tab_button(ui: &mut Ui, selected: bool, kicker: &str, label: &str) -> e
 
 /// The Helm-shaped surface over the polyphonic voice graph.
 ///
-/// The oscillator, envelope, filter, LFO, matrix, effects and output controls write real targets
-/// on the active Synth graph. The keyboard feeds the fixed-capacity allocator, whose assignments
-/// become scheduled gate and frequency events for that voice's nodes. Only the step sequencer
-/// remains a labelled preview.
+/// The oscillator, envelope, filter, LFO, matrix, effects, step-sequencer and arpeggiator
+/// controls write real targets or scheduled notes on the active Synth graph. The keyboard either
+/// feeds the fixed-capacity allocator directly or holds notes for the arpeggiator.
 fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     let sample_rate = audio
         .handle
@@ -438,6 +443,8 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     );
     engine_actions(ui, audio, actions);
     ui.add_space(6.0);
+    synth_patch_card(ui, audio, actions);
+    ui.add_space(4.0);
     let mut changed = synth_master_row(ui, audio);
     let meter = audio.meter_reading();
     if let Some(error) = audio.synth_error.clone() {
@@ -454,10 +461,11 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         synth_effects_card(&mut columns[1], &mut audio.synth, &mut changed);
         synth_lfo_card(&mut columns[2], &mut audio.synth, &mut changed);
         synth_matrix_card(&mut columns[2], &mut audio.synth, &mut changed);
-        synth_step_card(&mut columns[2]);
+        synth_step_card(&mut columns[2], &mut audio.synth, &mut changed);
+        synth_arp_card(&mut columns[2], audio, &mut changed);
     });
     ui.add_space(8.0);
-    synth_keyboard_card(ui, audio, &mut changed);
+    synth_keyboard_card(ui, audio, &mut changed, actions);
     if changed {
         audio.push_parameters();
     }
@@ -465,10 +473,50 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     widgets::footnote(
         ui,
         "The voice allocator, two shared LFOs plus one per-voice LFO, three envelopes, the \
-         sixteen-row matrix, live modulation-source meters and the five-node effects chain are \
-         live in this graph. The step sequencer remains a preview until the A5 transport; signal \
-         and analysis detail stays in the other two tabs.",
+         sixteen-row matrix, live modulation-source meters, the tempo-synced step sequencer, \
+         the held-note arpeggiator and the five-node effects chain are live in this graph. The \
+         step sequencer is matrix row 16 (Step seq → Cutoff); signal and analysis detail stays \
+         in the other two tabs.",
     );
+}
+
+fn synth_patch_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
+    widgets::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "Patch", "versioned controls · local bank");
+        let palette = theme::palette(ui.ctx());
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut audio.patch_name)
+                    .hint_text("patch name")
+                    .desired_width(180.0),
+            );
+            if widgets::button(ui, "Save").clicked() {
+                actions.push(Action::AudioPatchSave {
+                    name: audio.patch_name.clone(),
+                });
+            }
+            match &audio.patch_notice {
+                Some(notice) => caption(ui, notice),
+                None => caption(ui, "Saves the Synth controls, effects, tempo and patterns."),
+            }
+        });
+        if !audio.patch_names.is_empty() {
+            ui.add_space(3.0);
+            ui.horizontal_wrapped(|ui| {
+                micro_label(ui, "bank", palette.text_4);
+                for name in &audio.patch_names {
+                    let selected = audio.patch_name.trim() == name;
+                    if widgets::chip(ui, selected, name).clicked() {
+                        actions.push(Action::AudioPatchLoad { name: name.clone() });
+                    }
+                }
+            });
+        } else {
+            ui.add_space(2.0);
+            caption(ui, "No saved patches yet; name this one and press Save.");
+        }
+    });
 }
 
 fn synth_master_row(ui: &mut Ui, audio: &mut AudioUi) -> bool {
@@ -898,20 +946,106 @@ fn synth_lfo_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     });
 }
 
-fn synth_step_card(ui: &mut Ui) {
+fn synth_step_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "Step sequencer", "preview · no clock");
-        let steps = [
-            0.78, 0.18, 0.34, 0.62, 0.14, 0.48, 0.88, 0.26, 0.42, 0.20, 0.70, 0.30, 0.36, 0.58, 0.28, 0.44,
-        ];
-        StepSequencerView::new(&steps).playhead(3).height(54.0).show(ui);
-        ui.add_space(4.0);
+        card_header(ui, "Step sequencer", "tempo synced · live");
+        let playhead = synth
+            .step_position
+            .as_ref()
+            .and_then(StepPositionReadback::position)
+            .unwrap_or(0);
+        *changed |= StepSequencerEditor::new(&mut synth.step.pattern)
+            .playhead(playhead)
+            .height(58.0)
+            .show(ui);
+        ui.add_space(2.0);
+        caption(ui, "Click or drag the bars to edit a signed step.");
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(
+                ui,
+                STEP_SEQUENCER_PARAMETERS,
+                STEP_NUM_STEPS,
+                &mut synth.step.num_steps,
+            );
+            *changed |= parameter_knob(
+                ui,
+                STEP_SEQUENCER_PARAMETERS,
+                STEPS_PER_BEAT,
+                &mut synth.step.steps_per_beat,
+            );
+            *changed |= parameter_knob(
+                ui,
+                STEP_SEQUENCER_PARAMETERS,
+                STEP_SMOOTHING_MS,
+                &mut synth.step.smoothing_ms,
+            );
+            *changed |= parameter_knob(ui, STEP_SEQUENCER_PARAMETERS, PATTERN_BPM, &mut synth.tempo_bpm);
+        });
         caption(
             ui,
-            "A drawing of the pattern language; the clock and sequence policy are A5 work.",
+            "The smoothed sequence feeds matrix row 16 (Step seq → Cutoff) at its depth. The \
+             same tempo drives the arpeggiator.",
         );
     });
+}
+
+fn synth_arp_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
+    widgets::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "Arpeggiator", "held notes · control-side clock");
+        let palette = theme::palette(ui.ctx());
+        ui.horizontal(|ui| {
+            micro_label(ui, "arpeggiator", palette.text_4);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let enabled = audio.synth.arp.enabled;
+                if widgets::switch(ui, enabled, "On") {
+                    audio.set_synth_arp(!enabled);
+                    *changed = true;
+                }
+            });
+        });
+        let synth = &mut audio.synth;
+        let options: Vec<(f64, String)> = ArpPattern::ALL
+            .iter()
+            .map(|pattern| (pattern.code(), arp_pattern_label(*pattern).to_owned()))
+            .collect();
+        if widgets::dropdown(ui, "synth-arp-pattern", &mut synth.arp.pattern, &options) {
+            *changed = true;
+        }
+        ui.horizontal_wrapped(|ui| {
+            *changed |= Knob::new("Octaves", &mut synth.arp.octaves, 1.0, 4.0)
+                .decimals(0)
+                .size(30.0)
+                .show(ui);
+            *changed |= Knob::new("Gate", &mut synth.arp.gate_percent, 0.0, 100.0)
+                .unit("%")
+                .decimals(0)
+                .size(30.0)
+                .show(ui);
+            *changed |= Knob::new("Steps/beat", &mut synth.arp.steps_per_beat, 0.25, 8.0)
+                .decimals(2)
+                .logarithmic(true)
+                .size(30.0)
+                .show(ui);
+        });
+        caption(
+            ui,
+            "While the arpeggiator is on, the keyboard holds notes for it instead of playing \
+             them directly. Notes follow the shared tempo and this card's steps per beat; \
+             toggling releases every sounding note.",
+        );
+    });
+}
+
+fn arp_pattern_label(pattern: ArpPattern) -> &'static str {
+    match pattern {
+        ArpPattern::Up => "Up",
+        ArpPattern::Down => "Down",
+        ArpPattern::UpDown => "Up-down",
+        ArpPattern::AsPlayed => "As played",
+        ArpPattern::Random => "Random",
+    }
 }
 
 const MATRIX_SOURCES: [&str; SYNTH_MATRIX_ROWS] = [
@@ -930,7 +1064,7 @@ const MATRIX_SOURCES: [&str; SYNTH_MATRIX_ROWS] = [
     "Velocity",
     "Aftertouch",
     "Mod env",
-    "LFO 1",
+    "Step seq",
 ];
 const MATRIX_DESTINATIONS: [&str; SYNTH_MATRIX_ROWS] = [
     "Amp",
@@ -948,11 +1082,11 @@ const MATRIX_DESTINATIONS: [&str; SYNTH_MATRIX_ROWS] = [
     "Amp decay",
     "Amp attack",
     "Amp release",
-    "Amp attack",
+    "Cutoff",
 ];
 
 /// The mod buttons and source meters: a display name and its readback slot.
-const MOD_SOURCES: [(&str, usize); 9] = [
+const MOD_SOURCES: [(&str, usize); 10] = [
     ("Velocity", MODULATION_SOURCE_VELOCITY),
     ("LFO 1", MODULATION_SOURCE_LFO_1),
     ("LFO 2", MODULATION_SOURCE_LFO_2),
@@ -962,6 +1096,7 @@ const MOD_SOURCES: [(&str, usize); 9] = [
     ("Aftertouch", MODULATION_SOURCE_AFTERTOUCH),
     ("Note", MODULATION_SOURCE_KEY),
     ("Gate", MODULATION_SOURCE_GATE),
+    ("Step seq", MODULATION_SOURCE_STEP_SEQUENCER),
 ];
 
 fn synth_matrix_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
@@ -1009,20 +1144,21 @@ fn synth_matrix_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
              per-voice LFO; rows 5 and 6 are the filter and modulation envelopes into cutoff. \
              Rows 7–8 are velocity into amplitude attack and the modulation envelope into \
              amplitude decay. Rows 9–12 add aftertouch to cutoff and amplitude, note to cutoff \
-             and gate to amplitude. Rows 13–16 add velocity into decay, aftertouch into attack, \
-             the modulation envelope into release and LFO 1 into attack. Pick a source chip to \
-             highlight its rows; the meters show the latest voice value for each source. Every \
-             signed depth is live, so a negative value inverts it.",
+             and gate to amplitude. Rows 13–15 add velocity into decay, aftertouch into attack \
+             and the modulation envelope into release; row 16 is the step sequencer into \
+             cutoff. Pick a source chip to highlight its rows; the meters show the latest \
+             voice value for each source. Every signed depth is live, so a negative value \
+             inverts it.",
         );
     });
 }
 
-fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
+fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, actions: &mut Vec<Action>) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
         let palette = theme::palette(ui.ctx());
         ui.horizontal(|ui| {
-            micro_label(ui, "keyboard", palette.text_2);
+            micro_label(ui, "keyboard / input", palette.text_2);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let state = if audio.synth_active() {
                     format!("{} / {} voices", audio.synth_active_voices(), SYNTH_VOICES)
@@ -1056,6 +1192,23 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                 .show(ui);
             if (audio.synth.aftertouch - aftertouch_before).abs() > 1e-9 {
                 audio.set_synth_aftertouch(audio.synth.aftertouch);
+            }
+            let bend_before = audio.synth.pitch_bend;
+            *changed |= Knob::new("Bend", &mut audio.synth.pitch_bend, -1.0, 1.0)
+                .decimals(2)
+                .size(30.0)
+                .show(ui);
+            if (audio.synth.pitch_bend - bend_before).abs() > 1e-9 {
+                audio.set_synth_pitch_bend(audio.synth.pitch_bend);
+            }
+            let range_before = audio.synth.pitch_bend_range;
+            *changed |= Knob::new("Bend range", &mut audio.synth.pitch_bend_range, 0.0, 48.0)
+                .unit("st")
+                .decimals(0)
+                .size(30.0)
+                .show(ui);
+            if (audio.synth.pitch_bend_range - range_before).abs() > 1e-9 {
+                audio.set_synth_pitch_bend(audio.synth.pitch_bend);
             }
             let sustain = audio.synth.sustain;
             if widgets::switch(ui, sustain, "Sustain") {
@@ -1094,9 +1247,71 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
             ui,
             &format!(
                 "Click or drag the keys; notes are scheduled a block ahead and the allocator \
-                 steals released voices before held ones. Aftertouch is a channel value sent to \
-                 every sounding voice and applied to the next note-on. {last}."
+                 steals released voices before held ones. Aftertouch and bend are channel values \
+                 sent to sounding voices and applied to the next note-on. {last}."
             ),
+        );
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            micro_label(ui, "MIDI input", palette.text_4);
+            let options: Vec<(usize, String)> = audio
+                .midi_devices
+                .iter()
+                .enumerate()
+                .map(|(index, name)| (index, name.clone()))
+                .collect();
+            if options.is_empty() {
+                caption(ui, "No MIDI inputs found.");
+            } else {
+                compact_dropdown(ui, "synth-midi-port", &mut audio.midi_port, &options, 210.0);
+            }
+            let connected = audio.midi_connected.is_some();
+            if connected {
+                if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Stop), "Disconnect", true).clicked()
+                {
+                    actions.push(Action::AudioMidiStop);
+                }
+            } else if widgets::button_with(
+                ui,
+                ButtonKind::Ghost,
+                None,
+                "Connect",
+                !audio.midi_devices.is_empty(),
+            )
+            .clicked()
+            {
+                actions.push(Action::AudioMidiStart {
+                    port: audio.midi_port,
+                });
+            }
+            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Refresh), "MIDI inputs", true).clicked()
+            {
+                actions.push(Action::AudioMidiRefresh);
+            }
+            if let Some(name) = &audio.midi_connected {
+                caption(ui, &format!("Connected to {name}."));
+            }
+        });
+        ui.horizontal(|ui| {
+            micro_label(ui, "MIDI / MPE hex", palette.text_4);
+            ui.add(
+                egui::TextEdit::singleline(&mut audio.midi_hex)
+                    .hint_text("90 3C 7F  E0 00 40")
+                    .desired_width(230.0),
+            );
+            if widgets::button(ui, "Inject").clicked() {
+                let _ = audio.inject_midi_hex();
+            }
+            if let Some(notice) = &audio.midi_notice {
+                caption(ui, notice);
+            }
+        });
+        caption(
+            ui,
+            "The parser accepts raw MIDI 1.0 bytes, running status and SysEx skipping. Channel 1 \
+             applies bend and pressure to every voice; channels 2–16 act as MPE member channels \
+             for the note each holds. The open port and the hex field use the same parser and \
+             router; the port runs on the worker, not the audio callback.",
         );
     });
 }
@@ -3147,13 +3362,14 @@ mod tests {
 
     #[test]
     fn the_synth_tab_draws_the_helm_shaped_surface() {
-        let drawn = vn_ui_test::draw(1400.0, 3200.0, |ui| {
+        let drawn = vn_ui_test::draw(1400.0, 3600.0, |ui| {
             let world = World::default();
             let mut window = Window::new(ui.ctx(), &world);
             let _ = show(&mut window, ui, &world);
         });
         for expected in [
             "Synth",
+            "PATCH",
             "OSCILLATOR",
             "AMPLITUDE ENVELOPE",
             "FILTER ENVELOPE",
@@ -3165,6 +3381,12 @@ mod tests {
             "MODULATION MATRIX",
             "KEYBOARD",
             "STEP SEQUENCER",
+            "ARPEGGIATOR",
+            "MIDI input",
+            "MIDI inputs",
+            "MIDI / MPE",
+            "Bend range",
+            "Step seq",
             "Open output",
             "Cutoff",
             "Velocity",

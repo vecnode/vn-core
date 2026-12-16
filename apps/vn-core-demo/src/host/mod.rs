@@ -46,6 +46,9 @@ pub mod sessions;
 #[cfg(feature = "net")]
 pub mod tools;
 
+#[cfg(feature = "audio")]
+pub mod patches;
+
 #[cfg(feature = "pdf")]
 pub mod reader;
 

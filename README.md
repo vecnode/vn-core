@@ -101,13 +101,13 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,408 tests** — 1,301 unit, 101 integration and 6
-doctests. The default workspace run is 1,404; the feature-gated tests account for the
+The all-features workspace suite is **1,440 tests** — 1,332 unit, 102 integration and 6
+doctests. The default workspace run is 1,436; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
-| Audio engine | 205 |
+| Audio engine | 229 |
 | Audio device | 48 |
 | Audio file, rate and session | 34 |
 | Audio analysis | 14 |
@@ -116,9 +116,9 @@ difference.
 | Graph | 77 |
 | Network and media | 125 |
 | Platform and system | 110 |
-| Shell and reference app | 169 |
+| Shell and reference app | 177 |
 | UI kit and headless | 174 |
-| **Total** | **1,408** |
+| **Total** | **1,430** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
@@ -166,11 +166,15 @@ The full inventory, per-crate breakdown and improvement targets are in
   sub-octave choice, two full oscillators with transpose/tune/unison/detune/harmonize,
   bidirectional cross modulation, integrated osc1/osc2/sub/noise levels, 12/24 dB
   low/high/band, blended-pass and low/band/high shelf filters with drive, invertible keytrack
-  and envelope depth, and a harmonic/alias profile at 44.1/48/96 kHz. The Oscillators, Sub,
-  Mixer, Filter, Envelopes, LFOs, Modulation, Feedback and Effects comparison rows are marked
-  done in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md); the step sequencer, arpeggiator, presets
-  and MIDI/MPE input remain visibly out of the signal path. The remaining synthesizer plan is
-  in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the Helm front-end study is in
+  and envelope depth, and a harmonic/alias profile at 44.1/48/96 kHz. A tempo-synced step
+  sequencer feeds matrix row 16, a held-note arpeggiator schedules through the allocator, a
+  versioned patch strip saves and loads the Synth controls, and the page has pitch-bend range,
+  channel aftertouch, a MIDI/MPE byte parser/router and a MIDI input selector that opens an
+  operating-system port on the worker. The Oscillators, Sub, Mixer, Filter, Envelopes, LFOs,
+  Modulation, Feedback, Effects, Time/pattern, Presets and Input comparison rows are marked
+  done in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md); a hardware MIDI capture is not part of the
+  automated tests. The remaining synthesizer plan is in
+  [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the Helm front-end study is in
   [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
 - **The engine describes its own parameters.** Each reference node declares names, units,
   ranges, defaults and choice labels in `vn-audio`, and the Audio page builds its editors from

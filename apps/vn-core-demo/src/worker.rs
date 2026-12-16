@@ -28,6 +28,8 @@ use crate::domain::state::{ChatRole, ToolCallView};
 #[cfg(feature = "pdf")]
 use crate::domain::state::{ReaderDocument, RenderedPage};
 #[cfg(feature = "audio")]
+use midir::{Ignore, MidiInput, MidiInputConnection};
+#[cfg(feature = "audio")]
 use vn_audio_io::Output;
 use vn_core::output::LogEntry;
 #[cfg(feature = "doc")]
@@ -201,6 +203,20 @@ pub enum Event {
     /// not start.
     #[cfg(feature = "audio")]
     AudioReady(Option<crate::audio::AudioReady>),
+    /// The MIDI input ports the machine currently lists.
+    #[cfg(feature = "audio")]
+    AudioMidiDevices(Vec<String>),
+    /// The open MIDI input's name, or the refusal that stopped it.
+    #[cfg(feature = "audio")]
+    AudioMidiStatus {
+        /// The connected port's name, when a connection is open.
+        connected: Option<String>,
+        /// Why opening or listing failed, when it did.
+        error: Option<String>,
+    },
+    /// Raw bytes delivered by the open MIDI input.
+    #[cfg(feature = "audio")]
+    AudioMidiBytes(Vec<u8>),
     /// Forget the activity log.
     ClearOutput,
 }
@@ -272,6 +288,8 @@ struct State {
     reader_zoom: f32,
     #[cfg(feature = "audio")]
     audio: Option<Output>,
+    #[cfg(feature = "audio")]
+    midi: Option<MidiInputConnection<()>>,
 }
 
 /// How long one tool call may run before the card says it timed out.
@@ -344,6 +362,8 @@ fn run(
         reader_zoom: 1.0,
         #[cfg(feature = "audio")]
         audio: None,
+        #[cfg(feature = "audio")]
+        midi: None,
     };
     let mut state = state;
     #[cfg(feature = "net")]
@@ -457,6 +477,93 @@ impl State {
     }
 
     #[cfg(feature = "audio")]
+    fn refresh_midi_devices(&self) {
+        let devices = match MidiInput::new("vn-core-demo MIDI input") {
+            Ok(input) => {
+                let mut names = Vec::new();
+                for port in input.ports() {
+                    match input.port_name(&port) {
+                        Ok(name) => names.push(name),
+                        Err(error) => names.push(format!("unreadable MIDI port: {error}")),
+                    }
+                }
+                names
+            }
+            Err(error) => {
+                self.notice(format!("Could not list MIDI inputs: {error}"), Tone::Warn);
+                Vec::new()
+            }
+        };
+        let _ = self.events.send(Event::AudioMidiDevices(devices));
+    }
+
+    #[cfg(feature = "audio")]
+    fn start_midi(&mut self, index: usize) {
+        self.midi = None;
+        let mut input = match MidiInput::new("vn-core-demo MIDI input") {
+            Ok(input) => input,
+            Err(error) => {
+                let _ = self.events.send(Event::AudioMidiStatus {
+                    connected: None,
+                    error: Some(format!("could not open MIDI support: {error}")),
+                });
+                return;
+            }
+        };
+        input.ignore(Ignore::None);
+        let ports = input.ports();
+        let Some(port) = ports.get(index).cloned() else {
+            let _ = self.events.send(Event::AudioMidiStatus {
+                connected: None,
+                error: Some("that MIDI input is no longer available".to_owned()),
+            });
+            return;
+        };
+        let name = match input.port_name(&port) {
+            Ok(name) => name,
+            Err(error) => {
+                let _ = self.events.send(Event::AudioMidiStatus {
+                    connected: None,
+                    error: Some(format!("could not name the MIDI input: {error}")),
+                });
+                return;
+            }
+        };
+        let events = self.events.clone();
+        match input.connect(
+            &port,
+            "vn-core-demo input",
+            move |_timestamp, message, _| {
+                let _ = events.send(Event::AudioMidiBytes(message.to_vec()));
+            },
+            (),
+        ) {
+            Ok(connection) => {
+                self.midi = Some(connection);
+                let _ = self.events.send(Event::AudioMidiStatus {
+                    connected: Some(name),
+                    error: None,
+                });
+            }
+            Err(error) => {
+                let _ = self.events.send(Event::AudioMidiStatus {
+                    connected: None,
+                    error: Some(format!("could not open the MIDI input: {error}")),
+                });
+            }
+        }
+    }
+
+    #[cfg(feature = "audio")]
+    fn stop_midi(&mut self) {
+        self.midi = None;
+        let _ = self.events.send(Event::AudioMidiStatus {
+            connected: None,
+            error: None,
+        });
+    }
+
+    #[cfg(feature = "audio")]
     fn stop_audio(&mut self) {
         self.audio = None;
         let _ = self.events.send(Event::AudioReady(None));
@@ -522,6 +629,15 @@ impl State {
             } => self.start_audio(device, sample_rate, buffer_frames),
             #[cfg(feature = "audio")]
             Action::AudioStop => self.stop_audio(),
+            // Patch save/load is carried out by the frame, which owns the live page controls.
+            #[cfg(feature = "audio")]
+            Action::AudioPatchSave { .. } | Action::AudioPatchLoad { .. } => {}
+            #[cfg(feature = "audio")]
+            Action::AudioMidiRefresh => self.refresh_midi_devices(),
+            #[cfg(feature = "audio")]
+            Action::AudioMidiStart { port } => self.start_midi(port),
+            #[cfg(feature = "audio")]
+            Action::AudioMidiStop => self.stop_midi(),
             Action::SetPage(page) => {
                 self.config.ui.last_page = page.slug().to_owned();
                 let _ = store::save(&self.paths, &self.config);

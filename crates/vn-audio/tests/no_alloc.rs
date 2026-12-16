@@ -465,6 +465,7 @@ fn a_full_synth_graph_with_effects_and_readback_allocates_nothing() {
         .with_poly_lfo(true)
         .with_envelope_time_modulation(true)
         .with_effects(true)
+        .with_step_sequencer(true)
         .with_modulation_readback(true)
         .build()
         .expect("the full synth graph");

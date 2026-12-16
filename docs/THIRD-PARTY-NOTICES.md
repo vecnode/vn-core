@@ -12,16 +12,16 @@ two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font Lic
 
 ## Totals
 
-581 third-party crates are resolved by `Cargo.lock`, for every platform the suite
+590 third-party crates are resolved by `Cargo.lock`, for every platform the suite
 builds for. This page is generated: `cargo xtask notices` rewrites it and
 `cargo xtask notices-check` fails the gate when it is stale.
 
 | Licence expression | Crates |
 |---|---:|
-| `MIT OR Apache-2.0` | 244 |
-| `MIT` | 104 |
+| `MIT OR Apache-2.0` | 246 |
+| `MIT` | 109 |
 | `Apache-2.0 OR MIT` | 93 |
-| `MIT/Apache-2.0` | 24 |
+| `MIT/Apache-2.0` | 26 |
 | `Unicode-3.0` | 18 |
 | `Zlib OR Apache-2.0 OR MIT` | 15 |
 | `Apache-2.0` | 14 |
@@ -81,6 +81,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `alsa` | 0.11.0 | Apache-2.0/MIT |
 | `alsa-sys` | 0.4.0 | MIT |
 | `android-activity` | 0.6.1 | MIT OR Apache-2.0 |
+| `android-build` | 0.1.4 | MIT |
 | `android-properties` | 0.2.2 | MIT |
 | `android_system_properties` | 0.1.6 | MIT OR Apache-2.0 |
 | `anyhow` | 1.0.104 | MIT OR Apache-2.0 |
@@ -153,6 +154,8 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `core-graphics` | 0.23.2 | MIT OR Apache-2.0 |
 | `core-graphics-types` | 0.1.3 | MIT OR Apache-2.0 |
 | `coreaudio-rs` | 0.14.2 | MIT/Apache-2.0 |
+| `coremidi` | 0.9.2 | MIT |
+| `coremidi-sys` | 3.2.1 | MIT |
 | `cpal` | 0.18.2 | Apache-2.0 |
 | `cpubits` | 0.1.1 | MIT OR Apache-2.0 |
 | `cpufeatures` | 0.3.1 | MIT OR Apache-2.0 |
@@ -177,6 +180,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `dispatch2` | 0.3.1 | Zlib OR Apache-2.0 OR MIT |
 | `displaydoc` | 0.2.7 | MIT OR Apache-2.0 |
 | `dlib` | 0.5.3 | MIT |
+| `dlopen2` | 0.9.0 | MIT |
 | `document-features` | 0.2.12 | MIT OR Apache-2.0 |
 | `downcast-rs` | 1.2.1 | MIT/Apache-2.0 |
 | `dpi` | 0.1.2 | Apache-2.0 AND MIT |
@@ -238,6 +242,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `gl_generator` | 0.14.0 | Apache-2.0 |
 | `glifo` | 0.3.0 | Apache-2.0 OR MIT |
 | `glifo` | 0.4.0 | Apache-2.0 OR MIT |
+| `glob` | 0.3.4 | MIT OR Apache-2.0 |
 | `glow` | 0.17.0 | MIT OR Apache-2.0 OR Zlib |
 | `glutin` | 0.32.3 | Apache-2.0 |
 | `glutin-winit` | 0.5.0 | MIT |
@@ -282,8 +287,10 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `inout` | 0.2.6 | MIT OR Apache-2.0 |
 | `itertools` | 0.15.0 | MIT OR Apache-2.0 |
 | `itoa` | 1.0.18 | MIT OR Apache-2.0 |
+| `java-locator` | 0.1.10 | MIT/Apache-2.0 |
 | `jni` | 0.22.4 | MIT OR Apache-2.0 |
 | `jni-macros` | 0.22.4 | MIT OR Apache-2.0 |
+| `jni-min-helper` | 0.4.7 | MIT OR Apache-2.0 |
 | `jni-sys` | 0.3.1 | MIT OR Apache-2.0 |
 | `jni-sys` | 0.4.1 | MIT OR Apache-2.0 |
 | `jni-sys-macros` | 0.4.1 | MIT OR Apache-2.0 |
@@ -310,6 +317,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `memchr` | 2.8.3 | Unlicense OR MIT |
 | `memmap2` | 0.9.11 | MIT OR Apache-2.0 |
 | `memoffset` | 0.9.1 | MIT |
+| `midir` | 0.11.2 | MIT |
 | `miniz_oxide` | 0.8.9 | MIT OR Zlib OR Apache-2.0 |
 | `moxcms` | 0.8.1 | BSD-3-Clause OR Apache-2.0 |
 | `naga` | 30.0.1 | MIT OR Apache-2.0 |
@@ -409,6 +417,7 @@ builds for. This page is generated: `cargo xtask notices` rewrites it and
 | `primeorder` | 0.14.0 | Apache-2.0 OR MIT |
 | `proc-macro-crate` | 3.5.0 | MIT OR Apache-2.0 |
 | `proc-macro2` | 1.0.107 | MIT OR Apache-2.0 |
+| `process_path` | 0.1.4 | MIT/Apache-2.0 |
 | `profiling` | 1.0.18 | MIT OR Apache-2.0 |
 | `pulldown-cmark` | 0.13.6 | MIT |
 | `pulldown-cmark-escape` | 0.11.0 | MIT |

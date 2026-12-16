@@ -67,11 +67,13 @@ mod gain;
 mod graph;
 mod lfo;
 mod meter;
+mod midi;
 mod mixer;
 mod modulation;
 mod offline;
 mod osc;
 mod parameter;
+mod pattern;
 mod poly;
 mod processor;
 mod signal;
@@ -111,13 +113,14 @@ pub use meter::{
     MODULATION_SOURCE_AFTERTOUCH, MODULATION_SOURCE_COUNT, MODULATION_SOURCE_FILTER_ENVELOPE,
     MODULATION_SOURCE_GATE, MODULATION_SOURCE_KEY, MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_LFO_2,
     MODULATION_SOURCE_LFO_3, MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_POLY_LFO,
-    MODULATION_SOURCE_VELOCITY, ModulationReadback,
+    MODULATION_SOURCE_STEP_SEQUENCER, MODULATION_SOURCE_VELOCITY, ModulationReadback,
 };
+pub use midi::{MidiMessage, MidiParser};
 pub use mixer::{MASTER_GAIN_DB, Mixer};
 pub use modulation::{
     AFTERTOUCH as VOICE_AFTERTOUCH, GATE as VOICE_GATE, MAX_MODULATION_ROWS, MODULATION_PARAMETERS,
-    ModulationMatrix, ModulationRow, NOTE as VOICE_NOTE, VELOCITY as VOICE_VELOCITY, VOICE_SIGNAL_PARAMETERS,
-    VoiceSignal,
+    ModulationMatrix, ModulationRow, NOTE as VOICE_NOTE, PITCH_BEND as VOICE_PITCH_BEND,
+    VELOCITY as VOICE_VELOCITY, VOICE_SIGNAL_PARAMETERS, VoiceSignal,
 };
 pub use osc::{
     B_DETUNE as OSC_B_DETUNE, B_HARMONIZE as OSC_B_HARMONIZE, B_LEVEL as OSC_B_LEVEL, B_RATIO as OSC_B_RATIO,
@@ -134,6 +137,11 @@ pub use osc::{
 };
 pub use parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterInfo, ParameterKind, ParameterScale,
+};
+pub use pattern::{
+    ArpNote, ArpPattern, Arpeggiator, BPM as PATTERN_BPM, MAX_STEPS as MAX_PATTERN_STEPS, NUM_STEPS,
+    PARAMETERS as STEP_SEQUENCER_PARAMETERS, SMOOTHING_MS as STEP_SMOOTHING_MS, STEP_PARAMETERS,
+    STEPS_PER_BEAT, StepPositionReadback, StepSequencer, step_frames,
 };
 pub use poly::{
     A4_HZ, A4_NOTE, MAX_NOTE, MAX_VOICES, Portamento, VoiceAllocator, VoiceAssignment, VoiceMode, VoicePhase,

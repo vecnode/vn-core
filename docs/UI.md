@@ -227,8 +227,11 @@ tab's keyboard, allocator, two shared LFOs plus one per-voice LFO, three envelop
 modulation matrix with source chips and live source meters, oscillator (with noise, sub octave
 and feedback amount/transpose/tune), envelopes (with delay/hold/curve and draggable ADSR),
 per-voice filter (with 12/24 dB and shelf types, pass blend, shelf gain, drive, invertible
-keytrack and envelope depth), aftertouch, the five-node effects chain and output scope are
-live; only the step sequencer card is a labelled preview. [`AUDIO-UI.md`](AUDIO-UI.md) records
+keytrack and envelope depth), aftertouch, pitch bend and range, the five-node effects chain,
+the tempo-synced step sequencer, the arpeggiator, the versioned patch strip, the MIDI/MPE
+byte parser/router, MIDI input selector and output scope are live; the selector opens an
+operating-system MIDI port on the worker, and a hardware capture is not part of the automated
+tests. [`AUDIO-UI.md`](AUDIO-UI.md) records
 the implementation, the design
 reference is [`mockups/audio-helm.html`](mockups/audio-helm.html), and the 0.5.0 two-tab
 screenshots remain in [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and

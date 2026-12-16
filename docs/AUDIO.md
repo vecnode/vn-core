@@ -23,7 +23,8 @@ callback run, and deliver the A3.5 capture-only recording surface (`Capture`, `i
 the loopback example, the optional `alloc-guard` feature and the `soak` harness). A 3-second
 guarded real output smoke passed with 302 callbacks and no allocation abort. **The recorded
 hardware rows and the 24-hour soak remain. A4 file and rate adapters are delivered in 0.4.9;
-A5 musical time and host adapters remain next. 0.5.0 adds optional
+A5 musical time and host adapters remain next; the MIDI parser and the reference application's
+OS MIDI input adapter are delivered. 0.5.0 adds optional
 FLAC, `vn-audio-session`, the two-tab Audio page, a bounded control-side spectrum adapter
 (`vn-audio-analysis`) and the first A7 synthesizer-core primitives (voice allocation with
 sustain/mono/legato/portamento, an LFO node, the first oscillator stack, a bounded modulation
@@ -34,9 +35,11 @@ envelopes with delay/hold/curve and draggable ADSR editing, envelope-time target
 with 12/24 dB low/high/band, blended-pass and low/band/high shelf responses, drive, invertible
 keytrack and envelope depth, oscillator/sub/noise levels, per-oscillator
 transpose/tune/unison/harmonize, bidirectional cross modulation, the sixteen-row matrix with
-aftertouch and live source readback, feedback with transpose/tune, and the five-node master
-effects chain. The Oscillators, Sub, Mixer, Filter, Envelopes, LFOs, Modulation, Feedback and
-Effects comparison rows are recorded as done in [`AUDIO-HELM.md`](AUDIO-HELM.md). This
+aftertouch and live source readback, feedback with transpose/tune, the five-node master
+effects chain, a tempo-synced step sequencer, a held-note arpeggiator, a local versioned patch
+bank, and a control-side MIDI/MPE parser and pitch-bend path. The Oscillators, Sub, Mixer,
+Filter, Envelopes, LFOs, Modulation, Feedback, Effects, Time/pattern, Presets and Input
+comparison rows are recorded as done in [`AUDIO-HELM.md`](AUDIO-HELM.md). This
 page is the contract for
 the audio crates, the record of what has been measured, and the plan for what comes next. The
 reference application's Audio screen is a consumer and a test of the engine, not the engine's
@@ -608,10 +611,13 @@ integrated mixer levels, 12/24 dB low/high/band, blended-pass and low/band/high 
 filters, drive, invertible keytrack, envelope depth, and a measured harmonic/alias profile.
 The H3 effects slice adds `Distortion`, `Delay`, `Reverb`, `Formant` and `Stutter` to the
 master tail, the default Synth template grows to sixteen matrix rows, `ModulationReadback`
-publishes live sources per voice, and `OscStack` gains feedback transpose/tune. The
-Oscillators, Sub, Mixer, Filter, Envelopes, LFOs, Modulation, Feedback and Effects comparison
-rows are marked done in [`AUDIO-HELM.md`](AUDIO-HELM.md). Presets, the step sequencer,
-MIDI/MPE input and host adapters remain open.
+publishes live sources per voice, and `OscStack` gains feedback transpose/tune. The same H3
+slice adds the 32-step `StepSequencer` on matrix row 16, the `Arpeggiator`, the application's
+versioned `SynthPatch` bank, and the MIDI 1.0/MPE byte parser with pitch-bend range. The
+Oscillators, Sub, Mixer, Filter, Envelopes, LFOs, Modulation, Feedback, Effects,
+Time/pattern, Presets and Input comparison rows are marked done in
+[`AUDIO-HELM.md`](AUDIO-HELM.md). The reference application's operating-system MIDI input
+adapter is delivered; host adapters and an A5 musical-time transport remain open.
 
 **Exit.** A fixed-capacity allocator compiles note on/off into voice assignments without
 allocating after construction; an LFO renders each declared waveform allocation-free and
@@ -667,13 +673,17 @@ stable-key addressing) are delivered.
 The current DSP is deliberately small: the reference nodes plus the A7 voice allocator, LFO,
 modulation matrix/VoiceSignal, `OscStack` (two full oscillators, sub, noise and integrated
 levels), envelope delay/hold/curve, filter envelope and 24 dB/drive/keytrack filter, the
-master-tail effects chain, modulation-source readback, and the `VoiceBuilder`/`VoiceAtlas`
-polyphonic graph on the development line. There is still no preset document, sequencer/arpeggiator
-transport or plugin host behind them. The resampler lives in `vn-audio-rate` and is used only
+master-tail effects chain, modulation-source readback, step sequencer, arpeggiator, and the
+`VoiceBuilder`/`VoiceAtlas` polyphonic graph on the development line. The reference application
+owns the versioned patch bank and control-side pattern/input scheduling; an operating-system
+MIDI transport and plugin host are still absent. The resampler lives in `vn-audio-rate` and is used only
 at an explicit adapter edge; codecs and file I/O live in `vn-audio-file`.
 
-`fundsp`, `symphonia`, `midir`, other compressed-codec adapters and the plugin adapters are
-**candidate** dependencies of later phases, not commitments. The A4 WAV container and sample
+`fundsp`, `symphonia`, other compressed-codec adapters and the plugin adapters are
+**candidate** dependencies of later phases, not commitments. `midir` 0.11.2 (MIT) is adopted
+only by the reference application for MIDI input on its worker; its Linux ALSA range resolves
+to the same `alsa-sys` link as the device crate, and no MIDI code enters `vn-audio`. The A4 WAV
+container and sample
 codec is implemented in-crate in safe Rust rather than delegated to a WAV dependency, so PCM
 8/16/24/32 and IEEE float 32/64 share one bounded streaming path. FLAC uses the optional
 `flac-codec` adapter; `rubato` was selected for explicit resampling. `symphonia` remains
@@ -692,8 +702,9 @@ recorded licence decision before it is scheduled. CLAP is the first host adapter
 - A plugin GUI host, plugin sandboxing or a plugin marketplace in this foundation. In-process
   plugin processing is trusted code.
 - A full synth or sampler product. The engine-level voice allocation and modulation primitives
-  are in scope under A7; a preset browser, sequencer/arpeggiator UI, modulation editor, plugin
-  GUI and a broad sampler product remain application or adapter work.
+  are in scope under A7; the reference application has the patch browser and pattern controls,
+  while a product-grade modulation editor, plugin GUI and a broad sampler product remain
+  application or adapter work.
 - Network audio, streaming services and telemetry.
 - VST2, DSD playback, mobile targets and a browser build.
 - A hidden sample-rate converter, channel-layout/downmix policy or N-channel meter in the
@@ -724,4 +735,6 @@ explicit `rubato` rate adapter in `vn-audio-rate` with named profiles and a late
 report, and the A4 licence/notice record. The WAV codec supports PCM 8/16/24/32 and IEEE
 float 32/64; 0.5.0 adds optional FLAC and the
 `vn-audio-session` composition are added. Other compressed codecs and a sample corpus remain
-deferred, and MIDI and plugin hosts still wait for A5.
+deferred. The control-side MIDI parser, MPE channel routing, pitch-bend path and the reference
+application's operating-system MIDI input adapter are delivered; plugin hosts still wait for
+A5.

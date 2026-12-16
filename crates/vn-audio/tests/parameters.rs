@@ -10,7 +10,7 @@ use vn_audio::{
     ATTACK, CUTOFF, ChannelStrip, DECAY, DcBlocker, Delay, Distortion, ENABLED, Envelope, FILTER_FORM,
     FILTER_TYPE, FREQUENCY, Filter, Formant, GAIN, GAIN_DB, GATE, Gain, MASTER_GAIN_DB, Mixer, PAN,
     ParameterDescriptor, ParameterFormat, ParameterId, ParameterKind, ParameterScale, Processor, Q, RELEASE,
-    Reverb, STUTTER_SOFTNESS, SUSTAIN, Signal, Sine, Stutter, WAVEFORM, Waveform,
+    Reverb, STUTTER_SOFTNESS, SUSTAIN, Signal, Sine, StepSequencer, Stutter, WAVEFORM, Waveform,
 };
 
 fn validate(name: &str, parameters: &[ParameterDescriptor]) {
@@ -84,7 +84,7 @@ fn validate(name: &str, parameters: &[ParameterDescriptor]) {
 
 #[test]
 fn every_reference_processor_declares_self_consistent_metadata() {
-    let instances: [(&str, &'static [ParameterDescriptor]); 13] = [
+    let instances: [(&str, &'static [ParameterDescriptor]); 14] = [
         ("Signal", Signal::new(1, 440.0, Waveform::Sine).parameters()),
         ("Envelope", Envelope::new(1).parameters()),
         ("ChannelStrip", ChannelStrip::new(-12.0, 0.0).parameters()),
@@ -98,6 +98,7 @@ fn every_reference_processor_declares_self_consistent_metadata() {
         ("Reverb", Reverb::new(1).parameters()),
         ("Formant", Formant::new(1).parameters()),
         ("Stutter", Stutter::new(1).parameters()),
+        ("StepSequencer", StepSequencer::new().parameters()),
     ];
     for (name, parameters) in instances {
         assert!(!parameters.is_empty(), "{name} reports no parameters");

@@ -1,18 +1,20 @@
 # Audio — the Helm-shaped page and the path to Helm parity
 
-**Status: H1 complete; H2 in progress; H3 effects slice complete.** The mockup is
-[`audio-helm.html`](mockups/audio-helm.html), with a rendered reference at
+**Status: H1 complete; H2 in progress; H3 complete; H4 input path delivered, host open.**
+The mockup is [`audio-helm.html`](mockups/audio-helm.html), with a rendered reference at
 [`audio-helm.png`](mockups/audio-helm.png). The Synth tab now runs the real polyphonic voice
 graph: the keyboard feeds the allocator, two shared mono LFOs and one per-voice LFO feed the
 modulation matrix, three envelopes are editable per voice, and the filter has the Helm-style
 responses, pass blend, shelves, drive, keytrack and envelope depth. The **Oscillators**, **Sub**,
-**Mixer**, **Filter**, **Envelopes**, **LFOs**, **Modulation**, **Feedback** and **Effects**
-comparison rows are closed with their parity notes below. Modulation buttons/highlights, live
-source meters, channel aftertouch and the five-node effects chain are wired on the page. The
-step sequencer, arpeggiator, presets, MIDI/MPE input, per-voice waveform views and host
-adapters remain open; presets and pattern are the rest of H3, and H4–H5 remain the plan. The
-engine gaps behind it are the same ones tracked in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). This
-note adds the front-end view:
+**Mixer**, **Filter**, **Envelopes**, **LFOs**, **Modulation**, **Feedback**, **Effects**,
+**Time/pattern**, **Presets** and **Input** comparison rows are closed with their parity notes
+below. Modulation buttons/highlights, live source meters, channel aftertouch, the five-node
+effects chain, the editable step sequencer, the held-note arpeggiator, the local patch bank,
+pitch-bend range, and a MIDI/MPE byte parser and channel router are wired on the page. The app
+also lists and opens one selected operating-system MIDI input on its worker and feeds the bytes
+through the same router. Per-voice waveform views, the host formats and the H5 UX polish remain
+open. The engine gaps behind it are
+the same ones tracked in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). This note adds the front-end view:
 what Helm's editor is
 made of, which visualisations the page needs, which of them deserve custom widgets in pure
 Rust, and the order that gets the vn-core voice the closest to Helm's instrument.
@@ -86,32 +88,41 @@ exposes:
 - `VoiceBuilder`/`VoiceAtlas`: stable-key per-voice graphs, note events, up to three shared
   LFOs, an optional per-voice LFO, optional filter and modulation envelopes and amplitude
   envelope-time targets, a shared mixer/DC blocker, an optional master filter, an optional
-  five-node effects chain and an optional modulation-source readback, with the default demo
-  template using two shared LFOs plus one per-voice LFO and a 16-row matrix.
+  five-node effects chain, an optional tempo-synced step sequencer and an optional
+  modulation-source readback, with the default demo template using two shared LFOs plus one
+  per-voice LFO and a 16-row matrix.
 - `OscStack`: a 15-voice primary unison bank, a second oscillator with waveform, ratio,
   level, FM and hard sync, a sub oscillator with phase-shuffle, feedback with transpose and
   tune, saturation, pulse width, portamento and twelve periodic waveforms (including Helm's
   step and pyramid families).
 - `Lfo` (thirteen waveforms in Helm's order, phase and note-reset), `ModulationMatrix`
   (16 rows, live signed depths, fixed source/target at build), `VoiceSignal` (velocity, key,
-  aftertouch, gate), `Envelope` (three per voice with delay/hold/curve and optional
-  audio-rate time inputs), `Filter` (off/low/high/band/notch, 12/24 dB blended pass
-  responses, low/band/high shelves, one-pole/biquad forms, drive, keytrack, dedicated
-  envelope depth and optional modulation inputs), `Gain`, `ChannelStrip` and the
-  `Distortion`/`Delay`/`Reverb`/`Formant`/`Stutter` effects.
+  aftertouch, gate and normalized pitch bend), `Envelope` (three per voice with
+  delay/hold/curve and optional audio-rate time inputs), `Filter` (off/low/high/band/notch,
+  12/24 dB blended pass responses, low/band/high shelves, one-pole/biquad forms, drive,
+  keytrack, dedicated envelope depth and optional modulation inputs), `Gain`, `ChannelStrip`
+  and the `Distortion`/`Delay`/`Reverb`/`Formant`/`Stutter` effects.
+- `StepSequencer` (32 signed steps, num-steps, tempo, steps/beat, smoothing, value and position
+  readback) and `Arpeggiator` (held-note order, octaves and deterministic random), plus a pure
+  `MidiParser`/`MidiMessage` that preserves channels and decodes notes, pressure, controllers
+  and 14-bit pitch bend.
 - `ModulationReadback` publishes the latest per-voice velocity, key, aftertouch, gate, LFO,
-  filter-envelope and modulation-envelope values through atomic slots; the control side reads
-  them without a lock and the render path performs no allocation.
+  filter-envelope, modulation-envelope and step-sequencer values through atomic slots; the
+  control side reads them without a lock and the render path performs no allocation.
+- The reference application keeps a versioned `SynthPatch` document and a JSON patch bank under
+  its data folder; Save, list and Load use the page's Synth controls only, never graph keys or
+  DSP state.
 - The demo's Audio page has three tabs on `dev` (Synth, Signal & mixer and Analysis), builds
   editors from the parameter descriptors, and uses the output tap for the spectrum. The Synth
   tab owns its own polyphonic prepared graph; switching between Synth and Signal & mixer is a
   control-side plan install, never work in the device callback.
 
-The Helm-shaped **surface** now has something real behind every Synth section except the step
-sequencer, arpeggiator, presets and the patch browser. The effects rack, feedback controls,
-aftertouch, modulation source chips/highlights and live source meters are wired. The step
-sequencer and the remaining product sections stay visible and clearly labelled until their
-slices land, rather than pretending to be wired.
+The Helm-shaped **surface** now has something real behind every Synth section. The effects rack,
+feedback controls, aftertouch, pitch bend, modulation source chips/highlights and live source
+meters, editable step sequencer, arpeggiator, patch save/load and the channel-preserving
+MIDI/MPE parser/router are wired, and the app opens a selected operating-system MIDI input on
+its worker. Two limits remain visible: no host adapter is opened, and per-voice
+waveform/envelope views plus destination modulation overlays are H5 work.
 
 ## 4. What Helm has that vn-core does not
 
@@ -128,9 +139,9 @@ The engine detail is in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the front-end-facing
 | Modulation | A full matrix, mod buttons/highlights, aftertouch, modulation meters | 16-row matrix with live signed depths; aftertouch, note and gate sources; source chips highlight the matching rows and per-source meters read the live atomic control-side readback; aftertouch is sent to sounding voices; routes remain fixed at build | (DONE) |
 | Feedback | Amount, transpose and tune | Helm-style one-period output feedback inside `OscStack`; a signed amount plus feedback transpose/tune that move the loop's delay pitch; all three knobs are on the Synth page | (DONE) |
 | Effects | Distortion, delay, reverb, formant, stutter | Five master-tail nodes (distortion in four shapes, delay, reverb, four-band formant with an X/Y vowel morph, and stutter); all bypassed by default and wired on the Synth page. The algorithms are Helm-shaped, not literal ports | (DONE) |
-| Time/pattern | Step sequencer and arpeggiator | None; transport belongs to A5 | Open |
-| Presets | Patch browser/save | Parameter targets and readback exist; no patch document or browser | Open |
-| Input | Keyboard, MIDI/MPE, pitch bend range | Keyboard and allocator exist on the Synth page; no MIDI/MPE input path or pitch bend range; A5 | Open |
+| Time/pattern | Step sequencer and arpeggiator | A tempo-synced 32-step `StepSequencer` node feeds matrix row 16; the page edits the signed steps and exposes steps, steps/beat, smoothing and tempo. A held-note `Arpeggiator` with up/down/up-down/as-played/random patterns, up to four octaves, gate and its own steps/beat schedules notes through the allocator | (DONE) |
+| Presets | Patch browser/save | A versioned `SynthPatch` captures the Synth controls, matrix, effects, tempo, step pattern, arpeggiator and global filter controls. A JSON bank under the application data folder backs Save, list and Load in a page strip | (DONE) |
+| Input | Keyboard, MIDI/MPE, pitch bend range | Playable keyboard, channel aftertouch, pitch-bend wheel and a 0–48 semitone bend range; `OscStack` pitch bend reaches every voice through `VoiceSignal`. A pure MIDI 1.0 byte parser preserves channels, and the page routes channel 1 broadly and channels 2–16 as MPE member channels. The app lists and opens one operating-system MIDI input through `midir` on the worker and feeds its bytes through the same parser/router; typed raw bytes exercise that router too. No hardware MIDI capture is part of this review | (DONE) |
 | Analysis | Top-bar oscilloscope, peak/voice meters, modulation meters | Output tap, spectrum, scoped output, voice/peak meter and live modulation-source meters on the Synth page; still no per-voice envelope or waveform display | Open |
 | Host | VST/AU/LV2/CLAP | None; CLAP is the first A5 host target | Open |
 
@@ -144,12 +155,12 @@ The engine detail is in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the front-end-facing
 | LFO waveform | The selected LFO shape and its rate/phase | LFO parameters | H1 | Yes (`LfoView`) |
 | Top-bar oscilloscope | The current output in the time domain | The existing bounded output tap | H1 | Yes (`ScopeView`) |
 | Output spectrum | What the current Analysis tab already shows | `vn-audio-analysis` on the control side | H1 (reuse) | No; reuse `SpectrumChart` |
-| Step sequencer | A pattern and which step is sounding | A future clock/pattern source | H3 | Yes (`StepSequencerView`) |
+| Step sequencer | A pattern and which step is sounding | `StepSequencer` parameters and `StepPositionReadback` | H3 delivered | Yes (`StepSequencerEditor`; `StepSequencerView` is the read-only bar view) |
 | Modulation matrix | Which source feeds which target and at what signed depth | `ModulationMatrix` rows and live depth readback | H1; 16 rows and live source selection delivered | Yes (`ModMatrixView`) |
 | Voice/peak meter | Voices in use, peak level, clipping | Voice count and output tap | H2 | Yes, or a small `Meter` extension |
 | Modulation meter/highlight | The current value of each modulation source; the selected source highlights its matrix rows | `ModulationReadback` control-side readback | H2; destination overlay still H5 | Yes (`ModMeterView`) |
 | Formant response / XY pad | A formant filter's vowel and position | Formant parameters | H3 node delivered; H5 pad | Yes (`FormantResponseView`, `XyPad`) |
-| Patch browser | The selected patch and its save/browse state | Future versioned preset document | H3 | No; a modal/list page built from existing widgets |
+| Patch browser | The selected patch and its save/browse state | The versioned `SynthPatch` JSON bank | H3 delivered | No; a card of text field, Save and patch chips built from existing widgets |
 
 The first four views are cheap: they need only parameter snapshots and a pure drawing
 function. The oscilloscope needs a bounded ring buffer and should reuse the output tap. The
@@ -210,8 +221,8 @@ parameter-only widgets (`Knob`, `WaveView`, `FilterResponseView`, `EnvelopeView`
 `EnvelopeEditor`, `LfoView`), plus `ScopeView` on the existing output tap and the existing
 spectrum on the Analysis tab. The Synth tab runs the real polyphonic voice graph: oscillators,
 sub, filter, three envelopes, shared and per-voice LFOs, the modulation matrix, voice
-allocation and the playable `KeyboardView`. Sections without engine support (sequencer,
-arpeggiator, presets) remain visible but disabled and labelled. Signal & mixer and Analysis
+allocation and the playable `KeyboardView`. At H1 the sequencer, arpeggiator and presets were
+visible but disabled and labelled; H3 has since made them live. Signal & mixer and Analysis
 remain available.
 
 **H2 — voice parity.** Second unison bank, per-oscillator unison/harmonize, noise source, sub
@@ -223,21 +234,24 @@ measurements and the modulation-source readback; mono note-priority/velocity det
 full step/pyramid alias table, Helm's LFO retrigger/tempo-sync modes and per-voice
 envelope/waveform *views* remain.
 
-**H3 — effects, presets and pattern.** Distortion, delay, reverb, formant and stutter nodes;
-a versioned preset schema and patch browser; the step sequencer and arpeggiator on the A5
-clock. The page's disabled sections become real. **Effects are delivered:** the five nodes
-are in the master tail, wired on the Synth page with live bypasses and controls; presets and
-pattern remain.
+**H3 — effects, presets and pattern (delivered).** Distortion, delay, reverb, formant and
+stutter nodes; a versioned preset schema and patch browser; the step sequencer and arpeggiator
+on the A5 clock. The page's disabled sections become real. The five effect nodes are in the
+master tail, the local patch bank saves and loads the Synth controls, and a tempo-synced step
+sequencer plus held-note arpeggiator are wired. The arpeggiator clock is the page's
+control-side lookahead scheduler, not the A5 transport.
 
-**H4 — input and host.** MIDI/MPE note input, velocity/aftertouch, pitch bend, keyboard, and
-CLAP (with the other host formats after it). The keyboard widget and the top-bar voice/peak
-display stop being mockups.
+**H4 — input and host (MIDI/MPE input delivered; host open).** MIDI/MPE note input,
+velocity/aftertouch, pitch bend, keyboard, and CLAP (with the other host formats after it).
+The keyboard widget and the top-bar voice/peak display stop being mockups. The keyboard,
+channel aftertouch, pitch-bend wheel and range, a pure MIDI parser, channel/MPE routing and
+the operating-system MIDI input adapter are delivered; no CLAP host is opened in this build.
 
 **H5 — instrument UX.** The remaining instrument UX: destination modulation overlays,
-per-voice envelope/LFO views, formant response/XY pad, preset browsing, accessibility and the
-performance budget for a dense 32-voice page; the core remains the source of truth for every
-control and the page never becomes a second DSP. The basic source meters and row highlights
-landed with the Modulation row.
+per-voice envelope/LFO views, formant response/XY pad, accessibility and the performance
+budget for a dense 32-voice page; the core remains the source of truth for every control and
+the page never becomes a second DSP. The basic source meters, row highlights and patch
+browser landed with the Modulation and Presets rows.
 
 **Acceptance for H1:** the page builds from parameter descriptors, writes real targets,
 keeps `Engine::process` allocation-free, adds no dependency, renders in the headless harness,
@@ -254,25 +268,27 @@ H1 is complete on `dev` after 0.5.1. The Synth surface is the real voice graph:
   `filter_response_db_with`. They are control-side drawings; the render path is unchanged.
   `VoiceBuilder` adds up to `MAX_SHARED_LFOS` (three) shared LFOs, an optional per-voice LFO,
   optional filter and modulation envelopes, optional amplitude envelope-time targets, an
-  optional master filter, an optional five-node effects chain and optional modulation-source
-  readback after the DC blocker. It keeps the existing mixer/DC/LFO key layout stable.
+  optional master filter, an optional five-node effects chain, an optional step sequencer and
+  optional modulation-source readback after the DC blocker. It keeps the existing mixer/DC/LFO
+  key layout stable.
 - `vn-ui` has an `audio` feature with pure-Rust custom widgets: `Knob`, `WaveView`,
   `FilterResponseView`, `EnvelopeView`, `EnvelopeEditor`, `LfoView`, `ScopeView`,
-  `StepSequencerView`, `ModMatrixView`, `ModMeterView`, `VoiceMeter` and the playable
-  `KeyboardView` with its `KeyboardEvent`. They paint with `egui::Painter`/`Shape` and have
-  headless tests; no new dependency, shader or browser path.
+  `StepSequencerView`, `StepSequencerEditor`, `ModMatrixView`, `ModMeterView`, `VoiceMeter` and
+  the playable `KeyboardView` with its `KeyboardEvent`. They paint with
+  `egui::Painter`/`Shape` and have headless tests; no new dependency, shader or browser path.
 - The demo's Audio page opens on a **Synth** tab over its own 16-voice prepared graph:
   the keyboard drives a real `VoiceAllocator` and `VoiceAtlas`, two shared LFOs plus one
-  per-voice LFO, three envelopes and the sixteen-row matrix are live controls, the oscillator,
-  envelope, per-voice filter and master effects controls broadcast to every voice, the
-  modulation-source chips and meters read the live atomic readback, aftertouch is sent to
-  sounding voices, and the output scope/peak meter reads the bounded tap. Switching tabs
-  installs the matching prepared plan at a block boundary. Signal & mixer and Analysis remain
-  available.
-- The step-sequencer card is explicitly a preview until its clock/pattern slice lands. The
-  effects rack is live. The mockup was refined after the first slice: consistent rectangular
-  cards, tighter control rows, and a single compact five-cell effects rack instead of the
-  large two-by-two knob grid.
+  per-voice LFO, three envelopes and the sixteen-row matrix are live controls; the step
+  sequencer feeds row 16, the arpeggiator schedules held notes, and a local patch bank saves
+  and loads the controls. The oscillator, envelope, per-voice filter and master effects
+  controls broadcast to every voice, the modulation-source chips and meters read the live
+  atomic readback, aftertouch and pitch bend are sent to sounding voices, and the output
+  scope/peak meter reads the bounded tap. Switching tabs installs the matching prepared plan
+  at a block boundary. Signal & mixer and Analysis remain available.
+- The step-sequencer card is live, editable and feeds matrix row 16; the arpeggiator card owns
+  held notes while enabled. The effects rack, patch strip and MIDI/MPE byte injector are live.
+  The mockup was refined after the first slice: consistent rectangular cards, tighter control
+  rows, and a single compact five-cell effects rack instead of the large two-by-two knob grid.
 
 H2 has started on `dev`. The delivered first slices are:
 
@@ -309,11 +325,22 @@ H2 has started on `dev`. The delivered first slices are:
 - The `Distortion`, `Delay`, `Reverb`, `Formant` and `Stutter` nodes behind a five-node
   master-tail chain; every node is bypassed by default, and the Synth page exposes each
   switch and its controls.
+- A tempo-synced `StepSequencer` (32 signed steps, num-steps, tempo, steps/beat, smoothing,
+  value and position readback) on matrix row 16, an editable `StepSequencerEditor`, and a
+  held-note `Arpeggiator` with five orders, up to four octaves, gate and control-side
+  scheduling. The arp uses the allocated Synth voices and does not touch the audio callback.
+- A versioned `SynthPatch` and JSON patch bank in the reference application's data folder,
+  with Save, list and Load in the Synth page; the document stores controls only.
+- A pure MIDI 1.0 byte parser that preserves the channel and decodes note, pressure,
+  controller and 14-bit pitch bend messages, plus a MIDI input selector that opens the
+  selected operating-system port through `midir` on the worker. The page routes channel 1
+  broadly, member channels 2–16 per held note, exposes pitch-bend range and keeps a raw-byte
+  injector.
 
 The remaining H2 work is mono note-priority/velocity details, the full step/pyramid alias
 table and Helm's LFO retrigger/tempo-sync controls. Per-voice envelope/waveform views remain
-H5. The plan in section 7 is unchanged. Helm was used as a behavioural reference only; no
-Helm source, skin or asset is copied into the MIT audio crates.
+H5, along with host adapters and a hardware MIDI capture. Helm was used as a behavioural
+reference only; no Helm source, skin or asset is copied into the MIT audio crates.
 
 ### Parity notes for the DONE rows
 
@@ -385,6 +412,25 @@ Helm source, skin or asset is copied into the MIT audio crates.
   Stutter captures at the repeat rate and loops until the resample boundary; its parameters
   are Repeat rate, Resample and Softness, without tempo sync. Every node starts bypassed and
   smooths its bypass, so adding the chain does not change the default sound.
+- **Time/pattern:** the step sequencer is a shared generator node with 32 signed steps, a
+  tempo in BPM, steps per beat, an active-step count, millisecond smoothing and a position
+  readback; its value enters the matrix as the last row. Helm's free-running `Seconds` mode,
+  separate dotted/triplet sync choices and note-triggered retrigger mode are not reproduced.
+  The arpeggiator keeps Helm's up/down/up-down/as-played/random orders and octave range, with a
+  deterministic xorshift for random. Its clock is the page's control-side lookahead scheduler
+  (scheduled events, not a sample-accurate audio-rate arp node), so an extreme rate or a stalled
+  UI can be late; the step sequencer itself is sample-rate.
+- **Presets:** this is vn-core's own versioned JSON `SynthPatch` bank under the application data
+  folder, not Helm's `.helm` patch format. The browser saves, lists and loads; it does not read
+  Helm factory patches. The document stores controls, not graph keys or DSP state.
+- **Input:** the MIDI parser is a pure byte-stream parser and the MPE handling is channel
+  preservation plus per-voice routing on channels 2–16. Channel 1 applies bend/pressure broadly;
+  the pitch-bend range is a page control in `0..48` semitones. The reference application opens
+  the selected operating-system input through `midir` on its worker; the callback forwards raw
+  bytes and the frame parses them, so no MIDI code runs in the audio callback. No hardware MIDI
+  capture is part of this review, no MIDI RPN is parsed, and MPE timbre (CC 74), zone
+  configuration and pitch-bend sensitivity messages are not implemented. The raw-byte injector
+  uses the same parser and router as the port adapter.
 
 ### Audit notes from the Helm components
 
@@ -411,8 +457,9 @@ Helm source, skin or asset is copied into the MIT audio crates.
 - It does not make the Audio page a second engine. Previews are drawn from snapshots; live
   views use bounded control-side taps; the render path stays pure.
 - It does not promise every Helm control in H1. The step sequencer, arpeggiator and preset
-  sections stay visibly disabled until their engine slices land; a false knob is worse than a
-  labelled gap.
+  sections were visibly disabled at H1 and are live now that their engine slices landed; a
+  false knob is worse than a labelled gap. The OS MIDI input adapter is live; the host formats
+  remain open and are named as such rather than drawn as working controls.
 
 The engine plan stays in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). The current page and its
 contract stay in [`AUDIO-UI.md`](AUDIO-UI.md). This note is the reference for the next UI

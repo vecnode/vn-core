@@ -7,22 +7,26 @@
 
 use std::time::Instant;
 
+use serde::{Deserialize, Serialize};
 use vn_audio::{
-    ATTACK, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DELAY_ENABLED, DELAY_FEEDBACK, DELAY_MIX,
-    DELAY_PARAMETERS, DELAY_TIME_MS, DISTORTION_DRIVE, DISTORTION_ENABLED, DISTORTION_MIX,
-    DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Engine, EngineBuilder, Envelope,
-    FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN,
+    ATTACK, ArpPattern, Arpeggiator, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DELAY_ENABLED,
+    DELAY_FEEDBACK, DELAY_MIX, DELAY_PARAMETERS, DELAY_TIME_MS, DISTORTION_DRIVE, DISTORTION_ENABLED,
+    DISTORTION_MIX, DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Engine, EngineBuilder,
+    Envelope, FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN,
     FILTER_TYPE, FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB, GATE,
     GraphPlan, HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_WAVEFORM,
-    MASTER_GAIN_DB, MAX_SHARED_LFOS, MAX_VOICES, Mixer, ModulationReadback, NodeId, NodeKey, OSC_B_DETUNE,
-    OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON,
-    OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT,
-    OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH,
-    OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC,
-    OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN, ParameterDescriptor, ParameterId, Q, RELEASE,
-    REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STUTTER_ENABLED,
-    STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN, Signal, Source, Tail,
-    VoiceAllocator, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM, Waveform,
+    MASTER_GAIN_DB, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS, MAX_VOICES, MidiMessage, MidiParser,
+    Mixer, ModulationReadback, NUM_STEPS as STEP_NUM_STEPS, NodeId, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE,
+    OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM,
+    OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE,
+    OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION,
+    OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE,
+    OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN, PATTERN_BPM, ParameterDescriptor, ParameterId, Q, RELEASE,
+    REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STEP_PARAMETERS,
+    STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS, STEPS_PER_BEAT, STUTTER_ENABLED, STUTTER_PARAMETERS,
+    STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN, Signal, Source, StepPositionReadback,
+    Tail, VoiceAllocator, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM, Waveform,
+    step_frames,
 };
 use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
 use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
@@ -116,6 +120,12 @@ pub const SYNTH_MATRIX_ROWS: usize = 16;
 /// The event must still be in the future when the callback receives it, so the lead is larger
 /// than the engine's maximum block.
 pub const NOTE_SCHEDULE_LEAD_FRAMES: u64 = 512;
+/// Extra lookahead for the control-side arpeggiator clock.
+///
+/// The page repaints slower than one audio block, so an arpeggiator note is scheduled far
+/// enough ahead that a normal repaint interval cannot miss it. The clock is still control-side
+/// and the engine receives ordinary scheduled events.
+pub const ARP_SCHEDULE_LEAD_FRAMES: u64 = 2_048;
 /// The default keyboard velocity.
 pub const DEFAULT_NOTE_VELOCITY: f64 = 0.8;
 
@@ -130,7 +140,8 @@ pub enum ActiveGraph {
 }
 
 /// Oscillator-stack controls for the Synth surface.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct OscControls {
     /// The primary waveform code (`OSC_WAVEFORM`).
     pub waveform: f64,
@@ -232,7 +243,8 @@ impl Default for OscControls {
 }
 
 /// Amplitude-envelope controls for the Synth surface.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct EnvelopeControls {
     /// Attack time in milliseconds.
     pub attack_ms: f64,
@@ -265,7 +277,8 @@ impl Default for EnvelopeControls {
 }
 
 /// Controls for one shared LFO.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LfoControls {
     /// The waveform code (`LFO_WAVEFORM`).
     pub waveform: f64,
@@ -289,7 +302,8 @@ impl Default for LfoControls {
 }
 
 /// The master effects chain's controls for the Synth surface.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct EffectsControls {
     /// Distortion bypass switch.
     pub distortion_enabled: bool,
@@ -357,6 +371,168 @@ impl Default for EffectsControls {
     }
 }
 
+/// The Synth page's tempo-synced step-sequencer controls.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StepControls {
+    /// The 32 signed step values, in step order.
+    pub pattern: [f64; SYNTH_STEPS],
+    /// The number of active steps.
+    pub num_steps: f64,
+    /// How many steps one beat contains.
+    pub steps_per_beat: f64,
+    /// The smoothing time constant in milliseconds.
+    pub smoothing_ms: f64,
+}
+
+impl Default for StepControls {
+    fn default() -> Self {
+        Self {
+            pattern: [0.0; SYNTH_STEPS],
+            num_steps: default_of(STEP_SEQUENCER_PARAMETERS, STEP_NUM_STEPS),
+            steps_per_beat: default_of(STEP_SEQUENCER_PARAMETERS, STEPS_PER_BEAT),
+            smoothing_ms: default_of(STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS),
+        }
+    }
+}
+
+/// The Synth page's arpeggiator controls.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArpControls {
+    /// Whether the arpeggiator owns the keyboard.
+    pub enabled: bool,
+    /// The pattern code; see [`ArpPattern::code`].
+    pub pattern: f64,
+    /// How many octaves the pattern spans.
+    pub octaves: f64,
+    /// The gate length in percent.
+    pub gate_percent: f64,
+    /// How many arpeggiator steps one beat contains.
+    pub steps_per_beat: f64,
+}
+
+impl Default for ArpControls {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            pattern: ArpPattern::Up.code(),
+            octaves: 1.0,
+            gate_percent: 50.0,
+            steps_per_beat: 4.0,
+        }
+    }
+}
+
+/// One arpeggiator note whose gate is scheduled on the engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ArpScheduledNote {
+    note: u8,
+    voice: usize,
+    release_frame: u64,
+    released: bool,
+}
+
+/// The control-side arpeggiator clock: the next step and the one sounding note.
+#[derive(Debug, Default)]
+struct ArpSchedule {
+    next_step_frame: Option<u64>,
+    current: Option<ArpScheduledNote>,
+}
+
+/// The version stamped on a saved Synth patch.
+pub const PATCH_VERSION: u32 = 1;
+
+/// A versioned Synth control document.
+///
+/// The document stores control values, not graph keys or DSP state: applying it writes the
+/// Synth page's controls and the live target rail, and a missing field falls back to the
+/// control's default. The patch bank's loader checks `version`; a newer document is refused
+/// instead of guessed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SynthPatch {
+    /// The document format version.
+    pub version: u32,
+    /// The patch name inside the bank.
+    pub name: String,
+    /// Oscillator-stack controls.
+    pub osc: OscControls,
+    /// Amplitude-envelope controls.
+    pub envelope: EnvelopeControls,
+    /// Filter-envelope controls.
+    pub filter_envelope: EnvelopeControls,
+    /// Modulation-envelope controls.
+    pub mod_envelope: EnvelopeControls,
+    /// The LFO controls in page order.
+    pub lfos: [LfoControls; SYNTH_LFOS],
+    /// The signed matrix depths, one per row.
+    pub matrix_depths: [f64; SYNTH_MATRIX_ROWS],
+    /// The master effects controls.
+    pub effects: EffectsControls,
+    /// The shared transport tempo.
+    pub tempo_bpm: f64,
+    /// Step-sequencer controls.
+    pub step: StepControls,
+    /// Arpeggiator controls.
+    pub arp: ArpControls,
+    /// The mixer master gain in decibels.
+    pub master_gain_db: f64,
+    /// Whether the shared DC blocker is engaged.
+    pub dc_enabled: bool,
+    /// The filter response code.
+    pub filter_type: f64,
+    /// The filter form code.
+    pub filter_form: f64,
+    /// The filter cutoff in hertz.
+    pub filter_cutoff_hz: f64,
+    /// The filter quality factor.
+    pub filter_q: f64,
+    /// The filter drive in percent.
+    pub filter_drive: f64,
+    /// The filter keyboard tracking in percent.
+    pub filter_keytrack: f64,
+    /// The pass blend.
+    pub filter_blend: f64,
+    /// The shelf gain in decibels.
+    pub filter_shelf_gain: f64,
+    /// The filter-envelope depth in semitones.
+    pub filter_env_depth: f64,
+    /// The pitch-bend range in semitones.
+    pub pitch_bend_range: f64,
+}
+
+impl Default for SynthPatch {
+    fn default() -> Self {
+        Self {
+            version: PATCH_VERSION,
+            name: "Init".to_owned(),
+            osc: OscControls::default(),
+            envelope: EnvelopeControls::default(),
+            filter_envelope: EnvelopeControls::default(),
+            mod_envelope: EnvelopeControls::default(),
+            lfos: [LfoControls::default(); SYNTH_LFOS],
+            matrix_depths: SynthUi::default().matrix_depths,
+            effects: EffectsControls::default(),
+            tempo_bpm: default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM),
+            step: StepControls::default(),
+            arp: ArpControls::default(),
+            master_gain_db: default_of(Mixer::PARAMETERS, MASTER_GAIN_DB),
+            dc_enabled: default_of(DcBlocker::PARAMETERS, ENABLED) >= 0.5,
+            filter_type: default_of(Filter::PARAMETERS, FILTER_TYPE),
+            filter_form: default_of(Filter::PARAMETERS, FILTER_FORM),
+            filter_cutoff_hz: default_of(Filter::PARAMETERS, CUTOFF),
+            filter_q: default_of(Filter::PARAMETERS, Q),
+            filter_drive: default_of(Filter::PARAMETERS, FILTER_DRIVE),
+            filter_keytrack: default_of(Filter::PARAMETERS, FILTER_KEYTRACK),
+            filter_blend: default_of(Filter::PARAMETERS, FILTER_BLEND),
+            filter_shelf_gain: default_of(Filter::PARAMETERS, FILTER_SHELF_GAIN),
+            filter_env_depth: default_of(Filter::PARAMETERS, FILTER_ENV_DEPTH),
+            pitch_bend_range: 2.0,
+        }
+    }
+}
+
 /// The Synth tab's controls and live voice-allocation state.
 ///
 /// The prepared graph and allocator live here; the page owns this state, and the audio
@@ -380,12 +556,28 @@ pub struct SynthUi {
     pub selected_mod_source: Option<&'static str>,
     /// Controls for the five master effects.
     pub effects: EffectsControls,
+    /// The shared transport tempo in beats per minute.
+    pub tempo_bpm: f64,
+    /// The tempo-synced step-sequencer controls.
+    pub step: StepControls,
+    /// The active step-sequencer position readback.
+    pub step_position: Option<StepPositionReadback>,
+    /// The arpeggiator controls.
+    pub arp: ArpControls,
+    /// The held-note arpeggiator state.
+    arp_state: Arpeggiator,
+    /// The control-side arpeggiator clock.
+    arp_schedule: ArpSchedule,
     /// The allocator's mode.
     pub mode: VoiceMode,
     /// The velocity the on-screen keyboard emits.
     pub velocity: f64,
     /// The channel aftertouch the page sends to sounding voices.
     pub aftertouch: f64,
+    /// The pitch-wheel value, `-1..=1`, for the keyboard and channel 1 MIDI.
+    pub pitch_bend: f64,
+    /// The bend range in semitones for a full-scale pitch bend.
+    pub pitch_bend_range: f64,
     /// Whether the sustain pedal is down.
     pub sustain: bool,
     /// Notes the on-screen keyboard currently holds, by MIDI note.
@@ -406,6 +598,9 @@ impl Default for SynthUi {
         if let Some(first) = matrix_depths.first_mut() {
             *first = 1.0;
         }
+        if let Some(step) = matrix_depths.last_mut() {
+            *step = 0.5;
+        }
         Self {
             osc: OscControls::default(),
             envelope: EnvelopeControls::default(),
@@ -415,9 +610,17 @@ impl Default for SynthUi {
             matrix_depths,
             selected_mod_source: None,
             effects: EffectsControls::default(),
+            tempo_bpm: default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM),
+            step: StepControls::default(),
+            step_position: None,
+            arp: ArpControls::default(),
+            arp_state: Arpeggiator::new(),
+            arp_schedule: ArpSchedule::default(),
             mode: VoiceMode::Poly,
             velocity: DEFAULT_NOTE_VELOCITY,
             aftertouch: 0.0,
+            pitch_bend: 0.0,
+            pitch_bend_range: 2.0,
             sustain: false,
             pressed: [false; 128],
             allocator: VoiceAllocator::new(SYNTH_VOICES),
@@ -581,6 +784,32 @@ pub struct AudioReady {
     pub tap: Option<OutputTapHandle>,
 }
 
+/// Parse hexadecimal MIDI bytes split by spaces, commas or semicolons.
+fn parse_midi_hex(text: &str) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    for token in
+        text.split(|character: char| character.is_whitespace() || character == ',' || character == ';')
+    {
+        let token = token.trim();
+        if token.is_empty() {
+            continue;
+        }
+        let digits = token
+            .strip_prefix("0x")
+            .or_else(|| token.strip_prefix("0X"))
+            .unwrap_or(token);
+        if digits.is_empty() || digits.len() % 2 != 0 {
+            return Err(format!("{:?} is not a pair of hexadecimal digits", token));
+        }
+        for pair in digits.as_bytes().chunks(2) {
+            let pair = std::str::from_utf8(pair).map_err(|_| "MIDI bytes must be ASCII".to_owned())?;
+            let byte = u8::from_str_radix(pair, 16).map_err(|_| format!("{:?} is not hexadecimal", pair))?;
+            bytes.push(byte);
+        }
+    }
+    Ok(bytes)
+}
+
 fn default_of(parameters: &'static [ParameterDescriptor], id: ParameterId) -> f64 {
     parameters
         .iter()
@@ -690,6 +919,7 @@ pub fn synth_graph(sample_rate: u32) -> Result<VoiceGraph, String> {
         .with_poly_lfo(true)
         .with_envelope_time_modulation(true)
         .with_effects(true)
+        .with_step_sequencer(true)
         .with_modulation_readback(true)
         .build()
         .map_err(|error| error.to_string())
@@ -831,6 +1061,32 @@ pub struct AudioUi {
     pub active_graph: Option<ActiveGraph>,
     /// The last control-side refusal while preparing or installing the Synth graph.
     pub synth_error: Option<String>,
+    /// The name the Synth page saves a patch under.
+    pub patch_name: String,
+    /// The patch names found in the bank.
+    pub patch_names: Vec<String>,
+    /// The last patch save/load message.
+    pub patch_notice: Option<String>,
+    /// Raw bytes typed into the page's MIDI/MPE field.
+    pub midi_hex: String,
+    /// The last MIDI/MPE message.
+    pub midi_notice: Option<String>,
+    /// The MIDI input ports the worker last listed.
+    pub midi_devices: Vec<String>,
+    /// The selected MIDI port index.
+    pub midi_port: usize,
+    /// The open MIDI input's name, when one is connected.
+    pub midi_connected: Option<String>,
+    /// Whether the page has asked the worker for the port list.
+    pub midi_devices_requested: bool,
+    /// The running MIDI byte parser.
+    midi_parser: MidiParser,
+    /// The note each MIDI channel currently holds, for MPE per-note expression.
+    midi_channel_notes: [Option<u8>; 16],
+    /// The latest pitch bend on each MIDI channel, normalized to `-1..=1`.
+    midi_channel_bend: [f64; 16],
+    /// The latest channel pressure on each MIDI channel.
+    midi_channel_pressure: [f64; 16],
     /// The selected Audio-page tab.
     pub tab: AudioTab,
     /// The displayed analysis channel.
@@ -891,6 +1147,19 @@ impl Default for AudioUi {
             synth,
             active_graph: None,
             synth_error: None,
+            patch_name: "Init".to_owned(),
+            patch_names: Vec::new(),
+            patch_notice: None,
+            midi_hex: String::new(),
+            midi_notice: None,
+            midi_devices: Vec::new(),
+            midi_port: 0,
+            midi_connected: None,
+            midi_devices_requested: false,
+            midi_parser: MidiParser::new(),
+            midi_channel_notes: [None; 16],
+            midi_channel_bend: [0.0; 16],
+            midi_channel_pressure: [0.0; 16],
             tab: AudioTab::Synth,
             spectrum_channel: SpectrumChannel::Left,
             spectrum_window_frames: DEFAULT_WINDOW_FRAMES,
@@ -948,6 +1217,9 @@ impl AudioUi {
             self.synth.pressed.fill(false);
             self.synth.sustain = false;
             self.synth.modulation = None;
+            self.synth.step_position = None;
+            self.synth.arp_state.all_off();
+            self.synth.arp_schedule = ArpSchedule::default();
         }
         if let Some(graph) = graph {
             self.graph = graph;
@@ -1008,16 +1280,21 @@ impl AudioUi {
         let summary = GraphSummary::of_plan(&graph.plan);
         let layout = graph.atlas.clone();
         let modulation = graph.modulation.clone();
+        let step_position = graph.step_position.clone();
         match handle.install_plan(graph.plan, InstallOptions::cut_fresh()) {
             Ok(()) => {
                 self.active_graph = Some(ActiveGraph::Synth);
                 self.graph = summary;
                 self.synth.layout = Some(layout);
                 self.synth.modulation = modulation;
+                self.synth.step_position = step_position;
                 self.synth.allocator.reset();
                 self.synth.pressed.fill(false);
                 self.synth.sustain = false;
                 self.synth.last_note = None;
+                self.synth.arp_state.all_off();
+                self.synth.arp_schedule = ArpSchedule::default();
+                self.midi_channel_notes = [None; 16];
                 self.signal_on = false;
                 self.synth_error = None;
                 self.push_parameters();
@@ -1052,10 +1329,14 @@ impl AudioUi {
                 self.graph = summary;
                 self.synth.layout = None;
                 self.synth.modulation = None;
+                self.synth.step_position = None;
+                self.synth.arp_state.all_off();
+                self.synth.arp_schedule = ArpSchedule::default();
                 self.synth.allocator.reset();
                 self.synth.pressed.fill(false);
                 self.synth.sustain = false;
                 self.synth.last_note = None;
+                self.midi_channel_notes = [None; 16];
                 self.signal_on = false;
                 self.synth_error = None;
                 self.push_parameters();
@@ -1374,6 +1655,17 @@ impl AudioUi {
     pub fn synth_note_on(&mut self, note: u8, velocity: f64) {
         let note = note.min(127);
         self.synth.pressed[note as usize] = true;
+        if self.synth.arp.enabled {
+            let was_empty = self.synth.arp_state.held_count() == 0;
+            if self.synth.arp_state.note_on(note, velocity) && was_empty {
+                self.synth.arp_schedule = ArpSchedule {
+                    next_step_frame: Some(self.note_frame()),
+                    current: None,
+                };
+            }
+            self.synth.last_note = Some(note);
+            return;
+        }
         let frame = self.note_frame();
         let assignment = self.synth.allocator.note_on(note, velocity);
         self.synth.last_note = Some(assignment.note);
@@ -1392,6 +1684,18 @@ impl AudioUi {
         if self.synth.aftertouch > 0.0 {
             for event in layout
                 .aftertouch(assignment.voice, self.synth.aftertouch, frame)
+                .as_slice()
+            {
+                let _ = handle.send_event(*event);
+            }
+        }
+        if self.synth.pitch_bend != 0.0 {
+            for event in layout
+                .pitch_bend(
+                    assignment.voice,
+                    self.synth.pitch_bend * self.synth.pitch_bend_range,
+                    frame,
+                )
                 .as_slice()
             {
                 let _ = handle.send_event(*event);
@@ -1434,10 +1738,229 @@ impl AudioUi {
         }
     }
 
+    /// Set the channel pitch bend sent to every sounding Synth voice.
+    ///
+    /// The value is normalized to `-1..=1`; the selected bend range turns it into semitones.
+    /// It also becomes the bend applied to the next note-on. A non-finite value is ignored.
+    pub fn set_synth_pitch_bend(&mut self, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+        let value = value.clamp(-1.0, 1.0);
+        self.synth.pitch_bend = value;
+        if !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        for voice in 0..layout.voice_count() {
+            let sounding = self
+                .synth
+                .allocator
+                .voice_state(voice)
+                .is_some_and(|state| state.phase != VoicePhase::Idle);
+            if !sounding {
+                continue;
+            }
+            for event in layout
+                .pitch_bend(voice, value * self.synth.pitch_bend_range, frame)
+                .as_slice()
+            {
+                let _ = handle.send_event(*event);
+            }
+        }
+    }
+
+    /// Route one MIDI/MPE message through the Synth allocator.
+    ///
+    /// Channel 1 (zero-based channel 0) is the channel-wide expression path: pitch bend and
+    /// channel pressure reach every sounding voice. Channels 2–16 are MPE member channels;
+    /// their bend and pressure address the voice holding that channel's current note.
+    pub fn synth_midi_message(&mut self, message: MidiMessage) {
+        match message {
+            MidiMessage::NoteOn {
+                channel,
+                note,
+                velocity,
+            } => {
+                let channel = usize::from(channel.min(15));
+                self.midi_channel_notes[channel] = Some(note);
+                self.synth_note_on(note, velocity);
+                if channel != 0 {
+                    self.apply_channel_expression(channel);
+                }
+            }
+            MidiMessage::NoteOff { channel, note } => {
+                let channel = usize::from(channel.min(15));
+                if self.midi_channel_notes[channel] == Some(note) {
+                    self.midi_channel_notes[channel] = None;
+                }
+                self.synth_note_off(note);
+            }
+            MidiMessage::ChannelAftertouch { channel, pressure } => {
+                let channel = usize::from(channel.min(15));
+                self.midi_channel_pressure[channel] = pressure.clamp(0.0, 1.0);
+                if channel == 0 {
+                    self.set_synth_aftertouch(pressure);
+                } else {
+                    self.apply_channel_expression(channel);
+                }
+            }
+            MidiMessage::PolyAftertouch {
+                channel,
+                note,
+                pressure,
+            } => {
+                let _ = channel;
+                self.send_aftertouch_to_note(note, pressure);
+            }
+            MidiMessage::PitchBend { channel, value } => {
+                let channel = usize::from(channel.min(15));
+                self.midi_channel_bend[channel] = value.clamp(-1.0, 1.0);
+                if channel == 0 {
+                    self.set_synth_pitch_bend(value);
+                } else {
+                    self.apply_channel_expression(channel);
+                }
+            }
+            MidiMessage::ControlChange {
+                channel,
+                controller,
+                value,
+            } => {
+                let _ = channel;
+                match controller {
+                    64 => self.set_synth_sustain(value >= 64),
+                    120 | 123 => self.synth_all_off(),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn apply_channel_expression(&mut self, channel: usize) {
+        let Some(note) = self.midi_channel_notes.get(channel).copied().flatten() else {
+            return;
+        };
+        let Some(voice) = self.synth_voice_for_note(note) else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.clone() else {
+            return;
+        };
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        let bend = self.midi_channel_bend.get(channel).copied().unwrap_or(0.0) * self.synth.pitch_bend_range;
+        let pressure = self.midi_channel_pressure.get(channel).copied().unwrap_or(0.0);
+        for event in layout.pitch_bend(voice, bend, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+        for event in layout.aftertouch(voice, pressure, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+    }
+
+    fn send_aftertouch_to_note(&mut self, note: u8, pressure: f64) {
+        let Some(voice) = self.synth_voice_for_note(note) else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.clone() else {
+            return;
+        };
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        for event in layout.aftertouch(voice, pressure, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+    }
+
+    fn synth_voice_for_note(&self, note: u8) -> Option<usize> {
+        let layout = self.synth.layout.as_ref()?;
+        (0..layout.voice_count()).find(|voice| {
+            self.synth
+                .allocator
+                .voice_state(*voice)
+                .and_then(|state| state.note)
+                == Some(note)
+        })
+    }
+
+    /// Replace the listed MIDI input ports and keep the selection in range.
+    pub fn set_midi_devices(&mut self, devices: Vec<String>) {
+        self.midi_devices = devices;
+        if self.midi_devices.is_empty() {
+            self.midi_port = 0;
+        } else if self.midi_port >= self.midi_devices.len() {
+            self.midi_port = self.midi_devices.len() - 1;
+        }
+    }
+
+    /// Record the worker's MIDI connection answer.
+    pub fn set_midi_status(&mut self, connected: Option<String>, error: Option<String>) {
+        let was_connected = self.midi_connected.is_some();
+        self.midi_connected = connected;
+        if let Some(error) = error {
+            self.midi_notice = Some(error);
+        } else if let Some(name) = &self.midi_connected {
+            self.midi_notice = Some(format!("MIDI input: {name}."));
+        } else if was_connected {
+            self.midi_notice = Some("MIDI input closed.".to_owned());
+        }
+    }
+
+    /// Feed raw MIDI bytes into the parser and route every completed message.
+    ///
+    /// Returns how many complete messages were routed. The byte stream comes either from the
+    /// open OS MIDI input or from the page's hexadecimal field.
+    pub fn handle_midi_bytes(&mut self, bytes: &[u8]) -> usize {
+        let mut messages = 0_usize;
+        for byte in bytes {
+            if let Some(message) = self.midi_parser.push(*byte) {
+                self.synth_midi_message(message);
+                messages += 1;
+            }
+        }
+        messages
+    }
+
+    /// Parse the page's hexadecimal MIDI bytes and route every complete message.
+    ///
+    /// Returns the number of bytes fed to the parser, or `None` when the text is not a list of
+    /// byte pairs or no bytes remain.
+    pub fn inject_midi_hex(&mut self) -> Option<usize> {
+        let bytes = match parse_midi_hex(&self.midi_hex) {
+            Ok(bytes) if !bytes.is_empty() => bytes,
+            Ok(_) => {
+                self.midi_notice = Some("Enter hexadecimal MIDI bytes, for example 90 3C 7F.".to_owned());
+                return None;
+            }
+            Err(error) => {
+                self.midi_notice = Some(error);
+                return None;
+            }
+        };
+        let messages = self.handle_midi_bytes(&bytes);
+        self.midi_notice = Some(format!("MIDI: {} byte(s), {messages} message(s).", bytes.len()));
+        Some(bytes.len())
+    }
+
     /// Release a note on the Synth graph's allocator.
     pub fn synth_note_off(&mut self, note: u8) {
         let note = note.min(127);
         self.synth.pressed[note as usize] = false;
+        if self.synth.arp.enabled {
+            self.synth.arp_state.note_off(note);
+            return;
+        }
         let Some(release) = self.synth.allocator.note_off(note) else {
             return;
         };
@@ -1504,6 +2027,137 @@ impl AudioUi {
         self.synth.allocator.set_mode(mode);
     }
 
+    /// Turn the arpeggiator on or off.
+    ///
+    /// The keyboard hands its held notes to the arpeggiator while it is on. Toggling releases
+    /// every sounding Synth note first, so a note cannot be orphaned between the two modes.
+    pub fn set_synth_arp(&mut self, enabled: bool) {
+        if self.synth.arp.enabled == enabled {
+            return;
+        }
+        self.synth_all_off();
+        self.synth.arp.enabled = enabled;
+    }
+
+    /// Advance the control-side pattern clock and schedule the next arpeggiator note.
+    ///
+    /// The page calls this on each frame. The step sequencer itself runs inside the prepared
+    /// graph; this clock only turns held notes into scheduled arpeggiator events. Without an
+    /// open Synth stream it updates the held-note state and schedules nothing.
+    pub fn advance_patterns(&mut self) {
+        let pattern = ArpPattern::from_code(self.synth.arp.pattern).unwrap_or_default();
+        self.synth.arp_state.set_pattern(pattern);
+        self.synth
+            .arp_state
+            .set_octaves(self.synth.arp.octaves.round().clamp(1.0, 4.0) as usize);
+        if !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.clone() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.clone() else {
+            return;
+        };
+        let now = handle.status().frames();
+        let horizon = now.saturating_add(ARP_SCHEDULE_LEAD_FRAMES);
+        if !self.synth.arp.enabled {
+            self.cancel_arp_note(&layout, &handle, horizon);
+            return;
+        }
+        if self.synth.arp_state.held_count() == 0 {
+            self.cancel_arp_note(&layout, &handle, horizon);
+            return;
+        }
+        if let Some(current) = self.synth.arp_schedule.current
+            && !current.released
+            && horizon >= current.release_frame
+        {
+            let _ = self.synth.allocator.note_off(current.note);
+            if let Some(slot) = self.synth.arp_schedule.current.as_mut() {
+                slot.released = true;
+            }
+        }
+        let ready = self
+            .synth
+            .arp_schedule
+            .current
+            .as_ref()
+            .is_none_or(|current| current.released);
+        if !ready {
+            return;
+        }
+        let Some(next_step_frame) = self.synth.arp_schedule.next_step_frame else {
+            self.synth.arp_schedule.next_step_frame = Some(horizon);
+            return;
+        };
+        if horizon < next_step_frame {
+            return;
+        }
+        let sample_rate = f64::from(handle.info().sample_rate);
+        let step = step_frames(sample_rate, self.synth.tempo_bpm, self.synth.arp.steps_per_beat);
+        if step <= 0.0 {
+            return;
+        }
+        let on_frame = next_step_frame.max(horizon);
+        let Some(note) = self.synth.arp_state.next_note() else {
+            return;
+        };
+        let assignment = self.synth.allocator.note_on(note.note, note.velocity);
+        for event in layout.note_on(assignment, on_frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+        if self.synth.aftertouch > 0.0 {
+            for event in layout
+                .aftertouch(assignment.voice, self.synth.aftertouch, on_frame)
+                .as_slice()
+            {
+                let _ = handle.send_event(*event);
+            }
+        }
+        if self.synth.pitch_bend != 0.0 {
+            for event in layout
+                .pitch_bend(
+                    assignment.voice,
+                    self.synth.pitch_bend * self.synth.pitch_bend_range,
+                    on_frame,
+                )
+                .as_slice()
+            {
+                let _ = handle.send_event(*event);
+            }
+        }
+        let gate_frames = (step * self.synth.arp.gate_percent / 100.0)
+            .round()
+            .clamp(1.0, step) as u64;
+        let release_frame = on_frame.saturating_add(gate_frames);
+        for event in layout.gate_off(assignment.voice, release_frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+        self.synth.arp_schedule.current = Some(ArpScheduledNote {
+            note: note.note,
+            voice: assignment.voice,
+            release_frame,
+            released: false,
+        });
+        self.synth.arp_schedule.next_step_frame = Some(on_frame.saturating_add(step.round().max(1.0) as u64));
+        self.synth.last_note = Some(note.note);
+    }
+
+    fn cancel_arp_note(&mut self, layout: &VoiceAtlas, handle: &OutputHandle, frame: u64) {
+        let Some(current) = self.synth.arp_schedule.current.take() else {
+            self.synth.arp_schedule.next_step_frame = None;
+            return;
+        };
+        if !current.released {
+            let _ = self.synth.allocator.note_off(current.note);
+        }
+        for event in layout.gate_off(current.voice, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+        self.synth.arp_schedule.next_step_frame = None;
+    }
+
     /// Release every Synth voice immediately and forget its notes.
     pub fn synth_all_off(&mut self) {
         if self.synth_active() {
@@ -1520,6 +2174,76 @@ impl AudioUi {
         self.synth.pressed.fill(false);
         self.synth.sustain = false;
         self.synth.last_note = None;
+        self.synth.arp_state.all_off();
+        self.synth.arp_schedule = ArpSchedule::default();
+        self.midi_channel_notes = [None; 16];
+    }
+
+    /// Capture the Synth controls as a versioned patch document.
+    #[must_use]
+    pub fn synth_patch(&self) -> SynthPatch {
+        SynthPatch {
+            version: PATCH_VERSION,
+            name: self.patch_name.trim().to_owned(),
+            osc: self.synth.osc,
+            envelope: self.synth.envelope,
+            filter_envelope: self.synth.filter_envelope,
+            mod_envelope: self.synth.mod_envelope,
+            lfos: self.synth.lfos,
+            matrix_depths: self.synth.matrix_depths,
+            effects: self.synth.effects,
+            tempo_bpm: self.synth.tempo_bpm,
+            step: self.synth.step,
+            arp: self.synth.arp,
+            master_gain_db: self.master_gain_db,
+            dc_enabled: self.dc_enabled,
+            filter_type: self.filter_type,
+            filter_form: self.filter_form,
+            filter_cutoff_hz: self.filter_cutoff_hz,
+            filter_q: self.filter_q,
+            filter_drive: self.filter_drive,
+            filter_keytrack: self.filter_keytrack,
+            filter_blend: self.filter_blend,
+            filter_shelf_gain: self.filter_shelf_gain,
+            filter_env_depth: self.filter_env_depth,
+            pitch_bend_range: self.synth.pitch_bend_range,
+        }
+    }
+
+    /// Apply a patch to the page's controls and live targets.
+    pub fn apply_synth_patch(&mut self, patch: &SynthPatch) {
+        if self.synth.arp.enabled != patch.arp.enabled {
+            self.set_synth_arp(patch.arp.enabled);
+        }
+        self.synth.osc = patch.osc;
+        self.synth.envelope = patch.envelope;
+        self.synth.filter_envelope = patch.filter_envelope;
+        self.synth.mod_envelope = patch.mod_envelope;
+        self.synth.lfos = patch.lfos;
+        self.synth.matrix_depths = patch.matrix_depths;
+        self.synth.effects = patch.effects;
+        self.synth.tempo_bpm = patch.tempo_bpm;
+        self.synth.step = patch.step;
+        self.synth.arp = patch.arp;
+        self.master_gain_db = patch.master_gain_db;
+        self.dc_enabled = patch.dc_enabled;
+        self.filter_type = patch.filter_type;
+        self.filter_form = patch.filter_form;
+        self.filter_cutoff_hz = patch.filter_cutoff_hz;
+        self.filter_q = patch.filter_q;
+        self.filter_drive = patch.filter_drive;
+        self.filter_keytrack = patch.filter_keytrack;
+        self.filter_blend = patch.filter_blend;
+        self.filter_shelf_gain = patch.filter_shelf_gain;
+        self.filter_env_depth = patch.filter_env_depth;
+        self.synth.pitch_bend_range = patch.pitch_bend_range;
+        self.patch_name = patch.name.clone();
+        self.push_parameters();
+    }
+
+    /// Replace the browser's patch names.
+    pub fn set_patch_names(&mut self, names: Vec<String>) {
+        self.patch_names = names;
     }
 
     /// Send the current control values if a stream is running.
@@ -1641,6 +2365,15 @@ impl AudioUi {
         }
         self.send_parameter(layout.mixer(), MASTER_GAIN_DB, self.master_gain_db);
         self.send_parameter(layout.dc(), ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
+        if let Some(step) = layout.step_sequencer() {
+            self.send_parameter(step, PATTERN_BPM, self.synth.tempo_bpm);
+            self.send_parameter(step, STEP_NUM_STEPS, self.synth.step.num_steps);
+            self.send_parameter(step, STEPS_PER_BEAT, self.synth.step.steps_per_beat);
+            self.send_parameter(step, STEP_SMOOTHING_MS, self.synth.step.smoothing_ms);
+            for (index, value) in self.synth.step.pattern.iter().enumerate() {
+                self.send_parameter(step, STEP_PARAMETERS[index], *value);
+            }
+        }
         if let Some(effects) = layout.effects() {
             let controls = &self.synth.effects;
             self.send_parameter(
@@ -1964,7 +2697,17 @@ mod tests {
         assert_eq!(audio.synth.osc.waveform, default_of(OSC_PARAMETERS, OSC_WAVEFORM));
         assert_eq!(audio.synth.lfos[0].rate_hz, default_of(LFO_PARAMETERS, LFO_RATE));
         assert_eq!(audio.synth.matrix_depths[0], 1.0);
-        assert!(audio.synth.matrix_depths[1..].iter().all(|depth| *depth == 0.0));
+        assert!(
+            audio.synth.matrix_depths[1..SYNTH_MATRIX_ROWS - 1]
+                .iter()
+                .all(|depth| *depth == 0.0)
+        );
+        assert_eq!(audio.synth.matrix_depths[SYNTH_MATRIX_ROWS - 1], 0.5);
+        assert_eq!(
+            audio.synth.tempo_bpm,
+            default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM)
+        );
+        assert!(!audio.synth.arp.enabled);
         assert_eq!(
             audio.synth.filter_envelope.attack_ms,
             default_of(Envelope::PARAMETERS, ATTACK)
@@ -2023,5 +2766,68 @@ mod tests {
         assert_eq!(cut.state, StateTransfer::Retain);
         let fresh = GraphTransition::CutFresh.options(48_000);
         assert_eq!(fresh.state, StateTransfer::Fresh);
+    }
+
+    #[test]
+    fn a_midi_hex_list_accepts_pairs_contiguous_bytes_and_prefixes() {
+        assert_eq!(
+            parse_midi_hex("90 3C 7F; E0,00,40").expect("the bytes"),
+            [0x90, 0x3C, 0x7F, 0xE0, 0x00, 0x40]
+        );
+        assert_eq!(parse_midi_hex("0x903C7F").expect("the bytes"), [0x90, 0x3C, 0x7F]);
+        assert!(parse_midi_hex("90 3").is_err());
+        assert!(parse_midi_hex("ZZ").is_err());
+    }
+
+    #[test]
+    fn injected_midi_reaches_the_parser_and_the_allocator() {
+        let mut audio = AudioUi {
+            midi_hex: "90 3C 7F".to_owned(),
+            ..AudioUi::default()
+        };
+        assert_eq!(audio.inject_midi_hex(), Some(3));
+        assert!(audio.synth.pressed[60]);
+        assert_eq!(audio.midi_channel_notes[0], Some(60));
+        audio.midi_hex = "80 3C 00".to_owned();
+        assert_eq!(audio.inject_midi_hex(), Some(3));
+        assert!(!audio.synth.pressed[60]);
+        assert_eq!(audio.midi_channel_notes[0], None);
+        audio.midi_hex.clear();
+        assert_eq!(audio.inject_midi_hex(), None);
+    }
+
+    #[test]
+    fn a_patch_captures_applies_and_missing_fields_fall_back() {
+        let mut original = AudioUi::default();
+        original.synth.osc.waveform = 4.0;
+        original.synth.step.pattern[0] = 0.5;
+        original.synth.effects.delay_enabled = true;
+        original.synth.pitch_bend_range = 7.0;
+        original.patch_name = "Test patch".to_owned();
+        let patch = original.synth_patch();
+        assert_eq!(patch.name, "Test patch");
+        let mut target = AudioUi::default();
+        target.apply_synth_patch(&patch);
+        assert_eq!(target.synth.osc.waveform, 4.0);
+        assert_eq!(target.synth.step.pattern[0], 0.5);
+        assert!(target.synth.effects.delay_enabled);
+        assert_eq!(target.synth.pitch_bend_range, 7.0);
+        let minimal: SynthPatch = serde_json::from_str(r#"{"name":"Minimal"}"#).expect("a patch");
+        assert_eq!(minimal.version, PATCH_VERSION);
+        assert_eq!(minimal.name, "Minimal");
+        assert_eq!(minimal.osc, OscControls::default());
+    }
+
+    #[test]
+    fn arpeggiator_mode_keeps_held_notes_until_toggled_off() {
+        let mut audio = AudioUi::default();
+        audio.set_synth_arp(true);
+        audio.synth_note_on(60, 0.8);
+        assert!(audio.synth.pressed[60]);
+        assert_eq!(audio.synth.arp_state.held_count(), 1);
+        assert_eq!(audio.synth.allocator.active_voices(), 0);
+        audio.set_synth_arp(false);
+        assert_eq!(audio.synth.arp_state.held_count(), 0);
+        assert_eq!(audio.synth.allocator.active_voices(), 0);
     }
 }

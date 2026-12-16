@@ -860,6 +860,106 @@ impl<'a> StepSequencerView<'a> {
     }
 }
 
+/// An editable bar view of a signed step-sequencer pattern.
+///
+/// The caller owns the step array. Clicking or dragging inside the plot writes the step under
+/// the pointer to the vertical value at the pointer, in `-1..=1`. A value outside that range
+/// is clamped; a non-finite value is shown as zero. The view returns whether it changed the
+/// caller's array this frame.
+pub struct StepSequencerEditor<'a> {
+    steps: &'a mut [f64],
+    playhead: Option<usize>,
+    height: f32,
+}
+
+impl<'a> StepSequencerEditor<'a> {
+    /// An editor over the caller's signed steps.
+    #[must_use]
+    pub fn new(steps: &'a mut [f64]) -> Self {
+        Self {
+            steps,
+            playhead: None,
+            height: 64.0,
+        }
+    }
+
+    /// The step currently sounding, if the engine published one.
+    #[must_use]
+    pub fn playhead(mut self, playhead: usize) -> Self {
+        self.playhead = Some(playhead);
+        self
+    }
+
+    /// The height of the plot.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(32.0, 240.0);
+        self
+    }
+
+    /// Draw and edit the steps.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), self.height),
+            Sense::click_and_drag(),
+        );
+        let response = response.on_hover_cursor(CursorIcon::PointingHand);
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        if self.steps.is_empty() {
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "No steps yet",
+                FontId::proportional(theme::CAPTION),
+                palette.text_4,
+            );
+            return false;
+        }
+        let count = self.steps.len().min(64);
+        let gap = 2.0;
+        let width = ((rect.width() - gap * (count as f32 - 1.0)) / count as f32).max(1.0);
+        let top = rect.top() + 4.0;
+        let height = (rect.height() - 8.0).max(1.0);
+        let mid = top + height * 0.5;
+        painter.line_segment(
+            [pos2(rect.left(), mid), pos2(rect.right(), mid)],
+            Stroke::new(1.0, palette.border),
+        );
+        let mut changed = false;
+        if (response.dragged() || response.clicked())
+            && let Some(pointer) = response.interact_pointer_pos()
+            && rect.contains(pointer)
+        {
+            let index = (((pointer.x - rect.left()) / (width + gap)).floor() as usize).min(count - 1);
+            let value = ((mid - pointer.y) / (height * 0.5)).clamp(-1.0, 1.0) as f64;
+            if self.steps[index] != value {
+                self.steps[index] = value;
+                changed = true;
+            }
+        }
+        for (index, step) in self.steps.iter().take(count).enumerate() {
+            let value = if step.is_finite() {
+                step.clamp(-1.0, 1.0) as f32
+            } else {
+                0.0
+            };
+            let x = rect.left() + (width + gap) * index as f32;
+            let bar_height = (height * 0.5 * value.abs()).max(1.0);
+            let y = if value >= 0.0 { mid - bar_height } else { mid };
+            let bar = Rect::from_min_size(pos2(x, y), Vec2::new(width, bar_height));
+            let colour = if self.playhead == Some(index) {
+                palette.warn
+            } else {
+                palette.accent
+            };
+            painter.rect_filled(bar, egui::CornerRadius::same(1), colour);
+        }
+        changed
+    }
+}
+
 /// One row of a modulation matrix: where it comes from, where it goes and the signed depth.
 #[derive(Clone, Copy, Debug)]
 pub struct ModMatrixRow<'a> {
@@ -1676,6 +1776,7 @@ mod tests {
     fn scope_steps_matrix_and_voice_meter_paint_without_data() {
         let samples = [0.0_f64, 0.25, -0.5, 1.0];
         let steps = [0.2_f64, 0.8, 0.5, 0.0];
+        let mut editable = [0.2_f64, -0.4, 0.9, 0.0];
         let rows = [
             ModMatrixRow {
                 source: "Velocity",
@@ -1705,6 +1806,12 @@ mod tests {
         let output = run(640.0, 420.0, |ui| {
             ScopeView::new(&samples).height(60.0).show(ui);
             StepSequencerView::new(&steps).playhead(1).height(60.0).show(ui);
+            assert!(
+                !StepSequencerEditor::new(&mut editable)
+                    .playhead(2)
+                    .height(60.0)
+                    .show(ui)
+            );
             ModMatrixView::new(&rows).show(ui);
             ModMeterView::new(&meters).show(ui);
             VoiceMeter::new(2, 32, -6.0).show(ui);
@@ -1718,6 +1825,8 @@ mod tests {
         let empty = run(320.0, 200.0, |ui| {
             ScopeView::new(&[]).show(ui);
             StepSequencerView::new(&[]).show(ui);
+            let mut no_steps: [f64; 0] = [];
+            assert!(!StepSequencerEditor::new(&mut no_steps).show(ui));
             ModMatrixView::new(&[]).show(ui);
             ModMeterView::new(&[]).show(ui);
             VoiceMeter::new(0, 1, f64::NAN).show(ui);

@@ -24,14 +24,15 @@ use crate::graph::{EngineBuilder, GraphPlan, Source};
 use crate::lfo::{Lfo, LfoWaveform, RESET as LFO_RESET};
 use crate::meter::{
     MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_MODULATION_ENVELOPE,
-    MODULATION_SOURCE_POLY_LFO, ModulationReadback,
+    MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_STEP_SEQUENCER, ModulationReadback,
 };
 use crate::mixer::Mixer;
 use crate::modulation::{
     AFTERTOUCH as SIGNAL_AFTERTOUCH, GATE as SIGNAL_GATE, ModulationMatrix, NOTE as SIGNAL_NOTE,
-    VELOCITY as SIGNAL_VELOCITY, VoiceSignal,
+    PITCH_BEND as SIGNAL_PITCH_BEND, VELOCITY as SIGNAL_VELOCITY, VoiceSignal,
 };
 use crate::osc::{FREQUENCY as OSCILLATOR_FREQUENCY, OscStack};
+use crate::pattern::{StepPositionReadback, StepSequencer};
 use crate::poly::{MAX_VOICES, VoiceAssignment, VoiceRelease, note_to_hz};
 use crate::signal::{Signal, Waveform};
 
@@ -109,6 +110,7 @@ pub struct VoiceKeySpace {
     shared_lfos: [Option<NodeKey>; MAX_SHARED_LFOS],
     shared_lfo_nodes: [Option<NodeId>; MAX_SHARED_LFOS],
     shared_lfo_count: usize,
+    step_sequencer_node: Option<NodeId>,
     filter_envelope: bool,
     mod_envelope: bool,
     poly_lfo: bool,
@@ -205,6 +207,12 @@ impl VoiceKeySpace {
     pub fn modulation_readback(&self) -> Option<&ModulationReadback> {
         self.modulation_readback.as_ref()
     }
+
+    /// The shared step sequencer's compiled node, when the builder added one.
+    #[must_use]
+    pub const fn step_sequencer_node(&self) -> Option<NodeId> {
+        self.step_sequencer_node
+    }
 }
 
 /// The nodes a voice template exposes to the builder and the note-event mapper.
@@ -286,7 +294,10 @@ impl VoiceTemplate for SimpleVoice {
             signal = signal.with_readback(readback.clone(), voice);
         }
         let signal = builder.add(keys.key(0), Box::new(signal));
-        let oscillator = builder.add(keys.key(2), Box::new(OscStack::new(2)));
+        let oscillator = builder.add(
+            keys.key(2),
+            Box::new(OscStack::new(2).with_frequency_modulation()),
+        );
         let lfo_count = keys.shared_lfo_count();
         let has_filter_envelope = keys.has_filter_envelope();
         let has_mod_envelope = keys.has_mod_envelope();
@@ -354,7 +365,8 @@ impl VoiceTemplate for SimpleVoice {
         let aftertouch_source = next_source;
         let note_source = aftertouch_source + 1;
         let gate_source = note_source + 1;
-        let matrix_sources = gate_source + 1;
+        let step_source = keys.step_sequencer_node().map(|_| gate_source + 1);
+        let matrix_sources = gate_source + 1 + usize::from(step_source.is_some());
         let matrix_targets = if time_modulation {
             2 + ENVELOPE_MODULATION_INPUT_COUNT
         } else if modulates_cutoff {
@@ -396,9 +408,16 @@ impl VoiceTemplate for SimpleVoice {
             if let Some(source) = mod_source {
                 let _ = matrix.add_row(source, MATRIX_TARGET_AMP_RELEASE, 0.0, false);
             }
-            if lfo_count > 0 {
-                let _ = matrix.add_row(1, MATRIX_TARGET_AMP_ATTACK, 0.0, false);
-            }
+        }
+        if let Some(source) = step_source {
+            let target = if modulates_cutoff {
+                MATRIX_TARGET_CUTOFF
+            } else {
+                MATRIX_TARGET_GAIN
+            };
+            let _ = matrix.add_row(source, target, 0.0, false);
+        } else if time_modulation && lfo_count > 0 {
+            let _ = matrix.add_row(1, MATRIX_TARGET_AMP_ATTACK, 0.0, false);
         }
         let matrix = builder.add(keys.key(1), Box::new(matrix));
         let envelope = if time_modulation {
@@ -444,6 +463,10 @@ impl VoiceTemplate for SimpleVoice {
         builder.connect(matrix, aftertouch_source, Source::node(signal, 2))?;
         builder.connect(matrix, note_source, Source::node(signal, 1))?;
         builder.connect(matrix, gate_source, Source::node(signal, 3))?;
+        if let (Some(node), Some(source)) = (keys.step_sequencer_node(), step_source) {
+            builder.connect(matrix, source, Source::node(node, 0))?;
+        }
+        builder.connect(oscillator, 0, Source::node(signal, 4))?;
 
         // Audio path: oscillator -> amplitude envelope -> filter -> velocity gain -> strip.
         for channel in 0..2 {
@@ -498,6 +521,7 @@ pub struct VoiceBuilder {
     shared_lfos: usize,
     master_filter: bool,
     effects: bool,
+    step_sequencer: bool,
     modulation_readback: bool,
     filter_envelope: bool,
     mod_envelope: bool,
@@ -518,6 +542,7 @@ impl VoiceBuilder {
             shared_lfos: 1,
             master_filter: false,
             effects: false,
+            step_sequencer: false,
             modulation_readback: false,
             filter_envelope: false,
             mod_envelope: false,
@@ -595,6 +620,18 @@ impl VoiceBuilder {
     #[must_use]
     pub const fn with_effects(mut self, enabled: bool) -> Self {
         self.effects = enabled;
+        self
+    }
+
+    /// Add the shared tempo-synced step sequencer before the voices.
+    ///
+    /// Its stable key sits after the reserved shared-LFO, master-filter and effects slots, so
+    /// it does not move any existing logical node. The default template feeds its value into the
+    /// last matrix row at depth `0`; when the row is unavailable (no cutoff modulation) it stays
+    /// disconnected and the previous behavior is kept.
+    #[must_use]
+    pub const fn with_step_sequencer(mut self, enabled: bool) -> Self {
+        self.step_sequencer = enabled;
         self
     }
 
@@ -704,6 +741,18 @@ impl VoiceBuilder {
             shared_lfo_keys[index] = Some(key);
             shared_lfo_nodes[index] = Some(node);
         }
+        let step_sequencer = if self.step_sequencer {
+            let key = NodeKey::new(lfo_base.saturating_add(MAX_SHARED_LFOS as u64).saturating_add(6));
+            let position = StepPositionReadback::new();
+            let mut sequencer = StepSequencer::new().with_position_readback(position.clone());
+            if let Some(readback) = &modulation_readback {
+                sequencer = sequencer.with_readback(readback.clone(), 0, MODULATION_SOURCE_STEP_SEQUENCER);
+            }
+            let node = builder.add(key, Box::new(sequencer));
+            Some((key, node, position))
+        } else {
+            None
+        };
         let mut nodes = Vec::with_capacity(voices);
         for voice in 0..voices {
             let keys = VoiceKeySpace {
@@ -712,6 +761,7 @@ impl VoiceBuilder {
                 shared_lfos: shared_lfo_keys,
                 shared_lfo_nodes,
                 shared_lfo_count,
+                step_sequencer_node: step_sequencer.as_ref().map(|(_, node, _)| *node),
                 filter_envelope: self.filter_envelope,
                 mod_envelope: self.mod_envelope,
                 poly_lfo: self.poly_lfo,
@@ -796,8 +846,10 @@ impl VoiceBuilder {
                     .collect(),
                 master_filter,
                 effects: effects.map(|(keys, _)| keys),
+                step_sequencer: step_sequencer.as_ref().map(|(key, _, _)| *key),
             },
             modulation: modulation_readback,
+            step_position: step_sequencer.as_ref().map(|(_, _, position)| position.clone()),
         })
     }
 }
@@ -811,6 +863,8 @@ pub struct VoiceGraph {
     pub atlas: VoiceAtlas,
     /// The optional live modulation-source readback when the builder enabled it.
     pub modulation: Option<ModulationReadback>,
+    /// The optional step-sequencer position readback when the builder added the sequencer.
+    pub step_position: Option<StepPositionReadback>,
 }
 
 /// The stable keys of the five master effects nodes.
@@ -835,6 +889,7 @@ pub struct VoiceAtlas {
     mixer: NodeKey,
     dc: NodeKey,
     shared_lfos: Vec<NodeKey>,
+    step_sequencer: Option<NodeKey>,
     master_filter: Option<NodeKey>,
     effects: Option<MasterEffectsKeys>,
 }
@@ -892,6 +947,12 @@ impl VoiceAtlas {
     #[must_use]
     pub const fn effects(&self) -> Option<MasterEffectsKeys> {
         self.effects
+    }
+
+    /// The optional shared step sequencer's stable key.
+    #[must_use]
+    pub const fn step_sequencer(&self) -> Option<NodeKey> {
+        self.step_sequencer
     }
 
     /// The events that start one note on the assigned voice.
@@ -963,8 +1024,8 @@ impl VoiceAtlas {
 
     /// Set one voice's aftertouch, when the template carries a `VoiceSignal`.
     ///
-    /// The value is clamped to `0..=1`; a non-finite value is ignored. This is the control
-    /// hook for a future MIDI/MPE aftertouch source (A5).
+    /// The value is clamped to `0..=1`; a non-finite value is ignored. The page's keyboard and
+    /// the MIDI/MPE router both use this hook.
     #[must_use]
     pub fn aftertouch(&self, voice: usize, value: f64, frame: u64) -> VoiceEvents {
         let mut events = VoiceEvents::new();
@@ -980,6 +1041,31 @@ impl VoiceAtlas {
                 SIGNAL_AFTERTOUCH,
                 frame,
                 value.clamp(0.0, 1.0),
+            ));
+        }
+        events
+    }
+
+    /// Set one voice's pitch bend in semitones, when the template carries a `VoiceSignal`.
+    ///
+    /// The value is clamped to `-48..=48` semitones and becomes the `VoiceSignal`'s
+    /// normalized pitch-bend channel. The default voice feeds that channel into its
+    /// oscillator's frequency modulation input. A non-finite value is ignored.
+    #[must_use]
+    pub fn pitch_bend(&self, voice: usize, semitones: f64, frame: u64) -> VoiceEvents {
+        let mut events = VoiceEvents::new();
+        if !semitones.is_finite() {
+            return events;
+        }
+        let Some(node) = self.voices.get(voice).copied() else {
+            return events;
+        };
+        if let Some(signal) = node.signal {
+            events.push(ScheduledEvent::new(
+                signal,
+                SIGNAL_PITCH_BEND,
+                frame,
+                semitones.clamp(-48.0, 48.0),
             ));
         }
         events
@@ -1716,5 +1802,48 @@ mod tests {
         let aftertouch = atlas.aftertouch(0, 0.4, 256);
         process(&mut engine, 256, aftertouch.as_slice());
         assert!((readback.value(MODULATION_SOURCE_AFTERTOUCH) - 0.4).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_step_sequencer_is_a_shared_source_on_the_last_matrix_row() {
+        let graph = VoiceBuilder::new(1, 48_000.0, 256)
+            .with_shared_lfo_count(2)
+            .with_filter_envelope(true)
+            .with_mod_envelope(true)
+            .with_poly_lfo(true)
+            .with_envelope_time_modulation(true)
+            .with_step_sequencer(true)
+            .build()
+            .expect("the step-sequenced graph");
+        let step = graph.atlas.step_sequencer().expect("the step sequencer key");
+        assert!(graph.plan.node_id(step).is_some());
+        assert!(graph.step_position.is_some());
+        assert_eq!(graph.plan.parameter_value(step, crate::pattern::BPM), Some(120.0));
+        let matrix = graph
+            .atlas
+            .voice(0)
+            .and_then(|nodes| nodes.matrix)
+            .expect("the matrix");
+        for row in 0..MAX_MODULATION_ROWS {
+            let expected = if row == 0 { 1.0 } else { 0.0 };
+            assert_eq!(
+                graph.plan.parameter_value(matrix, ParameterId::new(row as u16)),
+                Some(expected),
+                "row {row}"
+            );
+        }
+    }
+
+    #[test]
+    fn pitch_bend_is_clamped_into_a_voice_signal_event() {
+        let graph = VoiceBuilder::new(1, 48_000.0, 64)
+            .build()
+            .expect("the default graph");
+        let atlas = graph.atlas.clone();
+        let event = atlas.pitch_bend(0, 100.0, 12);
+        assert_eq!(event.len(), 1);
+        assert_eq!(event.as_slice()[0].value(), 48.0);
+        assert!(atlas.pitch_bend(0, f64::NAN, 12).is_empty());
+        assert!(atlas.pitch_bend(4, 12.0, 12).is_empty());
     }
 }

@@ -28,8 +28,10 @@ pub const MODULATION_SOURCE_POLY_LFO: usize = 7;
 pub const MODULATION_SOURCE_FILTER_ENVELOPE: usize = 8;
 /// The modulation envelope.
 pub const MODULATION_SOURCE_MODULATION_ENVELOPE: usize = 9;
+/// The shared step sequencer's smoothed value.
+pub const MODULATION_SOURCE_STEP_SEQUENCER: usize = 10;
 /// How many source slots one voice carries.
-pub const MODULATION_SOURCE_COUNT: usize = 10;
+pub const MODULATION_SOURCE_COUNT: usize = 11;
 
 /// A lock-free, allocation-free readback of the latest modulation source values.
 ///
