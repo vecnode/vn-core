@@ -1,6 +1,6 @@
 # Audio page — two-tab design and implemented analysis
 
-The Audio page now has two tabs on the development line after 0.4.9: the existing
+The Audio page has two tabs in 0.5.0: the existing
 **Signal & mixer** page and a compact **Analysis** page with a live spectrum. The mockup remains
 the design reference; this note records what is actually implemented and what is still open.
 

@@ -23,7 +23,7 @@ callback run, and deliver the A3.5 capture-only recording surface (`Capture`, `i
 the loopback example, the optional `alloc-guard` feature and the `soak` harness). A 3-second
 guarded real output smoke passed with 302 callbacks and no allocation abort. **The recorded
 hardware rows and the 24-hour soak remain. A4 file and rate adapters are delivered in 0.4.9;
-A5 musical time and host adapters remain next. On the development line after 0.4.9, optional
+A5 musical time and host adapters remain next. 0.5.0 adds optional
 FLAC, `vn-audio-session`, the two-tab Audio page, a bounded control-side spectrum adapter
 (`vn-audio-analysis`) and the first A7 synthesizer-core primitives (voice allocation with
 sustain/mono/legato/portamento, an LFO node, the first oscillator stack, a bounded modulation
@@ -229,8 +229,8 @@ control side. The accepted [`mockups/audio-mixer.html`](mockups/audio-mixer.html
 design reference for the mixer page. The A2 page proposal is
 [`mockups/audio-a2.html`](mockups/audio-a2.html); it keeps that composition and adds the
 engine strip, per-node stable keys with latency and tail, the ADSR curve and the
-prepared-graph transition. The page is implemented since 0.4.8 for A2. On the development line
-after 0.4.9 it has two tabs: the existing **Signal & mixer** page and a compact **Analysis** page
+prepared-graph transition. The page is implemented since 0.4.8 for A2. In 0.5.0 it has two
+tabs: the existing **Signal & mixer** page and a compact **Analysis** page
 with a live L/R spectrum, selectable 512–4096-frame Hann windows and 0/50/75/90% power
 smoothing. The design record is [`AUDIO-UI.md`](AUDIO-UI.md) with
 [`mockups/audio-studio.html`](mockups/audio-studio.html). The spectrum is computed by the
@@ -541,7 +541,7 @@ tests. A4.2's offline playback/recording session over `Engine::render_offline` a
 live file-source/sink ring processors are delivered; the live processors' render path is under
 the allocation guard. A4.3's explicit `vn-audio-rate` adapter is delivered with
 `Fast`/`Balanced`/`High` profiles, a 1:1 bypass, quality measurements and a latency/tail/flush
-report. On the development line after 0.4.9, A4.5 adds optional FLAC and A4.6 adds
+report. 0.5.0 adds optional FLAC and
 `vn-audio-session`, the file+rate+device composition with separate declared/measured latency.
 **Remaining:** other compressed formats and a sample corpus; the device session has no
 automated hardware test. No new hardware claim is made.
@@ -585,7 +585,7 @@ in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). A7.1 (voice allocation with sustain, mono
 portamento), A7.2 (the LFO generator), A7.3 (the audio-rate modulation matrix with live signed
 row depths and per-voice routing), A7.6 (the voice builder and note-event atlas, whose default
 template carries a shared LFO, a per-voice filter and velocity gain) and the first A7.4 oscillator stack
-(`OscStack`) are on the development line after 0.4.9.
+(`OscStack`) are in 0.5.0.
 
 **Exit.** A fixed-capacity allocator compiles note on/off into voice assignments without
 allocating after construction; an LFO renders each declared waveform allocation-free and
@@ -695,6 +695,6 @@ delivered in 0.4.9:** the bounded WAV codec core and file/live adapters in
 `vn-audio-file`, the offline and live playback/recording sessions through the same engine, the
 explicit `rubato` rate adapter in `vn-audio-rate` with named profiles and a latency/tail
 report, and the A4 licence/notice record. The WAV codec supports PCM 8/16/24/32 and IEEE
-float 32/64; on the development line after 0.4.9, optional FLAC and the
+float 32/64; 0.5.0 adds optional FLAC and the
 `vn-audio-session` composition are added. Other compressed codecs and a sample corpus remain
 deferred, and MIDI and plugin hosts still wait for A5.

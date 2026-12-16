@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased
+## 0.5.0 — audio A7 synthesizer core, English application and the mockup Audio screen (2026-12-16)
 
 ### Added
 
@@ -91,6 +91,37 @@ The suite follows a single workspace version: every crate is released together.
   specimen, `vn-sys` device kinds, `vn-media` track kinds and `vn-ui` code labels follow. The
   generated multi-file PDF suffix and the page-total footer are English too. Screen slugs,
   serialized keys, paths and commands are unchanged.
+
+### Known limits
+
+- **The A7 synthesizer core is a foundation, not a complete Helm clone.** The bounded matrix,
+  voice builder and audio-rate targets are present, but matrix source/target wiring is fixed at
+  build time, envelope-time modulation, a second LFO, master effects and presets are open.
+  A5 MIDI/MPE and A7.8 CLAP are not in this release.
+- **The reference Audio page still has two fixed `Signal` voices.** `VoiceBuilder`, `VoiceAtlas`
+  and `OscStack` are library machinery for a polyphonic page; the page itself is not yet that
+  instrument.
+- **A3 hardware evidence remains open.** Recorded device rows, measured loopback rows and the
+  24-hour soak are not claimed by this release.
+- **Effects and presets remain deferred.** `docs/AUDIO-SYNTH.md` records the remaining A7.3–A7.8
+  gaps.
+
+### Upgrading
+
+- `VoiceNodes` gained `matrix`, `filter`, `gain` and `strip` fields. A custom `VoiceTemplate`
+  that builds a struct literal must name them (`None` when the voice does not carry that node).
+- `VoiceAssignment::retrigger` now reports `true` for any reused released or held voice in poly
+  mode, not only for a same-note retrigger; `VoiceMode::Legato` stays `false`. Use the flag to
+  emit a gate-off/gate-on pair, as `VoiceAtlas` does.
+- `ModulationMatrix` now holds at most 16 rows and exposes 16 signed depth parameters; negative
+  depth inverts the row. Source and target channels stay fixed when the row is added.
+- `VoiceBuilder` now adds a shared LFO and a per-voice filter/velocity gain by default. The
+  default `SimpleVoice` key layout is `VoiceSignal`, matrix, oscillator, envelope, filter, gain,
+  strip; custom templates with their own keys are unchanged apart from the new `VoiceNodes`
+  fields. Disable the shared LFO with `VoiceBuilder::with_shared_lfo(false)`.
+- The generated multi-file PDF suffix is now `-sequence.pdf` instead of `-sequencia.pdf`.
+- The reference application's copy is English; screen slugs, serialized keys, environment
+  variables and commands are unchanged.
 
 ## 0.4.9 — audio A4 file and rate adapters (2026-12-15)
 

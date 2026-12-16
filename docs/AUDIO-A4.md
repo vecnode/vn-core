@@ -1,7 +1,7 @@
 # Audio A4 — file and rate adapters
 
 **Status (2026-12-15).** A4.0 decisions are confirmed and A4.1–A4.4 are delivered in 0.4.9.
-On the development line after 0.4.9, A4.5 adds optional lossless FLAC and A4.6 adds the
+0.5.0 adds optional lossless FLAC (A4.5) and the
 file+rate+device session and declared-latency aggregation. `vn-audio-file` carries the bounded
 WAV and FLAC codecs and the playback/recording adapters; `vn-audio-rate` carries the explicit
 `rubato` sample-rate adapter; `vn-audio-session` composes them. The pure engine and device

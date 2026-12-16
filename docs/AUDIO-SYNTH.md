@@ -1,6 +1,6 @@
 # Audio A7 — from a signal engine to a polyphonic synthesizer core
 
-**Status (2026-12-16, development line after 0.4.9).** `vn-audio` is a pure, real-time,
+**Status (2026-12-16, 0.5.0).** `vn-audio` is a pure, real-time,
 allocation-free signal engine with a small reference node set. It is not yet a full
 synthesizer engine. A7.1 (voice allocation with sustain, mono/legato and `Portamento`), A7.2
 (the LFO generator), A7.3 (the bounded audio-rate modulation matrix and per-voice routing) and

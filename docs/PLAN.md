@@ -1,20 +1,14 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.4.9 is released. It delivers the audio A4 file and rate adapters — a bounded
-in-crate WAV codec for PCM 8/16/24/32 and IEEE float 32/64, file/live playback and recording
-through the engine, and an explicit `rubato` resampler with named profiles and a latency
-report — while keeping the 0.4.8 A2 graph lifecycle and platform-neutral A3 device-truth
-slices: capture/full-duplex, typed device identity and recovery, the loopback measurement
-core, the callback guard/stress close, the capture recording surface and the loopback/soak
-harness. **The recorded A3 hardware rows, the real input-callback guard and the 24-hour soak
-remain open; A5 musical time and host adapters are next.** On the development line after
-0.4.9, A4.5 adds optional lossless FLAC and A4.6 adds `vn-audio-session` for file+rate+device
-playback and separate declared/measured latency. The development line also adds the two-tab
-Audio page and the bounded control-side spectrum path (`vn-audio-analysis`, the device output
-tap and `vn-ui::chart::SpectrumChart`), and starts the A7 synthesizer core (voice allocation
-with sustain, mono/legato and portamento, an LFO node, the first oscillator stack, a bounded
-audio-rate modulation matrix and a voice builder/atlas) described in
-[`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
+**Status:** 0.5.0 is released. It delivers the A7 synthesizer core — fixed-capacity voice
+allocation, an LFO, the first oscillator stack, a bounded audio-rate modulation matrix with
+live signed row depths, and a voice builder/atlas with a shared LFO, per-voice filter and
+velocity gain — plus the two-tab Audio page and the control-side spectrum path
+(`vn-audio-analysis`, the device output tap and `vn-ui::chart::SpectrumChart`). It keeps the
+0.4.9 A4 file/rate adapters and optional `vn-audio-session`/FLAC, and the 0.4.8 A2 graph
+lifecycle and platform-neutral A3 device-truth slices. **The recorded A3 hardware rows, the
+real input-callback guard and the 24-hour soak remain open; A5 musical time and host adapters
+are next, and the A7.3–A7.8 gaps are in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).**
 The release keeps the capability work of this line: Processar previews the file it is
 converting and reads as four steps, the assistant owns the page while its Ollama panel docks
 beside it, keeps its conversations in `data/sessions`, trims the prompt to the model's window
@@ -635,7 +629,7 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M5 | Documents | **P1 in 0.1.2, P2–P3 in 0.1.3, P4 in 0.1.4**: `vn-pdf`, the bounded text reader and its fuzz proof |
 | M6 | Tools | **shipped in 0.1.3**: `vn-docker` — validated identifiers, one argv per operation, total parsers; the executor in `vn-platform::docker` |
 | M7 | Desktop | **autostart, detect, watch, elevation and battery in 0.1.4**; `tray` is ahead, and it needs a real desktop session to verify (`tray-icon` on Windows/macOS, `ksni` on Linux) |
-| M8 | The release line | **running**: `v0.1.0` … `v0.4.9` released; one universal archive and `SHA256SUMS.txt` per tag |
+| M8 | The release line | **running**: `v0.1.0` … `v0.5.0` released; one universal archive and `SHA256SUMS.txt` per tag |
 | M9 | The real-time-safe core | **delivered in 0.1.5**: `text`, `search`, `color`, `time`, `window`, `diff`, `csv` — the seven modules of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) wave two |
 | M10 | The honest parser | **delivered in 0.1.6**: `report`, `time::parse_iso`, `glob`, `vn-signature`, `vn-binary` — wave three, and the parser door it established |
 | M11 | The rule language | **delivered in 0.1.7**: `compare`, `lines`, `hex` and `vn-binary::import_hash` — one comparison for the two rule languages, one log reader, one name a digest makes |

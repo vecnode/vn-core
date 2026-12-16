@@ -210,7 +210,7 @@ gate rather than reaching a screen-reader user.
 
 ## The Audio page proposal
 
-The reference application's Audio page has two tabs on the development line after 0.4.9:
+The reference application's Audio page has two tabs in 0.5.0:
 **Signal & mixer** (the existing page) and **Analysis** (spectrum, device, latency and
 diagnostics). [`AUDIO-UI.md`](AUDIO-UI.md) records the implementation, the mockup is
 [`mockups/audio-studio.html`](mockups/audio-studio.html), and the shipped dark-theme window is

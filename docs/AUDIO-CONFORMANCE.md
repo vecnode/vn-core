@@ -263,7 +263,7 @@ it is:
   [`AUDIO-A3.md`](AUDIO-A3.md).
 - A4: bounded file decode/encode and explicit sample-rate conversion. A4.1–A4.4 are delivered
   in 0.4.9 in `vn-audio-file` and `vn-audio-rate`; the in-crate safe-Rust WAV codec covers PCM
-  8/16/24/32 and IEEE float 32/64. After 0.4.9, the optional `flac` feature adds FLAC and
+  8/16/24/32 and IEEE float 32/64. In 0.5.0, the optional `flac` feature adds FLAC and
   `vn-audio-session` adds file+rate+device composition with separate declared/measured latency.
   The development line also adds the two-tab Audio page, `vn-audio-analysis`, a bounded
   `vn-audio-io` output tap and `vn-ui::chart::SpectrumChart`; the engine still has no FFT.

@@ -6,9 +6,7 @@ of code.
 
 ## Measurement
 
-Measured on 2026-12-16 with the workspace at `0.4.9` plus the development-line FLAC, session,
-two-tab Audio, spectrum and A7 voice, LFO, oscillator-stack, modulation-matrix and voice-builder
-work:
+Measured on 2026-12-16 with the workspace at `0.5.0`:
 
 ```text
 cargo test --workspace --all-features -- --list
