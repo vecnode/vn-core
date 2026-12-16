@@ -1,0 +1,874 @@
+//! The modulation source and target catalogue for a routed voice graph.
+//!
+//! The matrix itself only multiplies a source by a signed depth and sums into a target. This
+//! module names the sources and targets a patch may use, validates a route list before a plan
+//! is built and keeps the kind rules in one place. It is control-side data: nothing here runs
+//! on the audio callback.
+
+use core::fmt;
+
+use crate::error::GraphError;
+use crate::filter::CUTOFF_MODULATION_OCTAVES;
+use crate::modulation::MAX_MODULATION_ROWS;
+use crate::voice::{
+    MATRIX_TARGET_AMP_ATTACK, MATRIX_TARGET_AMP_CURVE, MATRIX_TARGET_AMP_DECAY, MATRIX_TARGET_AMP_DELAY,
+    MATRIX_TARGET_AMP_HOLD, MATRIX_TARGET_AMP_RELEASE, MATRIX_TARGET_AMP_SUSTAIN, MATRIX_TARGET_CUTOFF,
+    MATRIX_TARGET_FILTER_ATTACK, MATRIX_TARGET_FILTER_CURVE, MATRIX_TARGET_FILTER_DECAY,
+    MATRIX_TARGET_FILTER_DELAY, MATRIX_TARGET_FILTER_HOLD, MATRIX_TARGET_FILTER_RELEASE,
+    MATRIX_TARGET_FILTER_SUSTAIN, MATRIX_TARGET_GAIN, MATRIX_TARGET_MOD_ATTACK, MATRIX_TARGET_MOD_CURVE,
+    MATRIX_TARGET_MOD_DECAY, MATRIX_TARGET_MOD_DELAY, MATRIX_TARGET_MOD_HOLD, MATRIX_TARGET_MOD_RELEASE,
+    MATRIX_TARGET_MOD_SUSTAIN,
+};
+
+/// The full-scale time offered by one envelope-time modulation input, in milliseconds.
+const ENVELOPE_TIME_SCALE_MS: f64 = 5_000.0;
+/// The full-scale value of an envelope percentage modulation input (sustain and curve).
+const ENVELOPE_PERCENT_SCALE: f64 = 100.0;
+
+/// Whether a source carries one instrument-wide value or one value per voice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ModulationSourceKind {
+    /// A shared value; it may feed a voice or a shared target.
+    Mono,
+    /// A per-voice value; it may feed only a voice target.
+    Poly,
+}
+
+/// Whether a target is applied per voice or once for the instrument.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ModulationTargetKind {
+    /// A parameter inside each voice.
+    Voice,
+    /// A parameter of a shared node (a shared LFO, an effect or the master mixer).
+    Shared,
+}
+
+/// A signal a route can use as its source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ModulationSource {
+    /// Note velocity, `0..=1`.
+    Velocity,
+    /// MIDI key, normalized to `0..=1`.
+    Note,
+    /// Channel aftertouch as the voice sees it.
+    Aftertouch,
+    /// The voice gate, `0` or `1`.
+    Gate,
+    /// Performance pitch bend, `-1..=1`.
+    PitchBend,
+    /// Deterministic per-voice random, `-1..=1`.
+    Random,
+    /// The filter-envelope level.
+    FilterEnvelope,
+    /// The modulation-envelope level.
+    ModEnvelope,
+    /// The per-voice LFO output.
+    PolyLfo,
+    /// The first shared LFO output.
+    MonoLfo1,
+    /// The second shared LFO output.
+    MonoLfo2,
+    /// The smoothed step-sequencer value.
+    StepSequencer,
+    /// Mod-wheel (CC 1) value, `0..=1`.
+    ModWheel,
+    /// Raw pitch-wheel value, `-1..=1`.
+    PitchWheel,
+}
+
+impl ModulationSource {
+    /// Every source, in the catalogue's stable order.
+    pub const ALL: [Self; 14] = [
+        Self::Velocity,
+        Self::Note,
+        Self::Aftertouch,
+        Self::Gate,
+        Self::PitchBend,
+        Self::Random,
+        Self::FilterEnvelope,
+        Self::ModEnvelope,
+        Self::PolyLfo,
+        Self::MonoLfo1,
+        Self::MonoLfo2,
+        Self::StepSequencer,
+        Self::ModWheel,
+        Self::PitchWheel,
+    ];
+
+    /// The stable patch key.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Velocity => "velocity",
+            Self::Note => "note",
+            Self::Aftertouch => "aftertouch",
+            Self::Gate => "gate",
+            Self::PitchBend => "pitch_bend",
+            Self::Random => "random",
+            Self::FilterEnvelope => "filter_envelope",
+            Self::ModEnvelope => "mod_envelope",
+            Self::PolyLfo => "poly_lfo",
+            Self::MonoLfo1 => "mono_lfo_1",
+            Self::MonoLfo2 => "mono_lfo_2",
+            Self::StepSequencer => "step_sequencer",
+            Self::ModWheel => "mod_wheel",
+            Self::PitchWheel => "pitch_wheel",
+        }
+    }
+
+    /// The human label used by the page.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Velocity => "Velocity",
+            Self::Note => "Note",
+            Self::Aftertouch => "Aftertouch",
+            Self::Gate => "Gate",
+            Self::PitchBend => "Pitch bend",
+            Self::Random => "Random",
+            Self::FilterEnvelope => "Filter env",
+            Self::ModEnvelope => "Mod env",
+            Self::PolyLfo => "Poly LFO",
+            Self::MonoLfo1 => "LFO 1",
+            Self::MonoLfo2 => "LFO 2",
+            Self::StepSequencer => "Step seq",
+            Self::ModWheel => "Mod wheel",
+            Self::PitchWheel => "Pitch wheel",
+        }
+    }
+
+    /// Whether the source is shared or per voice.
+    #[must_use]
+    pub const fn kind(self) -> ModulationSourceKind {
+        match self {
+            Self::MonoLfo1 | Self::MonoLfo2 | Self::StepSequencer | Self::ModWheel | Self::PitchWheel => {
+                ModulationSourceKind::Mono
+            }
+            _ => ModulationSourceKind::Poly,
+        }
+    }
+
+    /// The catalogue position, used to index small fixed route tables.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    /// Resolve a patch key to a source.
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|source| source.key() == key)
+    }
+
+    /// Whether the builder has the node that produces this source.
+    #[must_use]
+    pub const fn is_available(self, features: RouteFeatures) -> bool {
+        match self {
+            Self::MonoLfo1 => features.shared_lfos >= 1,
+            Self::MonoLfo2 => features.shared_lfos >= 2,
+            Self::FilterEnvelope => features.filter_envelope,
+            Self::ModEnvelope => features.mod_envelope,
+            Self::PolyLfo => features.poly_lfo,
+            Self::StepSequencer => features.step_sequencer,
+            _ => true,
+        }
+    }
+}
+
+/// A parameter a route can drive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ModulationTarget {
+    /// The velocity-to-amplitude gain target.
+    AmpGain,
+    /// The filter cutoff target.
+    Cutoff,
+    /// Amplitude-envelope attack time.
+    AmpAttack,
+    /// Amplitude-envelope decay time.
+    AmpDecay,
+    /// Amplitude-envelope sustain.
+    AmpSustain,
+    /// Amplitude-envelope release time.
+    AmpRelease,
+    /// Amplitude-envelope delay time.
+    AmpDelay,
+    /// Amplitude-envelope hold time.
+    AmpHold,
+    /// Amplitude-envelope curve.
+    AmpCurve,
+    /// Filter-envelope attack time.
+    FilterAttack,
+    /// Filter-envelope decay time.
+    FilterDecay,
+    /// Filter-envelope sustain.
+    FilterSustain,
+    /// Filter-envelope release time.
+    FilterRelease,
+    /// Filter-envelope delay time.
+    FilterDelay,
+    /// Filter-envelope hold time.
+    FilterHold,
+    /// Filter-envelope curve.
+    FilterCurve,
+    /// Modulation-envelope attack time.
+    ModAttack,
+    /// Modulation-envelope decay time.
+    ModDecay,
+    /// Modulation-envelope sustain.
+    ModSustain,
+    /// Modulation-envelope release time.
+    ModRelease,
+    /// Modulation-envelope delay time.
+    ModDelay,
+    /// Modulation-envelope hold time.
+    ModHold,
+    /// Modulation-envelope curve.
+    ModCurve,
+}
+
+impl ModulationTarget {
+    /// Every target, in the catalogue's stable order.
+    pub const ALL: [Self; 23] = [
+        Self::AmpGain,
+        Self::Cutoff,
+        Self::AmpAttack,
+        Self::AmpDecay,
+        Self::AmpSustain,
+        Self::AmpRelease,
+        Self::AmpDelay,
+        Self::AmpHold,
+        Self::AmpCurve,
+        Self::FilterAttack,
+        Self::FilterDecay,
+        Self::FilterSustain,
+        Self::FilterRelease,
+        Self::FilterDelay,
+        Self::FilterHold,
+        Self::FilterCurve,
+        Self::ModAttack,
+        Self::ModDecay,
+        Self::ModSustain,
+        Self::ModRelease,
+        Self::ModDelay,
+        Self::ModHold,
+        Self::ModCurve,
+    ];
+
+    /// The stable patch key.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::AmpGain => "amp_gain",
+            Self::Cutoff => "cutoff",
+            Self::AmpAttack => "amp_attack",
+            Self::AmpDecay => "amp_decay",
+            Self::AmpSustain => "amp_sustain",
+            Self::AmpRelease => "amp_release",
+            Self::AmpDelay => "amp_delay",
+            Self::AmpHold => "amp_hold",
+            Self::AmpCurve => "amp_curve",
+            Self::FilterAttack => "filter_attack",
+            Self::FilterDecay => "filter_decay",
+            Self::FilterSustain => "filter_sustain",
+            Self::FilterRelease => "filter_release",
+            Self::FilterDelay => "filter_delay",
+            Self::FilterHold => "filter_hold",
+            Self::FilterCurve => "filter_curve",
+            Self::ModAttack => "mod_attack",
+            Self::ModDecay => "mod_decay",
+            Self::ModSustain => "mod_sustain",
+            Self::ModRelease => "mod_release",
+            Self::ModDelay => "mod_delay",
+            Self::ModHold => "mod_hold",
+            Self::ModCurve => "mod_curve",
+        }
+    }
+
+    /// The human label used by the page.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::AmpGain => "Amp gain",
+            Self::Cutoff => "Cutoff",
+            Self::AmpAttack => "Amp attack",
+            Self::AmpDecay => "Amp decay",
+            Self::AmpSustain => "Amp sustain",
+            Self::AmpRelease => "Amp release",
+            Self::AmpDelay => "Amp delay",
+            Self::AmpHold => "Amp hold",
+            Self::AmpCurve => "Amp curve",
+            Self::FilterAttack => "Filter attack",
+            Self::FilterDecay => "Filter decay",
+            Self::FilterSustain => "Filter sustain",
+            Self::FilterRelease => "Filter release",
+            Self::FilterDelay => "Filter delay",
+            Self::FilterHold => "Filter hold",
+            Self::FilterCurve => "Filter curve",
+            Self::ModAttack => "Mod attack",
+            Self::ModDecay => "Mod decay",
+            Self::ModSustain => "Mod sustain",
+            Self::ModRelease => "Mod release",
+            Self::ModDelay => "Mod delay",
+            Self::ModHold => "Mod hold",
+            Self::ModCurve => "Mod curve",
+        }
+    }
+
+    /// Whether the target is per voice or shared.
+    #[must_use]
+    pub const fn kind(self) -> ModulationTargetKind {
+        match self {
+            Self::AmpGain
+            | Self::Cutoff
+            | Self::AmpAttack
+            | Self::AmpDecay
+            | Self::AmpSustain
+            | Self::AmpRelease
+            | Self::AmpDelay
+            | Self::AmpHold
+            | Self::AmpCurve
+            | Self::FilterAttack
+            | Self::FilterDecay
+            | Self::FilterSustain
+            | Self::FilterRelease
+            | Self::FilterDelay
+            | Self::FilterHold
+            | Self::FilterCurve
+            | Self::ModAttack
+            | Self::ModDecay
+            | Self::ModSustain
+            | Self::ModRelease
+            | Self::ModDelay
+            | Self::ModHold
+            | Self::ModCurve => ModulationTargetKind::Voice,
+        }
+    }
+
+    /// The unit of the audited full-scale offset.
+    #[must_use]
+    pub const fn unit(self) -> &'static str {
+        match self {
+            Self::AmpGain => "",
+            Self::Cutoff => "oct",
+            Self::AmpSustain
+            | Self::AmpCurve
+            | Self::FilterSustain
+            | Self::FilterCurve
+            | Self::ModSustain
+            | Self::ModCurve => "%",
+            _ => "ms",
+        }
+    }
+
+    /// The offset that a depth of `1.0` adds to the target parameter.
+    #[must_use]
+    pub const fn full_scale(self) -> f64 {
+        match self {
+            Self::AmpGain => 1.0,
+            Self::Cutoff => CUTOFF_MODULATION_OCTAVES,
+            Self::AmpSustain
+            | Self::AmpCurve
+            | Self::FilterSustain
+            | Self::FilterCurve
+            | Self::ModSustain
+            | Self::ModCurve => ENVELOPE_PERCENT_SCALE,
+            _ => ENVELOPE_TIME_SCALE_MS,
+        }
+    }
+
+    /// The compiled matrix target channel for a voice target.
+    #[must_use]
+    pub const fn voice_target_index(self) -> usize {
+        match self {
+            Self::AmpGain => MATRIX_TARGET_GAIN,
+            Self::Cutoff => MATRIX_TARGET_CUTOFF,
+            Self::AmpAttack => MATRIX_TARGET_AMP_ATTACK,
+            Self::AmpDecay => MATRIX_TARGET_AMP_DECAY,
+            Self::AmpSustain => MATRIX_TARGET_AMP_SUSTAIN,
+            Self::AmpRelease => MATRIX_TARGET_AMP_RELEASE,
+            Self::AmpDelay => MATRIX_TARGET_AMP_DELAY,
+            Self::AmpHold => MATRIX_TARGET_AMP_HOLD,
+            Self::AmpCurve => MATRIX_TARGET_AMP_CURVE,
+            Self::FilterAttack => MATRIX_TARGET_FILTER_ATTACK,
+            Self::FilterDecay => MATRIX_TARGET_FILTER_DECAY,
+            Self::FilterSustain => MATRIX_TARGET_FILTER_SUSTAIN,
+            Self::FilterRelease => MATRIX_TARGET_FILTER_RELEASE,
+            Self::FilterDelay => MATRIX_TARGET_FILTER_DELAY,
+            Self::FilterHold => MATRIX_TARGET_FILTER_HOLD,
+            Self::FilterCurve => MATRIX_TARGET_FILTER_CURVE,
+            Self::ModAttack => MATRIX_TARGET_MOD_ATTACK,
+            Self::ModDecay => MATRIX_TARGET_MOD_DECAY,
+            Self::ModSustain => MATRIX_TARGET_MOD_SUSTAIN,
+            Self::ModRelease => MATRIX_TARGET_MOD_RELEASE,
+            Self::ModDelay => MATRIX_TARGET_MOD_DELAY,
+            Self::ModHold => MATRIX_TARGET_MOD_HOLD,
+            Self::ModCurve => MATRIX_TARGET_MOD_CURVE,
+        }
+    }
+
+    /// Resolve a patch key to a target.
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|target| target.key() == key)
+    }
+
+    /// Whether the builder has the node that owns this target.
+    #[must_use]
+    pub const fn is_available(self, features: RouteFeatures) -> bool {
+        match self {
+            Self::FilterAttack
+            | Self::FilterDecay
+            | Self::FilterSustain
+            | Self::FilterRelease
+            | Self::FilterDelay
+            | Self::FilterHold
+            | Self::FilterCurve => features.filter_envelope,
+            Self::ModAttack
+            | Self::ModDecay
+            | Self::ModSustain
+            | Self::ModRelease
+            | Self::ModDelay
+            | Self::ModHold
+            | Self::ModCurve => features.mod_envelope,
+            _ => true,
+        }
+    }
+
+    /// The envelope whose output is this target's own node, if any.
+    #[must_use]
+    pub const fn owning_envelope_source(self) -> Option<ModulationSource> {
+        match self {
+            Self::AmpAttack
+            | Self::AmpDecay
+            | Self::AmpSustain
+            | Self::AmpRelease
+            | Self::AmpDelay
+            | Self::AmpHold
+            | Self::AmpCurve => None,
+            Self::FilterAttack
+            | Self::FilterDecay
+            | Self::FilterSustain
+            | Self::FilterRelease
+            | Self::FilterDelay
+            | Self::FilterHold
+            | Self::FilterCurve => Some(ModulationSource::FilterEnvelope),
+            Self::ModAttack
+            | Self::ModDecay
+            | Self::ModSustain
+            | Self::ModRelease
+            | Self::ModDelay
+            | Self::ModHold
+            | Self::ModCurve => Some(ModulationSource::ModEnvelope),
+            _ => None,
+        }
+    }
+}
+
+/// The builder features that decide which sources and targets exist in a plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RouteFeatures {
+    /// Number of shared LFO nodes in the graph.
+    pub shared_lfos: usize,
+    /// Whether a filter envelope exists.
+    pub filter_envelope: bool,
+    /// Whether a modulation envelope exists.
+    pub mod_envelope: bool,
+    /// Whether a per-voice LFO exists.
+    pub poly_lfo: bool,
+    /// Whether a step sequencer exists.
+    pub step_sequencer: bool,
+}
+
+/// One valid source-to-target connection with a signed normalized depth.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModulationRoute {
+    /// The signal the route reads.
+    pub source: ModulationSource,
+    /// The parameter the route drives.
+    pub target: ModulationTarget,
+    /// Signed depth, clamped to `-1..=1` when a plan is built.
+    pub depth: f64,
+}
+
+impl ModulationRoute {
+    /// Build a route from the patch-document keys.
+    ///
+    /// # Errors
+    ///
+    /// Returns the unknown source or target key. Depth is checked by
+    /// [`validate_voice_routes`].
+    pub fn from_keys(source: &str, target: &str, depth: f64) -> Result<Self, ModulationRouteError> {
+        let source = ModulationSource::from_key(source)
+            .ok_or_else(|| ModulationRouteError::UnknownSource(source.to_owned()))?;
+        let target = ModulationTarget::from_key(target)
+            .ok_or_else(|| ModulationRouteError::UnknownTarget(target.to_owned()))?;
+        Ok(Self {
+            source,
+            target,
+            depth,
+        })
+    }
+}
+
+/// Why a route list cannot be prepared.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModulationRouteError {
+    /// A patch named a source that is not in the catalogue.
+    UnknownSource(String),
+    /// A patch named a target that is not in the catalogue.
+    UnknownTarget(String),
+    /// The route count exceeds the matrix capacity.
+    TooManyRoutes {
+        /// The requested count.
+        count: usize,
+        /// The maximum the matrix can hold.
+        max: usize,
+    },
+    /// The same source/target pair appears twice.
+    DuplicateRoute {
+        /// The repeated source.
+        source: ModulationSource,
+        /// The repeated target.
+        target: ModulationTarget,
+    },
+    /// The source is not present in this builder's template.
+    SourceUnavailable {
+        /// The missing source.
+        source: ModulationSource,
+    },
+    /// The target is not present in this builder's template.
+    TargetUnavailable {
+        /// The missing target.
+        target: ModulationTarget,
+    },
+    /// A polyphonic source was routed to a shared target.
+    KindMismatch {
+        /// The source.
+        source: ModulationSource,
+        /// The target.
+        target: ModulationTarget,
+    },
+    /// The route depth was NaN or infinite.
+    NonFiniteDepth {
+        /// The source of the affected route.
+        source: ModulationSource,
+        /// The target of the affected route.
+        target: ModulationTarget,
+    },
+    /// An envelope is routed as a source, so its own times cannot also be targets.
+    EnvelopeCycle {
+        /// The envelope that would be driven by its own output.
+        envelope: ModulationSource,
+        /// The envelope-time target that would close the loop.
+        target: ModulationTarget,
+    },
+}
+
+impl fmt::Display for ModulationRouteError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownSource(key) => write!(formatter, "unknown modulation source {key:?}"),
+            Self::UnknownTarget(key) => write!(formatter, "unknown modulation target {key:?}"),
+            Self::TooManyRoutes { count, max } => {
+                write!(
+                    formatter,
+                    "the plan has {count} modulation routes; the matrix holds {max}"
+                )
+            }
+            Self::DuplicateRoute { source, target } => write!(
+                formatter,
+                "the route from {} to {} appears more than once",
+                source.key(),
+                target.key()
+            ),
+            Self::SourceUnavailable { source } => {
+                write!(
+                    formatter,
+                    "the modulation source {} is not in this graph",
+                    source.key()
+                )
+            }
+            Self::TargetUnavailable { target } => {
+                write!(
+                    formatter,
+                    "the modulation target {} is not in this graph",
+                    target.key()
+                )
+            }
+            Self::KindMismatch { source, target } => write!(
+                formatter,
+                "the polyphonic source {} cannot drive the shared target {}",
+                source.key(),
+                target.key()
+            ),
+            Self::NonFiniteDepth { source, target } => write!(
+                formatter,
+                "the route from {} to {} has a non-finite depth",
+                source.key(),
+                target.key()
+            ),
+            Self::EnvelopeCycle { envelope, target } => write!(
+                formatter,
+                "{} is routed as a source, so {} cannot also be a time target",
+                envelope.key(),
+                target.key()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ModulationRouteError {}
+
+/// Validate a route list against the catalogue and the builder's feature set.
+///
+/// The checks are deterministic and independent of graph construction: capacity, finite depths,
+/// availability, kind, duplicate pairs and the envelope self-modulation cycle. The matrix
+/// itself clamps a finite depth to `-1..=1`.
+///
+/// # Errors
+///
+/// Returns the first route that cannot be part of the plan.
+pub fn validate_voice_routes(
+    routes: &[ModulationRoute],
+    features: RouteFeatures,
+) -> Result<(), ModulationRouteError> {
+    if routes.len() > MAX_MODULATION_ROWS {
+        return Err(ModulationRouteError::TooManyRoutes {
+            count: routes.len(),
+            max: MAX_MODULATION_ROWS,
+        });
+    }
+    for (index, route) in routes.iter().enumerate() {
+        if !route.depth.is_finite() {
+            return Err(ModulationRouteError::NonFiniteDepth {
+                source: route.source,
+                target: route.target,
+            });
+        }
+        if !route.source.is_available(features) {
+            return Err(ModulationRouteError::SourceUnavailable { source: route.source });
+        }
+        if !route.target.is_available(features) {
+            return Err(ModulationRouteError::TargetUnavailable { target: route.target });
+        }
+        if route.source.kind() == ModulationSourceKind::Poly
+            && route.target.kind() == ModulationTargetKind::Shared
+        {
+            return Err(ModulationRouteError::KindMismatch {
+                source: route.source,
+                target: route.target,
+            });
+        }
+        if routes[..index]
+            .iter()
+            .any(|previous| previous.source == route.source && previous.target == route.target)
+        {
+            return Err(ModulationRouteError::DuplicateRoute {
+                source: route.source,
+                target: route.target,
+            });
+        }
+    }
+    for route in routes {
+        let Some(envelope) = route.target.owning_envelope_source() else {
+            continue;
+        };
+        if routes.iter().any(|other| other.source == envelope) {
+            return Err(ModulationRouteError::EnvelopeCycle {
+                envelope,
+                target: route.target,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The error from a route-aware voice build: a route refusal or a graph refusal.
+#[derive(Debug, Clone, PartialEq)]
+pub enum VoiceBuildError {
+    /// The route list itself is invalid.
+    Route(ModulationRouteError),
+    /// The graph builder refused the prepared plan.
+    Graph(GraphError),
+}
+
+impl fmt::Display for VoiceBuildError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Route(error) => error.fmt(formatter),
+            Self::Graph(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for VoiceBuildError {}
+
+impl From<ModulationRouteError> for VoiceBuildError {
+    fn from(error: ModulationRouteError) -> Self {
+        Self::Route(error)
+    }
+}
+
+impl From<GraphError> for VoiceBuildError {
+    fn from(error: GraphError) -> Self {
+        Self::Graph(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn features_all() -> RouteFeatures {
+        RouteFeatures {
+            shared_lfos: 2,
+            filter_envelope: true,
+            mod_envelope: true,
+            poly_lfo: true,
+            step_sequencer: true,
+        }
+    }
+
+    fn route(source: ModulationSource, target: ModulationTarget, depth: f64) -> ModulationRoute {
+        ModulationRoute {
+            source,
+            target,
+            depth,
+        }
+    }
+
+    #[test]
+    fn keys_round_trip_for_every_source_and_target() {
+        for source in ModulationSource::ALL {
+            assert_eq!(ModulationSource::from_key(source.key()), Some(source));
+        }
+        for target in ModulationTarget::ALL {
+            assert_eq!(ModulationTarget::from_key(target.key()), Some(target));
+            assert_eq!(target.kind(), ModulationTargetKind::Voice);
+        }
+    }
+
+    #[test]
+    fn a_route_parses_from_keys_and_refuses_unknown_keys() {
+        let route = ModulationRoute::from_keys("mono_lfo_1", "cutoff", 0.25).expect("a route");
+        assert_eq!(route.source, ModulationSource::MonoLfo1);
+        assert_eq!(route.target, ModulationTarget::Cutoff);
+        assert_eq!(route.depth, 0.25);
+        assert_eq!(
+            ModulationRoute::from_keys("nope", "cutoff", 1.0),
+            Err(ModulationRouteError::UnknownSource("nope".to_owned()))
+        );
+        assert_eq!(
+            ModulationRoute::from_keys("velocity", "nope", 1.0),
+            Err(ModulationRouteError::UnknownTarget("nope".to_owned()))
+        );
+    }
+
+    #[test]
+    fn the_legacy_envelope_cycle_is_refused() {
+        let routes = [
+            route(ModulationSource::FilterEnvelope, ModulationTarget::Cutoff, 1.0),
+            route(ModulationSource::Velocity, ModulationTarget::FilterAttack, 1.0),
+        ];
+        assert_eq!(
+            validate_voice_routes(&routes, features_all()),
+            Err(ModulationRouteError::EnvelopeCycle {
+                envelope: ModulationSource::FilterEnvelope,
+                target: ModulationTarget::FilterAttack,
+            })
+        );
+        let routes = [route(
+            ModulationSource::FilterEnvelope,
+            ModulationTarget::FilterAttack,
+            1.0,
+        )];
+        assert_eq!(
+            validate_voice_routes(&routes, features_all()),
+            Err(ModulationRouteError::EnvelopeCycle {
+                envelope: ModulationSource::FilterEnvelope,
+                target: ModulationTarget::FilterAttack,
+            })
+        );
+    }
+
+    #[test]
+    fn unavailable_sources_and_targets_are_refused() {
+        let features = RouteFeatures {
+            shared_lfos: 1,
+            filter_envelope: false,
+            mod_envelope: false,
+            poly_lfo: false,
+            step_sequencer: false,
+        };
+        assert_eq!(
+            validate_voice_routes(
+                &[route(ModulationSource::MonoLfo2, ModulationTarget::Cutoff, 1.0)],
+                features
+            ),
+            Err(ModulationRouteError::SourceUnavailable {
+                source: ModulationSource::MonoLfo2
+            })
+        );
+        assert_eq!(
+            validate_voice_routes(
+                &[route(
+                    ModulationSource::Velocity,
+                    ModulationTarget::FilterAttack,
+                    1.0
+                )],
+                features
+            ),
+            Err(ModulationRouteError::TargetUnavailable {
+                target: ModulationTarget::FilterAttack
+            })
+        );
+    }
+
+    #[test]
+    fn duplicates_non_finite_depths_and_overflow_are_refused() {
+        let duplicate = [
+            route(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+            route(ModulationSource::Velocity, ModulationTarget::AmpGain, 0.5),
+        ];
+        assert_eq!(
+            validate_voice_routes(&duplicate, features_all()),
+            Err(ModulationRouteError::DuplicateRoute {
+                source: ModulationSource::Velocity,
+                target: ModulationTarget::AmpGain
+            })
+        );
+        let nan = [route(
+            ModulationSource::Velocity,
+            ModulationTarget::AmpGain,
+            f64::NAN,
+        )];
+        assert_eq!(
+            validate_voice_routes(&nan, features_all()),
+            Err(ModulationRouteError::NonFiniteDepth {
+                source: ModulationSource::Velocity,
+                target: ModulationTarget::AmpGain
+            })
+        );
+        let too_many: Vec<_> = (0..=MAX_MODULATION_ROWS)
+            .map(|_| route(ModulationSource::Velocity, ModulationTarget::Cutoff, 0.0))
+            .collect();
+        assert!(matches!(
+            validate_voice_routes(&too_many, features_all()),
+            Err(ModulationRouteError::TooManyRoutes { .. })
+        ));
+    }
+
+    #[test]
+    fn a_full_route_list_is_valid() {
+        let routes: Vec<_> = (0..MAX_MODULATION_ROWS)
+            .map(|index| {
+                route(
+                    ModulationSource::ALL[index % ModulationSource::ALL.len()],
+                    ModulationTarget::ALL[index / ModulationSource::ALL.len()],
+                    0.0,
+                )
+            })
+            .collect();
+        assert!(validate_voice_routes(&routes, features_all()).is_ok());
+    }
+}

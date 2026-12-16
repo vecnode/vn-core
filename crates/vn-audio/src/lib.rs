@@ -76,6 +76,7 @@ mod parameter;
 mod pattern;
 mod poly;
 mod processor;
+mod routing;
 mod signal;
 mod sine;
 mod smooth;
@@ -152,6 +153,10 @@ pub use poly::{
     VoiceMode, VoicePhase, VoiceRelease, VoiceState, note_to_hz, tracked_velocity,
 };
 pub use processor::{PrepareContext, ProcessContext, Processor, Tail};
+pub use routing::{
+    ModulationRoute, ModulationRouteError, ModulationSource, ModulationSourceKind, ModulationTarget,
+    ModulationTargetKind, RouteFeatures, VoiceBuildError, validate_voice_routes,
+};
 pub use signal::{SWEEP_END_HZ, SWEEP_SECONDS, SWEEP_START_HZ, Signal, WAVEFORM, Waveform};
 pub use sine::{FREQUENCY, Sine};
 pub use tempo::{

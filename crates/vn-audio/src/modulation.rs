@@ -388,7 +388,7 @@ fn signal_value(channel: usize, targets: &[f64; SIGNAL_PARAMETERS]) -> f64 {
 ///
 /// Each row has a live depth parameter at the same parameter id as its row index. A negative
 /// value inverts the row; the magnitude is used as the depth.
-pub const MAX_MODULATION_ROWS: usize = 19;
+pub const MAX_MODULATION_ROWS: usize = 32;
 
 const fn row_depth_descriptor(id: u16, name: &'static str) -> ParameterDescriptor {
     ParameterDescriptor {
@@ -427,6 +427,19 @@ pub const MODULATION_PARAMETERS: &[ParameterDescriptor] = &[
     row_depth_descriptor(16, "Row 17 depth"),
     row_depth_descriptor(17, "Row 18 depth"),
     row_depth_descriptor(18, "Row 19 depth"),
+    row_depth_descriptor(19, "Row 20 depth"),
+    row_depth_descriptor(20, "Row 21 depth"),
+    row_depth_descriptor(21, "Row 22 depth"),
+    row_depth_descriptor(22, "Row 23 depth"),
+    row_depth_descriptor(23, "Row 24 depth"),
+    row_depth_descriptor(24, "Row 25 depth"),
+    row_depth_descriptor(25, "Row 26 depth"),
+    row_depth_descriptor(26, "Row 27 depth"),
+    row_depth_descriptor(27, "Row 28 depth"),
+    row_depth_descriptor(28, "Row 29 depth"),
+    row_depth_descriptor(29, "Row 30 depth"),
+    row_depth_descriptor(30, "Row 31 depth"),
+    row_depth_descriptor(31, "Row 32 depth"),
 ];
 
 /// One bounded modulation row: one source channel into one target channel.

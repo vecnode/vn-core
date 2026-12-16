@@ -36,6 +36,10 @@ use crate::modulation::{
 use crate::osc::{FREQUENCY as OSCILLATOR_FREQUENCY, OscStack};
 use crate::pattern::{StepPositionReadback, StepSequencer};
 use crate::poly::{MAX_VOICES, VoiceAssignment, VoiceRelease, note_to_hz};
+use crate::routing::{
+    ModulationRoute, ModulationRouteError, ModulationSource, ModulationTarget, RouteFeatures,
+    VoiceBuildError, validate_voice_routes,
+};
 use crate::signal::{Signal, Waveform};
 
 /// The number of stable keys reserved for one voice.
@@ -528,6 +532,334 @@ impl VoiceTemplate for SimpleVoice {
     }
 }
 
+/// One prepared matrix row with its source slot already resolved.
+#[derive(Debug, Clone, Copy)]
+struct RoutedRow {
+    source: usize,
+    target: usize,
+    depth: f64,
+}
+
+/// A voice template driven by an explicit route list.
+///
+/// Matrix source inputs exist only for sources the route list uses; matrix target channels stay
+/// on the stable `MATRIX_TARGET_*` indices. A source that is also an envelope-time target is
+/// refused by validation, so the template never wires an envelope into itself.
+struct RoutedVoice {
+    source_slots: [Option<usize>; ModulationSource::ALL.len()],
+    source_count: usize,
+    rows: Vec<RoutedRow>,
+    cutoff_target: bool,
+    amp_time_target: bool,
+    filter_time_target: bool,
+    mod_time_target: bool,
+    filter_source_used: bool,
+    mod_source_used: bool,
+}
+
+impl RoutedVoice {
+    fn new(routes: &[ModulationRoute]) -> Self {
+        let mut used = [false; ModulationSource::ALL.len()];
+        for route in routes {
+            used[route.source.index()] = true;
+        }
+        let mut source_slots = [None; ModulationSource::ALL.len()];
+        let mut source_count = 0;
+        for source in ModulationSource::ALL {
+            if used[source.index()] {
+                source_slots[source.index()] = Some(source_count);
+                source_count += 1;
+            }
+        }
+        let mut rows = Vec::with_capacity(routes.len());
+        let mut cutoff_target = false;
+        let mut amp_time_target = false;
+        let mut filter_time_target = false;
+        let mut mod_time_target = false;
+        let mut filter_source_used = false;
+        let mut mod_source_used = false;
+        for route in routes {
+            if route.source == ModulationSource::FilterEnvelope {
+                filter_source_used = true;
+            }
+            if route.source == ModulationSource::ModEnvelope {
+                mod_source_used = true;
+            }
+            if let Some(source) = source_slots[route.source.index()] {
+                let signed = if route.depth.is_finite() {
+                    route.depth.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                };
+                rows.push(RoutedRow {
+                    source,
+                    target: route.target.voice_target_index(),
+                    depth: signed,
+                });
+            }
+            match route.target {
+                ModulationTarget::Cutoff => cutoff_target = true,
+                ModulationTarget::AmpAttack
+                | ModulationTarget::AmpDecay
+                | ModulationTarget::AmpSustain
+                | ModulationTarget::AmpRelease
+                | ModulationTarget::AmpDelay
+                | ModulationTarget::AmpHold
+                | ModulationTarget::AmpCurve => amp_time_target = true,
+                ModulationTarget::FilterAttack
+                | ModulationTarget::FilterDecay
+                | ModulationTarget::FilterSustain
+                | ModulationTarget::FilterRelease
+                | ModulationTarget::FilterDelay
+                | ModulationTarget::FilterHold
+                | ModulationTarget::FilterCurve => filter_time_target = true,
+                ModulationTarget::ModAttack
+                | ModulationTarget::ModDecay
+                | ModulationTarget::ModSustain
+                | ModulationTarget::ModRelease
+                | ModulationTarget::ModDelay
+                | ModulationTarget::ModHold
+                | ModulationTarget::ModCurve => mod_time_target = true,
+                ModulationTarget::AmpGain => {}
+            }
+        }
+        Self {
+            source_slots,
+            source_count,
+            rows,
+            cutoff_target,
+            amp_time_target,
+            filter_time_target,
+            mod_time_target,
+            filter_source_used,
+            mod_source_used,
+        }
+    }
+}
+
+impl VoiceTemplate for RoutedVoice {
+    fn add(
+        &mut self,
+        voice: usize,
+        keys: VoiceKeySpace,
+        builder: &mut EngineBuilder,
+    ) -> Result<VoiceNodes, GraphError> {
+        let readback = keys.modulation_readback().cloned();
+        let mut signal = VoiceSignal::new().with_seed(voice as u64 + 1);
+        if let Some(readback) = &readback {
+            signal = signal.with_readback(readback.clone(), voice);
+        }
+        let signal = builder.add(keys.key(0), Box::new(signal));
+        let oscillator = builder.add(
+            keys.key(2),
+            Box::new(OscStack::new(2).with_frequency_modulation()),
+        );
+        let has_filter_envelope = keys.has_filter_envelope();
+        let has_mod_envelope = keys.has_mod_envelope();
+        let poly_lfo = if keys.has_poly_lfo() {
+            let mut lfo = Lfo::new(1, LfoWaveform::Sine).with_seed(voice as u64 + 1);
+            if let Some(readback) = &readback {
+                lfo = lfo.with_readback(readback.clone(), voice, MODULATION_SOURCE_POLY_LFO);
+            }
+            Some(builder.add(keys.key(10), Box::new(lfo)))
+        } else {
+            None
+        };
+        let envelope_source = if has_filter_envelope || has_mod_envelope {
+            Some(builder.add(keys.key(7), Box::new(Signal::new(1, 0.0, Waveform::Dc))))
+        } else {
+            None
+        };
+        let mut filter_envelope: Option<NodeId> = None;
+        if has_filter_envelope && self.filter_source_used {
+            let mut envelope = Envelope::new(1);
+            if let Some(readback) = &readback {
+                envelope = envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_FILTER_ENVELOPE);
+            }
+            let envelope = builder.add(keys.key(8), Box::new(envelope));
+            if let Some(source) = envelope_source {
+                builder.connect(envelope, 0, Source::node(source, 0))?;
+            }
+            filter_envelope = Some(envelope);
+        }
+        let mut mod_envelope: Option<NodeId> = None;
+        if has_mod_envelope && self.mod_source_used {
+            let mut envelope = Envelope::new(1);
+            if let Some(readback) = &readback {
+                envelope =
+                    envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_MODULATION_ENVELOPE);
+            }
+            let envelope = builder.add(keys.key(9), Box::new(envelope));
+            if let Some(source) = envelope_source {
+                builder.connect(envelope, 0, Source::node(source, 0))?;
+            }
+            mod_envelope = Some(envelope);
+        }
+
+        let mut matrix = ModulationMatrix::new(self.source_count, ModulationTarget::ALL.len());
+        for row in &self.rows {
+            let _ = matrix.add_row(row.source, row.target, row.depth.abs(), row.depth < 0.0);
+        }
+        let matrix = builder.add(keys.key(1), Box::new(matrix));
+
+        // Only sources that the route list actually uses consume a matrix input. An optional
+        // node that the builder disabled is refused by validation before this point.
+        for source in ModulationSource::ALL {
+            let Some(slot) = self.source_slots[source.index()] else {
+                continue;
+            };
+            let connection = match source {
+                ModulationSource::Velocity => Some(Source::node(signal, 0)),
+                ModulationSource::Note => Some(Source::node(signal, 1)),
+                ModulationSource::Aftertouch => Some(Source::node(signal, 2)),
+                ModulationSource::Gate => Some(Source::node(signal, 3)),
+                ModulationSource::PitchBend => Some(Source::node(signal, 4)),
+                ModulationSource::Random => Some(Source::node(signal, 7)),
+                ModulationSource::FilterEnvelope => filter_envelope.map(|node| Source::node(node, 0)),
+                ModulationSource::ModEnvelope => mod_envelope.map(|node| Source::node(node, 0)),
+                ModulationSource::PolyLfo => poly_lfo.map(|node| Source::node(node, 0)),
+                ModulationSource::MonoLfo1 => keys.shared_lfo_node_at(0).map(|node| Source::node(node, 0)),
+                ModulationSource::MonoLfo2 => keys.shared_lfo_node_at(1).map(|node| Source::node(node, 0)),
+                ModulationSource::StepSequencer => {
+                    keys.step_sequencer_node().map(|node| Source::node(node, 0))
+                }
+                ModulationSource::ModWheel => Some(Source::node(signal, 5)),
+                ModulationSource::PitchWheel => Some(Source::node(signal, 6)),
+            };
+            let Some(connection) = connection else {
+                return Err(GraphError::UnconnectedInput {
+                    node: matrix,
+                    input: slot,
+                });
+            };
+            builder.connect(matrix, slot, connection)?;
+        }
+
+        let envelope = {
+            let mut envelope = if self.amp_time_target {
+                Envelope::new(2).with_modulation()
+            } else {
+                Envelope::new(2)
+            };
+            if let Some(readback) = &readback {
+                envelope =
+                    envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_AMPLITUDE_ENVELOPE);
+            }
+            builder.add(keys.key(3), Box::new(envelope))
+        };
+        if has_filter_envelope && !self.filter_source_used {
+            let mut envelope = if self.filter_time_target {
+                Envelope::new(1).with_modulation()
+            } else {
+                Envelope::new(1)
+            };
+            if let Some(readback) = &readback {
+                envelope = envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_FILTER_ENVELOPE);
+            }
+            let envelope = builder.add(keys.key(8), Box::new(envelope));
+            if let Some(source) = envelope_source {
+                builder.connect(envelope, 0, Source::node(source, 0))?;
+            }
+            filter_envelope = Some(envelope);
+        }
+        if has_mod_envelope && !self.mod_source_used {
+            let mut envelope = if self.mod_time_target {
+                Envelope::new(1).with_modulation()
+            } else {
+                Envelope::new(1)
+            };
+            if let Some(readback) = &readback {
+                envelope =
+                    envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_MODULATION_ENVELOPE);
+            }
+            let envelope = builder.add(keys.key(9), Box::new(envelope));
+            if let Some(source) = envelope_source {
+                builder.connect(envelope, 0, Source::node(source, 0))?;
+            }
+            mod_envelope = Some(envelope);
+        }
+        let mut filter = Filter::new(2).with_cutoff(20_000.0).with_keytrack_modulation();
+        if self.cutoff_target {
+            filter = filter.with_cutoff_modulation();
+        }
+        if filter_envelope.is_some() {
+            filter = filter.with_envelope_modulation();
+        }
+        let filter = builder.add(keys.key(4), Box::new(filter));
+        let gain = builder.add(
+            keys.key(5),
+            Box::new(
+                Gain::new(2, 1.0)
+                    .with_smoothing_seconds(0.0)
+                    .with_gain_modulation()
+                    .with_linear_modulation(),
+            ),
+        );
+        let strip = builder.add(keys.key(6), Box::new(ChannelStrip::new(-12.0, 0.0)));
+
+        builder.connect(oscillator, 0, Source::node(signal, 4))?;
+        for channel in 0..2 {
+            builder.connect(envelope, channel, Source::node(oscillator, channel))?;
+            builder.connect(filter, channel, Source::node(envelope, channel))?;
+            builder.connect(gain, channel, Source::node(filter, channel))?;
+            builder.connect(strip, channel, Source::node(gain, channel))?;
+        }
+        builder.connect(gain, 2, Source::node(matrix, MATRIX_TARGET_GAIN))?;
+        if self.cutoff_target {
+            builder.connect(filter, 2, Source::node(matrix, MATRIX_TARGET_CUTOFF))?;
+        }
+        let keytrack_input = 2 + usize::from(self.cutoff_target);
+        builder.connect(filter, keytrack_input, Source::node(signal, 1))?;
+        if let Some(filter_envelope) = filter_envelope {
+            builder.connect(filter, keytrack_input + 1, Source::node(filter_envelope, 0))?;
+        }
+        if self.amp_time_target {
+            for index in 0..ENVELOPE_MODULATION_INPUT_COUNT {
+                builder.connect(
+                    envelope,
+                    2 + index,
+                    Source::node(matrix, MATRIX_TARGET_AMP_ATTACK + index),
+                )?;
+            }
+        }
+        if self.filter_time_target
+            && let Some(filter_envelope) = filter_envelope
+        {
+            for index in 0..ENVELOPE_MODULATION_INPUT_COUNT {
+                builder.connect(
+                    filter_envelope,
+                    1 + index,
+                    Source::node(matrix, MATRIX_TARGET_FILTER_ATTACK + index),
+                )?;
+            }
+        }
+        if self.mod_time_target
+            && let Some(mod_envelope) = mod_envelope
+        {
+            for index in 0..ENVELOPE_MODULATION_INPUT_COUNT {
+                builder.connect(
+                    mod_envelope,
+                    1 + index,
+                    Source::node(matrix, MATRIX_TARGET_MOD_ATTACK + index),
+                )?;
+            }
+        }
+        Ok(VoiceNodes {
+            oscillator: keys.key(2),
+            envelope: keys.key(3),
+            filter_envelope: filter_envelope.map(|_| keys.key(8)),
+            mod_envelope: mod_envelope.map(|_| keys.key(9)),
+            poly_lfo: poly_lfo.map(|_| keys.key(10)),
+            signal: Some(keys.key(0)),
+            matrix: Some(keys.key(1)),
+            filter: Some(keys.key(4)),
+            gain: Some(keys.key(5)),
+            strip: Some(keys.key(6)),
+            output: strip,
+        })
+    }
+}
+
 /// The control-side builder for a bounded polyphonic graph.
 #[derive(Debug, Clone, Copy)]
 pub struct VoiceBuilder {
@@ -720,6 +1052,47 @@ impl VoiceBuilder {
     /// or connection.
     pub fn build(self) -> Result<VoiceGraph, GraphError> {
         self.build_with(SimpleVoice)
+    }
+
+    fn route_features(&self) -> RouteFeatures {
+        RouteFeatures {
+            shared_lfos: self.shared_lfos.min(MAX_SHARED_LFOS),
+            filter_envelope: self.filter_envelope,
+            mod_envelope: self.mod_envelope,
+            poly_lfo: self.poly_lfo,
+            step_sequencer: self.step_sequencer,
+        }
+    }
+
+    /// Validate a route list against this builder's feature set.
+    ///
+    /// Validation covers capacity, finite depths, available sources and targets, source/target
+    /// kinds, duplicate pairs and the envelope self-modulation cycle. It builds nothing and
+    /// allocates nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first route that cannot be part of the plan.
+    pub fn validate_routes(&self, routes: &[ModulationRoute]) -> Result<(), ModulationRouteError> {
+        validate_voice_routes(routes, self.route_features())
+    }
+
+    /// Build the routed voice template from an explicit route list.
+    ///
+    /// This is the live-routing build path: the route list decides which matrix inputs and
+    /// target wires exist, while each row's depth stays a live matrix parameter. The legacy
+    /// [`build`](Self::build) path keeps the fixed default template for callers that do not need
+    /// routing. A route set change needs a new plan; it is installed at a block boundary by the
+    /// caller.
+    ///
+    /// # Errors
+    ///
+    /// Returns a route refusal before any graph is built, or the graph builder's typed refusal
+    /// for an invalid rate, block size, channel count or connection.
+    pub fn build_routed(self, routes: &[ModulationRoute]) -> Result<VoiceGraph, VoiceBuildError> {
+        validate_voice_routes(routes, self.route_features())?;
+        let template = RoutedVoice::new(routes);
+        self.build_with(template).map_err(VoiceBuildError::Graph)
     }
 
     /// Build one voice per voice count from `template`, then add the shared mixer, DC blocker and
@@ -1931,5 +2304,133 @@ mod tests {
         assert_eq!(event.as_slice()[0].value(), 48.0);
         assert!(atlas.pitch_bend(0, f64::NAN, 12).is_empty());
         assert!(atlas.pitch_bend(4, 12.0, 12).is_empty());
+    }
+
+    fn routed_route(source: ModulationSource, target: ModulationTarget, depth: f64) -> ModulationRoute {
+        ModulationRoute {
+            source,
+            target,
+            depth,
+        }
+    }
+
+    fn legacy_routes() -> Vec<ModulationRoute> {
+        vec![
+            routed_route(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+            routed_route(ModulationSource::MonoLfo1, ModulationTarget::Cutoff, 0.0),
+            routed_route(ModulationSource::MonoLfo2, ModulationTarget::Cutoff, 0.0),
+            routed_route(ModulationSource::PolyLfo, ModulationTarget::Cutoff, 0.0),
+            routed_route(ModulationSource::FilterEnvelope, ModulationTarget::Cutoff, 0.0),
+            routed_route(ModulationSource::ModEnvelope, ModulationTarget::Cutoff, 0.0),
+            routed_route(ModulationSource::Velocity, ModulationTarget::AmpAttack, 0.0),
+            routed_route(ModulationSource::ModEnvelope, ModulationTarget::AmpDecay, 0.0),
+            routed_route(ModulationSource::Aftertouch, ModulationTarget::Cutoff, 0.0),
+            routed_route(ModulationSource::Aftertouch, ModulationTarget::AmpGain, 0.0),
+            routed_route(ModulationSource::Note, ModulationTarget::Cutoff, 0.0),
+            routed_route(ModulationSource::Gate, ModulationTarget::AmpGain, 0.0),
+            routed_route(ModulationSource::Velocity, ModulationTarget::AmpDecay, 0.0),
+            routed_route(ModulationSource::Aftertouch, ModulationTarget::AmpAttack, 0.0),
+            routed_route(ModulationSource::ModEnvelope, ModulationTarget::AmpRelease, 0.0),
+            routed_route(ModulationSource::PitchWheel, ModulationTarget::Cutoff, 0.0),
+            routed_route(ModulationSource::ModWheel, ModulationTarget::Cutoff, 0.0),
+            routed_route(ModulationSource::Random, ModulationTarget::Cutoff, 0.0),
+            routed_route(ModulationSource::StepSequencer, ModulationTarget::Cutoff, 0.0),
+        ]
+    }
+
+    fn routed_builder() -> VoiceBuilder {
+        VoiceBuilder::new(1, 48_000.0, 256)
+            .with_shared_lfo_count(2)
+            .with_filter_envelope(true)
+            .with_mod_envelope(true)
+            .with_poly_lfo(true)
+            .with_envelope_time_modulation(true)
+            .with_step_sequencer(true)
+    }
+
+    fn render_note(graph: VoiceGraph, blocks: usize) -> Vec<f64> {
+        let atlas = graph.atlas.clone();
+        let mut engine = engine_of(graph);
+        let mut allocator = VoiceAllocator::new(1);
+        let assignment = allocator.note_on(60, 0.8);
+        let events = atlas.note_on(assignment, 0);
+        let mut output = Vec::new();
+        for block in 0..blocks {
+            let current = if block == 0 { events.as_slice() } else { &[] };
+            output.extend(process(&mut engine, 256, current));
+        }
+        output
+    }
+
+    #[test]
+    fn routed_legacy_routes_match_the_fixed_template() {
+        let fixed = routed_builder().build().expect("the fixed template");
+        let routed = routed_builder()
+            .build_routed(&legacy_routes())
+            .expect("the routed template");
+        let fixed_output = render_note(fixed, 8);
+        let routed_output = render_note(routed, 8);
+        assert_eq!(fixed_output.len(), routed_output.len());
+        assert!(
+            fixed_output
+                .iter()
+                .zip(&routed_output)
+                .all(|(left, right)| left.to_bits() == right.to_bits()),
+            "the legacy route set must reproduce the fixed template sample for sample"
+        );
+    }
+
+    #[test]
+    fn routed_builder_accepts_a_filter_time_target_without_its_envelope_source() {
+        let mut routes = legacy_routes();
+        routes.retain(|route| {
+            !(route.source == ModulationSource::FilterEnvelope && route.target == ModulationTarget::Cutoff)
+        });
+        routes.push(routed_route(
+            ModulationSource::Velocity,
+            ModulationTarget::FilterAttack,
+            1.0,
+        ));
+        let graph = routed_builder()
+            .build_routed(&routes)
+            .expect("the filter envelope can receive time modulation when it is not a source");
+        let matrix = graph
+            .atlas
+            .voice(0)
+            .and_then(|nodes| nodes.matrix)
+            .expect("the matrix");
+        let row = routes.len() - 1;
+        assert_eq!(
+            graph.plan.parameter_value(matrix, ParameterId::new(row as u16)),
+            Some(1.0)
+        );
+    }
+
+    #[test]
+    fn routed_builder_refuses_an_envelope_that_is_both_source_and_target() {
+        let mut routes = legacy_routes();
+        routes.push(routed_route(
+            ModulationSource::Velocity,
+            ModulationTarget::FilterAttack,
+            0.5,
+        ));
+        let error = routed_builder()
+            .build_routed(&routes)
+            .expect_err("the filter envelope is already a source");
+        assert!(matches!(
+            error,
+            VoiceBuildError::Route(ModulationRouteError::EnvelopeCycle {
+                envelope: ModulationSource::FilterEnvelope,
+                target: ModulationTarget::FilterAttack,
+            })
+        ));
+    }
+
+    #[test]
+    fn routed_builder_accepts_an_empty_route_list() {
+        let graph = routed_builder()
+            .build_routed(&[])
+            .expect("a route-free graph still prepares");
+        assert_eq!(graph.atlas.voice_count(), 1);
     }
 }
