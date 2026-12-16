@@ -14,16 +14,16 @@ documentation:
 cargo test --workspace --all-features -- --list
 ```
 
-The all-features workspace is **1,476 tests**:
+The all-features workspace is **1,477 tests**:
 
 | Type | Count |
 | --- | --- |
 | Unit tests (`#[test]` in libraries and the reference application) | 1,368 |
-| Integration tests (`crates/*/tests/*.rs`) | 102 |
+| Integration tests (`crates/*/tests/*.rs`) | 103 |
 | Doctests | 6 |
-| **Total** | **1,476** |
+| **Total** | **1,477** |
 
-The default workspace run is 1,472 tests; the feature-gated tests account for the difference.
+The default workspace run is 1,473 tests; the feature-gated tests account for the difference.
 The gate runs the default workspace suite and the all-features suites for `vn-ui`,
 `vn-core-demo`, `vn-audio-file` and `vn-audio-session`.
 
@@ -33,7 +33,7 @@ The categories are assigned by test binary so a test is counted once.
 
 | Category | Tests | What it protects |
 | --- | ---: | --- |
-| Audio engine | 251 | Planning, graph install/fade, events, targets, parameter metadata, offline rendering, DSP quality, voice allocation (including the live polyphony limit and portamento type), the velocity-track curve and tempo-sync arithmetic, thirteen-code LFO generation and reset, two full oscillators (unison, transpose/tune, harmonize, bidirectional cross mod, noise, sub octave, feedback amount/transpose/tune, mixer levels and measured harmonics), three envelopes with delay/hold/curve and time inputs, envelope-time targets, filter blend/shelf/drive/keytrack/envelope-depth modes, the 32-row modulation matrix (including mod-wheel, raw pitch-wheel and random channels), route catalogue/validation, the route-aware voice template, feedback loop, modulation-source readback, the five effects, the step sequencer (with its reset trigger and widened timing ranges) and arpeggiator, MIDI parsing, pitch bend, voice builder, pure waveform/filter-response previews and allocation-free render paths. |
+| Audio engine | 252 | Planning, graph install/fade, events, targets, parameter metadata, offline rendering, DSP quality, voice allocation (including the live polyphony limit and portamento type), the velocity-track curve and tempo-sync arithmetic, thirteen-code LFO generation and reset, two full oscillators (unison, transpose/tune, harmonize, bidirectional cross mod, noise, sub octave, feedback amount/transpose/tune, mixer levels and measured harmonics), three envelopes with delay/hold/curve and time inputs, envelope-time targets, filter blend/shelf/drive/keytrack/envelope-depth modes, the 32-row modulation matrix (including mod-wheel, raw pitch-wheel and random channels), route catalogue/validation, the route-aware voice template, feedback loop, modulation-source readback, the five effects, the step sequencer (with its reset trigger and widened timing ranges) and arpeggiator, MIDI parsing, pitch bend, voice builder, pure waveform/filter-response previews and allocation-free render paths. |
 | Audio device | 48 | Device/format selection, cpal callback paths, bounded input/output rings, the output tap, overload counters, capture, classification and recovery advice. |
 | Audio file, rate and session | 34 | WAV RIFF/codec tests, FLAC feature tests, file/live rings, rate profiles, adaptive feeding and latency aggregation. |
 | Audio analysis | 14 | Spectrum calculation: sine/two-tone/DC calibration, silence floor, streaming parity, window sizes, power smoothing, reset, no-allocation push, configuration and non-finite input. |
@@ -44,13 +44,13 @@ The categories are assigned by test binary so a test is counted once.
 | Platform and system | 110 | Files, locks, processes, paths, jobs, hashing, autostart, watches, git, machine inventory. |
 | Shell and reference app | 191 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests, including the Synth surface, its allocator and graph switch, the route editor and route catalogue, version-2→3 patch migration, the polyphony/velocity-track/portamento controls, tempo-sync target mapping, mod-wheel CC1, pattern controls, the embedded original factory bank and local patch bank, MIDI byte router and selected-voice envelope history. |
 | UI kit and headless | 174 | Palette/contrast, widgets, charts (including the spectrum chart and peak label), the pure audio-instrument views including the playable keyboard and draggable envelope editor, document painting, node canvas and the headless egui harness. |
-| **Total** | **1,476** | |
+| **Total** | **1,477** | |
 
 Audio subcategory detail:
 
 | Subcategory | Tests | Where |
 | --- | ---: | --- |
-| Engine unit and integration | 251 | `vn-audio` (including the voice allocator with its live polyphony limit and portamento type, the velocity-track curve and tempo-sync arithmetic, LFO waveforms/reset, two oscillators with unison/transpose/tune/harmonize/cross mod, noise, sub octave, feedback amount/transpose/tune and mixer levels, measured harmonics, three envelopes and time inputs, amplitude envelope-time targets, filter blend/shelf/drive/keytrack/envelope-depth modes, the modulation matrix and its mod-wheel/raw-pitch-wheel/random channels, route catalogue/validation, the route-aware voice template, readback, effects, step sequencer with reset, arpeggiator, MIDI parser, pitch bend, voice builder, preview helpers and their allocation guard) |
+| Engine unit and integration | 252 | `vn-audio` (including the voice allocator with its live polyphony limit and portamento type, the velocity-track curve and tempo-sync arithmetic, LFO waveforms/reset, two oscillators with unison/transpose/tune/harmonize/cross mod, noise, sub octave, feedback amount/transpose/tune and mixer levels, measured harmonics, three envelopes and time inputs, amplitude envelope-time targets, filter blend/shelf/drive/keytrack/envelope-depth modes, the modulation matrix and its mod-wheel/raw-pitch-wheel/random channels, route catalogue/validation, the route-aware voice template, readback, effects, step sequencer with reset, arpeggiator, MIDI parser, pitch bend, voice builder, preview helpers and their allocation guard) |
 | Device layer | 48 | `vn-audio-io` (including the output tap and stereo order) |
 | File codec and live rings | 25 | `vn-audio-file` (including the `no_alloc_live` integration and doctest) |
 | Rate adapter | 5 | `vn-audio-rate` |
@@ -92,8 +92,8 @@ Audio subcategory detail:
   cover the source/target catalogue, validation rules, a route-free and a 32-route plan, a
   filter envelope-time target without its source, a refused envelope cycle, and sample-for-sample
   parity between the routed and fixed templates for the legacy route set and its nonzero subset.
-  The allocation guard also runs all of those paths, including a full effects-plus-readback
-  graph.
+  The allocation guard also runs all of those paths, including the fixed full
+  effects-plus-readback graph and a route-aware graph with envelope targets.
 - **The spectrum path has its own tests at both edges.** The analyzer's calibration, streaming
   parity, window sizes, smoothing, silence, stereo order and no-allocation push are tested;
   the tap's whole-frame drops and the callback copy are tested under the allocation guard; the

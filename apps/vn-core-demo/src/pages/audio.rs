@@ -13,15 +13,15 @@ use vn_audio::{
     MODULATION_SOURCE_GATE, MODULATION_SOURCE_KEY, MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_LFO_2,
     MODULATION_SOURCE_MOD_WHEEL, MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_PITCH_WHEEL,
     MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_RANDOM, MODULATION_SOURCE_STEP_SEQUENCER,
-    MODULATION_SOURCE_VELOCITY, Mixer, ModulationRoute, ModulationSource, ModulationTarget,
-    NUM_STEPS as STEP_NUM_STEPS, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO,
-    OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK,
-    OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL,
-    OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL,
-    OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON,
-    OSC_WAVEFORM, OscWaveform, PAN, PATTERN_BPM, ParameterDescriptor, ParameterFormat, ParameterId,
-    ParameterKind, ParameterScale, PortamentoType, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED,
-    REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, RouteFeatures, STEP_SEQUENCER_PARAMETERS,
+    MODULATION_SOURCE_VELOCITY, Mixer, ModulationRoute, ModulationSource, ModulationSourceKind,
+    ModulationTarget, ModulationTargetKind, NUM_STEPS as STEP_NUM_STEPS, NodeKey, OSC_B_DETUNE,
+    OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON,
+    OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT,
+    OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH,
+    OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC,
+    OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN, PATTERN_BPM, ParameterDescriptor,
+    ParameterFormat, ParameterId, ParameterKind, ParameterScale, PortamentoType, Q, RELEASE, REVERB_DAMPING,
+    REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, RouteFeatures, STEP_SEQUENCER_PARAMETERS,
     STEP_SMOOTHING_MS, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE,
     STUTTER_SOFTNESS, SUSTAIN, SYNC_DIVISION_LABELS, Signal, StepPositionReadback, Tail, TempoSync,
     VoiceMode, VoicePhase, WAVEFORM, Waveform, synced_hz, validate_voice_routes,
@@ -1236,11 +1236,23 @@ fn route_source_options() -> Vec<(String, String)> {
         .collect()
 }
 
-fn route_target_options() -> Vec<(String, String)> {
+fn route_target_options(source: Option<ModulationSource>) -> Vec<(String, String)> {
+    let monophonic = source.is_none_or(|source| source.kind() == ModulationSourceKind::Mono);
     ModulationTarget::ALL
         .iter()
+        .filter(|target| monophonic || target.kind() == ModulationTargetKind::Voice)
         .map(|target| (target.key().to_owned(), target.label().to_owned()))
         .collect()
+}
+
+fn route_depth_scale(route: &SynthRoute) -> Option<String> {
+    let target = route.target_enum()?;
+    let unit = if target.unit().is_empty() {
+        "gain"
+    } else {
+        target.unit()
+    };
+    Some(format!("±{:.0} {unit}", target.full_scale()))
 }
 
 fn new_route_candidate(routes: &[SynthRoute]) -> Option<SynthRoute> {
@@ -1322,7 +1334,6 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         ui.add_space(4.0);
         let mut routes = current_routes;
         let source_options = route_source_options();
-        let target_options = route_target_options();
         let mut routes_changed = false;
         let mut routes_edited = false;
         let mut remove = None;
@@ -1335,13 +1346,15 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                     let mut target = route.target.clone();
                     ui.horizontal(|ui| {
                         micro_label(ui, &format!("{:02}", index + 1), palette.text_4);
-                        if compact_dropdown(
+                        let source_changed = compact_dropdown(
                             ui,
                             ("synth-route-source", index),
                             &mut source,
                             &source_options,
                             104.0,
-                        ) {
+                        );
+                        let target_options = route_target_options(ModulationSource::from_key(&source));
+                        if source_changed {
                             route.source = source;
                             routes_changed = true;
                         }
@@ -1367,6 +1380,9 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                         }
                         if widgets::button_with(ui, ButtonKind::Ghost, None, "Remove", true).clicked() {
                             remove = Some(index);
+                        }
+                        if let Some(scale) = route_depth_scale(route) {
+                            caption(ui, &scale);
                         }
                     });
                 }
@@ -1409,8 +1425,15 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         );
     });
     if let Some(routes) = structural {
+        let sounding = audio.synth_active() && audio.synth.allocator.active_voices() > 0;
         match audio.apply_synth_routes(routes) {
-            Ok(()) => *changed = true,
+            Ok(()) => {
+                if sounding {
+                    audio.patch_notice =
+                        Some("Voice graph reloaded; sounding notes were released.".to_owned());
+                }
+                *changed = true;
+            }
             Err(error) => audio.synth_error = Some(error),
         }
     } else if depth_changed {
@@ -4085,7 +4108,7 @@ mod tests {
                 .any(|(key, label)| key == "pitch_bend" && label == "Pitch bend")
         );
         assert!(sources.iter().any(|(key, _)| key == "pitch_wheel"));
-        let targets = route_target_options();
+        let targets = route_target_options(None);
         assert_eq!(targets.len(), ModulationTarget::ALL.len());
         assert!(
             targets
@@ -4096,6 +4119,12 @@ mod tests {
             targets
                 .iter()
                 .any(|(key, label)| key == "filter_attack" && label == "Filter attack")
+        );
+        let poly_targets = route_target_options(Some(ModulationSource::Velocity));
+        assert_eq!(
+            poly_targets.len(),
+            targets.len(),
+            "every R1 target is a voice target, so a poly source sees the full current set"
         );
 
         let routes = SynthUi::default().routes;

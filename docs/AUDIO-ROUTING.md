@@ -253,16 +253,16 @@ skip.
 The matrix card is now a route editor:
 
 - Each route is one source dropdown, one target dropdown, a signed normalized depth and a
-  remove control.
+  remove control. The depth row shows the target's full-scale value and unit.
 - "Add route" adds a valid, non-duplicate pair with depth zero. The R1 target set is all
   `voice`, so every target is shown; when shared targets arrive the list will be filtered by
   the source kind (only `voice` targets for a `poly` source).
 - Source chips and live modulation meters stay; selecting a source highlights every route
   using it. The amplitude-envelope chip is analysis-only in R1.
 - A structural edit (source, target, add or remove) prepares and installs a new plan at the
-  next block boundary; a running Synth graph is cut, so sounding voices stop. An invalid edit
-  shows the builder's message and leaves the previous routes in place. A depth edit updates
-  the live parameter immediately.
+  next block boundary; a running Synth graph is cut, so sounding voices stop, and the patch
+  notice reports that they were released. An invalid edit shows the builder's message and
+  leaves the previous routes in place. A depth edit updates the live parameter immediately.
 - Patch Save captures the routes; Load applies the route list and rebuilds only when the
   route shape differs. The factory bank uses the same path. A share of more than 32 routes,
   a duplicate, an unavailable source/target or an envelope cycle is refused.

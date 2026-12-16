@@ -48,9 +48,11 @@ The suite follows a single workspace version: every crate is released together.
   are migrated through the legacy table with zero-depth rows dropped, and the 24 factory
   patches are rewritten as version 3. The Synth matrix card is a route editor with source and
   target dropdowns, signed depth, add/remove and a 32-row bound; depth edits stay live and a
-  changed route shape prepares and installs a new plan at a block boundary. R1's targets are
-  the existing gain, cutoff and envelope-time targets; oscillator/filter/shared targets and the
-  amplitude envelope as a source remain the later slices in `docs/AUDIO-ROUTING.md`.
+  changed route shape prepares and installs a new plan at a block boundary; the route row
+  shows the target's full-scale value and a running graph reports when notes were released.
+  R1's targets are the existing gain, cutoff and envelope-time targets; oscillator/filter/
+  shared targets and the amplitude envelope as a source remain the later slices in
+  `docs/AUDIO-ROUTING.md`.
 
 ### Changed
 

@@ -32,12 +32,14 @@ and label come from the same place as its target.
 - **LFOs** — two shared mono LFOs and one per-voice LFO with waveform, rate, depth, phase,
   sync/division and the shared LFOs' free/retrigger/playhead choice.
 - **Modulation matrix** — the route editor: each row is a source dropdown, a target dropdown,
-  a signed normalized depth and a remove control; "Add route" adds a valid, non-duplicate pair
-  with depth zero (up to 32 routes). The default new patch has velocity → amplitude gain at
-  1.0 and step sequencer → cutoff at 0.5. A depth edit is live; a changed source or target, an
-  added row or a removed row prepares and installs a new plan at a block boundary. Source
-  chips select a source for row highlighting, and the source meters read the lock-free
-  block-rate readback. The amplitude-envelope chip is analysis-only.
+  a signed normalized depth and a remove control; the depth row also states the target's
+  full-scale value and unit. "Add route" adds a valid, non-duplicate pair with depth zero (up
+  to 32 routes). The default new patch has velocity → amplitude gain at 1.0 and step
+  sequencer → cutoff at 0.5. A depth edit is live; a changed source or target, an added row or
+  a removed row prepares and installs a new plan at a block boundary, and a running Synth
+  graph reports that sounding notes were released. Source chips select a source for row
+  highlighting, and the source meters read the lock-free block-rate readback. The
+  amplitude-envelope chip is analysis-only.
 - **Step sequencer** — a signed 32-step pattern, active-step count, tempo/division, smoothing
   and retrigger; its value is a route source (add Step seq → Cutoff to use it).
 - **Arpeggiator** — on/off, pattern (up, down, up-down, as played, random), octaves, gate,
