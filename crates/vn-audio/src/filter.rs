@@ -44,6 +44,85 @@ const MAX_Q: f64 = 100.0;
 pub const CUTOFF_MODULATION_OCTAVES: f64 = 5.0;
 /// The Q modulation input's range, in octaves around the base Q.
 pub const Q_MODULATION_OCTAVES: f64 = 2.0;
+/// The filter blend modulation range, in blend units.
+pub const BLEND_MODULATION_RANGE: f64 = 1.0;
+/// The filter drive modulation range, in percentage points.
+pub const DRIVE_MODULATION_PERCENT: f64 = 100.0;
+/// The keytrack-amount modulation range, in percentage points.
+pub const KEYTRACK_MODULATION_PERCENT: f64 = 100.0;
+/// The filter-envelope-depth modulation range, in semitones.
+pub const ENV_DEPTH_MODULATION_SEMITONES: f64 = 128.0;
+
+/// A filter parameter that a routed modulation input can drive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FilterModulationTarget {
+    /// Resonance (the Q parameter).
+    Resonance,
+    /// The pass blend.
+    Blend,
+    /// The input drive.
+    Drive,
+    /// The keytrack amount (distinct from the note input the filter already receives).
+    Keytrack,
+    /// The filter-envelope depth in semitones.
+    EnvDepth,
+}
+
+impl FilterModulationTarget {
+    /// Every filter modulation target, in input order.
+    pub const ALL: [Self; 5] = [
+        Self::Resonance,
+        Self::Blend,
+        Self::Drive,
+        Self::Keytrack,
+        Self::EnvDepth,
+    ];
+
+    /// The stable position in the input order.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// The filter modulation inputs enabled on one node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FilterModulationInputs {
+    mask: u32,
+}
+
+impl FilterModulationInputs {
+    /// No target inputs.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self { mask: 0 }
+    }
+
+    /// Enable one target.
+    #[must_use]
+    pub const fn with(mut self, target: FilterModulationTarget) -> Self {
+        self.mask |= 1 << target.index();
+        self
+    }
+
+    /// Whether a target is enabled.
+    #[must_use]
+    pub const fn contains(self, target: FilterModulationTarget) -> bool {
+        self.mask & (1 << target.index()) != 0
+    }
+
+    /// How many target inputs are enabled.
+    #[must_use]
+    pub const fn count(self) -> usize {
+        self.mask.count_ones() as usize
+    }
+
+    /// Whether no target input is enabled.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.mask == 0
+    }
+}
 const TYPE_COUNT: usize = 13;
 
 const TYPE_CHOICES: &[ParameterChoice] = &[
@@ -269,6 +348,10 @@ pub struct Filter {
     q_modulation: bool,
     keytrack_modulation: bool,
     envelope_modulation: bool,
+    blend_modulation: bool,
+    drive_modulation: bool,
+    keytrack_amount_modulation: bool,
+    env_depth_modulation: bool,
     smoothing_seconds: f64,
     coefficient: f64,
     one_pole_state: Vec<f64>,
@@ -322,6 +405,10 @@ impl Filter {
             q_modulation: false,
             keytrack_modulation: false,
             envelope_modulation: false,
+            blend_modulation: false,
+            drive_modulation: false,
+            keytrack_amount_modulation: false,
+            env_depth_modulation: false,
             smoothing_seconds: 0.010,
             coefficient: 1.0,
             one_pole_state: vec![0.0; channels],
@@ -493,13 +580,103 @@ impl Filter {
         self
     }
 
-    /// How many modulation inputs follow the audio channels: cutoff, Q, keytrack, envelope.
+    /// Add an audio-rate blend modulation input after the existing modulation channels.
+    ///
+    /// The modulation channel is normalised to `-1..=1`; its full-scale offset is
+    /// [`BLEND_MODULATION_RANGE`] blend units.
+    #[must_use]
+    pub fn with_blend_modulation(mut self) -> Self {
+        self.blend_modulation = true;
+        self
+    }
+
+    /// Add an audio-rate drive modulation input after the other modulation channels.
+    ///
+    /// The modulation channel is normalised to `-1..=1`; its full-scale offset is
+    /// [`DRIVE_MODULATION_PERCENT`] percentage points, clamped to the drive parameter range.
+    #[must_use]
+    pub fn with_drive_modulation(mut self) -> Self {
+        self.drive_modulation = true;
+        self
+    }
+
+    /// Add an audio-rate keytrack-amount modulation input after the other modulation channels.
+    ///
+    /// This input changes the keytrack amount; the separate
+    /// [`with_keytrack_modulation`](Self::with_keytrack_modulation) input still carries the
+    /// played note.
+    #[must_use]
+    pub fn with_keytrack_amount_modulation(mut self) -> Self {
+        self.keytrack_amount_modulation = true;
+        self
+    }
+
+    /// Add an audio-rate filter-envelope-depth modulation input after the other modulation
+    /// channels.
+    ///
+    /// The modulation channel is normalised to `-1..=1`; its full-scale offset is
+    /// [`ENV_DEPTH_MODULATION_SEMITONES`] semitones, clamped to the envelope-depth range.
+    #[must_use]
+    pub fn with_env_depth_modulation(mut self) -> Self {
+        self.env_depth_modulation = true;
+        self
+    }
+
+    /// The input channel of an enabled filter target, when that target is enabled.
+    #[must_use]
+    pub fn modulation_input_index(&self, target: FilterModulationTarget) -> Option<usize> {
+        let mut index = self.channels;
+        if self.cutoff_modulation {
+            index += 1;
+        }
+        if self.q_modulation {
+            if target == FilterModulationTarget::Resonance {
+                return Some(index);
+            }
+            index += 1;
+        }
+        if self.keytrack_modulation {
+            index += 1;
+        }
+        if self.envelope_modulation {
+            index += 1;
+        }
+        if self.blend_modulation {
+            if target == FilterModulationTarget::Blend {
+                return Some(index);
+            }
+            index += 1;
+        }
+        if self.drive_modulation {
+            if target == FilterModulationTarget::Drive {
+                return Some(index);
+            }
+            index += 1;
+        }
+        if self.keytrack_amount_modulation {
+            if target == FilterModulationTarget::Keytrack {
+                return Some(index);
+            }
+            index += 1;
+        }
+        if self.env_depth_modulation && target == FilterModulationTarget::EnvDepth {
+            return Some(index);
+        }
+        None
+    }
+
+    /// How many modulation inputs follow the audio channels: cutoff, Q, keytrack, envelope and
+    /// the routed target inputs.
     #[must_use]
     pub fn modulation_channel_count(&self) -> usize {
         usize::from(self.cutoff_modulation)
             + usize::from(self.q_modulation)
             + usize::from(self.keytrack_modulation)
             + usize::from(self.envelope_modulation)
+            + usize::from(self.blend_modulation)
+            + usize::from(self.drive_modulation)
+            + usize::from(self.keytrack_amount_modulation)
+            + usize::from(self.env_depth_modulation)
     }
 }
 
@@ -651,6 +828,30 @@ impl Processor for Filter {
         } else {
             None
         };
+        let blend_channel = envelope_channel + usize::from(self.envelope_modulation);
+        let blend_mod = if self.blend_modulation {
+            inputs.channel(blend_channel)
+        } else {
+            None
+        };
+        let drive_channel = blend_channel + usize::from(self.blend_modulation);
+        let drive_mod = if self.drive_modulation {
+            inputs.channel(drive_channel)
+        } else {
+            None
+        };
+        let keytrack_amount_channel = drive_channel + usize::from(self.drive_modulation);
+        let keytrack_amount_mod = if self.keytrack_amount_modulation {
+            inputs.channel(keytrack_amount_channel)
+        } else {
+            None
+        };
+        let env_depth_channel = keytrack_amount_channel + usize::from(self.keytrack_amount_modulation);
+        let env_depth_mod = if self.env_depth_modulation {
+            inputs.channel(env_depth_channel)
+        } else {
+            None
+        };
         let starting_cutoff = self.current_cutoff;
         let starting_cutoff_target = self.cutoff_target;
         let starting_q = self.current_q;
@@ -769,10 +970,15 @@ impl Processor for Filter {
                 current_cutoff += (cutoff_target - current_cutoff) * self.coefficient;
                 let base_cutoff = current_cutoff.clamp(0.0, self.maximum_cutoff);
                 current_keytrack += (keytrack_target - current_keytrack) * self.coefficient;
-                let keytrack = keytrack_octaves(keytrack_mod, frame, current_keytrack);
+                let keytrack_amount = (current_keytrack
+                    + modulation_sample(keytrack_amount_mod, frame) * KEYTRACK_MODULATION_PERCENT)
+                    .clamp(-100.0, 100.0);
+                let keytrack = keytrack_octaves(keytrack_mod, frame, keytrack_amount);
                 current_env_depth += (env_depth_target - current_env_depth) * self.coefficient;
-                let envelope =
-                    modulation_sample(envelope_mod, frame).clamp(0.0, 1.0) * current_env_depth / 12.0;
+                let env_depth = (current_env_depth
+                    + modulation_sample(env_depth_mod, frame) * ENV_DEPTH_MODULATION_SEMITONES)
+                    .clamp(-128.0, 128.0);
+                let envelope = modulation_sample(envelope_mod, frame).clamp(0.0, 1.0) * env_depth / 12.0;
                 let cutoff_modulation = modulation_sample(cutoff_mod, frame) * CUTOFF_MODULATION_OCTAVES;
                 let cutoff = (base_cutoff * 2.0_f64.powf(keytrack + cutoff_modulation + envelope))
                     .clamp(0.0, self.maximum_cutoff);
@@ -781,9 +987,13 @@ impl Processor for Filter {
                 let q_modulation = modulation_sample(q_mod, frame) * Q_MODULATION_OCTAVES;
                 let q = (base_q * 2.0_f64.powf(q_modulation)).clamp(MIN_Q, MAX_Q);
                 current_drive += (drive_target - current_drive) * self.coefficient;
-                let drive = current_drive.clamp(0.0, 100.0) / 100.0;
+                let drive = ((current_drive
+                    + modulation_sample(drive_mod, frame) * DRIVE_MODULATION_PERCENT)
+                    .clamp(0.0, 100.0))
+                    / 100.0;
                 current_blend += (blend_target - current_blend) * self.coefficient;
-                let blend = current_blend.clamp(0.0, 2.0);
+                let blend = (current_blend + modulation_sample(blend_mod, frame) * BLEND_MODULATION_RANGE)
+                    .clamp(0.0, 2.0);
                 current_shelf_gain += (shelf_gain_target - current_shelf_gain) * self.coefficient;
                 let shelf_gain_db = current_shelf_gain.clamp(-24.0, 24.0);
                 let form_goal = if type_target >= 3 { 1.0 } else { form_parameter };
@@ -1518,6 +1728,114 @@ mod tests {
             filter_response_db(1_000.0, RATE, 1.0, f64::NAN, f64::NAN, f64::NAN),
         ] {
             assert!(value.is_finite() || value == f64::NEG_INFINITY);
+        }
+    }
+
+    #[test]
+    fn filter_modulation_input_indexes_follow_the_enabled_order() {
+        let filter = Filter::new(1)
+            .with_cutoff_modulation()
+            .with_q_modulation()
+            .with_keytrack_modulation()
+            .with_envelope_modulation()
+            .with_blend_modulation()
+            .with_drive_modulation()
+            .with_keytrack_amount_modulation()
+            .with_env_depth_modulation();
+        assert_eq!(filter.modulation_channel_count(), 8);
+        assert_eq!(
+            filter.modulation_input_index(FilterModulationTarget::Resonance),
+            Some(2)
+        );
+        assert_eq!(
+            filter.modulation_input_index(FilterModulationTarget::Blend),
+            Some(5)
+        );
+        assert_eq!(
+            filter.modulation_input_index(FilterModulationTarget::Drive),
+            Some(6)
+        );
+        assert_eq!(
+            filter.modulation_input_index(FilterModulationTarget::Keytrack),
+            Some(7)
+        );
+        assert_eq!(
+            filter.modulation_input_index(FilterModulationTarget::EnvDepth),
+            Some(8)
+        );
+    }
+
+    fn render_filter_modulation_target(target: FilterModulationTarget, value: f64) -> Vec<f64> {
+        let frames = 4_096;
+        let tone: Vec<f64> = (0..frames)
+            .map(|index| 0.5 * (std::f64::consts::TAU * 1_000.0 * index as f64 / RATE).sin())
+            .collect();
+        let mut filter = match target {
+            FilterModulationTarget::Resonance => Filter::new(1)
+                .with_type(1.0)
+                .with_form(1.0)
+                .with_cutoff(1_000.0)
+                .with_q(0.71)
+                .with_q_modulation(),
+            FilterModulationTarget::Blend => Filter::new(1)
+                .with_type(8.0)
+                .with_form(1.0)
+                .with_cutoff(1_000.0)
+                .with_blend(0.0)
+                .with_blend_modulation(),
+            FilterModulationTarget::Drive => Filter::new(1)
+                .with_type(1.0)
+                .with_form(1.0)
+                .with_cutoff(2_000.0)
+                .with_drive(0.0)
+                .with_drive_modulation(),
+            FilterModulationTarget::Keytrack => Filter::new(1)
+                .with_type(1.0)
+                .with_form(1.0)
+                .with_cutoff(1_000.0)
+                .with_keytrack(0.0)
+                .with_keytrack_modulation()
+                .with_keytrack_amount_modulation(),
+            FilterModulationTarget::EnvDepth => Filter::new(1)
+                .with_type(1.0)
+                .with_form(1.0)
+                .with_cutoff(1_000.0)
+                .with_env_depth(0.0)
+                .with_envelope_modulation()
+                .with_env_depth_modulation(),
+        }
+        .with_smoothing_seconds(0.0);
+        let channels = filter.input_channels();
+        let mut data = vec![0.0; channels * frames];
+        data[..frames].copy_from_slice(&tone);
+        let modulation_channel = filter
+            .modulation_input_index(target)
+            .expect("the requested target input is enabled");
+        data[modulation_channel * frames..(modulation_channel + 1) * frames].fill(value);
+        match target {
+            FilterModulationTarget::Keytrack | FilterModulationTarget::EnvDepth => {
+                let carrier = modulation_channel - 1;
+                data[carrier * frames..(carrier + 1) * frames].fill(1.0);
+            }
+            FilterModulationTarget::Resonance
+            | FilterModulationTarget::Blend
+            | FilterModulationTarget::Drive => {}
+        }
+        render_filter(&mut filter, &data, channels, frames)
+    }
+
+    #[test]
+    fn every_filter_modulation_target_changes_the_output() {
+        for target in FilterModulationTarget::ALL {
+            let baseline = render_filter_modulation_target(target, 0.0);
+            let modulated = render_filter_modulation_target(target, 1.0);
+            assert!(
+                baseline
+                    .iter()
+                    .zip(&modulated)
+                    .any(|(left, right)| left.to_bits() != right.to_bits()),
+                "{target:?} should change the filter output"
+            );
         }
     }
 }

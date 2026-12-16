@@ -18,7 +18,7 @@ use crate::envelope::{
 };
 use crate::error::GraphError;
 use crate::event::{NodeId, NodeKey, ParameterId, ScheduledEvent};
-use crate::filter::Filter;
+use crate::filter::{Filter, FilterModulationInputs, FilterModulationTarget};
 use crate::gain::Gain;
 use crate::graph::{EngineBuilder, GraphPlan, Source};
 use crate::lfo::{Lfo, LfoWaveform, RESET as LFO_RESET};
@@ -135,6 +135,16 @@ pub const MATRIX_TARGET_SUB_SHUFFLE: usize = 37;
 pub const MATRIX_TARGET_OSC_1_UNISON_DETUNE: usize = 38;
 /// The matrix target for the second oscillator unison detune.
 pub const MATRIX_TARGET_OSC_2_UNISON_DETUNE: usize = 39;
+/// The matrix target for the filter resonance.
+pub const MATRIX_TARGET_RESONANCE: usize = 40;
+/// The matrix target for the filter blend.
+pub const MATRIX_TARGET_FILTER_BLEND: usize = 41;
+/// The matrix target for the filter drive.
+pub const MATRIX_TARGET_FILTER_DRIVE: usize = 42;
+/// The matrix target for the filter keytrack amount.
+pub const MATRIX_TARGET_KEYTRACK: usize = 43;
+/// The matrix target for the filter-envelope depth.
+pub const MATRIX_TARGET_FILTER_ENV_DEPTH: usize = 44;
 
 /// The most shared LFOs a builder can add before the voices.
 ///
@@ -590,6 +600,7 @@ struct RoutedVoice {
     filter_source_used: bool,
     mod_source_used: bool,
     osc_modulation: OscModulationInputs,
+    filter_modulation: FilterModulationInputs,
 }
 
 impl RoutedVoice {
@@ -614,9 +625,13 @@ impl RoutedVoice {
         let mut filter_source_used = false;
         let mut mod_source_used = false;
         let mut osc_modulation = OscModulationInputs::none();
+        let mut filter_modulation = FilterModulationInputs::none();
         for route in routes {
             if let Some(target) = route.target.osc_modulation() {
                 osc_modulation = osc_modulation.with(target);
+            }
+            if let Some(target) = route.target.filter_modulation() {
+                filter_modulation = filter_modulation.with(target);
             }
             if route.source == ModulationSource::FilterEnvelope {
                 filter_source_used = true;
@@ -673,6 +688,7 @@ impl RoutedVoice {
             filter_source_used,
             mod_source_used,
             osc_modulation,
+            filter_modulation,
         }
     }
 }
@@ -840,7 +856,33 @@ impl VoiceTemplate for RoutedVoice {
         if filter_envelope.is_some() {
             filter = filter.with_envelope_modulation();
         }
+        if self.filter_modulation.contains(FilterModulationTarget::Resonance) {
+            filter = filter.with_q_modulation();
+        }
+        if self.filter_modulation.contains(FilterModulationTarget::Blend) {
+            filter = filter.with_blend_modulation();
+        }
+        if self.filter_modulation.contains(FilterModulationTarget::Drive) {
+            filter = filter.with_drive_modulation();
+        }
+        if self.filter_modulation.contains(FilterModulationTarget::Keytrack) {
+            filter = filter.with_keytrack_amount_modulation();
+        }
+        if self.filter_modulation.contains(FilterModulationTarget::EnvDepth) {
+            filter = filter.with_env_depth_modulation();
+        }
+        let filter_targets =
+            FilterModulationTarget::ALL.map(|target| (target, filter.modulation_input_index(target)));
         let filter = builder.add(keys.key(4), Box::new(filter));
+        for (target, input) in filter_targets {
+            if let Some(input) = input {
+                builder.connect(
+                    filter,
+                    input,
+                    Source::node(matrix, target.modulation_target().voice_target_index()),
+                )?;
+            }
+        }
         let gain = builder.add(
             keys.key(5),
             Box::new(
@@ -863,7 +905,9 @@ impl VoiceTemplate for RoutedVoice {
         if self.cutoff_target {
             builder.connect(filter, 2, Source::node(matrix, MATRIX_TARGET_CUTOFF))?;
         }
-        let keytrack_input = 2 + usize::from(self.cutoff_target);
+        let keytrack_input = 2
+            + usize::from(self.cutoff_target)
+            + usize::from(self.filter_modulation.contains(FilterModulationTarget::Resonance));
         builder.connect(filter, keytrack_input, Source::node(signal, 1))?;
         if let Some(filter_envelope) = filter_envelope {
             builder.connect(filter, keytrack_input + 1, Source::node(filter_envelope, 0))?;
@@ -2523,6 +2567,32 @@ mod tests {
             .build_routed(&routes)
             .expect("a 32-route graph still prepares");
         assert_eq!(graph.atlas.voice_count(), 1);
+    }
+
+    #[test]
+    fn routed_builder_wires_filter_modulation_targets() {
+        let mut routes = vec![routed_route(
+            ModulationSource::Velocity,
+            ModulationTarget::AmpGain,
+            1.0,
+        )];
+        for target in ModulationTarget::ALL {
+            if target.filter_modulation().is_some() {
+                routes.push(routed_route(ModulationSource::Velocity, target, 0.0));
+            }
+        }
+        let graph = routed_builder()
+            .build_routed(&routes)
+            .expect("every filter target");
+        let voice = graph.atlas.voice(0).expect("the voice");
+        let info = graph
+            .plan
+            .node_info(voice.filter.expect("the filter node"))
+            .expect("the filter");
+        assert_eq!(
+            info.input_channels, 9,
+            "two audio channels, cutoff absent, Q, keytrack note, envelope, blend, drive, keytrack amount and env depth"
+        );
     }
 
     #[test]

@@ -12,7 +12,11 @@
 use core::fmt;
 
 use crate::error::GraphError;
-use crate::filter::CUTOFF_MODULATION_OCTAVES;
+use crate::filter::{
+    BLEND_MODULATION_RANGE, CUTOFF_MODULATION_OCTAVES, DRIVE_MODULATION_PERCENT,
+    ENV_DEPTH_MODULATION_SEMITONES, FilterModulationTarget, KEYTRACK_MODULATION_PERCENT,
+    Q_MODULATION_OCTAVES,
+};
 use crate::modulation::MAX_MODULATION_ROWS;
 use crate::osc::{
     DETUNE_MODULATION_CENTS, FEEDBACK_TRANSPOSE_MODULATION_SEMITONES, FEEDBACK_TUNE_MODULATION_CENTS,
@@ -23,15 +27,17 @@ use crate::voice::{
     MATRIX_TARGET_AMP_ATTACK, MATRIX_TARGET_AMP_CURVE, MATRIX_TARGET_AMP_DECAY, MATRIX_TARGET_AMP_DELAY,
     MATRIX_TARGET_AMP_HOLD, MATRIX_TARGET_AMP_RELEASE, MATRIX_TARGET_AMP_SUSTAIN,
     MATRIX_TARGET_CROSS_MODULATION, MATRIX_TARGET_CUTOFF, MATRIX_TARGET_FILTER_ATTACK,
-    MATRIX_TARGET_FILTER_CURVE, MATRIX_TARGET_FILTER_DECAY, MATRIX_TARGET_FILTER_DELAY,
+    MATRIX_TARGET_FILTER_BLEND, MATRIX_TARGET_FILTER_CURVE, MATRIX_TARGET_FILTER_DECAY,
+    MATRIX_TARGET_FILTER_DELAY, MATRIX_TARGET_FILTER_DRIVE, MATRIX_TARGET_FILTER_ENV_DEPTH,
     MATRIX_TARGET_FILTER_HOLD, MATRIX_TARGET_FILTER_RELEASE, MATRIX_TARGET_FILTER_SUSTAIN,
-    MATRIX_TARGET_GAIN, MATRIX_TARGET_MOD_ATTACK, MATRIX_TARGET_MOD_CURVE, MATRIX_TARGET_MOD_DECAY,
-    MATRIX_TARGET_MOD_DELAY, MATRIX_TARGET_MOD_HOLD, MATRIX_TARGET_MOD_RELEASE, MATRIX_TARGET_MOD_SUSTAIN,
-    MATRIX_TARGET_NOISE_LEVEL, MATRIX_TARGET_OSC_1_LEVEL, MATRIX_TARGET_OSC_1_TRANSPOSE,
-    MATRIX_TARGET_OSC_1_TUNE, MATRIX_TARGET_OSC_1_UNISON_DETUNE, MATRIX_TARGET_OSC_2_LEVEL,
-    MATRIX_TARGET_OSC_2_TRANSPOSE, MATRIX_TARGET_OSC_2_TUNE, MATRIX_TARGET_OSC_2_UNISON_DETUNE,
-    MATRIX_TARGET_OSC_FEEDBACK_AMOUNT, MATRIX_TARGET_OSC_FEEDBACK_TRANSPOSE, MATRIX_TARGET_OSC_FEEDBACK_TUNE,
-    MATRIX_TARGET_PULSE_WIDTH, MATRIX_TARGET_SATURATION, MATRIX_TARGET_SUB_LEVEL, MATRIX_TARGET_SUB_SHUFFLE,
+    MATRIX_TARGET_GAIN, MATRIX_TARGET_KEYTRACK, MATRIX_TARGET_MOD_ATTACK, MATRIX_TARGET_MOD_CURVE,
+    MATRIX_TARGET_MOD_DECAY, MATRIX_TARGET_MOD_DELAY, MATRIX_TARGET_MOD_HOLD, MATRIX_TARGET_MOD_RELEASE,
+    MATRIX_TARGET_MOD_SUSTAIN, MATRIX_TARGET_NOISE_LEVEL, MATRIX_TARGET_OSC_1_LEVEL,
+    MATRIX_TARGET_OSC_1_TRANSPOSE, MATRIX_TARGET_OSC_1_TUNE, MATRIX_TARGET_OSC_1_UNISON_DETUNE,
+    MATRIX_TARGET_OSC_2_LEVEL, MATRIX_TARGET_OSC_2_TRANSPOSE, MATRIX_TARGET_OSC_2_TUNE,
+    MATRIX_TARGET_OSC_2_UNISON_DETUNE, MATRIX_TARGET_OSC_FEEDBACK_AMOUNT,
+    MATRIX_TARGET_OSC_FEEDBACK_TRANSPOSE, MATRIX_TARGET_OSC_FEEDBACK_TUNE, MATRIX_TARGET_PULSE_WIDTH,
+    MATRIX_TARGET_RESONANCE, MATRIX_TARGET_SATURATION, MATRIX_TARGET_SUB_LEVEL, MATRIX_TARGET_SUB_SHUFFLE,
 };
 
 /// The most routes a future shared matrix can hold.
@@ -278,11 +284,21 @@ pub enum ModulationTarget {
     Osc1UnisonDetune,
     /// Second oscillator unison detune.
     Osc2UnisonDetune,
+    /// Filter resonance.
+    Resonance,
+    /// Filter pass blend.
+    FilterBlend,
+    /// Filter input drive.
+    FilterDrive,
+    /// Filter keytrack amount.
+    Keytrack,
+    /// Filter-envelope depth.
+    FilterEnvDepth,
 }
 
 impl ModulationTarget {
     /// Every target, in the catalogue's stable order.
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 45] = [
         Self::AmpGain,
         Self::Cutoff,
         Self::AmpAttack,
@@ -323,6 +339,11 @@ impl ModulationTarget {
         Self::SubShuffle,
         Self::Osc1UnisonDetune,
         Self::Osc2UnisonDetune,
+        Self::Resonance,
+        Self::FilterBlend,
+        Self::FilterDrive,
+        Self::Keytrack,
+        Self::FilterEnvDepth,
     ];
 
     /// The stable patch key.
@@ -369,6 +390,11 @@ impl ModulationTarget {
             Self::SubShuffle => "sub_shuffle",
             Self::Osc1UnisonDetune => "osc_1_unison_detune",
             Self::Osc2UnisonDetune => "osc_2_unison_detune",
+            Self::Resonance => "resonance",
+            Self::FilterBlend => "filter_blend",
+            Self::FilterDrive => "filter_drive",
+            Self::Keytrack => "keytrack",
+            Self::FilterEnvDepth => "filter_env_depth",
         }
     }
 
@@ -416,6 +442,11 @@ impl ModulationTarget {
             Self::SubShuffle => "Sub shuffle",
             Self::Osc1UnisonDetune => "Osc 1 detune",
             Self::Osc2UnisonDetune => "Osc 2 detune",
+            Self::Resonance => "Resonance",
+            Self::FilterBlend => "Filter blend",
+            Self::FilterDrive => "Filter drive",
+            Self::Keytrack => "Keytrack",
+            Self::FilterEnvDepth => "Filter env depth",
         }
     }
 
@@ -462,7 +493,12 @@ impl ModulationTarget {
             | Self::PulseWidth
             | Self::SubShuffle
             | Self::Osc1UnisonDetune
-            | Self::Osc2UnisonDetune => ModulationTargetKind::Voice,
+            | Self::Osc2UnisonDetune
+            | Self::Resonance
+            | Self::FilterBlend
+            | Self::FilterDrive
+            | Self::Keytrack
+            | Self::FilterEnvDepth => ModulationTargetKind::Voice,
         }
     }
 
@@ -490,6 +526,10 @@ impl ModulationTarget {
             | Self::Saturation
             | Self::PulseWidth
             | Self::SubShuffle => "%",
+            Self::Resonance => "oct",
+            Self::FilterBlend => "blend",
+            Self::FilterDrive | Self::Keytrack => "%",
+            Self::FilterEnvDepth => "semitones",
             _ => "ms",
         }
     }
@@ -520,6 +560,11 @@ impl ModulationTarget {
             | Self::Saturation
             | Self::PulseWidth
             | Self::SubShuffle => OSCILLATOR_MODULATION_PERCENT,
+            Self::Resonance => Q_MODULATION_OCTAVES,
+            Self::FilterBlend => BLEND_MODULATION_RANGE,
+            Self::FilterDrive => DRIVE_MODULATION_PERCENT,
+            Self::Keytrack => KEYTRACK_MODULATION_PERCENT,
+            Self::FilterEnvDepth => ENV_DEPTH_MODULATION_SEMITONES,
             _ => ENVELOPE_TIME_SCALE_MS,
         }
     }
@@ -568,6 +613,11 @@ impl ModulationTarget {
             Self::SubShuffle => MATRIX_TARGET_SUB_SHUFFLE,
             Self::Osc1UnisonDetune => MATRIX_TARGET_OSC_1_UNISON_DETUNE,
             Self::Osc2UnisonDetune => MATRIX_TARGET_OSC_2_UNISON_DETUNE,
+            Self::Resonance => MATRIX_TARGET_RESONANCE,
+            Self::FilterBlend => MATRIX_TARGET_FILTER_BLEND,
+            Self::FilterDrive => MATRIX_TARGET_FILTER_DRIVE,
+            Self::Keytrack => MATRIX_TARGET_KEYTRACK,
+            Self::FilterEnvDepth => MATRIX_TARGET_FILTER_ENV_DEPTH,
         }
     }
 
@@ -907,6 +957,35 @@ impl ModulationTarget {
     }
 }
 
+impl ModulationTarget {
+    /// The filter modulation input this target drives, when it has one.
+    #[must_use]
+    pub const fn filter_modulation(self) -> Option<FilterModulationTarget> {
+        match self {
+            Self::Resonance => Some(FilterModulationTarget::Resonance),
+            Self::FilterBlend => Some(FilterModulationTarget::Blend),
+            Self::FilterDrive => Some(FilterModulationTarget::Drive),
+            Self::Keytrack => Some(FilterModulationTarget::Keytrack),
+            Self::FilterEnvDepth => Some(FilterModulationTarget::EnvDepth),
+            _ => None,
+        }
+    }
+}
+
+impl FilterModulationTarget {
+    /// The route target that carries this filter modulation input.
+    #[must_use]
+    pub const fn modulation_target(self) -> ModulationTarget {
+        match self {
+            Self::Resonance => ModulationTarget::Resonance,
+            Self::Blend => ModulationTarget::FilterBlend,
+            Self::Drive => ModulationTarget::FilterDrive,
+            Self::Keytrack => ModulationTarget::Keytrack,
+            Self::EnvDepth => ModulationTarget::FilterEnvDepth,
+        }
+    }
+}
+
 impl OscModulationTarget {
     /// The route target that carries this oscillator modulation input.
     #[must_use]
@@ -1087,6 +1166,19 @@ mod tests {
             }
         }
         assert_eq!(mapped, OscModulationTarget::ALL.len());
+    }
+
+    #[test]
+    fn filter_route_targets_round_trip_through_the_input_catalogue() {
+        let mut mapped = 0;
+        for target in ModulationTarget::ALL {
+            if let Some(filter) = target.filter_modulation() {
+                mapped += 1;
+                assert_eq!(filter.modulation_target(), target);
+                assert_eq!(target.kind(), ModulationTargetKind::Voice);
+            }
+        }
+        assert_eq!(mapped, FilterModulationTarget::ALL.len());
     }
 
     #[test]
