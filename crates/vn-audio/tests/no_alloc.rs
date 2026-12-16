@@ -501,8 +501,43 @@ fn a_routed_synth_graph_allocates_nothing_after_preparation() {
             depth: 0.2,
         },
         ModulationRoute {
-            source: ModulationSource::PolyLfo,
-            target: ModulationTarget::Cutoff,
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::Osc1Transpose,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::Resonance,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::FilterBlend,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::FilterDrive,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::FilterEnvDepth,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::Keytrack,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::PolyLfoFrequency,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::Velocity,
+            target: ModulationTarget::PolyLfoAmplitude,
             depth: 0.1,
         },
         ModulationRoute {

@@ -50,9 +50,22 @@ The suite follows a single workspace version: every crate is released together.
   target dropdowns, signed depth, add/remove and a 32-row bound; depth edits stay live and a
   changed route shape prepares and installs a new plan at a block boundary; the route row
   shows the target's full-scale value and a running graph reports when notes were released.
-  R1's targets are the existing gain, cutoff and envelope-time targets; oscillator/filter/
-  shared targets and the amplitude envelope as a source remain the later slices in
-  `docs/AUDIO-ROUTING.md`.
+  R1's targets were the existing gain, cutoff and envelope-time targets; R2 adds the
+  oscillator, filter and per-voice LFO targets, while shared targets and the amplitude envelope
+  as a source remain the later slices in `docs/AUDIO-ROUTING.md`.
+- **Modulation routing R2** — the voice target catalogue grows from 23 to 47 targets:
+  oscillator pitch (transpose/tune/feedback), oscillator 1/2, sub and noise levels, cross
+  modulation, feedback amount transpose/tune, saturation, pulse width, sub shuffle and unison
+  detune (17); filter resonance, blend, drive, keytrack amount and envelope depth (5); and
+  per-voice LFO rate and depth (2). `OscStack`, `Filter` and `Lfo` gain flag-selected,
+  ordered modulation inputs, and the route-aware builder enables and wires exactly the inputs
+  a route list names; the oscillator and a targeted per-voice LFO are created after the matrix
+  so routed modulation cannot form a cycle. Validation now also refuses the per-voice LFO as
+  both a route source and a rate/depth target. Each target has a direct node test at a nonzero
+  modulation value, plus input-order, catalogue round-trip and builder input-count tests; the
+  routed allocation guard runs R2 oscillator, filter and LFO targets. The route editor exposes
+  the new keys and their unit/full-scale labels. Shared targets, the shared matrix and the
+  amplitude envelope as a source remain R3/R4.
 
 ### Changed
 
@@ -68,6 +81,10 @@ The suite follows a single workspace version: every crate is released together.
   `AUDIO-CONFORMANCE.md`, `ARCHITECTURE.md`, `PLAN.md`, `UI.md`, `presets/README.md` and the
   test inventory now describe the route-aware engine, version-3 routes, migration, the
   24-patch factory bank and the route editor, and keep R2–R4/F1/M1/U1 as open slices.
+- **Routing R2 documentation.** The README test inventory, `AUDIO-ROUTING.md`,
+  `AUDIO-SYNTH.md`, `AUDIO-UI.md`, `AUDIO.md`, `AUDIO-CONFORMANCE.md`, `ARCHITECTURE.md`,
+  `PLAN.md` and `TESTS.md` now describe the R2 target catalogue, the per-node modulation
+  inputs, the poly-LFO cycle rule and the new tests, and keep R3/R4/F1/M1/U1 open.
 
 ## 0.5.2 — Helm-style synth parity: modulation, pattern, voice policy and tempo sync (2026-12-16)
 

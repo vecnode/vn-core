@@ -329,8 +329,9 @@ value, reset and position readback), `Arpeggiator` (held-note order and octave p
 `VoiceBuilder`/`VoiceAtlas` (templated voice chains with stable keys, up to three shared LFOs,
 an optional per-voice LFO, optional filter and modulation envelopes, an optional master filter,
 an optional effects chain, optional step sequencer, optional modulation-source readback,
-amplitude envelope-time targets, route catalogues and validation, a route-aware voice matrix
-(up to 32 routes) and the legacy fixed template plus allocation-free note-event mapping). The
+amplitude envelope-time targets, R2 oscillator/filter/per-voice-LFO modulation targets, route
+catalogues and validation, a route-aware voice matrix (up to 32 routes) and the legacy fixed
+template plus allocation-free note-event mapping). The
 allocation test also
 runs a complete modulated voice graph. The ABI-shaped guarantees are checked by
 the `assert_no_alloc` test binary, including the full two-voice chain, the target path and the
@@ -339,8 +340,9 @@ deliberately does not depend on `vn-graph`: the value graph is an authoring mode
 scheduler. The reference application exposes the Synth surface over its own 32-voice prepared
 graph with a live 1–32 allocation limit: a playable `KeyboardView` feeds the allocator, two
 shared LFOs and one per-voice LFO, three envelopes, the route-based matrix with a route
-editor, aftertouch, pitch bend, the five-node effects chain, the tempo-synced step sequencer
-and live modulation-source meters are wired, the arpeggiator schedules held notes, a Voice ·
+editor and the R1/R2 target catalogue, aftertouch, pitch bend, the five-node effects chain,
+the tempo-synced step sequencer and live modulation-source meters are wired, the arpeggiator
+schedules held notes, a Voice ·
 Analysis card traces the selected voice's envelope readback, and a version-3 `SynthPatch`
 document saves and loads the Synth controls and route list through the application's data
 folder while an embedded bank of original factory patches sits beside it. Its MIDI/MPE byte

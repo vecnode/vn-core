@@ -97,10 +97,11 @@ spectrum's claim limits.
   not a matrix source.
 - **Matrix routes are fixed for a prepared plan.** The route editor changes sources, targets
   and rows, but that requires a new plan; a running Synth graph is cut and its sounding notes
-  stop. Depth is live. The R1 target set is amplitude gain, cutoff and the envelope times;
-  oscillator pitch/levels/shape, filter resonance, shared targets and the shared matrix are
-  the later slices in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md). The amplitude envelope is not a
-  route source yet.
+  stop. Depth is live. R1/R2 targets are gain, cutoff, the envelope times, oscillator
+  pitch/levels/shape/feedback, filter resonance/blend/drive/keytrack/envelope depth and
+  per-voice LFO rate/depth. Shared targets, the shared matrix and the shared performance source
+  are R3; the amplitude envelope is not a route source yet (R4). See
+  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **The effects are a master tail.** The order is distortion, delay, reverb, formant and
   stutter after the voice sum; formant/stutter are not per-voice placements.
 - **The arpeggiator runs on the control side.** The step sequencer is sample-rate; an extreme
@@ -119,10 +120,10 @@ spectrum's claim limits.
   playable keyboard. Preview helpers are pure and deterministic.
 - **Reference application** — the three tabs draw without a device; the Synth tab's controls,
   effects card, feedback, aftertouch, two shared LFOs plus the per-voice LFO, route editor
-  with source chips/meters, three envelope editors, allocator policy, Hold latch, MIDI/MPE
-  byte parser, step editor, patch round-trip, route migration, factory bank, selected-voice
-  envelope history and narrow-width layouts are covered headlessly. The patch bank has its own
-  host tests with a temporary data folder.
+  with source chips/meters and the R1/R2 target catalogue, three envelope editors, allocator
+  policy, Hold latch, MIDI/MPE byte parser, step editor, patch round-trip, route migration,
+  factory bank, selected-voice envelope history and narrow-width layouts are covered
+  headlessly. The patch bank has its own host tests with a temporary data folder.
 - **Spectrum** — `vn-audio-analysis` tests sine/two-tone/DC calibration, streaming parity,
   window sizes, smoothing, reset, allocation-free `push`, malformed configuration and
   non-finite input; the chart and tap have their own tests.
