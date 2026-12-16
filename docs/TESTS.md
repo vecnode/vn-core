@@ -6,24 +6,23 @@ of code.
 
 ## Measurement
 
-Measured on 2026-12-16 with the workspace at `0.5.2` plus the H1 Synth surface, the H2
-voice-parity slices through Filter, Envelopes and LFOs, the Modulation/Feedback/Effects parity
-change, the Voice policy/Tempo sync parity change and the modulation-source parity change:
+Measured on 2026-12-16 with the workspace at `0.5.2` plus the Synth page, the audio
+conformance, the original factory patch bank and the current audio documentation:
 
 ```text
 cargo test --workspace --all-features -- --list
 ```
 
-The all-features workspace is **1,455 tests**:
+The all-features workspace is **1,457 tests**:
 
 | Type | Count |
 | --- | --- |
-| Unit tests (`#[test]` in libraries and the reference application) | 1,347 |
+| Unit tests (`#[test]` in libraries and the reference application) | 1,349 |
 | Integration tests (`crates/*/tests/*.rs`) | 102 |
 | Doctests | 6 |
-| **Total** | **1,455** |
+| **Total** | **1,457** |
 
-The default workspace run is 1,451 tests; the feature-gated tests account for the difference.
+The default workspace run is 1,453 tests; the feature-gated tests account for the difference.
 The gate runs the default workspace suite and the all-features suites for `vn-ui`,
 `vn-core-demo`, `vn-audio-file` and `vn-audio-session`.
 
@@ -42,9 +41,9 @@ The categories are assigned by test binary so a test is counted once.
 | Graph | 77 | Value graph compilation, cycles, budgets, evaluation, memoization and the versioned graph document. |
 | Network and media | 125 | Bounded HTTP, downloads, cache, Ollama data, HTML/HLS/media parsing and network failure paths. |
 | Platform and system | 110 | Files, locks, processes, paths, jobs, hashing, autostart, watches, git, machine inventory. |
-| Shell and reference app | 182 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests, including the Synth surface, its allocator and graph switch, the polyphony/velocity-track/portamento controls, tempo-sync target mapping, mod-wheel CC1, pattern controls, patch bank, MIDI byte router and selected-voice envelope history. |
+| Shell and reference app | 184 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests, including the Synth surface, its allocator and graph switch, the polyphony/velocity-track/portamento controls, tempo-sync target mapping, mod-wheel CC1, pattern controls, the embedded original factory bank and local patch bank, MIDI byte router and selected-voice envelope history. |
 | UI kit and headless | 174 | Palette/contrast, widgets, charts (including the spectrum chart and peak label), the pure audio-instrument views including the playable keyboard and draggable envelope editor, document painting, node canvas and the headless egui harness. |
-| **Total** | **1,455** | |
+| **Total** | **1,457** | |
 
 Audio subcategory detail:
 
@@ -105,9 +104,9 @@ Audio subcategory detail:
 
 ## What is missing or should be improved
 
-1. **Real device evidence remains the biggest gap (A3).** Hardware rows, the real
-   input-callback allocation guard, measured loopback rows and the 24-hour soak are not unit
-   tests and cannot be invented by them.
+1. **Real device evidence remains the biggest gap.** Hardware rows, the real input-callback
+   allocation guard, measured loopback rows and the 24-hour soak are not unit tests and cannot
+   be invented by them.
 2. **The session's device path is compiled but not opened by an automated test.** The feeder
    and latency logic are tested offline; a real-device session test would be the next
    integration layer.
@@ -124,15 +123,15 @@ Audio subcategory detail:
 7. **The UI test suite is headless and behavioral, not visual.** The three-tab Audio page is
    implemented and the Signal/Analysis tab screenshots are captured from the running window in
    [`AUDIO-UI.md`](AUDIO-UI.md); the Synth tab has a headless render test and the design
-   reference in [`AUDIO-HELM.md`](AUDIO-HELM.md), but a running-window capture of it is still
-   open. Pixel/visual-regression review and a complete accessibility review of the tab strip
-   are also open.
+   reference in [`mockups/audio-helm.html`](mockups/audio-helm.html), but a running-window
+   capture of it is still open. Pixel/visual-regression review and a complete accessibility
+   review of the tab strip are also open.
 8. **Property tests are light outside audio.** The graph, parsers and codecs would benefit
    from small randomized/property suites; the existing fuzz tests are concentrated in the PDF
    reader.
 9. **Hardware, network and timing tests have environment limits.** They must remain explicit
    about what was not run; a green suite is not a hardware row.
-10. **The A7 synthesizer core has moved through H2 and the H3 slice.** Two shared LFOs and one
+10. **The synthesizer core is covered through its current node set.** Two shared LFOs and one
    per-voice LFO, thirteen waveform codes and reset, three envelopes with delay/hold/curve and
    audio-rate time inputs, amplitude envelope-time targets, the filter envelope and modulation
    envelope, the noise source, the sub octave, two full oscillators with
@@ -142,13 +141,12 @@ Audio subcategory detail:
    the five effects, the 32-step `StepSequencer` value/position path, the `Arpeggiator` order
    and octave policy, the `MidiParser` running status/pitch-bend/channel tests, and the
    pitch-bend voice signal are tested. The reference application covers the pattern UI, the
-   patch document and JSON bank, and the MIDI byte injection path; the OS MIDI input adapter is
-   wired on the worker but has no hardware capture in the automated suite. The per-voice
-   envelope history is bounded and oldest-first, and its amplitude readback slot is checked in
-   the full-template test. Live matrix source/target editing and the full step/pyramid alias
-   table remain planned in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); plugin hosting is deferred. The
-   voice-policy and tempo-sync controls are covered by the allocator, tempo arithmetic and
-   reference-application tests.
+   versioned patch document, the embedded original factory bank, the local JSON bank and the
+   MIDI byte injection path; the OS MIDI input adapter is wired on the worker but has no
+   hardware capture in the automated suite. The per-voice envelope history is bounded and
+   oldest-first, and its amplitude readback slot is checked in the full-template test. Live
+   matrix source/target editing and the full step/pyramid alias table remain open; see
+   [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). Plugin hosting is deferred.
 
 ## How to keep the counts current
 

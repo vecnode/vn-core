@@ -1,16 +1,13 @@
 # Audio device test protocol
 
-**Status (2026-12-15).** Current through A2 delivery, A3.1 capture and clock, A3.2 identity
-and recovery, the A3.3 measurement core, the A3.4 guard/stress close and the A3.5 capture
-recording surface; **the recorded hardware rows and the 24-hour soak remain**. This page
-defines how a device run is made and recorded. It claims no device support by existing: a
-support claim is a set of completed rows. The current tree has no completed row; the one
-earlier hardware observation is recorded at the end and does not satisfy this protocol.
+This page defines how a device run is made and recorded. It claims no device support by
+existing: a support claim is a set of completed rows. The current tree has no completed
+protocol row; the earlier hardware observations are recorded at the end and do not satisfy this
+protocol.
 
-The engine checks live in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). The platform order
-and cpal audit are in [`AUDIO-PLATFORM.md`](AUDIO-PLATFORM.md), and the A3 contract, decisions
-and slices are in [`AUDIO-A3.md`](AUDIO-A3.md). This protocol is for the part a test suite
-cannot exercise: a real device, driver, clock and operating system.
+The engine checks live in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md), the crate contracts in
+[`AUDIO.md`](AUDIO.md). This protocol is for the part a test suite cannot exercise: a real
+device, driver, clock and operating system.
 
 ## 1. What a device record must establish
 
@@ -97,18 +94,15 @@ scheduled time within the declared resolution, no clip or error counter moved un
 the captured output contains no unexplained discontinuity. A subjective "sounds clean" is a
 note; it is not the pass criterion.
 
-The lossless target rail, the absolute scheduled timeline and the public offline driver are
-delivered by A1; A2 stable `NodeKey` addressing, the `GraphPlan` install with cut/fade, the
-adapter replacement/return queues, stable-key target carry, the click test and compile-time
-latency/tail reports are in the tree, while the measured device round trip, capture/recovery
-and the hardware rows are still to come. A3's first slice puts the callback render body under
-the allocation guard for a saturated queue, a long run and every handled format, but the cpal
-closure and a real device callback still need the A3 hardware work. The device stage expects a
-scheduled frame to be
-honoured within the declared resolution, and records the engine and queue dropped-event
-counters around the run. The callback
-submits each drained event once; an event for a later callback is retained by the engine, not
-dropped at the block boundary.
+The lossless target rail, the absolute scheduled timeline and the public offline driver are in
+the tree; so are stable `NodeKey` addressing, the `GraphPlan` install with cut/fade, the adapter
+replacement/return queues, stable-key target carry, the click test and compile-time latency/tail
+reports. The callback render body is under the allocation guard for a saturated queue, a long
+run and every handled format; the measured device round trip, capture/recovery and the hardware
+rows are still owed. The device stage expects a scheduled frame to be honoured within the
+declared resolution, and records the engine and queue dropped-event counters around the run.
+The callback submits each drained event once; an event for a later callback is retained by the
+engine, not dropped at the block boundary.
 
 ### 3.4 Lifecycle
 
@@ -121,9 +115,8 @@ Run each case and record which one applies:
 
 **Pass.** Stream loss is visible in the counters, the application remains responsive, recovery
 uses the control side rather than the audio callback, and the reopened stream reports its new
-format. A3.2 provides classified stream errors, a typed selection and the control-side
-`restart` operation; these cases still need their hardware rows and remain **not run** until
-A3.5, when they become pass/fail rows.
+format. The device layer provides classified stream errors, typed selection and the control-side
+`restart` operation; these cases still need their hardware rows and remain **not run**.
 
 ### 3.5 Latency
 
@@ -136,13 +129,13 @@ external loopback whose own delay is known and recorded:
 - subtract the known external path and record the resulting device path;
 - repeat at every supported buffer size and sample rate; report spread, not only one sample.
 
-A2 provides the engine's declared path latency, A3.1 provides capture plus separate per-stream
-timing observations, and A3.3 provides the correlation measurement core and `LatencyReport`.
-A3.5 adds the capture-only recording surface and `examples/loopback.rs`; the recorded row with
-a named instrument and external path is still owed, so this stage is **not run**. The report
-must name the clock relation as unmeasured unless a shared origin is verified or a calibration
-is recorded. The protocol forbids wording that implies a measured latency when only a buffer
-size, a declaration or two unrelated stream instants are known.
+The engine reports its declared path latency, the device layer has capture plus separate
+per-stream timing observations, the correlation measurement core and `LatencyReport`, the
+capture-only recording surface and `examples/loopback.rs`. The recorded row with a named
+instrument and external path is still owed, so this stage is **not run**. The report must name
+the clock relation as unmeasured unless a shared origin is verified or a calibration is
+recorded. The protocol forbids wording that implies a measured latency when only a buffer size,
+a declaration or two unrelated stream instants are known.
 
 ### 3.6 Soak
 

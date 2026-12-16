@@ -1,0 +1,1550 @@
+{
+  "version": 1,
+  "patches": [
+    {
+      "name": "Glass Horizon",
+      "osc": {
+        "waveform": 3,
+        "unison": 5,
+        "detune": 18,
+        "spread": 65,
+        "level": 72,
+        "sub_level": 16,
+        "sub_waveform": 0,
+        "noise_level": 4,
+        "b_waveform": 2,
+        "b_unison": 3,
+        "b_detune": 12,
+        "b_spread": 50,
+        "b_transpose": 12,
+        "b_level": 34,
+        "fm_amount": 8
+      },
+      "envelope": {
+        "attack_ms": 900,
+        "decay_ms": 1400,
+        "sustain_percent": 78,
+        "release_ms": 1400
+      },
+      "filter_envelope": {
+        "attack_ms": 1200,
+        "decay_ms": 1600,
+        "sustain_percent": 35,
+        "release_ms": 1400
+      },
+      "lfos": [
+        {
+          "waveform": 0,
+          "rate_hz": 0.18,
+          "depth_percent": 70,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 1,
+          "rate_hz": 0.11,
+          "depth_percent": 60,
+          "phase_percent": 25,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 0.25,
+          "depth_percent": 50,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        }
+      ],
+      "matrix_depths": [0.6, 0.22, 0.18, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "reverb_enabled": true,
+        "reverb_damping": 0.45,
+        "reverb_feedback": 0.92,
+        "reverb_mix": 0.52,
+        "delay_enabled": true,
+        "delay_time_ms": 520,
+        "delay_feedback": 36,
+        "delay_mix": 0.25
+      },
+      "tempo_bpm": 112,
+      "polyphony": 16,
+      "velocity_track": 0.8,
+      "master_gain_db": -9,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 1800,
+      "filter_q": 1.2,
+      "filter_drive": 10,
+      "filter_keytrack": 35,
+      "filter_env_depth": 16,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Neon Reed",
+      "osc": {
+        "waveform": 5,
+        "unison": 3,
+        "detune": 14,
+        "spread": 45,
+        "level": 82,
+        "sub_level": 18,
+        "b_waveform": 3,
+        "b_unison": 2,
+        "b_detune": 7,
+        "b_level": 26,
+        "fm_amount": 6,
+        "pulse_width": 34
+      },
+      "envelope": {
+        "attack_ms": 8,
+        "decay_ms": 260,
+        "sustain_percent": 72,
+        "release_ms": 320
+      },
+      "filter_envelope": {
+        "attack_ms": 4,
+        "decay_ms": 220,
+        "sustain_percent": 30,
+        "release_ms": 260
+      },
+      "lfos": [
+        {
+          "waveform": 0,
+          "rate_hz": 5.2,
+          "depth_percent": 28,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        }
+      ],
+      "matrix_depths": [0.8, 0.08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "delay_enabled": true,
+        "delay_time_ms": 360,
+        "delay_feedback": 42,
+        "delay_mix": 0.22,
+        "reverb_enabled": true,
+        "reverb_damping": 0.4,
+        "reverb_feedback": 0.9,
+        "reverb_mix": 0.22
+      },
+      "tempo_bpm": 120,
+      "polyphony": 8,
+      "velocity_track": 0.7,
+      "master_gain_db": -8,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 2600,
+      "filter_q": 2.2,
+      "filter_drive": 8,
+      "filter_keytrack": 30,
+      "filter_env_depth": 24,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Rubber Bass",
+      "osc": {
+        "waveform": 2,
+        "unison": 2,
+        "detune": 8,
+        "spread": 25,
+        "level": 76,
+        "sub_level": 62,
+        "sub_waveform": 2,
+        "sub_octave": 1,
+        "noise_level": 2,
+        "b_waveform": 1,
+        "b_transpose": -12,
+        "b_level": 30,
+        "saturation": 18,
+        "portamento_ms": 28
+      },
+      "envelope": {
+        "attack_ms": 2,
+        "decay_ms": 280,
+        "sustain_percent": 32,
+        "release_ms": 180
+      },
+      "filter_envelope": {
+        "attack_ms": 1,
+        "decay_ms": 180,
+        "sustain_percent": 18,
+        "release_ms": 140
+      },
+      "matrix_depths": [0.7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "tempo_bpm": 120,
+      "polyphony": 6,
+      "velocity_track": 0.5,
+      "portamento_type": 1,
+      "master_gain_db": -6,
+      "filter_type": 5,
+      "filter_form": 1,
+      "filter_cutoff_hz": 320,
+      "filter_q": 2.8,
+      "filter_drive": 15,
+      "filter_keytrack": 40,
+      "filter_env_depth": 28,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Submerge",
+      "osc": {
+        "waveform": 0,
+        "sub_level": 85,
+        "sub_waveform": 2,
+        "sub_octave": 1,
+        "b_waveform": 1,
+        "b_transpose": -12,
+        "b_tune": -4,
+        "b_level": 28,
+        "saturation": 12,
+        "portamento_ms": 40
+      },
+      "envelope": {
+        "attack_ms": 3,
+        "decay_ms": 380,
+        "sustain_percent": 62,
+        "release_ms": 240
+      },
+      "filter_envelope": {
+        "attack_ms": 2,
+        "decay_ms": 300,
+        "sustain_percent": 35,
+        "release_ms": 200
+      },
+      "matrix_depths": [0.7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "tempo_bpm": 120,
+      "polyphony": 4,
+      "velocity_track": 0.45,
+      "portamento_type": 1,
+      "master_gain_db": -5,
+      "filter_type": 5,
+      "filter_form": 1,
+      "filter_cutoff_hz": 220,
+      "filter_q": 1.7,
+      "filter_drive": 22,
+      "filter_keytrack": 20,
+      "filter_env_depth": 34,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Arcade Stairs",
+      "osc": {
+        "waveform": 5,
+        "level": 80,
+        "sub_level": 18,
+        "sub_waveform": 2,
+        "b_waveform": 3,
+        "b_transpose": 12,
+        "b_level": 24,
+        "saturation": 20,
+        "pulse_width": 28
+      },
+      "envelope": {
+        "attack_ms": 1,
+        "decay_ms": 150,
+        "sustain_percent": 18,
+        "release_ms": 100
+      },
+      "filter_envelope": {
+        "attack_ms": 1,
+        "decay_ms": 120,
+        "sustain_percent": 20,
+        "release_ms": 100
+      },
+      "matrix_depths": [0.7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "delay_enabled": true,
+        "delay_time_ms": 180,
+        "delay_feedback": 30,
+        "delay_mix": 0.18
+      },
+      "arp": {
+        "enabled": true,
+        "pattern": 2,
+        "octaves": 2,
+        "gate_percent": 55,
+        "sync": 1,
+        "tempo": 9,
+        "free_hz": 8,
+        "retrigger": 0
+      },
+      "tempo_bpm": 128,
+      "polyphony": 4,
+      "velocity_track": 0.7,
+      "master_gain_db": -7,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 1600,
+      "filter_q": 1.6,
+      "filter_drive": 8,
+      "filter_keytrack": 25,
+      "filter_env_depth": 20,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Bellwether",
+      "osc": {
+        "waveform": 0,
+        "level": 70,
+        "b_waveform": 1,
+        "b_ratio": 2,
+        "b_transpose": 12,
+        "b_tune": 4,
+        "b_level": 60,
+        "fm_amount": 55
+      },
+      "envelope": {
+        "attack_ms": 1,
+        "decay_ms": 1600,
+        "sustain_percent": 0,
+        "release_ms": 1400
+      },
+      "filter_envelope": {
+        "attack_ms": 1,
+        "decay_ms": 800,
+        "sustain_percent": 0,
+        "release_ms": 600
+      },
+      "matrix_depths": [0.7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "delay_enabled": true,
+        "delay_time_ms": 380,
+        "delay_feedback": 42,
+        "delay_mix": 0.22,
+        "reverb_enabled": true,
+        "reverb_damping": 0.5,
+        "reverb_feedback": 0.93,
+        "reverb_mix": 0.55
+      },
+      "tempo_bpm": 96,
+      "polyphony": 8,
+      "velocity_track": 0.6,
+      "master_gain_db": -9,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 3600,
+      "filter_q": 1.4,
+      "filter_keytrack": 20,
+      "filter_env_depth": 0,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Copper Flute",
+      "osc": {
+        "waveform": 1,
+        "unison": 2,
+        "detune": 6,
+        "spread": 30,
+        "level": 80,
+        "sub_level": 10,
+        "noise_level": 8,
+        "b_waveform": 1,
+        "b_tune": 7,
+        "b_level": 18
+      },
+      "envelope": {
+        "attack_ms": 80,
+        "decay_ms": 260,
+        "sustain_percent": 86,
+        "release_ms": 340
+      },
+      "filter_envelope": {
+        "attack_ms": 60,
+        "decay_ms": 300,
+        "sustain_percent": 60,
+        "release_ms": 300
+      },
+      "lfos": [
+        {
+          "waveform": 0,
+          "rate_hz": 5.1,
+          "depth_percent": 25,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        }
+      ],
+      "matrix_depths": [0.75, 0.04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "reverb_enabled": true,
+        "reverb_damping": 0.5,
+        "reverb_feedback": 0.9,
+        "reverb_mix": 0.28,
+        "delay_enabled": true,
+        "delay_time_ms": 300,
+        "delay_feedback": 26,
+        "delay_mix": 0.15
+      },
+      "tempo_bpm": 100,
+      "polyphony": 8,
+      "velocity_track": 0.8,
+      "master_gain_db": -8,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 2200,
+      "filter_q": 1.2,
+      "filter_drive": 6,
+      "filter_keytrack": 25,
+      "filter_env_depth": 12,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Glass Choir",
+      "osc": {
+        "waveform": 3,
+        "unison": 6,
+        "detune": 22,
+        "spread": 80,
+        "level": 68,
+        "sub_level": 12,
+        "b_waveform": 1,
+        "b_unison": 2,
+        "b_detune": 10,
+        "b_transpose": 12,
+        "b_level": 24
+      },
+      "envelope": {
+        "attack_ms": 600,
+        "decay_ms": 900,
+        "sustain_percent": 80,
+        "release_ms": 1100
+      },
+      "filter_envelope": {
+        "attack_ms": 700,
+        "decay_ms": 900,
+        "sustain_percent": 45,
+        "release_ms": 900
+      },
+      "lfos": [
+        {
+          "waveform": 0,
+          "rate_hz": 0.3,
+          "depth_percent": 55,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 1,
+          "rate_hz": 0.19,
+          "depth_percent": 40,
+          "phase_percent": 30,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        }
+      ],
+      "matrix_depths": [0.55, 0.18, 0.12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "reverb_enabled": true,
+        "reverb_damping": 0.5,
+        "reverb_feedback": 0.93,
+        "reverb_mix": 0.5,
+        "delay_enabled": true,
+        "delay_time_ms": 480,
+        "delay_feedback": 30,
+        "delay_mix": 0.15
+      },
+      "tempo_bpm": 96,
+      "polyphony": 12,
+      "velocity_track": 0.8,
+      "master_gain_db": -10,
+      "filter_type": 3,
+      "filter_form": 1,
+      "filter_cutoff_hz": 1500,
+      "filter_q": 3,
+      "filter_drive": 8,
+      "filter_keytrack": 30,
+      "filter_env_depth": 14,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Tape String",
+      "osc": {
+        "waveform": 3,
+        "unison": 5,
+        "detune": 16,
+        "spread": 45,
+        "level": 76,
+        "sub_level": 20,
+        "b_waveform": 2,
+        "b_unison": 2,
+        "b_detune": 8,
+        "b_transpose": -12,
+        "b_level": 22,
+        "saturation": 10
+      },
+      "envelope": {
+        "attack_ms": 320,
+        "decay_ms": 620,
+        "sustain_percent": 74,
+        "release_ms": 680
+      },
+      "filter_envelope": {
+        "attack_ms": 260,
+        "decay_ms": 700,
+        "sustain_percent": 40,
+        "release_ms": 700
+      },
+      "lfos": [
+        {
+          "waveform": 0,
+          "rate_hz": 0.25,
+          "depth_percent": 40,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        }
+      ],
+      "matrix_depths": [0.65, 0.12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "reverb_enabled": true,
+        "reverb_damping": 0.45,
+        "reverb_feedback": 0.91,
+        "reverb_mix": 0.4,
+        "delay_enabled": true,
+        "delay_time_ms": 420,
+        "delay_feedback": 32,
+        "delay_mix": 0.2
+      },
+      "tempo_bpm": 104,
+      "polyphony": 12,
+      "velocity_track": 0.75,
+      "master_gain_db": -9,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 1900,
+      "filter_q": 1.3,
+      "filter_drive": 8,
+      "filter_keytrack": 30,
+      "filter_env_depth": 18,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Pluck Circuit",
+      "osc": {
+        "waveform": 3,
+        "unison": 2,
+        "detune": 10,
+        "spread": 30,
+        "level": 80,
+        "sub_level": 12,
+        "b_waveform": 2,
+        "b_tune": 6,
+        "b_level": 34
+      },
+      "envelope": {
+        "attack_ms": 1,
+        "decay_ms": 220,
+        "sustain_percent": 0,
+        "release_ms": 180
+      },
+      "filter_envelope": {
+        "attack_ms": 1,
+        "decay_ms": 130,
+        "sustain_percent": 0,
+        "release_ms": 120
+      },
+      "matrix_depths": [0.8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "delay_enabled": true,
+        "delay_time_ms": 240,
+        "delay_feedback": 30,
+        "delay_mix": 0.18,
+        "reverb_enabled": true,
+        "reverb_damping": 0.5,
+        "reverb_feedback": 0.88,
+        "reverb_mix": 0.2
+      },
+      "tempo_bpm": 120,
+      "polyphony": 8,
+      "velocity_track": 0.65,
+      "master_gain_db": -7,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 900,
+      "filter_q": 2,
+      "filter_drive": 14,
+      "filter_keytrack": 35,
+      "filter_env_depth": 38,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "PWM Drift",
+      "osc": {
+        "waveform": 5,
+        "unison": 3,
+        "detune": 12,
+        "spread": 55,
+        "level": 78,
+        "sub_level": 14,
+        "b_waveform": 5,
+        "b_unison": 2,
+        "b_detune": 9,
+        "b_level": 26,
+        "pulse_width": 32
+      },
+      "envelope": {
+        "attack_ms": 20,
+        "decay_ms": 520,
+        "sustain_percent": 78,
+        "release_ms": 420
+      },
+      "filter_envelope": {
+        "attack_ms": 20,
+        "decay_ms": 600,
+        "sustain_percent": 50,
+        "release_ms": 500
+      },
+      "lfos": [
+        {
+          "waveform": 0,
+          "rate_hz": 0.33,
+          "depth_percent": 80,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 1,
+          "rate_hz": 0.17,
+          "depth_percent": 50,
+          "phase_percent": 15,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        }
+      ],
+      "matrix_depths": [0.6, 0.25, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "delay_enabled": true,
+        "delay_time_ms": 300,
+        "delay_feedback": 35,
+        "delay_mix": 0.18,
+        "reverb_enabled": true,
+        "reverb_damping": 0.5,
+        "reverb_feedback": 0.89,
+        "reverb_mix": 0.25
+      },
+      "tempo_bpm": 110,
+      "polyphony": 10,
+      "velocity_track": 0.8,
+      "master_gain_db": -9,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 1500,
+      "filter_q": 1.4,
+      "filter_drive": 10,
+      "filter_keytrack": 30,
+      "filter_env_depth": 14,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Formant Ghost",
+      "osc": {
+        "waveform": 3,
+        "unison": 2,
+        "detune": 9,
+        "spread": 35,
+        "level": 78,
+        "sub_level": 12,
+        "b_waveform": 1,
+        "b_level": 18,
+        "fm_amount": 6
+      },
+      "envelope": {
+        "attack_ms": 120,
+        "decay_ms": 800,
+        "sustain_percent": 65,
+        "release_ms": 760
+      },
+      "filter_envelope": {
+        "attack_ms": 100,
+        "decay_ms": 700,
+        "sustain_percent": 50,
+        "release_ms": 700
+      },
+      "lfos": [
+        {
+          "waveform": 0,
+          "rate_hz": 0.15,
+          "depth_percent": 60,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        }
+      ],
+      "matrix_depths": [0.65, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "formant_enabled": true,
+        "formant_x": 0.22,
+        "formant_y": 0.72,
+        "reverb_enabled": true,
+        "reverb_damping": 0.5,
+        "reverb_feedback": 0.92,
+        "reverb_mix": 0.45,
+        "delay_enabled": true,
+        "delay_time_ms": 420,
+        "delay_feedback": 28,
+        "delay_mix": 0.12
+      },
+      "tempo_bpm": 100,
+      "polyphony": 12,
+      "velocity_track": 0.7,
+      "master_gain_db": -10,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 1400,
+      "filter_q": 1.1,
+      "filter_drive": 4,
+      "filter_keytrack": 20,
+      "filter_env_depth": 0,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Stutter Machine",
+      "osc": {
+        "waveform": 3,
+        "unison": 2,
+        "detune": 10,
+        "spread": 40,
+        "level": 82,
+        "b_waveform": 2,
+        "b_level": 28
+      },
+      "envelope": {
+        "attack_ms": 1,
+        "decay_ms": 300,
+        "sustain_percent": 20,
+        "release_ms": 220
+      },
+      "filter_envelope": {
+        "attack_ms": 1,
+        "decay_ms": 200,
+        "sustain_percent": 10,
+        "release_ms": 160
+      },
+      "matrix_depths": [0.75, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "stutter_enabled": true,
+        "stutter_rate": 12,
+        "stutter_resample_rate": 2.4,
+        "stutter_softness": 30,
+        "reverb_enabled": true,
+        "reverb_damping": 0.5,
+        "reverb_feedback": 0.88,
+        "reverb_mix": 0.2
+      },
+      "tempo_bpm": 124,
+      "polyphony": 4,
+      "velocity_track": 0.7,
+      "master_gain_db": -8,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 1800,
+      "filter_q": 2,
+      "filter_drive": 14,
+      "filter_keytrack": 30,
+      "filter_env_depth": 26,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Random Walk",
+      "osc": {
+        "waveform": 3,
+        "unison": 2,
+        "detune": 15,
+        "spread": 50,
+        "level": 72,
+        "sub_level": 10,
+        "noise_level": 35,
+        "b_waveform": 1,
+        "b_level": 20
+      },
+      "envelope": {
+        "attack_ms": 80,
+        "decay_ms": 1200,
+        "sustain_percent": 60,
+        "release_ms": 1200
+      },
+      "filter_envelope": {
+        "attack_ms": 80,
+        "decay_ms": 1000,
+        "sustain_percent": 40,
+        "release_ms": 1000
+      },
+      "lfos": [
+        {
+          "waveform": 11,
+          "rate_hz": 6,
+          "depth_percent": 80,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 12,
+          "rate_hz": 1.7,
+          "depth_percent": 60,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 12,
+          "rate_hz": 0.7,
+          "depth_percent": 50,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        }
+      ],
+      "matrix_depths": [0.5, 0.28, 0.15, 0.12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "delay_enabled": true,
+        "delay_time_ms": 460,
+        "delay_feedback": 40,
+        "delay_mix": 0.2,
+        "reverb_enabled": true,
+        "reverb_damping": 0.55,
+        "reverb_feedback": 0.92,
+        "reverb_mix": 0.45
+      },
+      "tempo_bpm": 108,
+      "polyphony": 12,
+      "velocity_track": 0.8,
+      "master_gain_db": -10,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 700,
+      "filter_q": 1.8,
+      "filter_drive": 10,
+      "filter_keytrack": 20,
+      "filter_env_depth": 14,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Sequencer Pulse",
+      "osc": {
+        "waveform": 2,
+        "level": 82,
+        "sub_level": 25,
+        "sub_waveform": 2,
+        "b_waveform": 3,
+        "b_level": 24
+      },
+      "envelope": {
+        "attack_ms": 1,
+        "decay_ms": 180,
+        "sustain_percent": 25,
+        "release_ms": 140
+      },
+      "filter_envelope": {
+        "attack_ms": 1,
+        "decay_ms": 160,
+        "sustain_percent": 20,
+        "release_ms": 140
+      },
+      "matrix_depths": [0.75, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.35],
+      "effects": {
+        "delay_enabled": true,
+        "delay_time_ms": 220,
+        "delay_feedback": 28,
+        "delay_mix": 0.16
+      },
+      "step": {
+        "pattern": [0.8, -0.4, 0.3, 0.6, -0.2, 0.7, -0.5, 0.2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "num_steps": 8,
+        "sync": 1,
+        "tempo": 9,
+        "free_hz": 8,
+        "retrigger": 1,
+        "smoothing_ms": 12
+      },
+      "tempo_bpm": 120,
+      "polyphony": 6,
+      "velocity_track": 0.7,
+      "master_gain_db": -8,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 1100,
+      "filter_q": 2.2,
+      "filter_drive": 14,
+      "filter_keytrack": 30,
+      "filter_env_depth": 22,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Velocity Keys",
+      "osc": {
+        "waveform": 3,
+        "unison": 2,
+        "detune": 8,
+        "spread": 30,
+        "level": 78,
+        "sub_level": 14,
+        "b_waveform": 1,
+        "b_tune": 5,
+        "b_level": 30
+      },
+      "envelope": {
+        "attack_ms": 2,
+        "decay_ms": 380,
+        "sustain_percent": 45,
+        "release_ms": 320
+      },
+      "filter_envelope": {
+        "attack_ms": 2,
+        "decay_ms": 300,
+        "sustain_percent": 30,
+        "release_ms": 260
+      },
+      "matrix_depths": [0.95, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "delay_enabled": true,
+        "delay_time_ms": 280,
+        "delay_feedback": 30,
+        "delay_mix": 0.15,
+        "reverb_enabled": true,
+        "reverb_damping": 0.5,
+        "reverb_feedback": 0.88,
+        "reverb_mix": 0.2
+      },
+      "tempo_bpm": 116,
+      "polyphony": 16,
+      "velocity_track": 1,
+      "master_gain_db": -8,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 1400,
+      "filter_q": 1.6,
+      "filter_drive": 8,
+      "filter_keytrack": 45,
+      "filter_env_depth": 26,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Deep Pad",
+      "osc": {
+        "waveform": 3,
+        "unison": 6,
+        "detune": 24,
+        "spread": 75,
+        "level": 66,
+        "sub_level": 26,
+        "b_waveform": 1,
+        "b_unison": 3,
+        "b_detune": 10,
+        "b_transpose": -12,
+        "b_level": 24
+      },
+      "envelope": {
+        "attack_ms": 1400,
+        "decay_ms": 1600,
+        "sustain_percent": 80,
+        "release_ms": 1800
+      },
+      "filter_envelope": {
+        "attack_ms": 1500,
+        "decay_ms": 1800,
+        "sustain_percent": 45,
+        "release_ms": 1700
+      },
+      "lfos": [
+        {
+          "waveform": 0,
+          "rate_hz": 0.1,
+          "depth_percent": 60,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 1,
+          "rate_hz": 0.07,
+          "depth_percent": 50,
+          "phase_percent": 40,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        }
+      ],
+      "matrix_depths": [0.5, 0.15, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "reverb_enabled": true,
+        "reverb_damping": 0.55,
+        "reverb_feedback": 0.94,
+        "reverb_mix": 0.55,
+        "delay_enabled": true,
+        "delay_time_ms": 600,
+        "delay_feedback": 30,
+        "delay_mix": 0.12
+      },
+      "tempo_bpm": 90,
+      "polyphony": 16,
+      "velocity_track": 0.8,
+      "master_gain_db": -11,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 850,
+      "filter_q": 1.1,
+      "filter_drive": 6,
+      "filter_keytrack": 25,
+      "filter_env_depth": 10,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Shimmer Lead",
+      "osc": {
+        "waveform": 3,
+        "unison": 4,
+        "detune": 18,
+        "spread": 45,
+        "level": 78,
+        "sub_level": 14,
+        "b_waveform": 1,
+        "b_transpose": 12,
+        "b_level": 30
+      },
+      "envelope": {
+        "attack_ms": 8,
+        "decay_ms": 360,
+        "sustain_percent": 70,
+        "release_ms": 520
+      },
+      "filter_envelope": {
+        "attack_ms": 6,
+        "decay_ms": 280,
+        "sustain_percent": 35,
+        "release_ms": 300
+      },
+      "lfos": [
+        {
+          "waveform": 0,
+          "rate_hz": 5.5,
+          "depth_percent": 25,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        }
+      ],
+      "matrix_depths": [0.8, 0.06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "delay_enabled": true,
+        "delay_time_ms": 360,
+        "delay_feedback": 42,
+        "delay_mix": 0.26,
+        "reverb_enabled": true,
+        "reverb_damping": 0.45,
+        "reverb_feedback": 0.92,
+        "reverb_mix": 0.35
+      },
+      "tempo_bpm": 124,
+      "polyphony": 8,
+      "velocity_track": 0.8,
+      "master_gain_db": -9,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 3000,
+      "filter_q": 1.4,
+      "filter_drive": 10,
+      "filter_keytrack": 30,
+      "filter_env_depth": 24,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Hard Sync",
+      "osc": {
+        "waveform": 3,
+        "unison": 2,
+        "detune": 8,
+        "spread": 35,
+        "level": 78,
+        "sub_level": 10,
+        "b_waveform": 5,
+        "b_ratio": 2,
+        "b_transpose": 7,
+        "b_level": 55,
+        "fm_amount": 12,
+        "sync": true,
+        "saturation": 25
+      },
+      "envelope": {
+        "attack_ms": 1,
+        "decay_ms": 190,
+        "sustain_percent": 20,
+        "release_ms": 160
+      },
+      "filter_envelope": {
+        "attack_ms": 1,
+        "decay_ms": 150,
+        "sustain_percent": 20,
+        "release_ms": 140
+      },
+      "matrix_depths": [0.8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "distortion_enabled": true,
+        "distortion_type": 0,
+        "distortion_drive": 14,
+        "distortion_mix": 0.4,
+        "delay_enabled": true,
+        "delay_time_ms": 260,
+        "delay_feedback": 30,
+        "delay_mix": 0.15
+      },
+      "tempo_bpm": 120,
+      "polyphony": 6,
+      "velocity_track": 0.7,
+      "master_gain_db": -9,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 1600,
+      "filter_q": 3.2,
+      "filter_drive": 30,
+      "filter_keytrack": 30,
+      "filter_env_depth": 42,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Soft Horn",
+      "osc": {
+        "waveform": 3,
+        "unison": 3,
+        "detune": 10,
+        "spread": 40,
+        "level": 80,
+        "sub_level": 14,
+        "b_waveform": 1,
+        "b_level": 24
+      },
+      "envelope": {
+        "attack_ms": 90,
+        "decay_ms": 320,
+        "sustain_percent": 82,
+        "release_ms": 420
+      },
+      "filter_envelope": {
+        "attack_ms": 80,
+        "decay_ms": 320,
+        "sustain_percent": 50,
+        "release_ms": 340
+      },
+      "lfos": [
+        {
+          "waveform": 0,
+          "rate_hz": 4.8,
+          "depth_percent": 20,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        }
+      ],
+      "matrix_depths": [0.7, 0.04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "reverb_enabled": true,
+        "reverb_damping": 0.5,
+        "reverb_feedback": 0.9,
+        "reverb_mix": 0.32
+      },
+      "tempo_bpm": 100,
+      "polyphony": 10,
+      "velocity_track": 0.8,
+      "master_gain_db": -8,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 1300,
+      "filter_q": 1,
+      "filter_drive": 6,
+      "filter_keytrack": 30,
+      "filter_env_depth": 18,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Metal Scrape",
+      "osc": {
+        "waveform": 6,
+        "level": 76,
+        "noise_level": 12,
+        "b_waveform": 9,
+        "b_ratio": 1.5,
+        "b_transpose": 12,
+        "b_tune": 9,
+        "b_level": 50,
+        "fm_amount": 65,
+        "feedback": 35,
+        "saturation": 45
+      },
+      "envelope": {
+        "attack_ms": 1,
+        "decay_ms": 230,
+        "sustain_percent": 10,
+        "release_ms": 170
+      },
+      "filter_envelope": {
+        "attack_ms": 1,
+        "decay_ms": 180,
+        "sustain_percent": 15,
+        "release_ms": 150
+      },
+      "matrix_depths": [0.8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "distortion_enabled": true,
+        "distortion_type": 3,
+        "distortion_drive": 10,
+        "distortion_mix": 0.35,
+        "delay_enabled": true,
+        "delay_time_ms": 200,
+        "delay_feedback": 26,
+        "delay_mix": 0.12
+      },
+      "tempo_bpm": 120,
+      "polyphony": 4,
+      "velocity_track": 0.65,
+      "master_gain_db": -10,
+      "filter_type": 3,
+      "filter_form": 1,
+      "filter_cutoff_hz": 2300,
+      "filter_q": 3.5,
+      "filter_drive": 25,
+      "filter_keytrack": 20,
+      "filter_env_depth": 30,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Air Synth",
+      "osc": {
+        "waveform": 0,
+        "unison": 2,
+        "detune": 5,
+        "spread": 60,
+        "level": 70,
+        "sub_level": 10,
+        "noise_level": 60,
+        "b_waveform": 1,
+        "b_transpose": 12,
+        "b_level": 20
+      },
+      "envelope": {
+        "attack_ms": 300,
+        "decay_ms": 900,
+        "sustain_percent": 70,
+        "release_ms": 1000
+      },
+      "filter_envelope": {
+        "attack_ms": 250,
+        "decay_ms": 800,
+        "sustain_percent": 50,
+        "release_ms": 800
+      },
+      "lfos": [
+        {
+          "waveform": 0,
+          "rate_hz": 0.2,
+          "depth_percent": 50,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 1,
+          "rate_hz": 0.13,
+          "depth_percent": 40,
+          "phase_percent": 20,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        },
+        {
+          "waveform": 0,
+          "rate_hz": 1.0,
+          "depth_percent": 100,
+          "phase_percent": 0,
+          "sync": 0,
+          "tempo": 0,
+          "retrigger": 0
+        }
+      ],
+      "matrix_depths": [0.5, 0.12, 0.08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "reverb_enabled": true,
+        "reverb_damping": 0.55,
+        "reverb_feedback": 0.93,
+        "reverb_mix": 0.5,
+        "delay_enabled": true,
+        "delay_time_ms": 440,
+        "delay_feedback": 34,
+        "delay_mix": 0.18
+      },
+      "tempo_bpm": 96,
+      "polyphony": 12,
+      "velocity_track": 0.8,
+      "master_gain_db": -10,
+      "filter_type": 2,
+      "filter_form": 1,
+      "filter_cutoff_hz": 300,
+      "filter_q": 1.2,
+      "filter_drive": 4,
+      "filter_keytrack": 20,
+      "filter_env_depth": 14,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Night Arp",
+      "osc": {
+        "waveform": 3,
+        "unison": 3,
+        "detune": 14,
+        "spread": 50,
+        "level": 80,
+        "sub_level": 18,
+        "b_waveform": 2,
+        "b_unison": 2,
+        "b_detune": 8,
+        "b_transpose": 12,
+        "b_level": 24
+      },
+      "envelope": {
+        "attack_ms": 2,
+        "decay_ms": 240,
+        "sustain_percent": 25,
+        "release_ms": 260
+      },
+      "filter_envelope": {
+        "attack_ms": 2,
+        "decay_ms": 220,
+        "sustain_percent": 20,
+        "release_ms": 220
+      },
+      "matrix_depths": [0.75, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "effects": {
+        "delay_enabled": true,
+        "delay_time_ms": 320,
+        "delay_feedback": 45,
+        "delay_mix": 0.28,
+        "reverb_enabled": true,
+        "reverb_damping": 0.5,
+        "reverb_feedback": 0.9,
+        "reverb_mix": 0.22
+      },
+      "arp": {
+        "enabled": true,
+        "pattern": 0,
+        "octaves": 2,
+        "gate_percent": 45,
+        "sync": 1,
+        "tempo": 9,
+        "free_hz": 8,
+        "retrigger": 0
+      },
+      "tempo_bpm": 120,
+      "polyphony": 8,
+      "velocity_track": 0.75,
+      "master_gain_db": -8,
+      "filter_type": 1,
+      "filter_form": 1,
+      "filter_cutoff_hz": 1100,
+      "filter_q": 1.8,
+      "filter_drive": 10,
+      "filter_keytrack": 30,
+      "filter_env_depth": 26,
+      "pitch_bend_range": 2
+    },
+    {
+      "name": "Drop Bass",
+      "osc": {
+        "waveform": 0,
+        "level": 75,
+        "sub_level": 80,
+        "sub_waveform": 2,
+        "sub_octave": 1,
+        "b_waveform": 1,
+        "b_transpose": -12,
+        "b_tune": -5,
+        "b_level": 30,
+        "saturation": 10,
+        "portamento_ms": 60
+      },
+      "envelope": {
+        "attack_ms": 1,
+        "decay_ms": 500,
+        "sustain_percent": 55,
+        "release_ms": 230
+      },
+      "filter_envelope": {
+        "attack_ms": 1,
+        "decay_ms": 420,
+        "sustain_percent": 40,
+        "release_ms": 190
+      },
+      "matrix_depths": [0.6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "tempo_bpm": 120,
+      "polyphony": 4,
+      "velocity_track": 0.4,
+      "portamento_type": 2,
+      "master_gain_db": -6,
+      "filter_type": 5,
+      "filter_form": 1,
+      "filter_cutoff_hz": 240,
+      "filter_q": 2.2,
+      "filter_drive": 16,
+      "filter_keytrack": 20,
+      "filter_env_depth": 36,
+      "pitch_bend_range": 2
+    }
+  ]
+}

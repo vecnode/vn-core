@@ -489,7 +489,7 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
 fn synth_patch_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     widgets::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "Patch", "versioned controls · local bank");
+        card_header(ui, "Patch", "versioned controls · factory + local bank");
         let palette = theme::palette(ui.ctx());
         ui.horizontal(|ui| {
             ui.add(
@@ -520,7 +520,7 @@ fn synth_patch_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>)
             });
         } else {
             ui.add_space(2.0);
-            caption(ui, "No saved patches yet; name this one and press Save.");
+            caption(ui, "No patches in the bank; name this one and press Save.");
         }
     });
 }

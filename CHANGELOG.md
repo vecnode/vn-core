@@ -6,6 +6,13 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Added
 
+- **Original factory preset bank** — `presets/factory.json` defines 24 original vn-core
+  Synth patches covering pads, leads, basses, plucks, keys, formant, stutter, sequence and
+  arpeggio material. The reference application embeds the bank at build time and merges it
+  with the user's local bank in the patch browser; a saved patch with the same name shadows the
+  factory version, and the factory bank is never written to disk. The preset examples are
+  original work under the repository licence: the third-party Helm preset seed collection, its
+  attribution and its CC-BY notice entry are removed.
 - **Keyboard Hold latch and the 50/50 bottom row** — the Synth page's bottom row now splits
   equally between Voice · Dynamics (left) and the keyboard (right), and the keyboard toolbar
   gains a Hold switch that shares the sustain state: releasing a key while Hold is on keeps
@@ -13,32 +20,27 @@ The suite follows a single workspace version: every crate is released together.
   the keyboard toolbar, and its oscillator rows now use a narrower, taller wave viewer with
   the four knobs in a 2×2 block. Stale "matrix row 16"/"sixteen-row" references were corrected
   to matrix row 19 and nineteen rows.
-- **Helm preset readiness audit** — all 268 CC-BY 4.0 factory patches were re-read for the
-  conversion decision: 475 modulation rows across 206 patches, at most 8 rows per patch, but
-  only 100 rows target a destination the current matrix has an input for (85 are wireable in
-  the default template). 33 patches are route-expressible today, 173 need a missing target and
-  62 have no routes. `docs/AUDIO-HELM.md` section 12 records the destination counts, the
-  Helm-to-vn value conversion table and the order of work; `presets/helm/README.md` points to
-  it. Faithful conversion is blocked by modulation targets, the fixed route set and missing
-  patch metadata, not by row capacity.
+- **Synth mockup refresh** — `docs/mockups/audio-helm.html` is a four-column instrument
+  reference with a neutral iron palette, a factory patch header, the extra modulation source
+  buttons, LFO/step/matrix columns, a vertical effects rail and the keyboard. The header now
+  names the original factory preset, and `audio-helm.png` was regenerated.
 - **Helm modulation sources** — `VoiceSignal` gains mod-wheel, raw pitch-wheel and per-voice
   random channels. `ModulationReadback` gains slots for all three (source count 15), the default
   synth template grows to 19 matrix rows with the raw pitch wheel, mod wheel and random routed
   into cutoff, and the reference application sends the raw pitch wheel with the performance
   bend, routes CC1 to the mod wheel, adds a mod-wheel control, expands the source chips and
-  meters, and covers the new sources in engine and UI tests. The **Modulation sources** row in
-  `docs/AUDIO-HELM.md` is now **(DONE)**; the audit retains its remaining-work inventory.
-- **Helm factory preset seed collection** — `presets/helm` now carries 268 CC-BY 4.0 Helm
-  factory patches with their original folder layout, author and licence fields, the CC-BY 4.0
-  licence text, a generated manifest and attribution notes. Six factory files are excluded:
-  five are GPL-3.0-or-later and one CC-BY file has no author attribution. The collection is
-  raw `.helm` data; conversion and the patch-browser import remain open. The repository
-  `NOTICE` records the exception.
-- **Helm-style mockup refresh** — `docs/mockups/audio-helm.html` is now a four-column,
-  Helm-proportioned instrument reference with a neutral iron palette, the factory patch header,
-  the extra modulation source buttons, LFO/step/matrix columns, a vertical effects rail and the
-  keyboard. The proposal hero, page chrome and in-mockup tab switcher were removed, and
-  `audio-helm.png` was regenerated.
+  meters, and covers the new sources in engine and UI tests.
+
+### Changed
+
+- **Audio documentation brought to the current implementation.** The README's guarantee list
+  moves to `docs/ARCHITECTURE.md` §9 and the README keeps its test inventory. `AUDIO.md`,
+  `AUDIO-CONTROL.md`, `AUDIO-SYNTH.md`, `AUDIO-UI.md`, `AUDIO-CONFORMANCE.md` and
+  `AUDIO-DEVICE-PROTOCOL.md` now describe what exists, including the current limits. Obsolete
+  planning and review notes (`AUDIO-A2`, `AUDIO-A3`, `AUDIO-A4`, `AUDIO-PLATFORM`,
+  `AUDIO-HELM`, `AUDIO-REVIEW`) are removed from the repository and from the README index.
+- **README test counts.** The test badge, category table and `docs/TESTS.md` counts were
+  updated after the factory-bank and UI test additions.
 
 ## 0.5.2 — Helm-style synth parity: modulation, pattern, voice policy and tempo sync (2026-12-16)
 
@@ -182,7 +184,7 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Added
 
-- **Helm front-end study and Audio page proposal** — [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md)
+- **Helm front-end study and Audio page proposal** — `docs/AUDIO-HELM.md`
   records what Helm's 992 × 734 editor is made of, what `vn-core` already has, the visualisation
   inventory, the pure-Rust custom widget plan and the H0–H5 path to Helm parity. The design
   reference is [`docs/mockups/audio-helm.html`](docs/mockups/audio-helm.html): a top patch bar,

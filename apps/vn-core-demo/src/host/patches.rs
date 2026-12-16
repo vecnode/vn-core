@@ -1,8 +1,10 @@
-//! The Synth patch bank on disk.
+//! The Synth patch bank on disk and the embedded factory bank.
 //!
-//! The bank is one JSON file under the application's data folder. A save reads the bank first,
-//! updates one named patch and writes the whole file atomically; a damaged bank is reported and
-//! left alone rather than overwritten. The page never touches this file: it sends an
+//! The user bank is one JSON file under the application's data folder. A save reads the bank
+//! first, updates one named patch and writes the whole file atomically; a damaged bank is
+//! reported and left alone rather than overwritten. The embedded factory bank is read-only: the
+//! browser lists its names beside the user's patches, and a user patch with the same name
+//! shadows the factory version. The page never touches these files: it sends an
 //! [`Action`](crate::action::Action) and the shell calls here.
 
 use std::path::PathBuf;
@@ -14,6 +16,12 @@ use crate::audio::SynthPatch;
 
 /// The bank file format version.
 pub const BANK_VERSION: u32 = 1;
+
+/// The original factory patches shipped with the reference application.
+///
+/// The file is the source of truth for the presets; embedding it keeps the browser usable
+/// from any working directory and without an installation step.
+const FACTORY_BANK_JSON: &str = include_str!("../../../../presets/factory.json");
 
 /// One on-disk bank.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -53,6 +61,18 @@ pub fn bank_path(paths: &Paths) -> PathBuf {
     dir(paths).join("bank.json")
 }
 
+fn read_factory() -> Result<PatchBank, String> {
+    let bank: PatchBank = serde_json::from_str(FACTORY_BANK_JSON)
+        .map_err(|error| format!("the embedded factory bank is not valid: {error}"))?;
+    if !bank.valid_version() {
+        return Err(format!(
+            "the embedded factory bank is version {}; this build reads up to version {BANK_VERSION}",
+            bank.version
+        ));
+    }
+    Ok(bank)
+}
+
 fn read_bank(paths: &Paths) -> Result<PatchBank, String> {
     let path = bank_path(paths);
     let text = match std::fs::read_to_string(&path) {
@@ -76,35 +96,21 @@ fn read_bank(paths: &Paths) -> Result<PatchBank, String> {
     Ok(bank)
 }
 
-/// The patch names currently in the bank, sorted.
+/// The patch names currently available, sorted and without duplicates.
 ///
-/// A missing or damaged bank reads as empty so the browser still opens; a later save reports
-/// the damaged file instead of replacing it.
+/// The embedded factory patches and the user bank are merged. A missing or damaged user bank
+/// still leaves the factory names visible so the browser opens; a later save reports the damaged
+/// file instead of replacing it.
 #[must_use]
 pub fn list(paths: &Paths) -> Vec<String> {
-    read_bank(paths).map(|bank| bank.names()).unwrap_or_default()
+    let mut names = read_factory().map(|bank| bank.names()).unwrap_or_default();
+    names.extend(read_bank(paths).map(|bank| bank.names()).unwrap_or_default());
+    names.sort();
+    names.dedup();
+    names
 }
 
-/// Read one named patch.
-///
-/// # Errors
-///
-/// Returns a sentence when the bank cannot be read, the patch is absent, or the document is
-/// newer than this build.
-pub fn load(paths: &Paths, name: &str) -> Result<SynthPatch, String> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Err("the patch name is empty".to_owned());
-    }
-    let bank = read_bank(paths)?;
-    let Some(patch) = bank
-        .patches
-        .iter()
-        .find(|patch| patch.name.trim() == name)
-        .cloned()
-    else {
-        return Err(format!("no patch named {name:?}"));
-    };
+fn check_version(patch: &SynthPatch) -> Result<(), String> {
     if patch.version > crate::audio::PATCH_VERSION {
         return Err(format!(
             "this patch is version {}; this build reads up to version {}",
@@ -112,7 +118,34 @@ pub fn load(paths: &Paths, name: &str) -> Result<SynthPatch, String> {
             crate::audio::PATCH_VERSION
         ));
     }
-    Ok(patch)
+    Ok(())
+}
+
+/// Read one named patch, preferring the user bank over the factory bank.
+///
+/// # Errors
+///
+/// Returns a sentence when the user bank is damaged, the patch is absent from both banks, or
+/// the document is newer than this build.
+pub fn load(paths: &Paths, name: &str) -> Result<SynthPatch, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("the patch name is empty".to_owned());
+    }
+    let user = read_bank(paths);
+    if let Ok(bank) = &user
+        && let Some(patch) = bank.patches.iter().find(|patch| patch.name.trim() == name)
+    {
+        check_version(patch)?;
+        return Ok(patch.clone());
+    }
+    let factory = read_factory()?;
+    if let Some(patch) = factory.patches.iter().find(|patch| patch.name.trim() == name) {
+        check_version(patch)?;
+        return Ok(patch.clone());
+    }
+    user?;
+    Err(format!("no patch named {name:?}"))
 }
 
 /// Save one patch by name, replacing an existing patch with the same name.
@@ -171,17 +204,18 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_bank_lists_nothing_and_a_saved_patch_survives_a_round_trip() {
+    fn a_missing_bank_lists_the_factory_patches_and_a_saved_patch_survives_a_round_trip() {
         let root = a_folder();
         let paths = paths_in(root.path());
-        assert!(list(&paths).is_empty());
+        assert!(list(&paths).len() >= 20);
         let patch = SynthPatch {
             name: "Warm pad".to_owned(),
             filter_cutoff_hz: 432.0,
             ..SynthPatch::default()
         };
         save(&paths, patch.clone()).expect("the patch saves");
-        assert_eq!(list(&paths), ["Warm pad"]);
+        let names = list(&paths);
+        assert!(names.contains(&"Warm pad".to_owned()));
         assert_eq!(load(&paths, "Warm pad").expect("the patch loads"), patch);
     }
 
@@ -205,7 +239,10 @@ mod tests {
             ..SynthPatch::default()
         };
         save(&paths, replaced).expect("the replacement");
-        assert_eq!(list(&paths), ["Alpha", "Zed"]);
+        let names = list(&paths);
+        assert!(names.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert!(names.contains(&"Alpha".to_owned()));
+        assert!(names.contains(&"Zed".to_owned()));
         assert_eq!(
             load(&paths, "Zed").expect("the replacement").filter_cutoff_hz,
             900.0
@@ -218,7 +255,8 @@ mod tests {
         let paths = paths_in(root.path());
         fs::create_dir_all(dir(&paths)).expect("the patches folder");
         fs::write(bank_path(&paths), b"{not json").expect("the damaged bank");
-        assert!(list(&paths).is_empty());
+        let factory = read_factory().expect("the factory bank");
+        assert_eq!(list(&paths), factory.names());
         let patch = SynthPatch {
             name: "Safe".to_owned(),
             ..SynthPatch::default()
@@ -241,5 +279,48 @@ mod tests {
         };
         assert!(save(&paths, patch).is_ok());
         assert!(load(&paths, "Future").is_err());
+    }
+
+    #[test]
+    fn the_factory_bank_has_at_least_twenty_named_patches() {
+        let bank = read_factory().expect("the factory bank");
+        assert!(bank.patches.len() >= 20, "{}", bank.patches.len());
+        let names = bank.names();
+        assert_eq!(
+            names.len(),
+            bank.patches.len(),
+            "factory patch names must be unique and non-empty"
+        );
+        for patch in &bank.patches {
+            assert!(patch.version <= crate::audio::PATCH_VERSION);
+            assert!(patch.filter_cutoff_hz.is_finite());
+            assert!(patch.filter_cutoff_hz >= 20.0 && patch.filter_cutoff_hz <= 20_000.0);
+            assert!(patch.envelope.attack_ms.is_finite());
+            assert!(patch.master_gain_db.is_finite());
+        }
+    }
+
+    #[test]
+    fn factory_patches_load_and_a_saved_patch_shadows_one() {
+        let root = a_folder();
+        let paths = paths_in(root.path());
+        let bank = read_factory().expect("the factory bank");
+        let name = bank.names().first().cloned().expect("a factory name");
+        let factory = load(&paths, &name).expect("the factory patch loads");
+        save(
+            &paths,
+            SynthPatch {
+                name: name.clone(),
+                filter_cutoff_hz: 1234.0,
+                ..factory
+            },
+        )
+        .expect("a user patch with the same name saves");
+        assert_eq!(
+            load(&paths, &name)
+                .expect("the user patch shadows the factory one")
+                .filter_cutoff_hz,
+            1234.0
+        );
     }
 }
