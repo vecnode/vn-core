@@ -14,14 +14,24 @@ use core::fmt;
 use crate::error::GraphError;
 use crate::filter::CUTOFF_MODULATION_OCTAVES;
 use crate::modulation::MAX_MODULATION_ROWS;
+use crate::osc::{
+    DETUNE_MODULATION_CENTS, FEEDBACK_TRANSPOSE_MODULATION_SEMITONES, FEEDBACK_TUNE_MODULATION_CENTS,
+    OSCILLATOR_MODULATION_PERCENT, OscModulationTarget, TRANSPOSE_MODULATION_SEMITONES,
+    TUNE_MODULATION_CENTS,
+};
 use crate::voice::{
     MATRIX_TARGET_AMP_ATTACK, MATRIX_TARGET_AMP_CURVE, MATRIX_TARGET_AMP_DECAY, MATRIX_TARGET_AMP_DELAY,
-    MATRIX_TARGET_AMP_HOLD, MATRIX_TARGET_AMP_RELEASE, MATRIX_TARGET_AMP_SUSTAIN, MATRIX_TARGET_CUTOFF,
-    MATRIX_TARGET_FILTER_ATTACK, MATRIX_TARGET_FILTER_CURVE, MATRIX_TARGET_FILTER_DECAY,
-    MATRIX_TARGET_FILTER_DELAY, MATRIX_TARGET_FILTER_HOLD, MATRIX_TARGET_FILTER_RELEASE,
-    MATRIX_TARGET_FILTER_SUSTAIN, MATRIX_TARGET_GAIN, MATRIX_TARGET_MOD_ATTACK, MATRIX_TARGET_MOD_CURVE,
-    MATRIX_TARGET_MOD_DECAY, MATRIX_TARGET_MOD_DELAY, MATRIX_TARGET_MOD_HOLD, MATRIX_TARGET_MOD_RELEASE,
-    MATRIX_TARGET_MOD_SUSTAIN,
+    MATRIX_TARGET_AMP_HOLD, MATRIX_TARGET_AMP_RELEASE, MATRIX_TARGET_AMP_SUSTAIN,
+    MATRIX_TARGET_CROSS_MODULATION, MATRIX_TARGET_CUTOFF, MATRIX_TARGET_FILTER_ATTACK,
+    MATRIX_TARGET_FILTER_CURVE, MATRIX_TARGET_FILTER_DECAY, MATRIX_TARGET_FILTER_DELAY,
+    MATRIX_TARGET_FILTER_HOLD, MATRIX_TARGET_FILTER_RELEASE, MATRIX_TARGET_FILTER_SUSTAIN,
+    MATRIX_TARGET_GAIN, MATRIX_TARGET_MOD_ATTACK, MATRIX_TARGET_MOD_CURVE, MATRIX_TARGET_MOD_DECAY,
+    MATRIX_TARGET_MOD_DELAY, MATRIX_TARGET_MOD_HOLD, MATRIX_TARGET_MOD_RELEASE, MATRIX_TARGET_MOD_SUSTAIN,
+    MATRIX_TARGET_NOISE_LEVEL, MATRIX_TARGET_OSC_1_LEVEL, MATRIX_TARGET_OSC_1_TRANSPOSE,
+    MATRIX_TARGET_OSC_1_TUNE, MATRIX_TARGET_OSC_1_UNISON_DETUNE, MATRIX_TARGET_OSC_2_LEVEL,
+    MATRIX_TARGET_OSC_2_TRANSPOSE, MATRIX_TARGET_OSC_2_TUNE, MATRIX_TARGET_OSC_2_UNISON_DETUNE,
+    MATRIX_TARGET_OSC_FEEDBACK_AMOUNT, MATRIX_TARGET_OSC_FEEDBACK_TRANSPOSE, MATRIX_TARGET_OSC_FEEDBACK_TUNE,
+    MATRIX_TARGET_PULSE_WIDTH, MATRIX_TARGET_SATURATION, MATRIX_TARGET_SUB_LEVEL, MATRIX_TARGET_SUB_SHUFFLE,
 };
 
 /// The most routes a future shared matrix can hold.
@@ -234,11 +244,45 @@ pub enum ModulationTarget {
     ModHold,
     /// Modulation-envelope curve.
     ModCurve,
+    /// Primary oscillator transpose.
+    Osc1Transpose,
+    /// Primary oscillator fine tune.
+    Osc1Tune,
+    /// Second oscillator transpose.
+    Osc2Transpose,
+    /// Second oscillator fine tune.
+    Osc2Tune,
+    /// Feedback oscillator transpose.
+    OscFeedbackTranspose,
+    /// Feedback oscillator fine tune.
+    OscFeedbackTune,
+    /// Primary oscillator level.
+    Osc1Level,
+    /// Second oscillator level.
+    Osc2Level,
+    /// Sub oscillator level.
+    SubLevel,
+    /// Noise level.
+    NoiseLevel,
+    /// Bidirectional cross modulation.
+    CrossModulation,
+    /// Oscillator feedback amount.
+    OscFeedbackAmount,
+    /// Oscillator saturation.
+    Saturation,
+    /// Pulse width.
+    PulseWidth,
+    /// Sub oscillator phase shuffle.
+    SubShuffle,
+    /// Primary oscillator unison detune.
+    Osc1UnisonDetune,
+    /// Second oscillator unison detune.
+    Osc2UnisonDetune,
 }
 
 impl ModulationTarget {
     /// Every target, in the catalogue's stable order.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 40] = [
         Self::AmpGain,
         Self::Cutoff,
         Self::AmpAttack,
@@ -262,6 +306,23 @@ impl ModulationTarget {
         Self::ModDelay,
         Self::ModHold,
         Self::ModCurve,
+        Self::Osc1Transpose,
+        Self::Osc1Tune,
+        Self::Osc2Transpose,
+        Self::Osc2Tune,
+        Self::OscFeedbackTranspose,
+        Self::OscFeedbackTune,
+        Self::Osc1Level,
+        Self::Osc2Level,
+        Self::SubLevel,
+        Self::NoiseLevel,
+        Self::CrossModulation,
+        Self::OscFeedbackAmount,
+        Self::Saturation,
+        Self::PulseWidth,
+        Self::SubShuffle,
+        Self::Osc1UnisonDetune,
+        Self::Osc2UnisonDetune,
     ];
 
     /// The stable patch key.
@@ -291,6 +352,23 @@ impl ModulationTarget {
             Self::ModDelay => "mod_delay",
             Self::ModHold => "mod_hold",
             Self::ModCurve => "mod_curve",
+            Self::Osc1Transpose => "osc_1_transpose",
+            Self::Osc1Tune => "osc_1_tune",
+            Self::Osc2Transpose => "osc_2_transpose",
+            Self::Osc2Tune => "osc_2_tune",
+            Self::OscFeedbackTranspose => "osc_feedback_transpose",
+            Self::OscFeedbackTune => "osc_feedback_tune",
+            Self::Osc1Level => "osc_1_level",
+            Self::Osc2Level => "osc_2_level",
+            Self::SubLevel => "sub_level",
+            Self::NoiseLevel => "noise_level",
+            Self::CrossModulation => "cross_modulation",
+            Self::OscFeedbackAmount => "osc_feedback_amount",
+            Self::Saturation => "saturation",
+            Self::PulseWidth => "pulse_width",
+            Self::SubShuffle => "sub_shuffle",
+            Self::Osc1UnisonDetune => "osc_1_unison_detune",
+            Self::Osc2UnisonDetune => "osc_2_unison_detune",
         }
     }
 
@@ -321,6 +399,23 @@ impl ModulationTarget {
             Self::ModDelay => "Mod delay",
             Self::ModHold => "Mod hold",
             Self::ModCurve => "Mod curve",
+            Self::Osc1Transpose => "Osc 1 transpose",
+            Self::Osc1Tune => "Osc 1 tune",
+            Self::Osc2Transpose => "Osc 2 transpose",
+            Self::Osc2Tune => "Osc 2 tune",
+            Self::OscFeedbackTranspose => "Feedback transpose",
+            Self::OscFeedbackTune => "Feedback tune",
+            Self::Osc1Level => "Osc 1 level",
+            Self::Osc2Level => "Osc 2 level",
+            Self::SubLevel => "Sub level",
+            Self::NoiseLevel => "Noise level",
+            Self::CrossModulation => "Cross modulation",
+            Self::OscFeedbackAmount => "Feedback amount",
+            Self::Saturation => "Saturation",
+            Self::PulseWidth => "Pulse width",
+            Self::SubShuffle => "Sub shuffle",
+            Self::Osc1UnisonDetune => "Osc 1 detune",
+            Self::Osc2UnisonDetune => "Osc 2 detune",
         }
     }
 
@@ -350,7 +445,24 @@ impl ModulationTarget {
             | Self::ModRelease
             | Self::ModDelay
             | Self::ModHold
-            | Self::ModCurve => ModulationTargetKind::Voice,
+            | Self::ModCurve
+            | Self::Osc1Transpose
+            | Self::Osc1Tune
+            | Self::Osc2Transpose
+            | Self::Osc2Tune
+            | Self::OscFeedbackTranspose
+            | Self::OscFeedbackTune
+            | Self::Osc1Level
+            | Self::Osc2Level
+            | Self::SubLevel
+            | Self::NoiseLevel
+            | Self::CrossModulation
+            | Self::OscFeedbackAmount
+            | Self::Saturation
+            | Self::PulseWidth
+            | Self::SubShuffle
+            | Self::Osc1UnisonDetune
+            | Self::Osc2UnisonDetune => ModulationTargetKind::Voice,
         }
     }
 
@@ -366,6 +478,18 @@ impl ModulationTarget {
             | Self::FilterCurve
             | Self::ModSustain
             | Self::ModCurve => "%",
+            Self::Osc1Transpose | Self::Osc2Transpose | Self::OscFeedbackTranspose => "semitones",
+            Self::Osc1Tune | Self::Osc2Tune | Self::OscFeedbackTune => "cents",
+            Self::Osc1UnisonDetune | Self::Osc2UnisonDetune => "cents",
+            Self::Osc1Level
+            | Self::Osc2Level
+            | Self::SubLevel
+            | Self::NoiseLevel
+            | Self::CrossModulation
+            | Self::OscFeedbackAmount
+            | Self::Saturation
+            | Self::PulseWidth
+            | Self::SubShuffle => "%",
             _ => "ms",
         }
     }
@@ -382,6 +506,20 @@ impl ModulationTarget {
             | Self::FilterCurve
             | Self::ModSustain
             | Self::ModCurve => ENVELOPE_PERCENT_SCALE,
+            Self::Osc1Transpose | Self::Osc2Transpose => TRANSPOSE_MODULATION_SEMITONES,
+            Self::OscFeedbackTranspose => FEEDBACK_TRANSPOSE_MODULATION_SEMITONES,
+            Self::Osc1Tune | Self::Osc2Tune => TUNE_MODULATION_CENTS,
+            Self::OscFeedbackTune => FEEDBACK_TUNE_MODULATION_CENTS,
+            Self::Osc1UnisonDetune | Self::Osc2UnisonDetune => DETUNE_MODULATION_CENTS,
+            Self::Osc1Level
+            | Self::Osc2Level
+            | Self::SubLevel
+            | Self::NoiseLevel
+            | Self::CrossModulation
+            | Self::OscFeedbackAmount
+            | Self::Saturation
+            | Self::PulseWidth
+            | Self::SubShuffle => OSCILLATOR_MODULATION_PERCENT,
             _ => ENVELOPE_TIME_SCALE_MS,
         }
     }
@@ -413,6 +551,23 @@ impl ModulationTarget {
             Self::ModDelay => MATRIX_TARGET_MOD_DELAY,
             Self::ModHold => MATRIX_TARGET_MOD_HOLD,
             Self::ModCurve => MATRIX_TARGET_MOD_CURVE,
+            Self::Osc1Transpose => MATRIX_TARGET_OSC_1_TRANSPOSE,
+            Self::Osc1Tune => MATRIX_TARGET_OSC_1_TUNE,
+            Self::Osc2Transpose => MATRIX_TARGET_OSC_2_TRANSPOSE,
+            Self::Osc2Tune => MATRIX_TARGET_OSC_2_TUNE,
+            Self::OscFeedbackTranspose => MATRIX_TARGET_OSC_FEEDBACK_TRANSPOSE,
+            Self::OscFeedbackTune => MATRIX_TARGET_OSC_FEEDBACK_TUNE,
+            Self::Osc1Level => MATRIX_TARGET_OSC_1_LEVEL,
+            Self::Osc2Level => MATRIX_TARGET_OSC_2_LEVEL,
+            Self::SubLevel => MATRIX_TARGET_SUB_LEVEL,
+            Self::NoiseLevel => MATRIX_TARGET_NOISE_LEVEL,
+            Self::CrossModulation => MATRIX_TARGET_CROSS_MODULATION,
+            Self::OscFeedbackAmount => MATRIX_TARGET_OSC_FEEDBACK_AMOUNT,
+            Self::Saturation => MATRIX_TARGET_SATURATION,
+            Self::PulseWidth => MATRIX_TARGET_PULSE_WIDTH,
+            Self::SubShuffle => MATRIX_TARGET_SUB_SHUFFLE,
+            Self::Osc1UnisonDetune => MATRIX_TARGET_OSC_1_UNISON_DETUNE,
+            Self::Osc2UnisonDetune => MATRIX_TARGET_OSC_2_UNISON_DETUNE,
         }
     }
 
@@ -725,6 +880,59 @@ impl From<GraphError> for VoiceBuildError {
     }
 }
 
+impl ModulationTarget {
+    /// The oscillator modulation input this target drives, when it has one.
+    #[must_use]
+    pub const fn osc_modulation(self) -> Option<OscModulationTarget> {
+        match self {
+            Self::Osc1Transpose => Some(OscModulationTarget::Transpose),
+            Self::Osc1Tune => Some(OscModulationTarget::Tune),
+            Self::Osc2Transpose => Some(OscModulationTarget::BTranspose),
+            Self::Osc2Tune => Some(OscModulationTarget::BTune),
+            Self::OscFeedbackTranspose => Some(OscModulationTarget::FeedbackTranspose),
+            Self::OscFeedbackTune => Some(OscModulationTarget::FeedbackTune),
+            Self::Osc1Level => Some(OscModulationTarget::Level),
+            Self::Osc2Level => Some(OscModulationTarget::BLevel),
+            Self::SubLevel => Some(OscModulationTarget::SubLevel),
+            Self::NoiseLevel => Some(OscModulationTarget::NoiseLevel),
+            Self::CrossModulation => Some(OscModulationTarget::CrossModulation),
+            Self::OscFeedbackAmount => Some(OscModulationTarget::Feedback),
+            Self::Saturation => Some(OscModulationTarget::Saturation),
+            Self::PulseWidth => Some(OscModulationTarget::PulseWidth),
+            Self::SubShuffle => Some(OscModulationTarget::SubShuffle),
+            Self::Osc1UnisonDetune => Some(OscModulationTarget::Detune),
+            Self::Osc2UnisonDetune => Some(OscModulationTarget::BDetune),
+            _ => None,
+        }
+    }
+}
+
+impl OscModulationTarget {
+    /// The route target that carries this oscillator modulation input.
+    #[must_use]
+    pub const fn modulation_target(self) -> ModulationTarget {
+        match self {
+            Self::Transpose => ModulationTarget::Osc1Transpose,
+            Self::Tune => ModulationTarget::Osc1Tune,
+            Self::BTranspose => ModulationTarget::Osc2Transpose,
+            Self::BTune => ModulationTarget::Osc2Tune,
+            Self::FeedbackTranspose => ModulationTarget::OscFeedbackTranspose,
+            Self::FeedbackTune => ModulationTarget::OscFeedbackTune,
+            Self::Level => ModulationTarget::Osc1Level,
+            Self::BLevel => ModulationTarget::Osc2Level,
+            Self::SubLevel => ModulationTarget::SubLevel,
+            Self::NoiseLevel => ModulationTarget::NoiseLevel,
+            Self::CrossModulation => ModulationTarget::CrossModulation,
+            Self::Feedback => ModulationTarget::OscFeedbackAmount,
+            Self::Saturation => ModulationTarget::Saturation,
+            Self::PulseWidth => ModulationTarget::PulseWidth,
+            Self::SubShuffle => ModulationTarget::SubShuffle,
+            Self::Detune => ModulationTarget::Osc1UnisonDetune,
+            Self::BDetune => ModulationTarget::Osc2UnisonDetune,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -866,6 +1074,19 @@ mod tests {
             validate_voice_routes(&too_many, features_all()),
             Err(ModulationRouteError::TooManyRoutes { .. })
         ));
+    }
+
+    #[test]
+    fn oscillator_route_targets_round_trip_through_the_input_catalogue() {
+        let mut mapped = 0;
+        for target in ModulationTarget::ALL {
+            if let Some(oscillator) = target.osc_modulation() {
+                mapped += 1;
+                assert_eq!(oscillator.modulation_target(), target);
+                assert_eq!(target.kind(), ModulationTargetKind::Voice);
+            }
+        }
+        assert_eq!(mapped, OscModulationTarget::ALL.len());
     }
 
     #[test]

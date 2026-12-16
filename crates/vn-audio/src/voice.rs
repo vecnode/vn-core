@@ -33,7 +33,7 @@ use crate::modulation::{
     NOTE as SIGNAL_NOTE, PITCH_BEND as SIGNAL_PITCH_BEND, PITCH_WHEEL as SIGNAL_PITCH_WHEEL,
     VELOCITY as SIGNAL_VELOCITY, VoiceSignal,
 };
-use crate::osc::{FREQUENCY as OSCILLATOR_FREQUENCY, OscStack};
+use crate::osc::{FREQUENCY as OSCILLATOR_FREQUENCY, OscModulationInputs, OscModulationTarget, OscStack};
 use crate::pattern::{StepPositionReadback, StepSequencer};
 use crate::poly::{MAX_VOICES, VoiceAssignment, VoiceRelease, note_to_hz};
 use crate::routing::{
@@ -101,6 +101,40 @@ pub const MATRIX_TARGET_MOD_DELAY: usize = 20;
 pub const MATRIX_TARGET_MOD_HOLD: usize = 21;
 /// The matrix target for the modulation envelope curve.
 pub const MATRIX_TARGET_MOD_CURVE: usize = 22;
+/// The matrix target for the primary oscillator transpose.
+pub const MATRIX_TARGET_OSC_1_TRANSPOSE: usize = 23;
+/// The matrix target for the primary oscillator fine tune.
+pub const MATRIX_TARGET_OSC_1_TUNE: usize = 24;
+/// The matrix target for the second oscillator transpose.
+pub const MATRIX_TARGET_OSC_2_TRANSPOSE: usize = 25;
+/// The matrix target for the second oscillator fine tune.
+pub const MATRIX_TARGET_OSC_2_TUNE: usize = 26;
+/// The matrix target for the feedback oscillator transpose.
+pub const MATRIX_TARGET_OSC_FEEDBACK_TRANSPOSE: usize = 27;
+/// The matrix target for the feedback oscillator fine tune.
+pub const MATRIX_TARGET_OSC_FEEDBACK_TUNE: usize = 28;
+/// The matrix target for the primary oscillator level.
+pub const MATRIX_TARGET_OSC_1_LEVEL: usize = 29;
+/// The matrix target for the second oscillator level.
+pub const MATRIX_TARGET_OSC_2_LEVEL: usize = 30;
+/// The matrix target for the sub oscillator level.
+pub const MATRIX_TARGET_SUB_LEVEL: usize = 31;
+/// The matrix target for the noise level.
+pub const MATRIX_TARGET_NOISE_LEVEL: usize = 32;
+/// The matrix target for the bidirectional cross modulation.
+pub const MATRIX_TARGET_CROSS_MODULATION: usize = 33;
+/// The matrix target for the oscillator feedback amount.
+pub const MATRIX_TARGET_OSC_FEEDBACK_AMOUNT: usize = 34;
+/// The matrix target for the oscillator saturation.
+pub const MATRIX_TARGET_SATURATION: usize = 35;
+/// The matrix target for the pulse width.
+pub const MATRIX_TARGET_PULSE_WIDTH: usize = 36;
+/// The matrix target for the sub oscillator phase shuffle.
+pub const MATRIX_TARGET_SUB_SHUFFLE: usize = 37;
+/// The matrix target for the primary oscillator unison detune.
+pub const MATRIX_TARGET_OSC_1_UNISON_DETUNE: usize = 38;
+/// The matrix target for the second oscillator unison detune.
+pub const MATRIX_TARGET_OSC_2_UNISON_DETUNE: usize = 39;
 
 /// The most shared LFOs a builder can add before the voices.
 ///
@@ -555,6 +589,7 @@ struct RoutedVoice {
     mod_time_target: bool,
     filter_source_used: bool,
     mod_source_used: bool,
+    osc_modulation: OscModulationInputs,
 }
 
 impl RoutedVoice {
@@ -578,7 +613,11 @@ impl RoutedVoice {
         let mut mod_time_target = false;
         let mut filter_source_used = false;
         let mut mod_source_used = false;
+        let mut osc_modulation = OscModulationInputs::none();
         for route in routes {
+            if let Some(target) = route.target.osc_modulation() {
+                osc_modulation = osc_modulation.with(target);
+            }
             if route.source == ModulationSource::FilterEnvelope {
                 filter_source_used = true;
             }
@@ -620,7 +659,7 @@ impl RoutedVoice {
                 | ModulationTarget::ModDelay
                 | ModulationTarget::ModHold
                 | ModulationTarget::ModCurve => mod_time_target = true,
-                ModulationTarget::AmpGain => {}
+                _ => {}
             }
         }
         Self {
@@ -633,6 +672,7 @@ impl RoutedVoice {
             mod_time_target,
             filter_source_used,
             mod_source_used,
+            osc_modulation,
         }
     }
 }
@@ -650,10 +690,6 @@ impl VoiceTemplate for RoutedVoice {
             signal = signal.with_readback(readback.clone(), voice);
         }
         let signal = builder.add(keys.key(0), Box::new(signal));
-        let oscillator = builder.add(
-            keys.key(2),
-            Box::new(OscStack::new(2).with_frequency_modulation()),
-        );
         let has_filter_envelope = keys.has_filter_envelope();
         let has_mod_envelope = keys.has_mod_envelope();
         let poly_lfo = if keys.has_poly_lfo() {
@@ -733,6 +769,25 @@ impl VoiceTemplate for RoutedVoice {
                 });
             };
             builder.connect(matrix, slot, connection)?;
+        }
+
+        let oscillator = builder.add(
+            keys.key(2),
+            Box::new(
+                OscStack::new(2)
+                    .with_frequency_modulation()
+                    .with_modulation_inputs(self.osc_modulation),
+            ),
+        );
+        for target in OscModulationTarget::ALL {
+            let Some(input) = self.osc_modulation.input_index(true, target) else {
+                continue;
+            };
+            builder.connect(
+                oscillator,
+                input,
+                Source::node(matrix, target.modulation_target().voice_target_index()),
+            )?;
         }
 
         let envelope = {
@@ -2458,17 +2513,58 @@ mod tests {
 
     #[test]
     fn routed_builder_accepts_a_full_route_list() {
-        let mut routes = Vec::new();
-        for target in ModulationTarget::ALL {
-            routes.push(routed_route(ModulationSource::Velocity, target, 0.0));
-        }
-        for target in ModulationTarget::ALL.into_iter().take(9) {
-            routes.push(routed_route(ModulationSource::Note, target, 0.0));
-        }
+        let routes: Vec<_> = ModulationTarget::ALL
+            .into_iter()
+            .take(MAX_MODULATION_ROWS)
+            .map(|target| routed_route(ModulationSource::Velocity, target, 0.0))
+            .collect();
         assert_eq!(routes.len(), MAX_MODULATION_ROWS);
         let graph = routed_builder()
             .build_routed(&routes)
             .expect("a 32-route graph still prepares");
         assert_eq!(graph.atlas.voice_count(), 1);
+    }
+
+    #[test]
+    fn routed_builder_enables_only_the_oscillator_inputs_it_routes() {
+        let one_target = [
+            routed_route(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+            routed_route(ModulationSource::Velocity, ModulationTarget::Osc1Transpose, 0.0),
+        ];
+        let graph = routed_builder()
+            .build_routed(&one_target)
+            .expect("one oscillator target");
+        let oscillator = graph
+            .atlas
+            .voice(0)
+            .map(|nodes| nodes.oscillator)
+            .expect("the voice");
+        let info = graph.plan.node_info(oscillator).expect("the oscillator node");
+        assert_eq!(info.input_channels, 2, "frequency modulation plus one target");
+
+        let mut all_targets = vec![routed_route(
+            ModulationSource::Velocity,
+            ModulationTarget::AmpGain,
+            1.0,
+        )];
+        for target in ModulationTarget::ALL {
+            if target.osc_modulation().is_some() {
+                all_targets.push(routed_route(ModulationSource::Velocity, target, 0.0));
+            }
+        }
+        let graph = routed_builder()
+            .build_routed(&all_targets)
+            .expect("every oscillator target");
+        let oscillator = graph
+            .atlas
+            .voice(0)
+            .map(|nodes| nodes.oscillator)
+            .expect("the voice");
+        let info = graph.plan.node_info(oscillator).expect("the oscillator node");
+        assert_eq!(
+            info.input_channels,
+            1 + OscModulationTarget::ALL.len(),
+            "frequency modulation plus every oscillator target"
+        );
     }
 }
