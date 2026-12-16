@@ -1,8 +1,8 @@
 //! A synthesizer oscillator stack: unison, sub, modulation, sync, feedback and saturation.
 //!
-//! This is the first Helm-like oscillator section for A7. It is an ordinary generator node: no
-//! inputs, one output per requested channel, fixed capacity and no allocation in
-//! [`Processor::process`]. The primary bank has a bounded unison count, cents detune and stereo
+//! This is the Helm-like oscillator section. It is a generator node with optional frequency and
+//! route-driven modulation inputs, one output per requested channel, fixed capacity and no
+//! allocation in [`Processor::process`]. The primary bank has a bounded unison count, cents detune and stereo
 //! spread; a second oscillator provides cross modulation/FM and hard sync; a half-frequency
 //! sub oscillator adds weight; feedback and a soft-clip stage provide the wave shaping.
 //!

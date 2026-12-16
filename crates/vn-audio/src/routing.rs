@@ -17,6 +17,7 @@ use crate::filter::{
     ENV_DEPTH_MODULATION_SEMITONES, FilterModulationTarget, KEYTRACK_MODULATION_PERCENT,
     Q_MODULATION_OCTAVES,
 };
+use crate::lfo::{DEPTH_MODULATION_PERCENT, LfoModulationTarget, RATE_MODULATION_OCTAVES};
 use crate::modulation::MAX_MODULATION_ROWS;
 use crate::osc::{
     DETUNE_MODULATION_CENTS, FEEDBACK_TRANSPOSE_MODULATION_SEMITONES, FEEDBACK_TUNE_MODULATION_CENTS,
@@ -36,8 +37,9 @@ use crate::voice::{
     MATRIX_TARGET_OSC_1_TRANSPOSE, MATRIX_TARGET_OSC_1_TUNE, MATRIX_TARGET_OSC_1_UNISON_DETUNE,
     MATRIX_TARGET_OSC_2_LEVEL, MATRIX_TARGET_OSC_2_TRANSPOSE, MATRIX_TARGET_OSC_2_TUNE,
     MATRIX_TARGET_OSC_2_UNISON_DETUNE, MATRIX_TARGET_OSC_FEEDBACK_AMOUNT,
-    MATRIX_TARGET_OSC_FEEDBACK_TRANSPOSE, MATRIX_TARGET_OSC_FEEDBACK_TUNE, MATRIX_TARGET_PULSE_WIDTH,
-    MATRIX_TARGET_RESONANCE, MATRIX_TARGET_SATURATION, MATRIX_TARGET_SUB_LEVEL, MATRIX_TARGET_SUB_SHUFFLE,
+    MATRIX_TARGET_OSC_FEEDBACK_TRANSPOSE, MATRIX_TARGET_OSC_FEEDBACK_TUNE, MATRIX_TARGET_POLY_LFO_AMPLITUDE,
+    MATRIX_TARGET_POLY_LFO_FREQUENCY, MATRIX_TARGET_PULSE_WIDTH, MATRIX_TARGET_RESONANCE,
+    MATRIX_TARGET_SATURATION, MATRIX_TARGET_SUB_LEVEL, MATRIX_TARGET_SUB_SHUFFLE,
 };
 
 /// The most routes a future shared matrix can hold.
@@ -294,11 +296,15 @@ pub enum ModulationTarget {
     Keytrack,
     /// Filter-envelope depth.
     FilterEnvDepth,
+    /// Per-voice LFO rate.
+    PolyLfoFrequency,
+    /// Per-voice LFO depth.
+    PolyLfoAmplitude,
 }
 
 impl ModulationTarget {
     /// Every target, in the catalogue's stable order.
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 47] = [
         Self::AmpGain,
         Self::Cutoff,
         Self::AmpAttack,
@@ -344,6 +350,8 @@ impl ModulationTarget {
         Self::FilterDrive,
         Self::Keytrack,
         Self::FilterEnvDepth,
+        Self::PolyLfoFrequency,
+        Self::PolyLfoAmplitude,
     ];
 
     /// The stable patch key.
@@ -395,6 +403,8 @@ impl ModulationTarget {
             Self::FilterDrive => "filter_drive",
             Self::Keytrack => "keytrack",
             Self::FilterEnvDepth => "filter_env_depth",
+            Self::PolyLfoFrequency => "poly_lfo_frequency",
+            Self::PolyLfoAmplitude => "poly_lfo_amplitude",
         }
     }
 
@@ -447,6 +457,8 @@ impl ModulationTarget {
             Self::FilterDrive => "Filter drive",
             Self::Keytrack => "Keytrack",
             Self::FilterEnvDepth => "Filter env depth",
+            Self::PolyLfoFrequency => "Poly LFO rate",
+            Self::PolyLfoAmplitude => "Poly LFO depth",
         }
     }
 
@@ -498,7 +510,9 @@ impl ModulationTarget {
             | Self::FilterBlend
             | Self::FilterDrive
             | Self::Keytrack
-            | Self::FilterEnvDepth => ModulationTargetKind::Voice,
+            | Self::FilterEnvDepth
+            | Self::PolyLfoFrequency
+            | Self::PolyLfoAmplitude => ModulationTargetKind::Voice,
         }
     }
 
@@ -530,6 +544,8 @@ impl ModulationTarget {
             Self::FilterBlend => "blend",
             Self::FilterDrive | Self::Keytrack => "%",
             Self::FilterEnvDepth => "semitones",
+            Self::PolyLfoFrequency => "oct",
+            Self::PolyLfoAmplitude => "%",
             _ => "ms",
         }
     }
@@ -565,6 +581,8 @@ impl ModulationTarget {
             Self::FilterDrive => DRIVE_MODULATION_PERCENT,
             Self::Keytrack => KEYTRACK_MODULATION_PERCENT,
             Self::FilterEnvDepth => ENV_DEPTH_MODULATION_SEMITONES,
+            Self::PolyLfoFrequency => RATE_MODULATION_OCTAVES,
+            Self::PolyLfoAmplitude => DEPTH_MODULATION_PERCENT,
             _ => ENVELOPE_TIME_SCALE_MS,
         }
     }
@@ -618,6 +636,8 @@ impl ModulationTarget {
             Self::FilterDrive => MATRIX_TARGET_FILTER_DRIVE,
             Self::Keytrack => MATRIX_TARGET_KEYTRACK,
             Self::FilterEnvDepth => MATRIX_TARGET_FILTER_ENV_DEPTH,
+            Self::PolyLfoFrequency => MATRIX_TARGET_POLY_LFO_FREQUENCY,
+            Self::PolyLfoAmplitude => MATRIX_TARGET_POLY_LFO_AMPLITUDE,
         }
     }
 
@@ -645,6 +665,7 @@ impl ModulationTarget {
             | Self::ModDelay
             | Self::ModHold
             | Self::ModCurve => features.mod_envelope,
+            Self::PolyLfoFrequency | Self::PolyLfoAmplitude => features.poly_lfo,
             _ => true,
         }
     }
@@ -777,6 +798,11 @@ pub enum ModulationRouteError {
         /// The envelope-time target that would close the loop.
         target: ModulationTarget,
     },
+    /// The per-voice LFO is routed as a source, so it cannot also be a target.
+    PolyLfoCycle {
+        /// The LFO target that would close the loop.
+        target: ModulationTarget,
+    },
 }
 
 impl fmt::Display for ModulationRouteError {
@@ -826,6 +852,11 @@ impl fmt::Display for ModulationRouteError {
                 formatter,
                 "{} is routed as a source, so {} cannot also be a time target",
                 envelope.key(),
+                target.key()
+            ),
+            Self::PolyLfoCycle { target } => write!(
+                formatter,
+                "poly_lfo is routed as a source, so {} cannot also be a target",
                 target.key()
             ),
         }
@@ -894,6 +925,15 @@ pub fn validate_voice_routes(
                 target: route.target,
             });
         }
+    }
+    if routes
+        .iter()
+        .any(|route| route.source == ModulationSource::PolyLfo)
+        && let Some(route) = routes
+            .iter()
+            .find(|route| route.target.lfo_modulation().is_some())
+    {
+        return Err(ModulationRouteError::PolyLfoCycle { target: route.target });
     }
     Ok(())
 }
@@ -982,6 +1022,29 @@ impl FilterModulationTarget {
             Self::Drive => ModulationTarget::FilterDrive,
             Self::Keytrack => ModulationTarget::Keytrack,
             Self::EnvDepth => ModulationTarget::FilterEnvDepth,
+        }
+    }
+}
+
+impl ModulationTarget {
+    /// The LFO modulation input this target drives, when it has one.
+    #[must_use]
+    pub const fn lfo_modulation(self) -> Option<LfoModulationTarget> {
+        match self {
+            Self::PolyLfoFrequency => Some(LfoModulationTarget::Frequency),
+            Self::PolyLfoAmplitude => Some(LfoModulationTarget::Amplitude),
+            _ => None,
+        }
+    }
+}
+
+impl LfoModulationTarget {
+    /// The route target that carries this LFO modulation input.
+    #[must_use]
+    pub const fn modulation_target(self) -> ModulationTarget {
+        match self {
+            Self::Frequency => ModulationTarget::PolyLfoFrequency,
+            Self::Amplitude => ModulationTarget::PolyLfoAmplitude,
         }
     }
 }
@@ -1119,6 +1182,19 @@ mod tests {
                 target: ModulationTarget::FilterAttack
             })
         );
+        assert_eq!(
+            validate_voice_routes(
+                &[route(
+                    ModulationSource::Velocity,
+                    ModulationTarget::PolyLfoFrequency,
+                    1.0
+                )],
+                features
+            ),
+            Err(ModulationRouteError::TargetUnavailable {
+                target: ModulationTarget::PolyLfoFrequency
+            })
+        );
     }
 
     #[test]
@@ -1179,6 +1255,37 @@ mod tests {
             }
         }
         assert_eq!(mapped, FilterModulationTarget::ALL.len());
+    }
+
+    #[test]
+    fn lfo_route_targets_round_trip_through_the_input_catalogue() {
+        let mut mapped = 0;
+        for target in ModulationTarget::ALL {
+            if let Some(lfo) = target.lfo_modulation() {
+                mapped += 1;
+                assert_eq!(lfo.modulation_target(), target);
+                assert_eq!(target.kind(), ModulationTargetKind::Voice);
+            }
+        }
+        assert_eq!(mapped, LfoModulationTarget::ALL.len());
+    }
+
+    #[test]
+    fn the_poly_lfo_loop_is_refused() {
+        let routes = [
+            route(ModulationSource::PolyLfo, ModulationTarget::Cutoff, 0.1),
+            route(
+                ModulationSource::Velocity,
+                ModulationTarget::PolyLfoFrequency,
+                0.2,
+            ),
+        ];
+        assert_eq!(
+            validate_voice_routes(&routes, features_all()),
+            Err(ModulationRouteError::PolyLfoCycle {
+                target: ModulationTarget::PolyLfoFrequency
+            })
+        );
     }
 
     #[test]

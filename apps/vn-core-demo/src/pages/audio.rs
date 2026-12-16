@@ -4120,6 +4120,48 @@ mod tests {
                 .iter()
                 .any(|(key, label)| key == "filter_attack" && label == "Filter attack")
         );
+        assert!(
+            targets
+                .iter()
+                .any(|(key, label)| key == "osc_1_transpose" && label == "Osc 1 transpose")
+        );
+        assert!(
+            targets
+                .iter()
+                .any(|(key, label)| key == "resonance" && label == "Resonance")
+        );
+        assert!(
+            targets
+                .iter()
+                .any(|(key, label)| key == "poly_lfo_frequency" && label == "Poly LFO rate")
+        );
+        assert_eq!(
+            route_depth_scale(&SynthRoute::new(
+                ModulationSource::Velocity,
+                ModulationTarget::Osc1Transpose,
+                0.0
+            ))
+            .as_deref(),
+            Some("±48 semitones")
+        );
+        assert_eq!(
+            route_depth_scale(&SynthRoute::new(
+                ModulationSource::Velocity,
+                ModulationTarget::FilterBlend,
+                0.0
+            ))
+            .as_deref(),
+            Some("±1 blend")
+        );
+        assert_eq!(
+            route_depth_scale(&SynthRoute::new(
+                ModulationSource::Velocity,
+                ModulationTarget::PolyLfoAmplitude,
+                0.0
+            ))
+            .as_deref(),
+            Some("±100 %")
+        );
         let poly_targets = route_target_options(Some(ModulationSource::Velocity));
         assert_eq!(
             poly_targets.len(),

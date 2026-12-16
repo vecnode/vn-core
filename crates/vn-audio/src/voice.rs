@@ -21,7 +21,7 @@ use crate::event::{NodeId, NodeKey, ParameterId, ScheduledEvent};
 use crate::filter::{Filter, FilterModulationInputs, FilterModulationTarget};
 use crate::gain::Gain;
 use crate::graph::{EngineBuilder, GraphPlan, Source};
-use crate::lfo::{Lfo, LfoWaveform, RESET as LFO_RESET};
+use crate::lfo::{Lfo, LfoModulationInputs, LfoModulationTarget, LfoWaveform, RESET as LFO_RESET};
 use crate::meter::{
     MODULATION_SOURCE_AMPLITUDE_ENVELOPE, MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_LFO_1,
     MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_STEP_SEQUENCER,
@@ -145,6 +145,10 @@ pub const MATRIX_TARGET_FILTER_DRIVE: usize = 42;
 pub const MATRIX_TARGET_KEYTRACK: usize = 43;
 /// The matrix target for the filter-envelope depth.
 pub const MATRIX_TARGET_FILTER_ENV_DEPTH: usize = 44;
+/// The matrix target for the per-voice LFO rate.
+pub const MATRIX_TARGET_POLY_LFO_FREQUENCY: usize = 45;
+/// The matrix target for the per-voice LFO depth.
+pub const MATRIX_TARGET_POLY_LFO_AMPLITUDE: usize = 46;
 
 /// The most shared LFOs a builder can add before the voices.
 ///
@@ -601,6 +605,8 @@ struct RoutedVoice {
     mod_source_used: bool,
     osc_modulation: OscModulationInputs,
     filter_modulation: FilterModulationInputs,
+    lfo_source_used: bool,
+    lfo_modulation: LfoModulationInputs,
 }
 
 impl RoutedVoice {
@@ -626,12 +632,20 @@ impl RoutedVoice {
         let mut mod_source_used = false;
         let mut osc_modulation = OscModulationInputs::none();
         let mut filter_modulation = FilterModulationInputs::none();
+        let mut lfo_source_used = false;
+        let mut lfo_modulation = LfoModulationInputs::none();
         for route in routes {
             if let Some(target) = route.target.osc_modulation() {
                 osc_modulation = osc_modulation.with(target);
             }
             if let Some(target) = route.target.filter_modulation() {
                 filter_modulation = filter_modulation.with(target);
+            }
+            if let Some(target) = route.target.lfo_modulation() {
+                lfo_modulation = lfo_modulation.with(target);
+            }
+            if route.source == ModulationSource::PolyLfo {
+                lfo_source_used = true;
             }
             if route.source == ModulationSource::FilterEnvelope {
                 filter_source_used = true;
@@ -689,6 +703,8 @@ impl RoutedVoice {
             mod_source_used,
             osc_modulation,
             filter_modulation,
+            lfo_source_used,
+            lfo_modulation,
         }
     }
 }
@@ -708,7 +724,7 @@ impl VoiceTemplate for RoutedVoice {
         let signal = builder.add(keys.key(0), Box::new(signal));
         let has_filter_envelope = keys.has_filter_envelope();
         let has_mod_envelope = keys.has_mod_envelope();
-        let poly_lfo = if keys.has_poly_lfo() {
+        let mut poly_lfo = if keys.has_poly_lfo() && self.lfo_modulation.is_empty() {
             let mut lfo = Lfo::new(1, LfoWaveform::Sine).with_seed(voice as u64 + 1);
             if let Some(readback) = &readback {
                 lfo = lfo.with_readback(readback.clone(), voice, MODULATION_SOURCE_POLY_LFO);
@@ -804,6 +820,29 @@ impl VoiceTemplate for RoutedVoice {
                 input,
                 Source::node(matrix, target.modulation_target().voice_target_index()),
             )?;
+        }
+        if keys.has_poly_lfo() && !self.lfo_source_used && !self.lfo_modulation.is_empty() {
+            let mut lfo = Lfo::new(1, LfoWaveform::Sine).with_seed(voice as u64 + 1);
+            if let Some(readback) = &readback {
+                lfo = lfo.with_readback(readback.clone(), voice, MODULATION_SOURCE_POLY_LFO);
+            }
+            if self.lfo_modulation.contains(LfoModulationTarget::Frequency) {
+                lfo = lfo.with_rate_modulation();
+            }
+            if self.lfo_modulation.contains(LfoModulationTarget::Amplitude) {
+                lfo = lfo.with_depth_modulation();
+            }
+            let node = builder.add(keys.key(10), Box::new(lfo));
+            for target in LfoModulationTarget::ALL {
+                if let Some(input) = self.lfo_modulation.input_index(target) {
+                    builder.connect(
+                        node,
+                        input,
+                        Source::node(matrix, target.modulation_target().voice_target_index()),
+                    )?;
+                }
+            }
+            poly_lfo = Some(node);
         }
 
         let envelope = {
@@ -2567,6 +2606,30 @@ mod tests {
             .build_routed(&routes)
             .expect("a 32-route graph still prepares");
         assert_eq!(graph.atlas.voice_count(), 1);
+    }
+
+    #[test]
+    fn routed_builder_wires_per_voice_lfo_targets() {
+        let routes = [
+            routed_route(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+            routed_route(
+                ModulationSource::Velocity,
+                ModulationTarget::PolyLfoFrequency,
+                0.25,
+            ),
+            routed_route(
+                ModulationSource::Velocity,
+                ModulationTarget::PolyLfoAmplitude,
+                0.5,
+            ),
+        ];
+        let graph = routed_builder()
+            .build_routed(&routes)
+            .expect("the per-voice LFO targets");
+        let voice = graph.atlas.voice(0).expect("the voice");
+        let lfo = voice.poly_lfo.expect("the per-voice LFO");
+        let info = graph.plan.node_info(lfo).expect("the per-voice LFO node");
+        assert_eq!(info.input_channels, 2);
     }
 
     #[test]
