@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased
+## 0.5.3 — Audio revision, original presets and modulation routing R1/R2 (2026-12-16)
 
 ### Added
 

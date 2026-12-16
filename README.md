@@ -75,13 +75,13 @@ Depend on an exact tag, never a branch:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-core" }
-vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-doc" }
-vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-media" }
-vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-net" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-core" }
+vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-doc" }
+vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-media" }
+vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-net" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-shell" }
 ```
 
 ## Running it

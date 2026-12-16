@@ -6,8 +6,8 @@ of code.
 
 ## Measurement
 
-Measured on 2026-12-16 with the workspace at `0.5.2` plus the Synth page, modulation routing
-R1, the audio conformance, the original factory patch bank and the current audio
+Measured on 2026-12-16 with the workspace at `0.5.3` plus the Synth page, modulation routing
+R1/R2, the audio conformance, the original factory patch bank and the current audio
 documentation:
 
 ```text
