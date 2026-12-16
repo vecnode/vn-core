@@ -54,10 +54,12 @@ pub const SATURATION: ParameterId = ParameterId::new(13);
 pub const PULSE_WIDTH: ParameterId = ParameterId::new(14);
 /// The frequency glide time, in milliseconds.
 pub const PORTAMENTO_MS: ParameterId = ParameterId::new(15);
+/// The sub oscillator's phase-shuffle warp, in percent.
+pub const SUB_SHUFFLE: ParameterId = ParameterId::new(16);
 
 /// The most unison voices one stack can render.
 pub const MAX_UNISON: usize = 15;
-const PARAM_COUNT: usize = 16;
+const PARAM_COUNT: usize = 17;
 const DEFAULT_FREQUENCY: f64 = 440.0;
 const MAX_FREQUENCY: f64 = 20_000.0;
 const SMOOTHING_SECONDS: f64 = 0.005;
@@ -86,6 +88,30 @@ const WAVEFORM_CHOICES: &[ParameterChoice] = &[
     ParameterChoice {
         value: 5.0,
         label: "Pulse",
+    },
+    ParameterChoice {
+        value: 6.0,
+        label: "Three step",
+    },
+    ParameterChoice {
+        value: 7.0,
+        label: "Four step",
+    },
+    ParameterChoice {
+        value: 8.0,
+        label: "Eight step",
+    },
+    ParameterChoice {
+        value: 9.0,
+        label: "Three pyramid",
+    },
+    ParameterChoice {
+        value: 10.0,
+        label: "Five pyramid",
+    },
+    ParameterChoice {
+        value: 11.0,
+        label: "Nine pyramid",
     },
 ];
 
@@ -117,6 +143,7 @@ const DEFAULT_TARGETS: [f64; PARAM_COUNT] = [
     0.0,
     50.0,
     0.0,
+    0.0,
 ];
 
 /// The parameters this node declares.
@@ -127,7 +154,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         unit: "",
         default: 0.0,
         min: 0.0,
-        max: 5.0,
+        max: 11.0,
         kind: ParameterKind::Choice,
         scale: ParameterScale::Linear,
         precision: 0,
@@ -205,7 +232,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         unit: "",
         default: 0.0,
         min: 0.0,
-        max: 5.0,
+        max: 11.0,
         kind: ParameterKind::Choice,
         scale: ParameterScale::Linear,
         precision: 0,
@@ -218,7 +245,7 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         unit: "",
         default: 0.0,
         min: 0.0,
-        max: 5.0,
+        max: 11.0,
         kind: ParameterKind::Choice,
         scale: ParameterScale::Linear,
         precision: 0,
@@ -329,6 +356,19 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
         format: ParameterFormat::Plain,
         choices: &[],
     },
+    ParameterDescriptor {
+        id: SUB_SHUFFLE,
+        name: "Sub shuffle",
+        unit: "%",
+        default: 0.0,
+        min: 0.0,
+        max: 100.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
 ];
 
 /// The periodic waveforms the stack can generate.
@@ -347,17 +387,35 @@ pub enum OscWaveform {
     SawDown,
     /// A band-limited pulse with the width given by [`PULSE_WIDTH`].
     Pulse,
+    /// A rising three-level staircase.
+    ThreeStep,
+    /// A rising four-level staircase.
+    FourStep,
+    /// A rising eight-level staircase.
+    EightStep,
+    /// A three-level pyramid, built from band-limited squares.
+    ThreePyramid,
+    /// A five-level pyramid, built from band-limited squares.
+    FivePyramid,
+    /// A nine-level pyramid, built from band-limited squares.
+    NinePyramid,
 }
 
 impl OscWaveform {
     /// Every waveform, in the order of its [`code`](Self::code).
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 12] = [
         Self::Sine,
         Self::Triangle,
         Self::Square,
         Self::Sawtooth,
         Self::SawDown,
         Self::Pulse,
+        Self::ThreeStep,
+        Self::FourStep,
+        Self::EightStep,
+        Self::ThreePyramid,
+        Self::FivePyramid,
+        Self::NinePyramid,
     ];
 
     /// The numeric value a waveform parameter uses for this shape.
@@ -370,6 +428,12 @@ impl OscWaveform {
             Self::Sawtooth => 3.0,
             Self::SawDown => 4.0,
             Self::Pulse => 5.0,
+            Self::ThreeStep => 6.0,
+            Self::FourStep => 7.0,
+            Self::EightStep => 8.0,
+            Self::ThreePyramid => 9.0,
+            Self::FivePyramid => 10.0,
+            Self::NinePyramid => 11.0,
         }
     }
 
@@ -383,7 +447,7 @@ impl OscWaveform {
             return None;
         }
         let index = value.round();
-        if !(0.0..=5.0).contains(&index) {
+        if !(0.0..=11.0).contains(&index) {
             return None;
         }
         Self::ALL.get(index as usize).copied()
@@ -622,6 +686,7 @@ impl Processor for OscStack {
                 let sub_waveform = OscWaveform::from_code(currents[SUB_WAVEFORM_INDEX]).unwrap_or_default();
                 let b_waveform = OscWaveform::from_code(currents[B_WAVEFORM_INDEX]).unwrap_or_default();
                 let sub_level = currents[SUB_LEVEL_INDEX] / 100.0;
+                let sub_shuffle = (currents[SUB_SHUFFLE_INDEX] / 100.0).clamp(0.0, 1.0) * 0.9;
                 let b_level = currents[B_LEVEL_INDEX] / 100.0;
                 let fm_amount = currents[FM_AMOUNT_INDEX] / 100.0;
                 let feedback = currents[FEEDBACK_INDEX] / 100.0;
@@ -656,7 +721,15 @@ impl Processor for OscStack {
                 let sub_dt = (frequency * 0.5 / context.sample_rate).clamp(0.0, 0.45);
                 sub_phase = (sub_phase + sub_dt).fract();
                 let b_sample = self.wave(b_waveform, b_phase, b_dt, pulse_width);
-                let sub_sample = self.wave(sub_waveform, sub_phase, sub_dt, pulse_width);
+                let (sub_shape_phase, sub_slope) = if sub_phase < 0.5 {
+                    (sub_phase * (1.0 - sub_shuffle), 1.0 - sub_shuffle)
+                } else {
+                    (
+                        0.5 * (1.0 - sub_shuffle) + (sub_phase - 0.5) * (1.0 + sub_shuffle),
+                        1.0 + sub_shuffle,
+                    )
+                };
+                let sub_sample = self.wave(sub_waveform, sub_shape_phase, sub_dt * sub_slope, pulse_width);
                 let fm_phase = fm_amount * b_sample;
                 let feedback_phase = feedback * 0.5 * last_output;
                 let unison_gain = 1.0 / unison as f64;
@@ -701,8 +774,9 @@ const FEEDBACK_INDEX: usize = 12;
 const SATURATION_INDEX: usize = 13;
 const PULSE_WIDTH_INDEX: usize = 14;
 const PORTAMENTO_MS_INDEX: usize = 15;
+const SUB_SHUFFLE_INDEX: usize = 16;
 
-const SMOOTHED: [usize; 9] = [
+const SMOOTHED: [usize; 10] = [
     DETUNE_INDEX,
     SPREAD_INDEX,
     SUB_LEVEL_INDEX,
@@ -712,6 +786,7 @@ const SMOOTHED: [usize; 9] = [
     FEEDBACK_INDEX,
     SATURATION_INDEX,
     PULSE_WIDTH_INDEX,
+    SUB_SHUFFLE_INDEX,
 ];
 
 fn clamp_parameter(index: usize, value: f64) -> f64 {
@@ -738,7 +813,37 @@ fn sample_waveform(waveform: OscWaveform, phase: f64, dt: f64, pulse_width: f64)
             let shifted = (phase - width).rem_euclid(1.0);
             naive + poly_blep(phase, dt) - poly_blep(shifted, dt)
         }
+        OscWaveform::ThreeStep => step_wave(phase, dt, 3),
+        OscWaveform::FourStep => step_wave(phase, dt, 4),
+        OscWaveform::EightStep => step_wave(phase, dt, 8),
+        OscWaveform::ThreePyramid => pyramid_wave(phase, dt, 3),
+        OscWaveform::FivePyramid => pyramid_wave(phase, dt, 5),
+        OscWaveform::NinePyramid => pyramid_wave(phase, dt, 9),
     }
+}
+
+fn step_wave(phase: f64, dt: f64, steps: usize) -> f64 {
+    let steps = steps.max(2);
+    let level = (phase * steps as f64).floor().clamp(0.0, (steps - 1) as f64);
+    let naive = -1.0 + 2.0 * level / (steps - 1) as f64;
+    // The wrap is a falling edge from +1 to -1; the internal edges rise by 2/(steps-1).
+    let mut sample = naive - poly_blep(phase, dt);
+    let correction = 1.0 / (steps - 1) as f64;
+    for edge in 1..steps {
+        let offset = edge as f64 / steps as f64;
+        sample += correction * poly_blep((phase - offset).rem_euclid(1.0), dt);
+    }
+    sample
+}
+
+fn pyramid_wave(phase: f64, dt: f64, steps: usize) -> f64 {
+    let squares = steps.saturating_sub(1).max(1);
+    let mut sum = 0.0;
+    for index in 0..squares {
+        let offset = index as f64 / (2.0 * squares as f64);
+        sum += square((phase + 0.75 + offset).rem_euclid(1.0), dt);
+    }
+    sum / squares as f64
 }
 
 fn pan_gain(pan: f64, channel: usize, channels: usize) -> f64 {
@@ -944,6 +1049,38 @@ mod tests {
         }
         assert_eq!(OscWaveform::from_code(f64::NAN), None);
         assert_eq!(OscWaveform::from_code(-1.0), None);
-        assert_eq!(OscWaveform::from_code(6.0), None);
+        assert_eq!(OscWaveform::from_code(12.0), None);
+    }
+
+    #[test]
+    fn the_step_waves_have_their_declared_levels() {
+        assert_eq!(sample_waveform(OscWaveform::ThreeStep, 0.1, 0.0, 0.5), -1.0);
+        assert_eq!(sample_waveform(OscWaveform::ThreeStep, 0.4, 0.0, 0.5), 0.0);
+        assert_eq!(sample_waveform(OscWaveform::ThreeStep, 0.8, 0.0, 0.5), 1.0);
+        assert_eq!(sample_waveform(OscWaveform::FourStep, 0.1, 0.0, 0.5), -1.0);
+        assert!((sample_waveform(OscWaveform::FourStep, 0.3, 0.0, 0.5) + 1.0 / 3.0).abs() < 1e-12);
+        assert!((sample_waveform(OscWaveform::FourStep, 0.6, 0.0, 0.5) - 1.0 / 3.0).abs() < 1e-12);
+        assert_eq!(sample_waveform(OscWaveform::FourStep, 0.9, 0.0, 0.5), 1.0);
+    }
+
+    #[test]
+    fn the_sub_shuffle_warp_changes_the_sub_output() {
+        let render = |shuffle: f64| {
+            let mut stack = OscStack::new(1);
+            assert!(stack.set_parameter(SUB_LEVEL, 100.0));
+            assert!(stack.set_parameter(SUB_SHUFFLE, shuffle));
+            stack.prepare(&PrepareContext {
+                sample_rate: 48_000.0,
+                max_block_frames: 256,
+            });
+            let mut output = [0.0; 256];
+            render(&mut stack, &mut output, &[]);
+            output
+        };
+        let dry = render(0.0);
+        let wet = render(60.0);
+        assert_ne!(dry, wet);
+        assert!(wet.iter().all(|sample| sample.is_finite()));
+        assert!(wet.iter().all(|sample| sample.abs() <= 1.0));
     }
 }

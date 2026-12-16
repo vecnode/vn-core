@@ -311,8 +311,8 @@ and signal chain; each node declares its controls through `Processor::parameters
 synth-core primitives are `poly::VoiceAllocator` (fixed-capacity note policy with sustain,
 mono/legato and `Portamento`), the `Lfo` generator (waveform, rate, depth, phase and
 deterministic sample-and-hold), `OscStack` (unison/detune/spread, second oscillator with FM and
-sync, sub oscillator, feedback, saturation, pulse width and six band-limited periodic
-waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 16 live signed
+sync, sub oscillator with phase-shuffle, feedback, saturation, pulse width and twelve
+band-limited periodic waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 16 live signed
 row depths and per-voice velocity/key/aftertouch/gate), and `VoiceBuilder`/`VoiceAtlas`
 (templated voice chains with stable keys, a shared LFO, a default per-voice filter and
 velocity→amplitude matrix, and allocation-free note-event mapping); the allocation test also
@@ -563,8 +563,9 @@ code. Tests stand the panic lints down at crate level.
 - Downstream pins an exact tag; `main` is released, `dev` is the next release.
 - `0.x` minor bumps may break the API; patch bumps may not. Each release carries an
   `Upgrading` note naming the downstream files a change touches.
-- The release workflow builds one archive per platform from the same tree and the same
-  command, then publishes only after every archive and `SHA256SUMS.txt` are attached.
+- The release workflow packages the tagged tree as one source zip on Ubuntu, after the
+  pull-request gate; it builds no platform binaries and no launcher. Only the newest release
+  keeps its attached zip.
 
 ## 8. What must not enter this repository
 

@@ -1,18 +1,14 @@
 name: CI
 
-# The gate, on every platform the suite ships: one command — the same one a contributor
-# runs — on Linux, Windows and macOS in parallel. A `#[cfg]` mistake is a compile error on
-# one of them and a path or window test is a runtime failure on another, which a single
-# Linux runner cannot see.
+# The gate on one platform, to keep Actions minutes low. `cargo xtask ci` is the same command a
+# contributor runs: fmt, clippy, tests, docs, audits and the notices check.
 #
-# It is deliberately small: fmt, clippy, the tests, the audits and the notices freshness
-# check — about a minute of work once the cache is warm. The release build, the docs, the
-# MSRV, the API diff and `cargo deny` live in their own workflows (release.yml,
-# quality.yml, deny.yml), so a pull request waits for the thing it broke, not for a release.
+# Windows and macOS are not part of every pull request. The release is a source zip built from
+# the tagged tree, so there is no per-platform build to prove here; a platform-specific change
+# still needs a local `cargo xtask ci` run on that platform before it is merged.
 on:
   pull_request:
   workflow_dispatch:
-  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -27,12 +23,8 @@ env:
 
 jobs:
   gate:
-    name: Gate (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: Gate
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
@@ -43,24 +35,13 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: vn-core-${{ matrix.os }}
+          shared-key: vn-core-ubuntu
           cache-on-failure: true
 
       # cpal's Linux backend links ALSA. The audio feature is part of `full`, so the gate
       # compiles it; this is the one system package the baseline audio build needs.
       - name: System audio headers (Linux)
-        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
 
       - name: Gate
         run: cargo xtask ci
-
-  # The required status check on `main` is named `Gate`, and a matrix job reports as
-  # `Gate (os)`. This aggregator keeps that name meaningful: it is green only when every
-  # platform is, so branch protection asks one question and the answer covers three.
-  gate-ok:
-    name: Gate
-    needs: gate
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "every platform passed"

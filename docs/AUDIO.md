@@ -585,7 +585,9 @@ in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). A7.1 (voice allocation with sustain, mono
 portamento), A7.2 (the LFO generator), A7.3 (the audio-rate modulation matrix with live signed
 row depths and per-voice routing), A7.6 (the voice builder and note-event atlas, whose default
 template carries a shared LFO, a per-voice filter and velocity gain) and the first A7.4 oscillator stack
-(`OscStack`) are in 0.5.0.
+(`OscStack`) are in 0.5.0. 0.5.1 adds twelve periodic waveforms (including Helm's step and pyramid
+families) and a sub-oscillator shuffle; the Helm-shaped Audio page proposal is in
+[`AUDIO-HELM.md`](AUDIO-HELM.md).
 
 **Exit.** A fixed-capacity allocator compiles note on/off into voice assignments without
 allocating after construction; an LFO renders each declared waveform allocation-free and

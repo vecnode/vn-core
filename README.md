@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1365 tests" src="https://img.shields.io/badge/tests-1365-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1367 tests" src="https://img.shields.io/badge/tests-1367-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -75,13 +75,13 @@ Depend on an exact tag, never a branch:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.0", package = "vn-core" }
-vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.0", package = "vn-doc" }
-vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.0", package = "vn-media" }
-vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.0", package = "vn-net" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.0", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.0", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.0", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-core" }
+vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-doc" }
+vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-media" }
+vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-net" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-shell" }
 ```
 
 ## Running it
@@ -101,13 +101,13 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,365 tests** — 1,258 unit, 101 integration and 6
-doctests. The default workspace run is 1,361; the feature-gated tests account for the
+The all-features workspace suite is **1,367 tests** — 1,260 unit, 101 integration and 6
+doctests. The default workspace run is 1,363; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
-| Audio engine | 172 |
+| Audio engine | 174 |
 | Audio device | 48 |
 | Audio file, rate and session | 34 |
 | Audio analysis | 14 |
@@ -118,7 +118,7 @@ difference.
 | Platform and system | 110 |
 | Shell and reference app | 164 |
 | UI kit and headless | 169 |
-| **Total** | **1,365** |
+| **Total** | **1,367** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
@@ -148,11 +148,13 @@ The full inventory, per-crate breakdown and improvement targets are in
   a decaying peak hold and a latched clip count; the hold and the latch stay on the control
   side. The A7 synth-core has a fixed-capacity `VoiceAllocator` (note on/off, retrigger,
   stealing, sustain, mono/legato and `Portamento`), an allocation-free `Lfo`, an `OscStack`
-  (unison/detune/spread, sub oscillator, FM, sync, feedback, saturation and six band-limited
-  waves), a bounded audio-rate `ModulationMatrix` with live signed row-depth parameters and
+  (unison/detune/spread, sub oscillator with shuffle, FM, sync, feedback, saturation and twelve
+  band-limited waves including Helm's step and pyramid families), a bounded audio-rate
+  `ModulationMatrix` with live signed row-depth parameters and
   `VoiceSignal` sources, and `VoiceBuilder`/`VoiceAtlas` for stable-key voice chains with a
   shared LFO, a per-voice filter, a velocity→amplitude matrix and gate/frequency events. The
-  remaining synthesizer plan is in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md).
+  remaining synthesizer plan is in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the
+  Helm-shaped Audio page study is in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
 - **The engine describes its own parameters.** Each reference node declares names, units,
   ranges, defaults and choice labels in `vn-audio`, and the Audio page builds its editors from
   those descriptors rather than duplicating them. The compiled parameter map also drives target
@@ -185,10 +187,9 @@ The full inventory, per-crate breakdown and improvement targets are in
 
 ## Releases
 
-A `v*` tag publishes **one archive that runs on every operating system**:
-`vn-core-<version>-universal.zip`. It is the tagged source tree with `run.sh` and
-`run.bat`; unpack it and the launcher builds and starts the reference application with
-cargo. There is no installer and no signing.
+A `v*` tag publishes **one source zip**: `vn-core-<version>.zip`. It is the tagged repository
+tree; GitHub also keeps its own `Source code (zip)` and `(tar.gz)`. There is no installer, no
+platform binary and no signing. Only the newest release keeps its attached zip.
 
 
 ## Documentation
@@ -207,6 +208,7 @@ cargo. There is no installer and no signing.
 | [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
 | [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the two-tab Audio page, the spectrum implementation and its limits |
 | [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the Helm comparison, the synthesizer-core gaps and the A7 plan |
+| [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) | the Helm front-end study, the visualisations, custom widget plan and Helm-shaped Audio page proposal |
 | [`docs/TESTS.md`](docs/TESTS.md) | the categorized test inventory, counts and improvement targets |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |

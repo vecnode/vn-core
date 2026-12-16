@@ -2,6 +2,35 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.5.1 — lighter CI, source-zip releases, A7.4 shapes and the Helm-shaped Audio plan (2026-12-16)
+
+### Added
+
+- **Helm front-end study and Audio page proposal** — [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md)
+  records what Helm's 992 × 734 editor is made of, what `vn-core` already has, the visualisation
+  inventory, the pure-Rust custom widget plan and the H0–H5 path to Helm parity. The design
+  reference is [`docs/mockups/audio-helm.html`](docs/mockups/audio-helm.html): a top patch bar,
+  three-column oscillator/filter/modulation/effects surface, keyboard and the existing
+  Analysis tab. This is a proposal; no engine or page code is changed by it.
+- **A7.4 oscillator shapes and sub shuffle** — `OscStack` now declares twelve periodic
+  waveforms: the original sine, triangle, square, sawtooth, saw down and pulse, plus the Helm
+  waveform families three/four/eight step and three/five/nine pyramid. The step shapes use
+  per-edge PolyBLEP; the pyramids sum band-limited squares. Each waveform choice is available
+  on the primary, second and sub oscillators. The sub oscillator also gains a **sub shuffle**
+  parameter, a normalized two-segment phase warp (zero is the unmodified wave) with the local
+  phase slope used for band-limiting. Tests cover the twelve-waveform bounded render, the step
+  levels and the shuffle warp, and the allocation guard runs the shuffled sub path.
+
+### Changed
+
+- **A lighter CI and release** — the pull-request gate is one Ubuntu job (`cargo xtask ci`);
+  the release is one Ubuntu job that attaches the tagged repository as
+  `vn-core-<version>.zip` instead of a universal archive and checksum file, and it no longer
+  runs the MSRV/API quality jobs or Windows/macOS gates. `quality.yml` and `deny.yml` are
+  manual. `release-assets.yml` keeps only the newest release's source zip, so older releases
+  keep their notes/tag and GitHub source archives but lose the attached zip. The release
+  guidance in `docs/RELEASING.md`, `AGENTS.md` and the plan follows the same rule.
+
 ## 0.5.0 — audio A7 synthesizer core, English application and the mockup Audio screen (2026-12-16)
 
 ### Added

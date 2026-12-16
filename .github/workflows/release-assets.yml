@@ -4,10 +4,9 @@ name: Release assets
 # ones that are no longer current.
 #
 # The source of every release is GitHub's own `Source code (zip)` / `(tar.gz)` export, which
-# exists for every tag and cannot be pruned. The assets are the convenience layer: a binary,
-# a checksum file, an archive. `keep` counts published releases, newest by version: 1 keeps
-# only the latest, 2 keeps the latest and the one before it. Older releases keep their notes
-# and their source, and can still be rebuilt from their tag.
+# exists for every tag and cannot be pruned. The optional asset is the source zip attached by
+# the release workflow. `keep` counts published releases, newest by version: 1 keeps only the
+# latest. Older releases keep their notes, their tag and GitHub's source archives.
 #
 # Drafts are ignored, and only assets are deleted — never a release or a tag. The first time
 # a release is pruned, one line is appended to its notes saying the source is the tag, so a
@@ -21,7 +20,7 @@ on:
         description: 'How many of the newest releases keep their assets'
         type: number
         required: false
-        default: 2
+        default: 1
       dry_run:
         description: 'Report what would be deleted instead of deleting it'
         type: boolean
@@ -33,7 +32,7 @@ on:
         description: 'How many of the newest releases keep their assets'
         type: number
         required: false
-        default: 2
+        default: 1
       dry_run:
         description: 'Report what would be deleted instead of deleting it'
         type: boolean
@@ -84,7 +83,7 @@ jobs:
               else
                 {
                   printf '%s\n\n---\n\n' "$BODY"
-                  printf 'Built assets were removed when a newer release superseded this one. The source is the tag `%s`; GitHub source archives remain.\n' "$TAG"
+                  printf 'Downloadable assets were removed when a newer release superseded this one. The source is the tag `%s`; GitHub source archives remain.\n' "$TAG"
                 } > notes.md
                 gh release edit "$TAG" --notes-file notes.md
                 echo "release-assets: annotated ${TAG} as source-only"
