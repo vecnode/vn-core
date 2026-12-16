@@ -90,7 +90,7 @@ spectrum's claim limits.
   not a matrix source.
 - **Matrix routes are fixed.** Source/target pairs are set at build and only the signed depths
   are live. Source chips highlight rows; there is no destination-slider overlay and no
-  routing editor.
+  routing editor. The proposed route editor is in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **The effects are a master tail.** The order is distortion, delay, reverb, formant and
   stutter after the voice sum; formant/stutter are not per-voice placements.
 - **The arpeggiator runs on the control side.** The step sequencer is sample-rate; an extreme

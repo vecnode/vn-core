@@ -7,7 +7,8 @@ input and an embedded factory bank of original presets. The audio foundation, sy
 core, page, timing contract, conformance baseline and device protocol are described in
 [`AUDIO.md`](AUDIO.md), [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md), [`AUDIO-UI.md`](AUDIO-UI.md),
 [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md), [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
-[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). The recorded hardware rows, the real
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md), with the next routing/UI work in
+[`AUDIO-ROUTING.md`](AUDIO-ROUTING.md). The recorded hardware rows, the real
 input-callback guard and the 24-hour soak remain open; the audio-rate transport is not
 implemented, a hardware MIDI capture remains open, and plugin hosting is deferred.
 The release keeps the capability work of this line: Processar previews the file it is

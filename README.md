@@ -142,6 +142,7 @@ platform binary and no signing. Only the newest release keeps its attached zip.
 | [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
 | [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the three-tab Audio page, the Synth surface, the spectrum implementation and its current limits |
 | [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the synthesizer core: voice graph, 19-row matrix, effects, patterns, patch documents, tests and current limits |
+| [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md) | the proposed live modulation-routing contract: route model, target/source inventory, patch migration, tests and the later UI-parity checklist |
 | [`presets/README.md`](presets/README.md) | the 24 original factory Synth patches and how the reference application embeds and lists them |
 | [`docs/TESTS.md`](docs/TESTS.md) | the categorized test inventory, counts and improvement targets |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |

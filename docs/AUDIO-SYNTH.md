@@ -135,7 +135,9 @@ recorded, and no hardware MIDI capture is part of the automated suite.
 - **Routes are fixed at build.** The 19 source/target pairs above are what the default
   instrument has; only signed depths are live. Targets are gain, cutoff and envelope times.
   There is no patch field for adding a route or changing a target, and oscillator pitch,
-  levels, cross-modulation, resonance and effect parameters are not matrix targets.
+  levels, cross-modulation, resonance and effect parameters are not matrix targets. The
+  proposed live routing contract and work order are in
+  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **The arpeggiator clock is control-side.** The step sequencer is sample-rate, but the
   arpeggiator and LFO/step sync conversions use scheduled control-side events. An extreme rate
   or a stalled UI can make a note late. An audio-rate transport and arpeggiator node are not

@@ -5,7 +5,8 @@ reference application. This page is the current contract: what the engine guaran
 the adapters do, and what is deliberately out of scope.
 
 - The synthesizer nodes and the 32-voice voice graph are described in
-  [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
+  [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the proposed live modulation-routing contract is in
+  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - The Audio page, its three tabs and its mockup are described in [`AUDIO-UI.md`](AUDIO-UI.md).
 - Timing, targets and the offline driver are specified in
   [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md).

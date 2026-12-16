@@ -30,6 +30,14 @@ The suite follows a single workspace version: every crate is released together.
   into cutoff, and the reference application sends the raw pitch wheel with the performance
   bend, routes CC1 to the mod wheel, adds a mod-wheel control, expands the source chips and
   meters, and covers the new sources in engine and UI tests.
+- **Live modulation routing plan** — `docs/AUDIO-ROUTING.md` proposes the route contract, the
+  voice and shared matrix split, the source/target inventories, the version-3 patch migration,
+  the phased engine work and the mockup-parity checklist. It records the agreed boundaries:
+  no `.helm` patch import, no plugin hosting, Helm only as an out-of-tree measurement
+  reference, and routing/targets before formant, per-voice traces and the full UI pass. No
+  engine code changes in this entry. The planning pass also compiled the pinned Helm engine
+  out-of-tree and rendered a reference WAV; the harness stays outside the repository and no
+  Helm source or patch is committed.
 
 ### Changed
 
