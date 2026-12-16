@@ -1,6 +1,6 @@
 # Audio review — H1 Synth wiring, the H2 voice-parity slices and the H3/input follow-ups
 
-**Status (2026-12-16).** Review of the work on `dev` after 0.5.1: the H1 Synth wiring commits
+**Status (2026-12-16).** Review of the 0.5.2 work on `dev`: the H1 Synth wiring commits
 `bde946a`, `55f2e71` and `fa17693`, the oscillator/sub/mixer parity change `5818a7d`, and the
 change that closes the **Filter**, **Envelopes** and **LFOs** rows in
 [`AUDIO-HELM.md`](AUDIO-HELM.md). The review checks the engine contract, the behavioural Helm

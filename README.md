@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1400 tests" src="https://img.shields.io/badge/tests-1400-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1452 tests" src="https://img.shields.io/badge/tests-1452-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -75,13 +75,13 @@ Depend on an exact tag, never a branch:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-core" }
-vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-doc" }
-vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-media" }
-vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-net" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.1", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-core" }
+vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-doc" }
+vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-media" }
+vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-net" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.2", package = "vn-shell" }
 ```
 
 ## Running it
@@ -155,8 +155,8 @@ The full inventory, per-crate breakdown and improvement targets are in
   effects, a lock-free `ModulationReadback`, and `VoiceBuilder`/`VoiceAtlas` for stable-key
   voice chains with up to three shared LFOs, an optional per-voice LFO, optional
   filter/modulation envelopes, a per-voice filter, a sixteen-row matrix, an optional effects
-  chain, gate/frequency events and an optional live readback. The development line after
-  0.5.1 adds a Helm-shaped **Synth** Audio tab over its own 32-voice prepared graph with a live
+  chain, gate/frequency events and an optional live readback. The 0.5.2 release adds a
+  Helm-shaped **Synth** Audio tab over its own 32-voice prepared graph with a live
   1–32 polyphony limit (default 16): the
   playable `KeyboardView` drives the voice allocator, two shared LFOs plus one per-voice LFO,
   three envelopes, the sixteen-row matrix and the five-node effects chain are live, the

@@ -3,7 +3,7 @@
 **Status (2026-12-16).** Current through A2 delivery, A3.1 capture and clock, A3.2 identity and
 recovery, the A3.3 measurement core, the A3.4 guard/stress close and the A3.5 capture recording
 surface, the optional callback guard and the soak harness; **the recorded hardware rows and
-the 24-hour soak remain**. On the development line after 0.5.1 the synth-core tests also cover
+the 24-hour soak remain**. In 0.5.2 the synth-core tests also cover
 the H1 Synth graph wiring and the H2 voice-parity slices: two shared LFOs plus one per-voice
 LFO, three envelopes with envelope-time targets and graphical editing, seeded noise, sub
 octave, two full oscillators with transpose/tune/unison/detune/harmonize, bidirectional cross

@@ -1,6 +1,6 @@
 # Audio A7 — from a signal engine to a polyphonic synthesizer core
 
-**Status (2026-12-16, 0.5.1).** `vn-audio` is a pure, real-time,
+**Status (2026-12-16, 0.5.2).** `vn-audio` is a pure, real-time,
 allocation-free signal engine with a small reference node set. It is not yet a full
 synthesizer engine. A7.1 (voice allocation with sustain, mono/legato and `Portamento`), A7.2
 (the LFO generator), A7.3 (the bounded audio-rate modulation matrix and per-voice routing) and
@@ -31,7 +31,7 @@ OS MIDI input adapter are delivered, while the transport remains. A7 supplies th
 modulation primitives that an A5 transport can feed. Plugin hosting is deferred on request.
 The front-end study, visualisation inventory and
 Helm-shaped Audio page plan are in [`AUDIO-HELM.md`](AUDIO-HELM.md), with the design reference
-at [`mockups/audio-helm.html`](mockups/audio-helm.html). On the development line after 0.5.1,
+at [`mockups/audio-helm.html`](mockups/audio-helm.html). In 0.5.2,
 the H1 Synth tab and the pure `vn-ui::audio` view widgets are delivered: the page's keyboard
 drives a real allocator over a `VoiceBuilder` plan with two shared LFOs, one
 per-voice LFO, three envelopes, a sixteen-row matrix, aftertouch, pitch bend, live

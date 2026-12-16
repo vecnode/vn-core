@@ -1,7 +1,7 @@
 # Audio — the Helm-shaped page and the path to Helm parity
 
-**Status: H1 complete; H2 in progress; H3 complete; H4 input path delivered; host
-deferred by product decision.**
+**Status: 0.5.2 — H1 complete; H2 in progress; H3 complete; H4 input path delivered; host
+deferred by product decision. Section 11 lists the remaining Helm work.**
 The mockup is [`audio-helm.html`](mockups/audio-helm.html), with a rendered reference at
 [`audio-helm.png`](mockups/audio-helm.png). The Synth tab now runs the real polyphonic voice
 graph: the keyboard feeds the allocator, two shared mono LFOs and one per-voice LFO feed the
@@ -123,7 +123,7 @@ exposes:
 - The reference application keeps a versioned `SynthPatch` document and a JSON patch bank under
   its data folder; Save, list and Load use the page's Synth controls only, never graph keys or
   DSP state.
-- The demo's Audio page has three tabs on `dev` (Synth, Signal & mixer and Analysis), builds
+- The demo's Audio page has three tabs in 0.5.2 (Synth, Signal & mixer and Analysis), builds
   editors from the parameter descriptors, and uses the output tap for the spectrum. The Synth
   tab owns its own polyphonic prepared graph; switching between Synth and Signal & mixer is a
   control-side plan install, never work in the device callback.
@@ -160,6 +160,10 @@ The engine detail is in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the front-end-facing
 | Voice policy | Polyphony (1–32), velocity track, portamento type, legato | The prepared Synth graph holds 32 voices; Polyphony limits allocation to 1–32 (default 16), a global Vel track knob interpolates raw velocity from 1 (raw) to 0 (full level) at allocation, Porta type selects Off/Auto/On, and the allocator keeps poly/mono/legato, sustain, note velocity, a velocity→amplitude matrix row and pitch-bend range | (DONE) |
 | Tempo sync | Independent tempo/sync/retrigger selectors for LFOs, sequencer, arpeggiator, delay and stutter | Each LFO, the step sequencer, arpeggiator, delay time, stutter repeat and stutter resample choose Seconds/Tempo/Dotted/Triplets with a free rate or one of Helm's twelve synced divisions; the shared LFOs, step sequencer and arpeggiator also expose Free/Retrigger/Sync-to-playhead choices. Transition from the old shared steps/beat timing is through the page's Tempo/default 1/16 division, which preserves the default 8 steps/s at 120 BPM | (DONE) |
 | Host | VST/AU/LV2/CLAP | None | Deferred by product decision; no host adapter work is planned in this line |
+
+After 0.5.2 the open rows are **Modulation sources** and **Patch browser** (both Partial). The
+remaining work is inventoried in section 11; the closed rows above keep their parity notes
+below.
 
 ## 5. Visualisations the page needs
 
@@ -278,9 +282,9 @@ and draws the same preview for the same values. **For H2–H4:** each engine sli
 `no_alloc` guard, adds its rule tests and documentation, and its page section is enabled only
 when the node exists.
 
-## 8. H1 status on the development line
+## 8. H1 status in 0.5.2
 
-H1 is complete on `dev` after 0.5.1. The Synth surface is the real voice graph:
+H1 is complete in 0.5.2. The Synth surface is the real voice graph:
 
 - `vn-audio` exposes pure, allocation-free preview helpers: `Waveform::preview`,
   `OscWaveform::preview`, `LfoWaveform::preview`, `filter_response_db` and
@@ -311,7 +315,7 @@ H1 is complete on `dev` after 0.5.1. The Synth surface is the real voice graph:
   The mockup was refined after the first slice: consistent rectangular cards, tighter control
   rows, and a single compact five-cell effects rack instead of the large two-by-two knob grid.
 
-H2 has started on `dev`. The delivered first slices are:
+H2 has started in 0.5.2. The delivered first slices are:
 
 - Two shared mono LFOs plus one per-voice LFO in the Synth graph; thirteen waveforms in Helm's
   order, phase offset, deterministic random shapes and a per-voice note reset. The builder
@@ -531,3 +535,33 @@ The audit deliberately does not claim a per-voice waveform trace, which remains 
 The engine plan stays in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). The current page and its
 contract stay in [`AUDIO-UI.md`](AUDIO-UI.md). This note is the reference for the next UI
 slices and for the mockup review.
+
+## 11. Remaining Helm work after 0.5.2
+
+The comparison table and the audit above are the current state. The following is the work
+that still needs behavioural reverse engineering or implementation. Every item keeps the
+engine contract: no `unsafe`, and no allocation, lock, log or block on the render path.
+Control-side work may allocate; Helm remains a behavioural reference only, and no Helm
+source, skin, font, preset or asset is copied into the workspace.
+
+| Area | What remains | Where it belongs | First slice |
+| --- | --- | --- | --- |
+| Modulation sources | Mod wheel (CC1), pitch wheel as a matrix source, random source(s), source chips/meters and CC1 routing. Pitch bend is a performance channel today, not a matrix source | `VoiceSignal`/matrix inputs, MIDI router and the Synth page | Add live source channels and readback; preserve the existing performance pitch-bend path |
+| Modulation editing | Destination overlays and live source/target routing. The 16 rows are fixed at build; only signed depths are live | `ModulationMatrix` and the Synth page | Settle a live row-routing contract first, then add overlay controls |
+| Patch browser | Search, bank/folder navigation, delete, Save As, author/license and patch-info metadata | `host/patches` and the patch strip | Extend the versioned JSON bank without importing Helm assets |
+| Formant editing | A per-band tuner (cutoff, resonance, gain, response) and an XY pad. The node has an X/Y vowel macro today | `Formant` and the effects card | Add per-band parameters and readback, then the pad |
+| Per-voice analysis | Per-voice oscillator waveform and LFO traces. The current trace is envelope-only | analysis readback slots and Voice · Analysis | Add bounded analysis-only channels, keeping the render path allocation-free |
+| MPE / RPN | MPE zone/timbre configuration and RPN bend-range messages. Channel-preserving MPE and a page bend range exist | MIDI parser/router and the worker | Implement the parser/configuration rules, then collect hardware evidence |
+| A5 transport | A sample-accurate musical transport and an audio-rate arpeggiator node. The arp and the sync conversions are control-side | engine transport/clock and a clocked arp node | Define the transport contract before adding more timing features |
+| `.helm` patches | Helm patch-format read/write. The reference application's bank is vn-core JSON only | host patch adapter | Reverse the format as data; keep Helm's factory assets out of the tree |
+| Voice refinements | Live velocity-track updates on already-sounding voices (currently allocation-time), the exact Helm Auto-portamento condition, and mono note-priority details | allocator/voice signal and the Synth page | Small policy/control slices with focused tests |
+| Alias evidence | A complete step/pyramid harmonic/alias table. The current measurements cover sine, saw, square and triangle | `vn-audio` tests and docs | A measurement-only slice; no DSP change expected |
+| Effects structure | Helm's exact effect algorithms and its per-voice formant/stutter placement. The current chain is a Helm-shaped master tail | DSP and the voice template | Decide whether to break the master-tail design; the parity table's DONE claim is behavioural, not byte-identical |
+| Hosting | VST/AU/LV2/CLAP | a new host adapter | Deferred by product decision; not scheduled |
+| Deliberately not chased | Filter bypass is already the filter's Off type; `filter_saturation` and `osc_mix` are deprecated in Helm | — | No action planned |
+
+The remaining rows mean the listed feature is not yet reproduced, not that the rest of the
+synth is unverified. The **Modulation sources** and **Patch browser** table rows stay Partial
+until their listed work lands; **Host** stays deferred. Hardware capture and a long device run
+are evidence gaps rather than missing DSP, and the A5 transport is an architecture slice that
+bounds the arpeggiator and playhead claims.

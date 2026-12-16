@@ -1,6 +1,6 @@
 # Audio page — the Synth surface, Signal & mixer and analysis
 
-The Audio page has three tabs on the development line after 0.5.1: the
+The Audio page has three tabs in 0.5.2: the
 Helm-shaped **Synth** surface, the existing **Signal & mixer** page, and a compact
 **Analysis** page with a live spectrum. 0.5.0 shipped the Signal & mixer and Analysis tabs;
 the Synth tab has grown from the H1 slice into the H2/H3 surface, H4 input and per-voice

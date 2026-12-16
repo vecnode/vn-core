@@ -28,7 +28,7 @@ adapter are delivered, and plugin hosting is deferred on request. 0.5.0 adds opt
 FLAC, `vn-audio-session`, the two-tab Audio page, a bounded control-side spectrum adapter
 (`vn-audio-analysis`) and the first A7 synthesizer-core primitives (voice allocation with
 sustain/mono/legato/portamento, an LFO node, the first oscillator stack, a bounded modulation
-matrix and a voice builder/atlas) are added.** On the development line after 0.5.1 the Audio
+matrix and a voice builder/atlas) are added.** In 0.5.2 the Audio
 page has a third Helm-shaped Synth tab over a 32-voice plan with a live 1–32 polyphony limit
 (default 16), with the playable keyboard and
 allocator, two shared mono LFOs plus one per-voice LFO, amplitude, filter and modulation
@@ -245,7 +245,7 @@ design reference for the mixer page. The A2 page proposal is
 engine strip, per-node stable keys with latency and tail, the ADSR curve and the
 prepared-graph transition. The page is implemented since 0.4.8 for A2. 0.5.0 added the existing
 **Signal & mixer** page and a compact **Analysis** page with a live L/R spectrum, selectable
-512–4096-frame Hann windows and 0/50/75/90% power smoothing; the development line after 0.5.1
+512–4096-frame Hann windows and 0/50/75/90% power smoothing; 0.5.2
 adds the **Synth** tab first, over a separate 32-voice prepared graph whose allocation limit
 defaults to 16 (keyboard/allocator,
 two shared LFOs plus one per-voice LFO, three envelopes, a sixteen-row matrix, oscillator stack,
@@ -607,7 +607,7 @@ row depths and per-voice routing), A7.6 (the voice builder and note-event atlas,
 template carries a shared LFO, a per-voice filter and velocity gain) and the first A7.4 oscillator stack
 (`OscStack`) are in 0.5.0. 0.5.1 adds twelve periodic waveforms (including Helm's step and pyramid
 families) and a sub-oscillator shuffle; the Helm-shaped Audio page proposal is in
-[`AUDIO-HELM.md`](AUDIO-HELM.md). The development line after 0.5.1 delivers the H1 Synth tab and
+[`AUDIO-HELM.md`](AUDIO-HELM.md). 0.5.2 delivers the H1 Synth tab and
 the first H2 voice-parity slices: two shared LFOs plus one per-voice LFO, three envelopes
 with envelope-time targets and graphical editing, seeded noise, sub octave, two full
 oscillators with transpose/tune/unison/detune/harmonize, bidirectional cross modulation,

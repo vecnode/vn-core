@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased
+## 0.5.2 — Helm-style synth parity: modulation, pattern, voice policy and tempo sync (2026-12-16)
 
 ### Added
 
@@ -22,14 +22,15 @@ The suite follows a single workspace version: every crate is released together.
   analysis-only amplitude-envelope slot (`MODULATION_SOURCE_AMPLITUDE_ENVELOPE`, source count
   12), and `SimpleVoice` publishes the amplitude envelope through the same lock-free table as
   the filter and modulation envelopes. The reference application gains a bounded control-side
-  `VoiceEnvelopeHistory` and a Voice · Analysis card that selects one of the sixteen voices and
+  `VoiceEnvelopeHistory` and a Voice · Analysis card that selects one of the 32 prepared voices and
   draws its amplitude, filter and modulation envelope histories once per UI frame. The Synth
   page moves the keyboard into a narrower right-hand card beside a new Voice · Dynamics card
   (mode, portamento, velocity, aftertouch, bend, sustain, all-notes-off), and the knob view
   reserves eight logical pixels above its circle so knob rows stop touching the displays above
   them. The **Analysis** comparison row is **(DONE)** with a parity note, the Helm study gains
   a dated gap audit and a Voice policy/Tempo sync table, and plugin hosting (VST/AU/LV2/CLAP)
-  is **deferred by product decision**.
+  is **deferred by product decision**. Section 11 of the Helm study inventories the work that
+  remains after 0.5.2.
 - **Time/pattern, presets and input parity** — `vn-audio` gains a tempo-synced `StepSequencer`
   node (32 signed steps, active-step count, BPM, steps/beat, smoothing, value and position
   readback) and a held-note `Arpeggiator` (up/down/up-down/as-played/random, up to four

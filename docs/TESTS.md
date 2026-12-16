@@ -6,7 +6,7 @@ of code.
 
 ## Measurement
 
-Measured on 2026-12-16 with the workspace at `0.5.1` plus the H1 Synth surface, the H2
+Measured on 2026-12-16 with the workspace at `0.5.2` plus the H1 Synth surface, the H2
 voice-parity slices through Filter, Envelopes and LFOs, the Modulation/Feedback/Effects parity
 change, and the Voice policy/Tempo sync parity change:
 
