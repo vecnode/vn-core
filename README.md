@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1457 tests" src="https://img.shields.io/badge/tests-1457-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1476 tests" src="https://img.shields.io/badge/tests-1476-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -101,13 +101,13 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,457 tests** — 1,349 unit, 102 integration and 6
-doctests. The default workspace run is 1,453; the feature-gated tests account for the
+The all-features workspace suite is **1,476 tests** — 1,368 unit, 102 integration and 6
+doctests. The default workspace run is 1,472; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
-| Audio engine | 239 |
+| Audio engine | 251 |
 | Audio device | 48 |
 | Audio file, rate and session | 34 |
 | Audio analysis | 14 |
@@ -116,9 +116,9 @@ difference.
 | Graph | 77 |
 | Network and media | 125 |
 | Platform and system | 110 |
-| Shell and reference app | 184 |
+| Shell and reference app | 191 |
 | UI kit and headless | 174 |
-| **Total** | **1,457** |
+| **Total** | **1,476** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
@@ -141,8 +141,8 @@ platform binary and no signing. Only the newest release keeps its attached zip.
 | [`docs/AUDIO-CONFORMANCE.md`](docs/AUDIO-CONFORMANCE.md) | the audio conformance harness, contract check map and current measurement baseline |
 | [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
 | [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the three-tab Audio page, the Synth surface, the spectrum implementation and its current limits |
-| [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the synthesizer core: voice graph, 19-row matrix, effects, patterns, patch documents, tests and current limits |
-| [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md) | the proposed live modulation-routing contract: route model, target/source inventory, patch migration, tests and the later UI-parity checklist |
+| [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the synthesizer core: voice graph, route-based matrix, effects, patterns, patch documents, tests and current limits |
+| [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md) | the live modulation-routing contract (R1 implemented; later slices proposed): route model, target/source inventory, patch migration, tests and the later UI-parity checklist |
 | [`presets/README.md`](presets/README.md) | the 24 original factory Synth patches and how the reference application embeds and lists them |
 | [`docs/TESTS.md`](docs/TESTS.md) | the categorized test inventory, counts and improvement targets |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |

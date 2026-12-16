@@ -31,10 +31,15 @@ and label come from the same place as its target.
   free or follow the tempo with a synced division.
 - **LFOs** — two shared mono LFOs and one per-voice LFO with waveform, rate, depth, phase,
   sync/division and the shared LFOs' free/retrigger/playhead choice.
-- **Modulation matrix** — the nineteen live rows with signed depth bars. Source chips select a
-  source for row highlighting, and the source meters read the lock-free block-rate readback.
+- **Modulation matrix** — the route editor: each row is a source dropdown, a target dropdown,
+  a signed normalized depth and a remove control; "Add route" adds a valid, non-duplicate pair
+  with depth zero (up to 32 routes). The default new patch has velocity → amplitude gain at
+  1.0 and step sequencer → cutoff at 0.5. A depth edit is live; a changed source or target, an
+  added row or a removed row prepares and installs a new plan at a block boundary. Source
+  chips select a source for row highlighting, and the source meters read the lock-free
+  block-rate readback. The amplitude-envelope chip is analysis-only.
 - **Step sequencer** — a signed 32-step pattern, active-step count, tempo/division, smoothing
-  and retrigger; its value is matrix row 19 (step sequence → cutoff).
+  and retrigger; its value is a route source (add Step seq → Cutoff to use it).
 - **Arpeggiator** — on/off, pattern (up, down, up-down, as played, random), octaves, gate,
   sync/division and retrigger. It owns held keyboard notes while enabled and schedules them
   through the allocator.
@@ -88,9 +93,12 @@ spectrum's claim limits.
 - **The Synth page does not draw a per-voice waveform or per-voice LFO trace.** Voice ·
   Analysis traces envelopes at block rate; the amplitude-envelope slot is analysis-only and is
   not a matrix source.
-- **Matrix routes are fixed.** Source/target pairs are set at build and only the signed depths
-  are live. Source chips highlight rows; there is no destination-slider overlay and no
-  routing editor. The proposed route editor is in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
+- **Matrix routes are fixed for a prepared plan.** The route editor changes sources, targets
+  and rows, but that requires a new plan; a running Synth graph is cut and its sounding notes
+  stop. Depth is live. The R1 target set is amplitude gain, cutoff and the envelope times;
+  oscillator pitch/levels/shape, filter resonance, shared targets and the shared matrix are
+  the later slices in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md). The amplitude envelope is not a
+  route source yet.
 - **The effects are a master tail.** The order is distortion, delay, reverb, formant and
   stutter after the voice sum; formant/stutter are not per-voice placements.
 - **The arpeggiator runs on the control side.** The step sequencer is sample-rate; an extreme
@@ -108,11 +116,11 @@ spectrum's claim limits.
   editor, LFO, scope, step sequencer, modulation matrix, modulation meter, voice meter and
   playable keyboard. Preview helpers are pure and deterministic.
 - **Reference application** — the three tabs draw without a device; the Synth tab's controls,
-  effects card, feedback, aftertouch, two shared LFOs plus the per-voice LFO, nineteen-row
-  matrix with source chips/meters, three envelope editors, allocator policy, Hold latch, MIDI/
-  MPE byte parser, step editor, patch round-trip, factory bank, selected-voice envelope
-  history and narrow-width layouts are covered headlessly. The patch bank has its own host
-  tests with a temporary data folder.
+  effects card, feedback, aftertouch, two shared LFOs plus the per-voice LFO, route editor
+  with source chips/meters, three envelope editors, allocator policy, Hold latch, MIDI/MPE
+  byte parser, step editor, patch round-trip, route migration, factory bank, selected-voice
+  envelope history and narrow-width layouts are covered headlessly. The patch bank has its own
+  host tests with a temporary data folder.
 - **Spectrum** — `vn-audio-analysis` tests sine/two-tone/DC calibration, streaming parity,
   window sizes, smoothing, reset, allocation-free `push`, malformed configuration and
   non-finite input; the chart and tap have their own tests.

@@ -1,14 +1,15 @@
 # vn-core — the suite's shared core
 
 **Status:** 0.5.2 is released. The Audio page has three tabs; the Synth tab runs a 32-voice
-prepared graph with two shared LFOs, a per-voice LFO, three envelopes, a 19-row matrix, a
-five-node effects chain, a tempo-synced step sequencer, a held-note arpeggiator, MIDI/MPE
-input and an embedded factory bank of original presets. The audio foundation, synthesizer
-core, page, timing contract, conformance baseline and device protocol are described in
-[`AUDIO.md`](AUDIO.md), [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md), [`AUDIO-UI.md`](AUDIO-UI.md),
+prepared graph with two shared LFOs, a per-voice LFO, three envelopes, a route-based matrix
+with a source/target/depth editor (R1), a five-node effects chain, a tempo-synced step
+sequencer, a held-note arpeggiator, MIDI/MPE input and an embedded factory bank of original
+presets. The audio foundation, synthesizer core, page, timing contract, conformance baseline
+and device protocol are described in [`AUDIO.md`](AUDIO.md),
+[`AUDIO-SYNTH.md`](AUDIO-SYNTH.md), [`AUDIO-UI.md`](AUDIO-UI.md),
 [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md), [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
-[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md), with the next routing/UI work in
-[`AUDIO-ROUTING.md`](AUDIO-ROUTING.md). The recorded hardware rows, the real
+[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md); R1 is implemented and the later
+routing/UI slices are in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md). The recorded hardware rows, the real
 input-callback guard and the 24-hour soak remain open; the audio-rate transport is not
 implemented, a hardware MIDI capture remains open, and plugin hosting is deferred.
 The release keeps the capability work of this line: Processar previews the file it is
@@ -628,8 +629,8 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M11 | The rule language | **delivered in 0.1.7**: `compare`, `lines`, `hex` and `vn-binary::import_hash` — one comparison for the two rule languages, one log reader, one name a digest makes |
 | M12 | Downstream ports | **delivered**: launcher 0.1.3, personal 0.1.4, finance 0.1.8, ranger 0.1.9, each on an exact tag; the 0.3.x line closed the seams they found |
 | M13 | The node graph | **N1 in 0.3.3, N2 in 0.3.4, N3–N5 in 0.3.5–0.3.6, and 0.4.5 polishes the canvas**: the model, the engine, the worksheet, the canvas, the file format and the Graph screen; N6 stays deferred — [`PLAN-NODES.md`](PLAN-NODES.md) |
-| M14 | Polyphonic synthesizer core | **delivered**: fixed-capacity voice allocation with sustain, mono/legato, a live polyphony limit, portamento and the velocity-track curve; thirteen LFO waveforms; a bounded audio-rate modulation matrix with live signed depths; the oscillator stack (twelve waveforms, sub shuffle, seeded noise, sub octave, two full oscillators, cross modulation, feedback and four mixer levels); three envelopes with delay/hold/curve and time inputs; 12/24 dB pass and shelf filters with drive, keytrack and envelope depth; the five effects; `StepSequencer`; `Arpeggiator`; a MIDI 1.0/MPE parser; the modulation-source readback; and the voice builder/atlas. The measured harmonic profile covers sine, saw, square and triangle at 44.1/48/96 kHz. Current limits and tests are in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) |
-| M15 | Audio page | **delivered**: the Synth tab runs a 32-voice `VoiceBuilder` plan with a live 1–32 polyphony limit, a playable keyboard with Hold, allocator, two shared LFOs, one per-voice LFO, three envelopes, a nineteen-row matrix, a five-node effects chain, a tempo-synced editable step sequencer, a held-note arpeggiator, MIDI/MPE input, a selected-voice envelope trace and a versioned patch strip over a local bank and an embedded 24-patch original factory bank. The Audio page also has the Signal & mixer test graph and the Analysis spectrum. Current limits are in [`AUDIO-UI.md`](AUDIO-UI.md); the design reference is [`mockups/audio-helm.html`](mockups/audio-helm.html) |
+| M14 | Polyphonic synthesizer core | **delivered**: fixed-capacity voice allocation with sustain, mono/legato, a live polyphony limit, portamento and the velocity-track curve; thirteen LFO waveforms; a bounded audio-rate modulation matrix with live signed depths; the oscillator stack (twelve waveforms, sub shuffle, seeded noise, sub octave, two full oscillators, cross modulation, feedback and four mixer levels); three envelopes with delay/hold/curve and time inputs; 12/24 dB pass and shelf filters with drive, keytrack and envelope depth; the five effects; `StepSequencer`; `Arpeggiator`; a MIDI 1.0/MPE parser; the modulation-source readback; and the voice builder/atlas. R1 adds the route catalogue and a route-aware voice matrix. The measured harmonic profile covers sine, saw, square and triangle at 44.1/48/96 kHz. Current limits and tests are in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) |
+| M15 | Audio page | **delivered**: the Synth tab runs a 32-voice `VoiceBuilder` plan with a live 1–32 polyphony limit, a playable keyboard with Hold, allocator, two shared LFOs, one per-voice LFO, three envelopes, a route-based matrix with a source/target/depth editor (R1), a five-node effects chain, a tempo-synced editable step sequencer, a held-note arpeggiator, MIDI/MPE input, a selected-voice envelope trace and a version-3 patch strip over a local bank and an embedded 24-patch original factory bank. The Audio page also has the Signal & mixer test graph and the Analysis spectrum. Current limits are in [`AUDIO-UI.md`](AUDIO-UI.md); the design reference is [`mockups/audio-helm.html`](mockups/audio-helm.html) |
 
 The first three milestones were the first pull request. M4 shipped in 0.1.1, M5 across
 0.1.2–0.1.4, M6 in 0.1.3, M7's five modules in 0.1.4, the seven wave-two vocabulary modules in

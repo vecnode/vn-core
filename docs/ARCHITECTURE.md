@@ -329,20 +329,22 @@ value, reset and position readback), `Arpeggiator` (held-note order and octave p
 `VoiceBuilder`/`VoiceAtlas` (templated voice chains with stable keys, up to three shared LFOs,
 an optional per-voice LFO, optional filter and modulation envelopes, an optional master filter,
 an optional effects chain, optional step sequencer, optional modulation-source readback,
-amplitude envelope-time targets, and a nineteen-row matrix plus allocation-free note-event
-mapping). The allocation test also
+amplitude envelope-time targets, route catalogues and validation, a route-aware voice matrix
+(up to 32 routes) and the legacy fixed template plus allocation-free note-event mapping). The
+allocation test also
 runs a complete modulated voice graph. The ABI-shaped guarantees are checked by
 the `assert_no_alloc` test binary, including the full two-voice chain, the target path and the
 scheduled event path, not only by review. `vn-audio`
 deliberately does not depend on `vn-graph`: the value graph is an authoring model, not a block
 scheduler. The reference application exposes the Synth surface over its own 32-voice prepared
 graph with a live 1–32 allocation limit: a playable `KeyboardView` feeds the allocator, two
-shared LFOs and one per-voice LFO, three envelopes, the nineteen-row matrix, aftertouch, pitch
-bend, the five-node effects chain, the tempo-synced step sequencer and live modulation-source
-meters are wired, the arpeggiator schedules held notes, a Voice · Analysis card traces the
-selected voice's envelope readback, and a versioned `SynthPatch` document saves and loads the
-Synth controls through the application's data folder while an embedded bank of original factory
-patches sits beside it. Its MIDI/MPE byte parser and channel router are
+shared LFOs and one per-voice LFO, three envelopes, the route-based matrix with a route
+editor, aftertouch, pitch bend, the five-node effects chain, the tempo-synced step sequencer
+and live modulation-source meters are wired, the arpeggiator schedules held notes, a Voice ·
+Analysis card traces the selected voice's envelope readback, and a version-3 `SynthPatch`
+document saves and loads the Synth controls and route list through the application's data
+folder while an embedded bank of original factory patches sits beside it. Its MIDI/MPE byte
+parser and channel router are
 in-process; the app lists MIDI inputs and opens the selected port through `midir` on its worker,
 forwarding raw bytes to that parser rather than into the audio callback. Plugin hosting is
 deferred. The Synth and Signal & mixer tabs install their matching prepared plan at a block
@@ -631,7 +633,7 @@ is useful to one application belongs in that application.
   drive, keytrack and envelope depth, the `Distortion`, `Delay`, `Reverb`, `Formant` and
   `Stutter` effects, a lock-free `ModulationReadback`, and `VoiceBuilder`/`VoiceAtlas` for
   stable-key voice chains. The Synth tab runs a 32-voice prepared graph with two shared LFOs,
-  one per-voice LFO, three envelopes, the 19-row matrix, the five-node effects chain, the
+  one per-voice LFO, three envelopes, the route-based matrix, the five-node effects chain, the
   tempo-synced step sequencer, the held-note arpeggiator, MIDI/MPE input and an embedded
   factory bank of 24 original presets. The bottom row splits 50/50 between Voice · Dynamics
   and the keyboard, whose Hold latch shares the sustain state. The sample-accurate transport

@@ -65,14 +65,15 @@ threads.
 The Audio page has three tabs.
 
 - **Synth** is the 32-voice polyphonic instrument. The keyboard and MIDI input drive a
-  `VoiceAllocator`; two shared mono LFOs, one per-voice LFO, three envelopes and a 19-row
-  modulation matrix feed each voice. Each voice has a two-oscillator `OscStack`, a sub
-  oscillator, noise, feedback, a filter with 12/24 dB pass and shelf responses, and the shared
-  master tail: distortion, delay, reverb, formant and stutter. The step sequencer feeds the last
-  matrix row; the arpeggiator schedules held notes through the allocator. The page also carries
-  a versioned patch document, an embedded factory bank of original patches, a local user bank,
-  a playable keyboard with a Hold latch, MIDI/MPE input routing and a selected-voice envelope
-  trace. The full inventory is in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) and
+  `VoiceAllocator`; two shared mono LFOs, one per-voice LFO, three envelopes and a route-based
+  modulation matrix (up to 32 voice routes) feed each voice. Each voice has a two-oscillator
+  `OscStack`, a sub oscillator, noise, feedback, a filter with 12/24 dB pass and shelf
+  responses, and the shared master tail: distortion, delay, reverb, formant and stutter. The
+  step sequencer is a route source; the arpeggiator schedules held notes through the allocator.
+  The page also carries a version-3 patch document with a route list, an embedded factory bank
+  of original patches, a local user bank, a playable keyboard with a Hold latch, MIDI/MPE input
+  routing and a selected-voice envelope trace. The full inventory is in
+  [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) and
   [`AUDIO-UI.md`](AUDIO-UI.md).
 - **Signal & mixer** is the older two-voice test signal: each voice has a source, an ADSR
   envelope, gain and pan; a mixer, master gain, DC blocker and filter follow. A source can change
@@ -129,10 +130,12 @@ recorded device run per [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 - **No sample-accurate musical transport.** The step sequencer runs at sample rate, but the
   arpeggiator and LFO/step sync conversions are scheduled on the control side. A stalled UI can
   make a scheduled note late. An audio-rate transport and arpeggiator node are not implemented.
-- **The modulation matrix has fixed routes.** The default voice template has 19 rows with fixed
-  source/target pairs; only the signed depth is live. The matrix targets are gain, cutoff and
-  envelope-time inputs. Adding or re-routing a source/target pair requires a rebuild, not a
-  patch field.
+- **The modulation matrix route set is fixed for a prepared plan.** R1 supports up to 32 voice
+  routes from the source/target catalogue; depth is live, and changing a route shape installs
+  a new plan. The targets in R1 are gain, cutoff and envelope-time inputs. Shared targets, the
+  shared matrix, oscillator/filter targets and the amplitude envelope as a source are later
+  slices; the current contract and work order are in
+  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **Per-voice analysis is envelope-only.** The Voice · Analysis card traces amplitude, filter
   and modulation envelopes at UI-frame rate from the readback. It is not a per-voice waveform
   or a per-voice LFO oscilloscope.

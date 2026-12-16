@@ -34,10 +34,23 @@ The suite follows a single workspace version: every crate is released together.
   voice and shared matrix split, the source/target inventories, the version-3 patch migration,
   the phased engine work and the mockup-parity checklist. It records the agreed boundaries:
   no `.helm` patch import, no plugin hosting, Helm only as an out-of-tree measurement
-  reference, and routing/targets before formant, per-voice traces and the full UI pass. No
-  engine code changes in this entry. The planning pass also compiled the pinned Helm engine
-  out-of-tree and rendered a reference WAV; the harness stays outside the repository and no
-  Helm source or patch is committed.
+  reference, and routing/targets before formant, per-voice traces and the full UI pass. The
+  planning pass also compiled the pinned Helm engine out-of-tree and rendered a reference WAV;
+  the harness stays outside the repository and no Helm source or patch is committed.
+- **Modulation routing R1** — the engine gains a source/target catalogue, typed route
+  validation (unknown keys, availability, duplicates, the 32-row voice bound, finite depth,
+  source/target kind and envelope cycles), and `VoiceBuilder::build_routed`: a route-aware
+  voice matrix whose rows are the patch's route list, with source inputs and envelope-time
+  targets wired from that list. The existing fixed 19-row `build()` template is unchanged and
+  the routed template matches it sample for sample for the legacy route set and its nonzero
+  subset. The shared matrix remains R3; R1 records its target kind and the 16-row bound.
+  `SynthPatch` is version 3 and stores `routes: [{source,target,depth}]`; version-2 documents
+  are migrated through the legacy table with zero-depth rows dropped, and the 24 factory
+  patches are rewritten as version 3. The Synth matrix card is a route editor with source and
+  target dropdowns, signed depth, add/remove and a 32-row bound; depth edits stay live and a
+  changed route shape prepares and installs a new plan at a block boundary. R1's targets are
+  the existing gain, cutoff and envelope-time targets; oscillator/filter/shared targets and the
+  amplitude envelope as a source remain the later slices in `docs/AUDIO-ROUTING.md`.
 
 ### Changed
 
@@ -49,6 +62,10 @@ The suite follows a single workspace version: every crate is released together.
   `AUDIO-HELM`, `AUDIO-REVIEW`) are removed from the repository and from the README index.
 - **README test counts.** The test badge, category table and `docs/TESTS.md` counts were
   updated after the factory-bank and UI test additions.
+- **Routing R1 documentation.** The README index, `AUDIO.md`, `AUDIO-SYNTH.md`, `AUDIO-UI.md`,
+  `AUDIO-CONFORMANCE.md`, `ARCHITECTURE.md`, `PLAN.md`, `UI.md`, `presets/README.md` and the
+  test inventory now describe the route-aware engine, version-3 routes, migration, the
+  24-patch factory bank and the route editor, and keep R2–R4/F1/M1/U1 as open slices.
 
 ## 0.5.2 — Helm-style synth parity: modulation, pattern, voice policy and tempo sync (2026-12-16)
 

@@ -38,11 +38,15 @@ range. The fixed nodes are:
   and topology-preserving biquad forms. Cutoff, Q, drive, keytrack, blend, shelf gain and a
   dedicated filter-envelope depth in semitones are live. Cutoff, Q, keytrack and the envelope
   have optional audio-rate modulation inputs.
-- **`Gain`** and **`ModulationMatrix`** — the matrix multiplies up to 19 source rows by signed
-  depths and feeds the voice's gain, cutoff and envelope-time targets. Sources include the
-  three LFOs, the poly LFO, the filter and modulation envelopes, velocity, key, aftertouch,
-  gate, pitch bend, mod wheel, raw pitch wheel, random, the step sequencer, and an
-  analysis-only amplitude-envelope readback. Routes are fixed at build; depths are live.
+- **`Gain`** and **`ModulationMatrix`** — the voice matrix holds up to 32 route rows, each
+  multiplying a source by a signed depth into a target. R1's routable catalogue is velocity,
+  note, aftertouch, gate, performance pitch bend, random, filter/modulation envelopes, the
+  per-voice LFO, shared LFO 1/2, the step sequencer, mod wheel and raw pitch wheel. The
+  amplitude envelope has an analysis-only readback but is not a route source yet. A prepared
+  plan fixes the source/target pairs; depths are live. Targets in R1 are gain, cutoff and the
+  envelope times; validation refuses an unknown key, an unavailable node, a duplicate pair,
+  more than 32 rows, a non-finite depth, a kind mismatch and an envelope cycle. The route
+  contract and the R2/R3 target list are in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **Effects** — `Distortion` (soft clip, hard clip, linear fold, sine fold; drive and mix),
   `Delay` (time, feedback, mix, fractional read), `Reverb` (damping, feedback, mix; comb and
   all-pass network), `Formant` (four parallel bands with an X/Y vowel morph) and `Stutter`
@@ -66,38 +70,24 @@ the related functions) are pure control-side drawings; they do not touch the ren
 
 ## 2. The prepared Synth graph
 
-`synth_graph(sample_rate)` in the reference application prepares 32 voices with:
+`synth_graph(sample_rate)` and `synth_graph_with_routes(sample_rate, &routes)` in the
+reference application prepare 32 voices with:
 
 - two shared mono LFOs and one per-voice LFO;
 - amplitude, filter and modulation envelopes per voice;
 - a per-voice filter and gain;
-- a 19-row matrix in this order:
-
-| Row | Source → target |
-| ---: | --- |
-| 0 | velocity → gain |
-| 1 | shared LFO 1 → cutoff |
-| 2 | shared LFO 2 → cutoff |
-| 3 | per-voice LFO → cutoff |
-| 4 | filter envelope → cutoff |
-| 5 | modulation envelope → cutoff |
-| 6 | velocity → amplitude attack |
-| 7 | modulation envelope → amplitude decay |
-| 8 | aftertouch → cutoff |
-| 9 | aftertouch → gain |
-| 10 | note → cutoff |
-| 11 | gate → gain |
-| 12 | velocity → amplitude decay |
-| 13 | aftertouch → amplitude attack |
-| 14 | modulation envelope → amplitude release |
-| 15 | raw pitch wheel → cutoff |
-| 16 | mod wheel → cutoff |
-| 17 | per-voice random → cutoff |
-| 18 | step sequencer → cutoff |
-
+- a route-aware matrix whose rows are the supplied route list (up to 32). The default new
+  patch has two routes: velocity → amplitude gain at 1.0 and the step sequencer → cutoff at
+  0.5. The legacy 19-row table used to migrate version-2 patches is in
+  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) section 1;
 - a five-node master effects chain (distortion, delay, reverb, formant, stutter);
 - a tempo-synced step sequencer and a modulation-source readback;
 - stable voice keys, so the page can address every voice without rebuilding.
+
+`VoiceBuilder::build()` still builds the fixed legacy 19-row template for library callers;
+the reference application uses `VoiceBuilder::build_routed` with the patch's route list. A
+route-set change prepares a new plan and installs it at a block boundary; a depth change stays
+on the live parameter rail.
 
 The Signal & mixer tab keeps its own separate two-voice prepared graph. The two graphs are
 prepared off the audio thread and installed at a block boundary; the analysis tab reads the
@@ -105,18 +95,22 @@ bounded output tap of whichever graph is running.
 
 ## 3. Patch documents and factory presets
 
-`SynthPatch` is the reference application's versioned control document (version 2). It stores
-control values, not graph keys or DSP state: oscillator, three envelopes, three LFOs, the
-matrix depths, effects, tempo, step pattern, arpeggiator, polyphony, velocity track, portamento
-type, master gain, DC blocker, filter controls, filter-envelope depth and pitch-bend range.
-Missing fields fall back to the control's default, and a document newer than the build is
-refused rather than guessed.
+`SynthPatch` is the reference application's versioned control document (version 3). It stores
+control values, not graph keys or DSP state: oscillator, three envelopes, three LFOs, the route
+list, effects, tempo, step pattern, arpeggiator, polyphony, velocity track, portamento type,
+master gain, DC blocker, filter controls, filter-envelope depth and pitch-bend range. Missing
+fields fall back to the control's default, and a document newer than the build is refused
+rather than guessed.
 
-The app lists the embedded **24-patch factory bank** together with the user's local JSON bank.
-The factory bank is original vn-core work: its patches are not imported from another
-synthesizer, and its names and values are defined in [`presets/factory.json`](../presets/factory.json).
-A user patch with the same name shadows the factory entry. The bank is described in
-[`presets/README.md`](../presets/README.md).
+A version-2 document has no `routes`; its fixed 19-row `matrix_depths` are migrated through
+the legacy table when the bank is read or the patch is applied, and zero-depth rows are
+dropped. New saves write version 3 and never write the legacy depth array. The app lists the
+embedded **24-patch factory bank** together with the user's local JSON bank; the factory
+patches are version 3 with equivalent route lists, and an older local bank is upgraded before
+a later save rewrites it. The factory bank is original vn-core work: its patches are not
+imported from another synthesizer, and its names and values are defined in
+[`presets/factory.json`](../presets/factory.json). A user patch with the same name shadows the
+factory entry. The bank is described in [`presets/README.md`](../presets/README.md).
 
 ## 4. Tests and measured evidence
 
@@ -124,20 +118,22 @@ The synth tests cover the voice allocator (including the live polyphony limit, v
 curve and portamento type), LFO waveforms and reset, the oscillator stack and its twelve
 waveforms, sub oscillator, noise, feedback, cross-modulation and mixer levels, three envelopes
 with delay/hold/curve, envelope-time targets, the filter responses and modulation inputs, the
+route catalogue and validation, the route-aware template and the legacy fixed template, the
 matrix sources and depths, the readback, the five effects, the step sequencer with its reset
 trigger, the arpeggiator, MIDI parsing and pitch bend, the voice builder, pure preview
-helpers and allocation-free render paths. The harmonic/alias profile covers the sine, saw,
+helpers and allocation-free render paths. The reference application's tests cover the
+version-2→3 route migration, route-options validation and the route editor. The harmonic/alias profile covers the sine, saw,
 square and triangle at 44.1, 48 and 96 kHz. A complete step/pyramid alias table is not
 recorded, and no hardware MIDI capture is part of the automated suite.
 
 ## 5. Current limits
 
-- **Routes are fixed at build.** The 19 source/target pairs above are what the default
-  instrument has; only signed depths are live. Targets are gain, cutoff and envelope times.
-  There is no patch field for adding a route or changing a target, and oscillator pitch,
-  levels, cross-modulation, resonance and effect parameters are not matrix targets. The
-  proposed live routing contract and work order are in
-  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
+- **The route set is fixed for a prepared plan.** R1 supports up to 32 voice routes from the
+  catalogue; depth is live, and a changed source, target, added row or removed row prepares a
+  new plan. Targets are still gain, cutoff and the envelope times. Oscillator pitch, levels,
+  cross-modulation, filter resonance, shared targets and the shared matrix are not available
+  yet; the amplitude envelope is not a route source. The next target work and the proposed
+  contract are in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **The arpeggiator clock is control-side.** The step sequencer is sample-rate, but the
   arpeggiator and LFO/step sync conversions use scheduled control-side events. An extreme rate
   or a stalled UI can make a note late. An audio-rate transport and arpeggiator node are not

@@ -41,8 +41,11 @@ written to disk.
 
 ## Schema
 
-Each entry is a `SynthPatch` document (the same versioned control document the app saves).
-The file wraps them in `{ "version": 1, "patches": [...] }`. A missing field falls back to
-that control's default, so the presets only carry the values that define them. The fields are
-documented by the `SynthPatch` type and the parameter descriptors in `vn-audio`; the bank
-stores controls, not engine graph keys or DSP state.
+Each entry is a version-3 `SynthPatch` document (the same versioned control document the app
+saves) with a `routes` list of `{source, target, depth}` entries. The file wraps them in
+`{ "version": 1, "patches": [...] }`; the outer version is the bank format, while each patch
+carries its own version. A missing field falls back to that control's default, so the presets
+only carry the values that define them. A version-2 patch is migrated from its legacy fixed
+`matrix_depths` when read; this bank already carries the equivalent version-3 routes. The
+fields are documented by the `SynthPatch` type and the parameter descriptors in `vn-audio`;
+the bank stores controls, not engine graph keys or DSP state.
