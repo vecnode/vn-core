@@ -478,10 +478,10 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     widgets::footnote(
         ui,
         "The voice allocator, two shared LFOs plus one per-voice LFO, three envelopes, the \
-         sixteen-row matrix, live modulation-source meters, the tempo-synced step sequencer, \
+         nineteen-row matrix, live modulation-source meters, the tempo-synced step sequencer, \
          the held-note arpeggiator and the five-node effects chain are live in this graph. \
          Polyphony, velocity track, portamento type and the LFO/pattern/effect sync selectors \
-         are live; the step sequencer is matrix row 16 (Step seq → Cutoff). Signal and analysis \
+         are live; the step sequencer is matrix row 19 (Step seq → Cutoff). Signal and analysis \
          detail stays in the other two tabs.",
     );
 }
@@ -1059,7 +1059,7 @@ fn synth_step_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         }
         caption(
             ui,
-            "The smoothed sequence feeds matrix row 16 (Step seq → Cutoff) at its depth. \
+            "The smoothed sequence feeds matrix row 19 (Step seq → Cutoff) at its depth. \
              Retrigger resets on a note; Sync to playhead aligns the next reset to the shared \
              tempo grid.",
         );
@@ -1374,7 +1374,7 @@ fn synth_bottom_row(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, action
         synth_keyboard_card(ui, audio, actions);
         return;
     }
-    let left_width = ((width - GAP) * 0.30).max(320.0);
+    let left_width = ((width - GAP) * 0.5).max(320.0);
     let right_width = (width - GAP - left_width).max(0.0);
     ui.horizontal_top(|ui| {
         ui.allocate_ui_with_layout(
@@ -1497,7 +1497,7 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
         });
         ui.horizontal_wrapped(|ui| {
             let sustain = audio.synth.sustain;
-            if widgets::switch(ui, sustain, "Sustain") {
+            if widgets::switch(ui, sustain, "Sustain pedal") {
                 audio.set_synth_sustain(!sustain);
             }
             if widgets::button_with(
@@ -1531,7 +1531,19 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
         ui.set_width(ui.available_width());
         let palette = theme::palette(ui.ctx());
         card_header(ui, "Keyboard", "4 octaves · C3–B6");
-        ui.add_space(4.0);
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            let held = audio.synth.sustain;
+            if widgets::switch(ui, held, "Hold") {
+                audio.set_synth_sustain(!held);
+            }
+            caption(
+                ui,
+                "Keeps released notes sounding until Hold is cleared; the Voice · Dynamics \
+                 sustain pedal shares this latch.",
+            );
+        });
+        ui.add_space(2.0);
         let events = KeyboardView::new(&audio.synth.pressed)
             .octaves(4)
             .height(74.0)
@@ -3778,6 +3790,7 @@ mod tests {
             "Shelf gain",
             "Env depth",
             "Sustain",
+            "Hold",
             "Transpose",
             "Harmonize",
             "Cross mod",

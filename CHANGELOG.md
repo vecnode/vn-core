@@ -6,6 +6,21 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Added
 
+- **Keyboard Hold latch and the 50/50 bottom row** — the Synth page's bottom row now splits
+  equally between Voice · Dynamics (left) and the keyboard (right), and the keyboard toolbar
+  gains a Hold switch that shares the sustain state: releasing a key while Hold is on keeps
+  that note sounding until the latch is cleared. The mockup places the same Hold button in
+  the keyboard toolbar, and its oscillator rows now use a narrower, taller wave viewer with
+  the four knobs in a 2×2 block. Stale "matrix row 16"/"sixteen-row" references were corrected
+  to matrix row 19 and nineteen rows.
+- **Helm preset readiness audit** — all 268 CC-BY 4.0 factory patches were re-read for the
+  conversion decision: 475 modulation rows across 206 patches, at most 8 rows per patch, but
+  only 100 rows target a destination the current matrix has an input for (85 are wireable in
+  the default template). 33 patches are route-expressible today, 173 need a missing target and
+  62 have no routes. `docs/AUDIO-HELM.md` section 12 records the destination counts, the
+  Helm-to-vn value conversion table and the order of work; `presets/helm/README.md` points to
+  it. Faithful conversion is blocked by modulation targets, the fixed route set and missing
+  patch metadata, not by row capacity.
 - **Helm modulation sources** — `VoiceSignal` gains mod-wheel, raw pitch-wheel and per-voice
   random channels. `ModulationReadback` gains slots for all three (source count 15), the default
   synth template grows to 19 matrix rows with the raw pitch wheel, mod wheel and random routed

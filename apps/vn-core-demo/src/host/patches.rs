@@ -159,9 +159,20 @@ mod tests {
         Paths::under("vn-core-demo", folder)
     }
 
+    /// A temporary folder under the workspace target, like the other host tests, so a
+    /// machine with a restricted system temp folder still runs the bank tests.
+    fn a_folder() -> tempfile::TempDir {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        fs::create_dir_all(&root).expect("the workspace's temporary folder");
+        tempfile::Builder::new()
+            .prefix("vn-patches-")
+            .tempdir_in(root)
+            .expect("a temporary directory")
+    }
+
     #[test]
     fn a_missing_bank_lists_nothing_and_a_saved_patch_survives_a_round_trip() {
-        let root = tempfile::tempdir().expect("a temp folder");
+        let root = a_folder();
         let paths = paths_in(root.path());
         assert!(list(&paths).is_empty());
         let patch = SynthPatch {
@@ -176,7 +187,7 @@ mod tests {
 
     #[test]
     fn saving_the_same_name_replaces_it_and_sorting_is_stable() {
-        let root = tempfile::tempdir().expect("a temp folder");
+        let root = a_folder();
         let paths = paths_in(root.path());
         let first = SynthPatch {
             name: "Zed".to_owned(),
@@ -203,7 +214,7 @@ mod tests {
 
     #[test]
     fn a_damaged_bank_is_reported_and_left_alone() {
-        let root = tempfile::tempdir().expect("a temp folder");
+        let root = a_folder();
         let paths = paths_in(root.path());
         fs::create_dir_all(dir(&paths)).expect("the patches folder");
         fs::write(bank_path(&paths), b"{not json").expect("the damaged bank");
@@ -221,7 +232,7 @@ mod tests {
 
     #[test]
     fn a_document_newer_than_the_build_is_refused() {
-        let root = tempfile::tempdir().expect("a temp folder");
+        let root = a_folder();
         let paths = paths_in(root.path());
         let patch = SynthPatch {
             name: "Future".to_owned(),

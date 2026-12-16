@@ -172,8 +172,9 @@ The full inventory, per-crate breakdown and improvement targets are in
   versioned patch strip saves and loads the Synth controls, and the page has pitch-bend range,
   channel aftertouch, a MIDI/MPE byte parser/router and a MIDI input selector that opens an
   operating-system port on the worker. A Voice · Analysis card traces the selected voice's
-  amplitude, filter and modulation envelopes from the lock-free readback, and the keyboard sits
-  beside Voice · Dynamics on the right rather than spanning the page. Voice · Dynamics adds the
+  amplitude, filter and modulation envelopes from the lock-free readback, and the bottom row
+  splits 50/50 with Voice · Dynamics on the left and the keyboard on the right. The keyboard
+  toolbar carries a Hold latch that shares the sustain state. Voice · Dynamics adds the
   polyphony limit, global velocity track and Off/Auto/On portamento type, while the matrix adds
   mod-wheel (CC1), raw-pitch-wheel and per-voice random sources; each LFO, the step sequencer,
   arpeggiator, delay and stutter select Seconds/Tempo/Dotted/Triplets with free or synced
@@ -182,7 +183,8 @@ The full inventory, per-crate breakdown and improvement targets are in
   Analysis, Voice policy and Tempo sync comparison rows are marked done in
   [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md); a
   licensed seed collection of 268 CC-BY 4.0 Helm factory presets lives under
-  [`presets/helm`](presets/helm/README.md), with conversion into the patch browser still open.
+  [`presets/helm`](presets/helm/README.md); section 12 of the Helm study measures what their
+  conversion still needs (the modulation targets and route contract, not row capacity).
   A hardware MIDI capture is not part of the automated tests, and plugin hosting is deferred.
   The remaining synthesizer plan is in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md), and the
   Helm front-end study and gap audit are in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).

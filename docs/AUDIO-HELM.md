@@ -2,7 +2,8 @@
 
 **Status: 0.5.2 — H1 complete; H2 in progress; H3 complete; H4 input path delivered; host
 deferred by product decision. Section 11 lists the remaining Helm work; a licensed CC-BY 4.0
-seed collection of 268 Helm factory presets is under [`presets/helm`](../presets/helm/README.md).**
+seed collection of 268 Helm factory presets is under [`presets/helm`](../presets/helm/README.md),
+and section 12 measures what converting those presets needs.**
 The mockup is [`audio-helm.html`](mockups/audio-helm.html), with a rendered reference at
 [`audio-helm.png`](mockups/audio-helm.png). The Synth tab now runs the real polyphonic voice
 graph: the keyboard feeds the allocator, two shared mono LFOs and one per-voice LFO feed the
@@ -306,12 +307,15 @@ H1 is complete in 0.5.2. The Synth surface is the real voice graph:
 - The demo's Audio page opens on a **Synth** tab over its own 32-voice prepared graph:
   the keyboard drives a real `VoiceAllocator` and `VoiceAtlas`, two shared LFOs plus one
   per-voice LFO, three envelopes and the nineteen-row matrix are live controls; the step
-  sequencer feeds row 16, the arpeggiator schedules held notes, and a local patch bank saves
+  sequencer feeds row 19, the arpeggiator schedules held notes, and a local patch bank saves
   and loads the controls. The oscillator, envelope, per-voice filter and master effects
   controls broadcast to every voice, the modulation-source chips and meters read the live
   atomic readback, the Voice · Analysis card traces the selected voice's envelopes, aftertouch
   and pitch bend are sent to sounding voices, and the output scope/peak meter reads the
-  bounded tap. The Voice · Dynamics card sits beside a narrower right-hand keyboard card.
+  bounded tap. The bottom row splits 50/50: Voice · Dynamics on the left and the keyboard on
+  the right, with a Hold latch that shares the sustain state. The mockup gives each oscillator
+  a narrower, taller wave viewer (with the four knobs in a 2×2 block beside it) and places the
+  keyboard in the right half of that row with the Hold button in its toolbar.
   Switching tabs installs the matching prepared plan at a block boundary. Signal & mixer and
   Analysis remain available.
 - The step-sequencer card is live, editable and feeds matrix row 19; the arpeggiator card owns
@@ -357,7 +361,7 @@ H2 has started in 0.5.2. The delivered first slices are:
   master-tail chain; every node is bypassed by default, and the Synth page exposes each
   switch and its controls.
 - A tempo-synced `StepSequencer` (32 signed steps, num-steps, tempo, steps/beat, smoothing,
-  value and position readback, reset trigger) on matrix row 16, an editable
+  value and position readback, reset trigger) on matrix row 19, an editable
   `StepSequencerEditor`, and a held-note `Arpeggiator` with five orders, up to four octaves,
   gate, independent sync/tempo/free-rate/retrigger choices and control-side scheduling. The
   arp uses the allocated Synth voices and does not touch the audio callback. The page's tempo
@@ -558,13 +562,13 @@ font or GPL preset is copied. The CC-BY 4.0 factory preset seed collection in
 
 | Area | What remains | Where it belongs | First slice |
 | --- | --- | --- | --- |
-| Modulation editing | Destination overlays and live source/target routing. The 19 rows are fixed at build; only signed depths are live | `ModulationMatrix` and the Synth page | Settle a live row-routing contract first, then add overlay controls |
+| Modulation editing | Destination overlays and live source/target routing. The 19 rows are fixed at build; only signed depths are live. This is also the first blocker for faithful factory-preset conversion (section 12) | `ModulationMatrix` and the Synth page | Settle a live row-routing contract first, then add overlay controls |
 | Patch browser | Search, bank/folder navigation, delete, Save As, author/license and patch-info metadata; importing the collected Helm files | `host/patches` and the patch strip | Extend the versioned JSON bank with metadata, search, folders, delete and Save As; convert the collected CC-BY presets next |
 | Formant editing | A per-band tuner (cutoff, resonance, gain, response) and an XY pad. The node has an X/Y vowel macro today | `Formant` and the effects card | Add per-band parameters and readback, then the pad |
 | Per-voice analysis | Per-voice oscillator waveform and LFO traces. The current trace is envelope-only | analysis readback slots and Voice · Analysis | Add bounded analysis-only channels, keeping the render path allocation-free |
 | MPE / RPN | MPE zone/timbre configuration and RPN bend-range messages. Channel-preserving MPE and a page bend range exist | MIDI parser/router and the worker | Implement the parser/configuration rules, then collect hardware evidence |
 | A5 transport | A sample-accurate musical transport and an audio-rate arpeggiator node. The arp and the sync conversions are control-side | engine transport/clock and a clocked arp node | Define the transport contract before adding more timing features |
-| `.helm` patches | Helm patch-format read/write. The reference application's bank is vn-core JSON only; 268 CC-BY 4.0 `.helm` files are collected under `presets/helm` with a manifest | host patch adapter | Reverse the format as data and convert the supported fields into `SynthPatch`; GPL presets stay out |
+| `.helm` patches | Helm patch-format read/write. The reference application's bank is vn-core JSON only; 268 CC-BY 4.0 `.helm` files are collected under `presets/helm` with a manifest | host patch adapter | Reverse the format as data and convert the supported fields into `SynthPatch`; section 12 measures why route support must land first; GPL presets stay out |
 | Voice refinements | Live velocity-track updates on already-sounding voices (currently allocation-time), the exact Helm Auto-portamento condition, and mono note-priority details | allocator/voice signal and the Synth page | Small policy/control slices with focused tests |
 | Alias evidence | A complete step/pyramid harmonic/alias table. The current measurements cover sine, saw, square and triangle | `vn-audio` tests and docs | A measurement-only slice; no DSP change expected |
 | Effects structure | Helm's exact effect algorithms and its per-voice formant/stutter placement. The current chain is a Helm-shaped master tail | DSP and the voice template | Decide whether to break the master-tail design; the parity table's DONE claim is behavioural, not byte-identical |
@@ -576,3 +580,134 @@ synth is unverified. The **Patch browser** table row stays Partial until its lis
 **Host** stays deferred. Hardware capture and a long device run are evidence gaps rather than
 missing DSP, and the A5 transport is an architecture slice that bounds the arpeggiator and
 playhead claims.
+
+## 12. Preset readiness — a re-audit of the Helm factory collection (2026-12-16)
+
+The 268 CC-BY 4.0 `.helm` files under `presets/helm` are a seed collection, not yet a factory
+bank. This re-audit read every file and asked the question that decides whether a faithful
+conversion is possible today: can the 19-row Synth matrix express the routes the patches
+actually use?
+
+### 12.1 What the collection contains
+
+| Measure | Count |
+| --- | ---: |
+| Patches in the collection | 268 |
+| Patches with at least one modulation row | 206 |
+| Modulation rows across the collection | 475 |
+| Patches with no modulation rows | 62 |
+| Largest number of rows in one patch | 8 |
+
+The row capacity is **not** the blocker: every factory patch uses at most eight rows, and the
+app exposes nineteen. The small patch count with no routes is not a lack of depth either —
+most of the collection's character is in its modulation routes.
+
+The Helm routes use these destinations most often:
+
+| Helm destination | Rows | In vn-core's matrix today |
+| --- | ---: | --- |
+| `cutoff` | 89 | yes (target wired in the default template) |
+| `osc_1_transpose` | 40 | no |
+| `osc_1_tune` | 36 | no |
+| `osc_2_transpose` | 32 | no |
+| `osc_2_tune` | 28 | no |
+| `cross_modulation` | 27 | no |
+| `osc_1_volume` | 26 | no |
+| `noise_volume` | 18 | no |
+| `osc_2_volume` | 16 | no |
+| `sub_volume` | 14 | no |
+| `formant_y`, `formant_x` | 21 | no |
+| `resonance` | 13 | no (the filter has a Q input, but no matrix target) |
+| `mono_lfo_2_amplitude` | 11 | no |
+| `fil_sustain` | 9 | an envelope-time target exists, but the default template cannot wire it while the filter envelope is a matrix source |
+| `delay_frequency` | 7 | no |
+| `osc_feedback_amount` | 7 | no |
+
+Only **100 of 475 rows (21%)** target a destination the engine's matrix has any input for
+(cutoff and the filter/modulation envelope times). Of those, 96 pair with a source the default
+template has and four use `amp_envelope`, which is an analysis-only readback and not a matrix
+source. The 96 split into 85 cutoff rows that are directly wireable and 11 filter-envelope
+time rows that would close a cycle in the default acyclic template while the filter envelope
+is itself a matrix source. Measured by patch:
+
+- **33 patches** have every modulation row expressible in the default Synth graph (cutoff
+  rows only, with an available source).
+- **173 patches** need at least one route the default graph cannot express.
+- **62 patches** have no routes at all.
+
+So 95 patches (33 with cutoff routes and 62 with none) have no route the default graph cannot
+express, while 173 would lose or approximate their defining routes. Converting all 268 and
+calling the result "the Helm factory bank" would be misleading: the audio character of most
+patches lives in oscillator pitch, level, cross-modulation, filter resonance and formant
+routes the matrix cannot yet target.
+
+### 12.2 Value conversion, when the routes exist
+
+The direct controls also need a conversion table. Helm stores internal values, not the
+display units the vn-core `SynthPatch` uses. The pinned `helm_common.cpp` parameter table
+gives the ranges and skew for each field; the conversions that matter are:
+
+| Helm field | Helm storage | vn-core `SynthPatch` |
+| --- | --- | --- |
+| `cutoff` | 28–127, in MIDI semitones | hertz: `440 × 2^((v − 69) / 12)` (`93.72` becomes about 2.4 kHz) |
+| `amp_attack`/`decay`/`release`, `fil_*`, `mod_*` | seconds, 0–4 | milliseconds, ×1000 |
+| `amp_sustain`, `fil_sustain`, `mod_sustain` | 0–1 | percent, ×100 |
+| `resonance` | 0–1 | the filter's Q, through Helm's own resonance-to-Q mapping |
+| `osc_*_tune`, `osc_feedback_tune` | −1–1 | cents, ×100 |
+| `osc_1_unison_detune`, `osc_2_unison_detune` | cents, 0–100 | cents, direct |
+| `osc_1_volume`, `osc_2_volume`, `sub_volume`, `noise_volume`, `volume` | 0–1 (quadratic display) | percent in the app's control unit |
+| `cross_modulation` | 0–0.5 | percent: the display multiplier is 200 |
+| `osc_feedback_amount` | −1–1 | percent, ×100 |
+| `keytrack`, `velocity_track` | −1–1 | percent, ×100 |
+| `filter_blend` | 0–2 | the app's blend percentage |
+| `filter_drive` | −12–+20 dB | the app's drive percentage / soft-clip input |
+| LFO/delay/step/stutter frequencies | exponential, −7–6 (or the field's own range) | hertz, `2^v` where that field's table says exponential |
+| `sync` | 0–3 | Seconds/Tempo/Dotted/Triplets, direct |
+| `tempo` | 0–11 | the twelve synced divisions, direct order |
+| `portamento` | −9–−1 s/oct (exponential) | milliseconds, through the same exponential mapping |
+
+The modulation *amounts* are in each destination's natural unit (for example a cutoff row in
+semitones), so the matrix depth scaling for each target has to be settled with the target's
+input range. A converter that copies the numbers without these tables would produce valid
+JSON and wrong sound.
+
+### 12.3 What the patches need before conversion
+
+1. **Audible modulation inputs per target** — oscillator 1/2 transpose and tune, oscillator,
+   sub and noise levels, cross-modulation, oscillator feedback amount/transpose/tune, filter
+   resonance and filter-envelope depth, LFO rate/amplitude/waveform, formant X/Y, delay
+   frequency/feedback, distortion drive, arpeggiator/step parameters and portamento. The filter
+   already has an optional Q input; it is simply not a matrix target today.
+2. **A live route contract** — a patch-level list of `(source, target, depth)` that a prepared
+   template can build, with a plan change installed at a block boundary when the route set
+   changes. The current `SynthPatch` stores only nineteen depths against fixed routes.
+3. **`amp_envelope` as a source without a cycle** — Helm uses it in 12 rows. Today it is an
+   analysis-only readback; wiring it as a source would close a cycle with the amplitude
+   envelope-time targets unless the template handles that case explicitly.
+4. **Metadata on the patch** — `SynthPatch` currently carries only `name`; the CC-BY 4.0
+   collection requires `author`, `license`, `folder_name` and `source`/`synth_version` to
+   survive conversion. The bank and browser need those fields before an imported preset can
+   be shown with attribution.
+5. **The importer itself** — a pure parser/converter with the value table above, an explicit
+   report for any field or route it cannot express (never a silent drop), and tests that every
+   file in the collection parses, converts, and round-trips through the documented mapping.
+6. **Row capacity** — 8 rows maximum per factory patch means the current 19-row capacity is
+   enough; no engine change is needed for that. A user-created patch could still exhaust it,
+   so the converter should report overflow instead of truncating.
+
+### 12.4 Recommended order
+
+1. Add the highest-frequency targets first as a coherent voice slice (oscillator pitch and
+   level, cross-mod, resonance, noise/sub levels) and make their routes live in the matrix.
+2. Extend `SynthPatch` with metadata and a dynamic route list; rebuild/install the template at
+   a block boundary when routes change.
+3. Write the `.helm` importer with the parameter table in 12.2 and a conversion report.
+4. Convert the 268 CC-BY presets into a shipped factory bank, with folders, search and author
+   attribution; validate that all 268 parse and that the 173 currently-partial patches report
+   only routes the engine still lacks.
+
+The target remains the Helm factory sound, not byte-identical DSP. The collection's licence and
+attribution fields travel with every converted patch. Until steps 1–3 land, the honest preset
+examples are the patches the current controls can express (the 95 shape-expressible ones), and
+the mockup's factory patch header is a design reference, not a claim that the 268 presets play
+as shipped.

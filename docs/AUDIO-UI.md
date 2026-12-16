@@ -152,10 +152,13 @@ shared-LFO cards plus a per-voice LFO card, the nineteen-row modulation matrix w
 depths, source-selection chips, row highlights and live source meters, filter and modulation
 envelope cards, a Voice · Analysis card with a voice selector and amplitude/filter/modulation
 envelope histories, an editable step sequencer card, an arpeggiator card, a patch strip and a
-bottom Voice · Dynamics / Keyboard row. The keyboard card carries a playable four-octave
+bottom Voice · Dynamics / Keyboard row. The bottom row splits 50/50: Voice · Dynamics on the
+left and the keyboard on the right, so the keyboard no longer spans the full page. The keyboard
+card carries a Hold latch in its toolbar (it shares the sustain state; releasing a key while
+Hold is on keeps that note sounding until the latch is cleared), a playable four-octave
 keyboard, channel aftertouch, pitch bend, bend range, a MIDI input selector and a MIDI/MPE byte
 injector; the Voice · Dynamics card carries the allocator mode, portamento, velocity, aftertouch,
-bend, sustain and all-notes-off controls, so the keyboard no longer spans the full page. The four
+bend, the sustain pedal and all-notes-off controls. The four
 mixer levels (osc 1, osc 2, sub, noise) are the live
 level knobs in the oscillator card; the mixer is integrated in `OscStack`, not a separate node.
 The filter card exposes the 12/24 dB and shelf types, pass blend, shelf gain, drive, keytrack
@@ -168,7 +171,7 @@ the voice atlas, and the aftertouch and pitch-bend controls send channel values 
 sounding voice. Voice · Dynamics also carries the global velocity track and the Off/Auto/On
 portamento type. The step sequencer card edits a signed 32-step pattern, exposes tempo,
 Seconds/Tempo/Dotted/Triplets sync, a free rate or synced division, smoothing and retrigger,
-highlights the live step position, and feeds matrix row 16. The arpeggiator owns held keyboard
+highlights the live step position, and feeds matrix row 19. The arpeggiator owns held keyboard
 notes while enabled and has its own sync/tempo/free-rate and retrigger selectors. The effects
 card adds sync/tempo selectors to delay time, stutter repeat and stutter resample. The LFO
 cards add per-LFO sync/tempo and mono-LFO retrigger choices. The patch strip saves and loads the

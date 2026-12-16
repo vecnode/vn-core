@@ -42,7 +42,25 @@ forward rather than replacing them with a blank author.
 ## Import status
 
 These are **raw Helm `.helm` JSON patches**, not vn-core `SynthPatch` documents. The patch
-browser does not yet convert or play them; that importer is the next slice. This folder is a
-source collection and a licence/attribution record, not a finished factory bank.
+browser does not yet convert or play them. This folder is a source collection and a
+licence/attribution record, not a finished factory bank.
+
+The 2026-12-16 re-audit in
+[`docs/AUDIO-HELM.md`](../../docs/AUDIO-HELM.md#12-preset-readiness--a-re-audit-of-the-helm-factory-collection-2026-12-16)
+measured why conversion has to wait on the modulation matrix, not on the patch parser:
+
+- The collection has 475 modulation rows across 206 patches, at most 8 rows in one patch. The
+  app's 19-row capacity is enough.
+- Only 100 of those rows target a destination the matrix has any input for; 85 rows are
+  directly wireable in the default Synth template (all cutoff). The other 375 rows target
+  oscillator transpose/tune, oscillator/sub/noise levels, cross-modulation, formant X/Y,
+  resonance, LFO and effects parameters the matrix does not own yet.
+- 33 patches have every route the default graph can express, 62 have no routes, and 173 need
+  at least one missing target.
+
+The conversion order is in section 12 of the Helm note: add the audible targets and a live
+route contract first, then extend `SynthPatch` with author/license/folder metadata, write the
+value conversion table, convert the collection and validate all 268 files. Until then the raw
+files stay licensed seeds; no converted patch is claimed to play the Helm factory sound.
 
 No Helm source, skin, font, factory image or GPL preset is copied into this repository.
