@@ -509,8 +509,8 @@ impl Processor for OscStack {
             0.0
         };
         self.smoothing_coefficient = smooth::coefficient(SMOOTHING_SECONDS, self.sample_rate);
-        for index in 0..PARAM_COUNT {
-            self.targets[index] = clamp_parameter(index, self.targets[index]);
+        for (index, target) in self.targets.iter_mut().enumerate() {
+            *target = clamp_parameter(index, *target);
         }
         self.targets[FREQUENCY.get() as usize] =
             self.targets[FREQUENCY.get() as usize].min(self.maximum_frequency);
