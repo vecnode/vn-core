@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1319 tests" src="https://img.shields.io/badge/tests-1319-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1336 tests" src="https://img.shields.io/badge/tests-1336-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -101,13 +101,13 @@ than tens of minutes.
 
 ## Tests
 
-The all-features workspace suite is **1,319 tests** — 1,219 unit, 94 integration and 6
-doctests. The default workspace run is 1,315; the feature-gated tests account for the
+The all-features workspace suite is **1,336 tests** — 1,235 unit, 95 integration and 6
+doctests. The default workspace run is 1,332; the feature-gated tests account for the
 difference.
 
 | Category | Tests |
 | --- | ---: |
-| Audio engine | 126 |
+| Audio engine | 143 |
 | Audio device | 48 |
 | Audio file, rate and session | 34 |
 | Audio analysis | 14 |
@@ -118,7 +118,7 @@ difference.
 | Platform and system | 110 |
 | Shell and reference app | 164 |
 | UI kit and headless | 169 |
-| **Total** | **1,319** |
+| **Total** | **1,336** |
 
 The full inventory, per-crate breakdown and improvement targets are in
 [`docs/TESTS.md`](docs/TESTS.md).
@@ -147,8 +147,10 @@ The full inventory, per-crate breakdown and improvement targets are in
   sweep — while sounding, through a short crossfade. Its stereo meter shows per-channel peaks,
   a decaying peak hold and a latched clip count; the hold and the latch stay on the control
   side. The A7 synth-core starts with a fixed-capacity `VoiceAllocator` (note on/off,
-  retrigger, stealing and `note_to_hz`) and an allocation-free `Lfo` node; the remaining
-  synthesizer plan is in [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md).
+  retrigger, stealing, sustain, mono/legato and `Portamento`), an allocation-free `Lfo` node
+  and an `OscStack` (unison/detune/spread, sub oscillator, FM, sync, feedback, saturation and
+  six band-limited waves); the remaining synthesizer plan is in
+  [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md).
 - **The engine describes its own parameters.** Each reference node declares names, units,
   ranges, defaults and choice labels in `vn-audio`, and the Audio page builds its editors from
   those descriptors rather than duplicating them. The compiled parameter map also drives target

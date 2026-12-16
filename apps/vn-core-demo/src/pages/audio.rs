@@ -198,23 +198,20 @@ fn engine_row(ui: &mut Ui, title: &str, meta: &str, support: &str, add: impl FnO
     let total = ui.available_width();
     let right_width = (total * 0.4).clamp(170.0, 330.0);
     let left_width = (total - right_width - 18.0).max(120.0);
-    ui.add_space(9.0);
+    ui.add_space(4.0);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        ui.allocate_ui_with_layout(
+        let left = ui.allocate_ui_with_layout(
             egui::Vec2::new(left_width, 0.0),
-            egui::Layout::top_down(egui::Align::Min),
+            egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.set_width(left_width);
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.horizontal(|ui| {
-                    micro_label(ui, title, palette.text_2);
-                    ui.add_space(4.0);
-                    mono_caption(ui, meta, palette.text_4);
-                });
-                caption(ui, support);
+                micro_label(ui, title, palette.text_2);
+                ui.add_space(4.0);
+                mono_caption(ui, meta, palette.text_4);
             },
         );
+        left.response.on_hover_text(support);
         ui.add_space(18.0);
         ui.allocate_ui_with_layout(
             egui::Vec2::new(right_width, 0.0),
@@ -225,7 +222,7 @@ fn engine_row(ui: &mut Ui, title: &str, meta: &str, support: &str, add: impl FnO
             },
         );
     });
-    ui.add_space(9.0);
+    ui.add_space(4.0);
 }
 
 /// Which fourth summary row the engine section ends with: the live graph on the signal tab,
@@ -237,19 +234,26 @@ enum EngineRowsLast {
 }
 
 fn engine_rows(ui: &mut Ui, audio: &mut AudioUi, last: EngineRowsLast) {
-    widgets::card(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        engine_device_row(ui, audio);
-        row_rule(ui);
-        engine_rate_row(ui, audio);
-        row_rule(ui);
-        engine_latency_row(ui, audio);
-        row_rule(ui);
-        match last {
-            EngineRowsLast::Graph => engine_graph_row(ui, audio),
-            EngineRowsLast::Drops => drops_row(ui, audio),
-        }
-    });
+    let palette = theme::palette(ui.ctx());
+    egui::Frame::new()
+        .fill(palette.surface)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(theme::radius())
+        .inner_margin(egui::Margin::symmetric(14, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            engine_device_row(ui, audio);
+            row_rule(ui);
+            engine_rate_row(ui, audio);
+            row_rule(ui);
+            engine_latency_row(ui, audio);
+            row_rule(ui);
+            match last {
+                EngineRowsLast::Graph => engine_graph_row(ui, audio),
+                EngineRowsLast::Drops => drops_row(ui, audio),
+            }
+        });
 }
 
 /// Draw the Audio page and return the control changes the shell must carry out.
@@ -2389,13 +2393,6 @@ mod tests {
         assert!(
             rect.right() <= 1100.0,
             "the meter note runs past the page: {rect:?}"
-        );
-        let rect = drawn
-            .rect_of("stable keys · the graph never blocks the callback")
-            .expect("the graph support is painted");
-        assert!(
-            rect.right() <= 1100.0,
-            "the graph support runs past the page: {rect:?}"
         );
         let rect = drawn.rect_of("Refresh").expect("the refresh button is painted");
         assert!(

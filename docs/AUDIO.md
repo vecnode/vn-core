@@ -25,8 +25,9 @@ guarded real output smoke passed with 302 callbacks and no allocation abort. **T
 hardware rows and the 24-hour soak remain. A4 file and rate adapters are delivered in 0.4.9;
 A5 musical time and host adapters remain next. On the development line after 0.4.9, optional
 FLAC, `vn-audio-session`, the two-tab Audio page, a bounded control-side spectrum adapter
-(`vn-audio-analysis`) and the first A7 synthesizer-core primitives (a voice allocator and an
-LFO node) are added.** This page is the contract for
+(`vn-audio-analysis`) and the first A7 synthesizer-core primitives (voice allocation with
+sustain/mono/legato/portamento, an LFO node and the first oscillator stack) are added.** This
+page is the contract for
 the audio crates, the record of what has been measured, and the plan for what comes next. The
 reference application's Audio screen is a consumer and a test of the engine, not the engine's
 design target. The A7 synthesizer-core plan is in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
@@ -577,17 +578,19 @@ or hard real-time is made beyond what the record shows.
 
 The engine gains the policy and audio-rate primitives a synthesizer needs while staying a pure,
 bounded, real-time library: a fixed voice allocator, note-to-frequency mapping, modulation
-sources such as an LFO, a bounded modulation matrix, oscillator/filter/envelope expansions and
-a control-side voice builder. The full comparison, slices and exit conditions are in
-[`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). A7.1 (voice allocation and note mapping) and A7.2 (the LFO
-generator) are the first slices on the development line after 0.4.9.
+sources such as an LFO, an oscillator stack, a bounded modulation matrix, filter/envelope
+expansions and a control-side voice builder. The full comparison, slices and exit conditions are
+in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). A7.1 (voice allocation with sustain, mono/legato and
+portamento), A7.2 (the LFO generator) and the first A7.4 oscillator stack (`OscStack`) are on the
+development line after 0.4.9.
 
 **Exit.** A fixed-capacity allocator compiles note on/off into voice assignments without
 allocating after construction; an LFO renders each declared waveform allocation-free and
-sample-accurately; later slices add a bounded modulation matrix, a voice builder, oscillator and
-filter expansions, effects/presets and the MIDI/host path through A5. The existing allocation
-guards, graph install tests and pure-crate audits still pass, and no synth node gains I/O,
-`unsafe` or a device dependency.
+sample-accurately; the oscillator stack renders its unison, modulation, sync, feedback and
+saturation path without allocating; later slices add a bounded modulation matrix, a voice
+builder, further oscillator/filter expansions, effects/presets and the MIDI/host path through A5.
+The existing allocation guards, graph install tests and pure-crate audits still pass, and no synth
+node gains I/O, `unsafe` or a device dependency.
 
 ## 7. Risks and decisions
 
@@ -630,10 +633,11 @@ stable-key addressing) are delivered.
 | `assert_no_alloc` 1.1 (tests only) | BSD-1-Clause | Fails a test if the render path calls the allocator. It is not linked into a playing build. |
 
 The current DSP is deliberately small: one signal generator, one ADSR, one stereo channel
-strip, one stereo mixer, one DC blocker and one stereo filter, plus the A7.1 voice allocator
-and A7.2 LFO on the development line. There is still no oscillator bank, modulation matrix,
-effect chain, resampler or plugin host behind them. The resampler lives in `vn-audio-rate` and
-is used only at an explicit adapter edge; codecs and file I/O live in `vn-audio-file`.
+strip, one stereo mixer, one DC blocker and one stereo filter, plus the A7.1 voice allocator,
+A7.2 LFO and A7.4 oscillator stack on the development line. There is still no modulation
+matrix, effect chain, resampler or plugin host behind them. The resampler lives in
+`vn-audio-rate` and is used only at an explicit adapter edge; codecs and file I/O live in
+`vn-audio-file`.
 
 `fundsp`, `symphonia`, `midir`, other compressed-codec adapters and the plugin adapters are
 **candidate** dependencies of later phases, not commitments. The A4 WAV container and sample

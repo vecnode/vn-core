@@ -28,7 +28,7 @@ the screenshot.
 | Piece | Implementation | Status |
 | --- | --- | --- |
 | Two-tab Audio page | `apps/vn-core-demo`: `AudioTab`, two `Role::Tab` buttons with the mockup's two-line kickers and raised active tab, the existing signal page as the first tab and the analysis view as the second | Implemented |
-| Summary rows and layout | The engine facts are four compact rows inside one card (device, rate/block, declared latency, graph or drops), the header's live rate/channel/buffer/state chips, the signal lane, the voice and level columns, and the filter/prepared-graph/diagnostic cards below | Implemented |
+| Summary rows and layout | The engine facts are four one-line rows inside one compact card (device, rate/block, declared latency, graph or drops), with the supporting sentence on hover; the header's live rate/channel/buffer/state chips, the signal lane, the voice and level columns, and the filter/prepared-graph/diagnostic cards below | Implemented |
 | Bounded output tap | `vn-audio-io`: `Output::start_with_tap`, `Output::start` remains the no-tap form, `OutputTapHandle` drains planar frames; the callback copies sanitized engine output into an SPSC ring and never runs an FFT | Implemented |
 | Spectrum calculation | `vn-audio-analysis`: `SpectrumAnalyzer`, selectable 512/1024/2048/4096-frame power-of-two window, periodic Hann window, 0/50/75/90% per-window power smoothing, preallocated `rustfft` plan and scratch, dBFS bins, peak, no allocation in `push` | Implemented |
 | Spectrum graphic | `vn-ui::chart::SpectrumChart` (and the `spectrum` helper): log-frequency axis, dBFS grid, bucket-maximum sampling, optional peak marker and label, edge-safe axis labels, bounded points and a no-data state | Implemented |

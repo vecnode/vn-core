@@ -11,8 +11,9 @@ remain open; A5 musical time and host adapters are next.** On the development li
 0.4.9, A4.5 adds optional lossless FLAC and A4.6 adds `vn-audio-session` for file+rate+device
 playback and separate declared/measured latency. The development line also adds the two-tab
 Audio page and the bounded control-side spectrum path (`vn-audio-analysis`, the device output
-tap and `vn-ui::chart::SpectrumChart`), and starts the A7 synthesizer core (voice allocation,
-note mapping and an LFO node) described in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
+tap and `vn-ui::chart::SpectrumChart`), and starts the A7 synthesizer core (voice allocation
+with sustain, mono/legato and portamento, an LFO node and the first oscillator stack) described
+in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
 The release keeps the capability work of this line: Processar previews the file it is
 converting and reads as four steps, the assistant owns the page while its Ollama panel docks
 beside it, keeps its conversations in `data/sessions`, trims the prompt to the model's window
@@ -639,7 +640,7 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M11 | The rule language | **delivered in 0.1.7**: `compare`, `lines`, `hex` and `vn-binary::import_hash` — one comparison for the two rule languages, one log reader, one name a digest makes |
 | M12 | Downstream ports | **delivered**: launcher 0.1.3, personal 0.1.4, finance 0.1.8, ranger 0.1.9, each on an exact tag; the 0.3.x line closed the seams they found |
 | M13 | The node graph | **N1 in 0.3.3, N2 in 0.3.4, N3–N5 in 0.3.5–0.3.6, and 0.4.5 polishes the canvas**: the model, the engine, the worksheet, the canvas, the file format and the Graph screen; N6 stays deferred — [`PLAN-NODES.md`](PLAN-NODES.md) |
-| M14 | Polyphonic synthesizer core | **planned under audio A7**: voice allocation and note mapping (A7.1), an LFO modulation source (A7.2), then a bounded modulation matrix, voice builder, oscillator/filter expansions, effects/presets and the MIDI/host path — [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) |
+| M14 | Polyphonic synthesizer core | **in progress under audio A7**: voice allocation with sustain, mono/legato and portamento (A7.1), an LFO modulation source (A7.2) and the first oscillator stack (A7.4) are delivered; a bounded modulation matrix, voice builder, further oscillator/filter expansions, effects/presets and the MIDI/host path remain — [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) |
 
 The first three milestones were the first pull request. M4 shipped in 0.1.1, M5 across
 0.1.2–0.1.4, M6 in 0.1.3, M7's five modules in 0.1.4, the seven wave-two vocabulary modules in

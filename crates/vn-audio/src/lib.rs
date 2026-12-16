@@ -67,6 +67,7 @@ mod graph;
 mod lfo;
 mod mixer;
 mod offline;
+mod osc;
 mod parameter;
 mod poly;
 mod processor;
@@ -88,12 +89,20 @@ pub use lfo::{
     WAVEFORM as LFO_WAVEFORM,
 };
 pub use mixer::{MASTER_GAIN_DB, Mixer};
+pub use osc::{
+    B_LEVEL as OSC_B_LEVEL, B_RATIO as OSC_B_RATIO, B_WAVEFORM as OSC_B_WAVEFORM, DETUNE as OSC_DETUNE,
+    FEEDBACK as OSC_FEEDBACK, FM_AMOUNT as OSC_FM_AMOUNT, FREQUENCY as OSC_FREQUENCY, MAX_UNISON, OscStack,
+    OscWaveform, PARAMETERS as OSC_PARAMETERS, PORTAMENTO_MS as OSC_PORTAMENTO_MS,
+    PULSE_WIDTH as OSC_PULSE_WIDTH, SATURATION as OSC_SATURATION, SPREAD as OSC_SPREAD,
+    SUB_LEVEL as OSC_SUB_LEVEL, SUB_WAVEFORM as OSC_SUB_WAVEFORM, SYNC as OSC_SYNC, UNISON as OSC_UNISON,
+    WAVEFORM as OSC_WAVEFORM,
+};
 pub use parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterInfo, ParameterKind, ParameterScale,
 };
 pub use poly::{
-    A4_HZ, A4_NOTE, MAX_NOTE, MAX_VOICES, VoiceAllocator, VoiceAssignment, VoicePhase, VoiceRelease,
-    VoiceState, note_to_hz,
+    A4_HZ, A4_NOTE, MAX_NOTE, MAX_VOICES, Portamento, VoiceAllocator, VoiceAssignment, VoiceMode, VoicePhase,
+    VoiceRelease, VoiceState, note_to_hz,
 };
 pub use processor::{PrepareContext, ProcessContext, Processor, Tail};
 pub use signal::{SWEEP_END_HZ, SWEEP_SECONDS, SWEEP_START_HZ, Signal, WAVEFORM, Waveform};

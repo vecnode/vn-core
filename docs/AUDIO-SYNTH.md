@@ -1,12 +1,13 @@
 # Audio A7 — from a signal engine to a polyphonic synthesizer core
 
-**Status (2026-12-15, development line after 0.4.9).** `vn-audio` is a pure, real-time,
+**Status (2026-12-16, development line after 0.4.9).** `vn-audio` is a pure, real-time,
 allocation-free signal engine with a small reference node set. It is not yet a full
-synthesizer engine. A7.1 (voice allocation and note mapping) and A7.2 (the LFO generator) are
-delivered on the development line; the remaining A7 slices are planned. This note records what
-Helm has ([`mtytel/helm`](https://github.com/mtytel/helm)) that the engine does not, what the
-first A7 slices add in pure safe real-time Rust, and what deliberately stays outside the
-engine.
+synthesizer engine. A7.1 (voice allocation with sustain, mono/legato and `Portamento`), A7.2
+(the LFO generator) and the first A7.4 oscillator stack (`OscStack`) are delivered on the
+development line; the modulation matrix, filter/envelope expansions, voice builder, effects,
+presets and the MIDI/host path are planned. This note records what Helm has
+([`mtytel/helm`](https://github.com/mtytel/helm)) that the engine does not, what the first A7
+slices add in pure safe real-time Rust, and what deliberately stays outside the engine.
 
 The contract and the earlier phases are in [`AUDIO.md`](AUDIO.md). The A5 plan (MIDI,
 transport and host adapters) is unchanged; A7 supplies the voice and modulation primitives
@@ -24,9 +25,9 @@ of those primitives.
 
 | Helm capability | What `vn-audio` has now | What is missing here |
 | --- | --- | --- |
-| 32-voice polyphony and note stealing | The graph can hold as many voice chains as an application builds; the demo builds two fixed voices. | A control-side voice allocator, note on/off, retrigger, stealing, sustain/legato policy and a stable voice identity. |
+| 32-voice polyphony and note stealing | `VoiceAllocator` has a fixed table, note on/off, retrigger, released-before-held stealing, sustain pedal, mono/legato modes and `Portamento`; the demo still builds two fixed voices. | Turning an assignment into per-voice gate/frequency events and a voice builder; a stable voice identity in a graph template. |
 | Note input, velocity, aftertouch | No note event type; parameters and scheduled parameter events only. MIDI is A5. | Note events with velocity, per-note frequency and release, polyphonic aftertouch and MPE routing. |
-| Dual oscillators, sub oscillator with shuffle waveshaping, unison, detune | One `Signal` per voice with ten waveforms; band-limited square/saw/triangle (PolyBLEP/PolyBLAMP), deterministic noise and a sweep. | Unison copies with detune/spread, sub oscillator with shuffle waveshaping, phase reset/spread, oscillator sync, cross modulation, FM, feedback and saturation. |
+| Dual oscillators, sub oscillator with shuffle waveshaping, unison, detune | `Signal` supplies ten calibration waveforms; `OscStack` now has a 15-voice unison bank with detune/spread, a second oscillator with FM and hard sync, a half-frequency sub oscillator, feedback, saturation, pulse width and six periodic waveforms. | Sub-oscillator shuffle waveshaping, per-bank dual-oscillator unison, more than six periodic shapes, and the full Helm oscillator surface. |
 | 12/24 dB low/band/high filters and shelves | `Filter` with off/low-pass/high-pass/band-pass/notch, one-pole and topology-preserving biquad forms; cutoff/Q smoothing. | 4-pole or slope-blended responses, low/high shelves, per-voice filter modulation and a filter envelope path. |
 | Several ADSR envelopes | One linear ADSR `Envelope` per voice, gate parameter and smoothed ranges. | Multiple envelopes, velocity/delay/hold stages, per-voice routing and curve control. |
 | 2 mono + 1 poly LFO, mod matrix, aftertouch sources | No LFO and no modulation routing. Parameters move only through control targets. | Audio-rate modulation sources, a bounded modulation matrix, depth/inversion, per-voice source evaluation and a sample-accurate application point. |
@@ -78,13 +79,17 @@ They do not reuse the suite's `M` milestones; A7 is an audio phase.
 Add a pure `poly` module to `vn-audio` with:
 
 - `VoiceAllocator`: a fixed voice table with `note_on`, `note_off`, `all_off`, `reset`,
-  `voice_state` and counts. Allocation prefers a free voice, reuses the same note on retrigger,
-  then steals the oldest released voice, then the oldest held voice. Velocity is clamped to
-  `0..=1`; note numbers are MIDI-style `0..=127`.
-- `VoiceAssignment` and `VoiceRelease`: plain values naming the voice, note, velocity and
-  whether a voice was stolen or retriggered.
-- `note_to_hz`: twelve-tone equal temperament at A4 = 440 Hz, with a test for A4, A3 and C4.
-- No allocation in `note_on`, `note_off` or `all_off`; no I/O; no clock.
+  `voice_state`, counts, a sustain pedal (`set_sustain`), mono/legato modes (`VoiceMode`) and
+  `Portamento`. Allocation prefers a free voice, reuses the same note on retrigger, then steals
+  the oldest released voice, then the oldest held voice. Velocity is clamped to `0..=1`; note
+  numbers are MIDI-style `0..=127`. A pedal-held note keeps its voice until `set_sustain(false)`
+  reports its release.
+- `VoiceAssignment` and `VoiceRelease`: plain values naming the voice, note, velocity, whether a
+  voice was stolen or retriggered, and whether a release was deferred by sustain.
+- `note_to_hz` and `Portamento`: twelve-tone equal temperament at A4 = 440 Hz and a copyable
+  one-pole frequency glide, with tests for A4, A3, C4, zero-time snapping and target recovery.
+- No allocation in `note_on`, `note_off`, `all_off`, `set_sustain` or `Portamento::advance`;
+  no I/O; no clock.
 
 The allocator is the control-side half of polyphony. A later voice builder can map each
 assignment to the voice's `GATE` and `FREQUENCY` parameters using the engine's existing
@@ -129,15 +134,24 @@ Add a small, fixed-capacity modulation layer:
 output; source/target tests cover velocity and envelope sources, depth and inversion. The
 callback allocation guard still passes.
 
-### A7.4 — oscillator stack
+### A7.4 — oscillator stack (first slice delivered)
 
-Add the Helm-class oscillator features as separate, small nodes or options on `Signal`:
+`OscStack` is now a generator node in `vn-audio` with the Helm-like machinery:
 
-- Unison with detune and stereo spread, bounded by a declared voice count.
-- Sub oscillator with shuffle waveshaping, oscillator sync, cross modulation/FM, feedback and
-  saturation.
-- Phase reset and per-voice initial phase.
-- A clear anti-aliasing policy for every added waveform, with measurements.
+- A 15-voice unison bank with cents detune and stereo spread (channels 0/1; other channels use
+  the centre).
+- A second oscillator with its own waveform, frequency ratio and level; it phase-modulates the
+  primary bank as FM and hard-syncs to the primary wrap.
+- A half-frequency sub oscillator with a selectable waveform and level.
+- Output feedback, soft-clip saturation, pulse width, portamento and six periodic band-limited
+  waveforms (sine, triangle, square, sawtooth, saw down and pulse).
+- A fixed array of phase and parameter state, smoothed continuous parameters, no allocation in
+  `process`, and a bounded `-1..=1` output; the no-allocation guard runs a 15-voice, FM,
+  feedback, saturation and sync path.
+
+The remaining Helm oscillator surface is the sub-oscillator shuffle waveshaping, a second
+unison bank, more than six periodic shapes, per-voice phase reset/spread and measured
+harmonic/alias tables at 44.1, 48 and 96 kHz. The exit criteria remain:
 
 **Exit.** Measurements show the expected harmonic/alias behaviour at 44.1, 48 and 96 kHz;
 unison phase/level tests are deterministic; no allocation in the render path.
@@ -155,8 +169,9 @@ sample-accurate; the cutoff/Q smoothing and state transfer still hold.
 
 Add a small control-side builder that constructs N voice chains from one template with stable
 keys, connects them to the existing mixer and master chain, and exposes the mapping from a
-`VoiceAllocator` assignment to the voice's nodes. Policy for mono/legato, portamento, sustain
-and voice steal is explicit and tested.
+`VoiceAllocator` assignment to the voice's nodes. The allocator's mono/legato, sustain,
+portamento and voice-steal policy is already explicit; the builder connects it to the graph's
+`GATE`/`FREQUENCY` events.
 
 **Exit.** A 16-voice offline render plays overlapping notes without state leakage between
 voices; voice steal/retrigger is observable at the sample level; the graph install path still

@@ -10,9 +10,11 @@ mod common;
 use assert_no_alloc::assert_no_alloc;
 use vn_audio::{
     ATTACK, CUTOFF, ENABLED, Engine, EngineBuilder, FILTER_FORM, FILTER_TYPE, FREQUENCY, GAIN, GAIN_DB, GATE,
-    Gain, GraphPlan, InputBlock, InstallOptions, Lfo, LfoWaveform, MASTER_GAIN_DB, NodeKey, OutputBlock, PAN,
-    ParameterTarget, PrepareContext, ProcessContext, Processor, Q, SUSTAIN, ScheduledEvent, Signal, Sine,
-    Source, VoiceAllocator, WAVEFORM, Waveform,
+    Gain, GraphPlan, InputBlock, InstallOptions, Lfo, LfoWaveform, MASTER_GAIN_DB, NodeKey, OSC_B_LEVEL,
+    OSC_B_RATIO, OSC_DETUNE, OSC_FEEDBACK, OSC_FM_AMOUNT, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL,
+    OSC_SYNC, OSC_UNISON, OSC_WAVEFORM, OscStack, OutputBlock, PAN, ParameterTarget, PrepareContext,
+    ProcessContext, Processor, Q, SUSTAIN, ScheduledEvent, Signal, Sine, Source, VoiceAllocator, WAVEFORM,
+    Waveform,
 };
 
 #[global_allocator]
@@ -322,4 +324,45 @@ fn the_lfo_and_voice_allocator_allocate_nothing_after_preparation() {
     });
     assert!(output.iter().all(|sample| sample.is_finite()));
     assert_eq!(allocator.active_voices(), 32);
+}
+
+#[test]
+fn the_oscillator_stack_allocates_nothing_after_preparation() {
+    let mut stack = OscStack::new(2);
+    for (parameter, value) in [
+        (OSC_WAVEFORM, 3.0),
+        (OSC_UNISON, 15.0),
+        (OSC_DETUNE, 50.0),
+        (OSC_SPREAD, 100.0),
+        (OSC_SUB_LEVEL, 50.0),
+        (OSC_B_RATIO, 2.0),
+        (OSC_B_LEVEL, 50.0),
+        (OSC_FM_AMOUNT, 50.0),
+        (OSC_SYNC, 1.0),
+        (OSC_FEEDBACK, 50.0),
+        (OSC_SATURATION, 50.0),
+    ] {
+        assert!(stack.set_parameter(parameter, value));
+    }
+    stack.prepare(&PrepareContext {
+        sample_rate: 48_000.0,
+        max_block_frames: 64,
+    });
+    let mut output = vec![0.0; 2 * 64];
+    assert_no_alloc(|| {
+        for _ in 0..64 {
+            stack.process(
+                &ProcessContext {
+                    sample_rate: 48_000.0,
+                    frame: 0,
+                    block_frames: 64,
+                },
+                InputBlock::empty(64),
+                OutputBlock::new(&mut output, 2, 64, 64),
+                &[],
+            );
+        }
+    });
+    assert!(output.iter().all(|sample| sample.is_finite()));
+    assert!(output.iter().all(|sample| sample.abs() <= 1.0));
 }

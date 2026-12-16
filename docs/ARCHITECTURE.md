@@ -308,9 +308,11 @@ once, submits the first targets and schedule once, and returns `OfflineError` fo
 including three noise colors, DC, impulse and a logarithmic sweep, and crossfades between
 shapes. `Envelope`, `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` form the reference voice
 and signal chain; each node declares its controls through `Processor::parameters()`. The A7
-synth-core primitives start with `poly::VoiceAllocator` (fixed-capacity note policy and
-`note_to_hz`) and the `Lfo` generator (waveform, rate, depth, phase and deterministic
-sample-and-hold); the allocation test also runs both. The ABI-shaped guarantees are checked by
+synth-core primitives are `poly::VoiceAllocator` (fixed-capacity note policy with sustain,
+mono/legato and `Portamento`), the `Lfo` generator (waveform, rate, depth, phase and
+deterministic sample-and-hold) and `OscStack` (unison/detune/spread, second oscillator with
+FM and sync, sub oscillator, feedback, saturation, pulse width and six band-limited periodic
+waveforms); the allocation test also runs all of them. The ABI-shaped guarantees are checked by
 the `assert_no_alloc` test binary, including the full two-voice chain, the target path and the
 scheduled event path, not only by review. `vn-audio`
 deliberately does not depend on `vn-graph`: the value graph is an authoring model, not a block
