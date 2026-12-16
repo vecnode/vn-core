@@ -563,8 +563,9 @@ code. Tests stand the panic lints down at crate level.
 - Downstream pins an exact tag; `main` is released, `dev` is the next release.
 - `0.x` minor bumps may break the API; patch bumps may not. Each release carries an
   `Upgrading` note naming the downstream files a change touches.
-- The release workflow builds one archive per platform from the same tree and the same
-  command, then publishes only after every archive and `SHA256SUMS.txt` are attached.
+- The release workflow packages the tagged tree as one source zip on Ubuntu, after the
+  pull-request gate; it builds no platform binaries and no launcher. Only the newest release
+  keeps its attached zip.
 
 ## 8. What must not enter this repository
 

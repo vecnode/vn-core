@@ -6,7 +6,7 @@ of code.
 
 ## Measurement
 
-Measured on 2026-12-16 on the development line after `0.5.0` (workspace version `0.5.0`):
+Measured on 2026-12-16 with the workspace at `0.5.1`:
 
 ```text
 cargo test --workspace --all-features -- --list

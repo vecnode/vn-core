@@ -1,30 +1,17 @@
 name: Release
 
-# The suite's release rule: the newest tag gets the build, and older tags keep their source
-# and their notes but not their assets.
+# One tag publishes one source zip. The release is the tagged repository tree, not a
+# platform build: no Windows/macOS runners, no universal launcher and no checksum rebuild.
+# The pull-request Gate has already run; this workflow validates the tag against the tree,
+# packages it once on Ubuntu and publishes it. `release-assets.yml` removes assets from
+# older releases.
 #
 # A tag is still a release: GitHub's own `Source code (zip)` and `(tar.gz)` exist for every
-# one of them, so an old version can always be rebuilt. What the assets add is convenience —
-# the universal archive and its checksums — and that is only worth keeping for the release a
-# person is expected to download. The `resolve` job decides whether this run is for the
-# newest tag; a re-dispatch of an older tag stops after the gate unless `force` is set, and
-# the `release-assets` workflow prunes the assets of everything older than the newest.
-#
-# The release is created as a draft and only published once the archive and
-# `SHA256SUMS.txt` are attached, so a half-finished release cannot be downloaded.
+# one of them. The attached zip is the same tree under a stable file name.
 
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Existing tag to build and attach the archive to'
-        required: true
-      force:
-        description: 'Build even when the tag is not the newest'
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -35,211 +22,84 @@ env:
   STEM: vn-core
 
 jobs:
-  gate:
-    name: Gate
-    uses: ./.github/workflows/ci.yml
-    permissions:
-      contents: read
-
-  # The MSRV and the API contract gate the tag, not every pull request: they are the
-  # claims a release makes about itself.
-  quality:
-    name: Quality
-    uses: ./.github/workflows/quality.yml
-    permissions:
-      contents: read
-      checks: write
-
-  # Tags are the release candidates, so the newest tag is the newest version even before its
-  # release exists. `sort -V` orders 0.4.10 after 0.4.9; dates would not.
-  resolve:
-    name: Is this the newest tag?
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      is_latest: ${{ steps.compare.outputs.is_latest }}
-    steps:
-      - name: Compare the tag with every tag
-        id: compare
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          NEWEST=$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/v" --paginate \
-            --jq '.[].ref' | grep -E '^refs/tags/v[0-9]' | sed 's#^refs/tags/##' | sort -V | tail -n 1)
-          if [ "$TAG" = "$NEWEST" ]; then
-            echo "is_latest=true" >> "$GITHUB_OUTPUT"
-            echo "release-assets: ${TAG} is the newest tag"
-          else
-            echo "is_latest=false" >> "$GITHUB_OUTPUT"
-            echo "release-assets: ${TAG} is not the newest tag (${NEWEST}); only the newest gets assets"
-          fi
-
-  prepare:
-    name: Prepare release
-    needs: [gate, quality, resolve]
-    if: needs.resolve.outputs.is_latest == 'true' || inputs.force == true
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 1
-
-      - name: System audio headers (Linux)
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
-
-      - name: Check the tag is on main
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          SHA=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha)
-          STATUS=$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${SHA}" --jq .status)
-          case "$STATUS" in
-            identical|behind) echo "release-check: ${TAG} is on main (${STATUS})" ;;
-            *)
-              echo "release-check: ${TAG} is not on main (${STATUS}); tag main's merge commit" >&2
-              exit 1
-              ;;
-          esac
-
-      - name: Check the documentation
-        env:
-          RUSTDOCFLAGS: '-D warnings'
-        run: cargo doc --workspace --no-deps
-
-      - name: Create or update the draft release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          VERSION="${TAG#v}"
-          # The tag must agree with the tree before a draft exists to be published.
-          cargo run -q -p xtask -- release-check "$TAG"
-          # The body is the changelog's own section, not a paragraph typed beside it.
-          cargo run -q -p xtask -- changelog-section "$TAG" > changelog.md
-          {
-            cat changelog.md
-            printf '\n\n---\n\n'
-            printf '`vn-core-%s-universal.zip` is the tagged source tree, `run.sh` and `run.bat`. ' "$VERSION"
-            printf 'It is the same tree on every platform; unpack it and run the launcher, which builds and starts the reference application with cargo.\n\n'
-            printf 'A native executable cannot be built once and run on three operating systems, so this release ships the portable core, and a downstream application ships its own native builds.\n\n'
-            printf 'Verify the archive against `SHA256SUMS.txt`. The source is the tag `%s`, under the GNU AGPL v3.\n' "$TAG"
-          } > notes.md
-          # A release created for an older tag must not take the "Latest" badge with it.
-          if [ "${{ needs.resolve.outputs.is_latest }}" = "true" ]; then
-            LATEST="--latest"
-          else
-            LATEST="--latest=false"
-          fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --notes-file notes.md
-          else
-            gh release create "$TAG" --draft $LATEST --title "${STEM} ${VERSION}" --notes-file notes.md
-          fi
-
-  universal:
-    name: Universal archive
-    needs: prepare
+  release:
+    name: Publish source zip
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 1
 
       - name: Package
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          TAG="${{ github.ref_name }}"
           VERSION="${TAG#v}"
-          ROOT="${STEM}-${VERSION}"
-          NAME="${STEM}-${VERSION}-universal"
-          mkdir -p "dist/${ROOT}"
-
-          # The tracked tree, exactly as tagged: no target, no local data folder.
-          git archive HEAD | tar -x -C "dist/${ROOT}"
-
-          cat > "dist/${ROOT}/run.sh" <<'EOF'
-          #!/bin/sh
-          # Run the reference application on any platform with a stable Rust toolchain.
-          set -eu
-          cd "$(dirname "$0")"
-          if ! command -v cargo >/dev/null 2>&1; then
-            echo "vn-core needs a Rust toolchain: https://rustup.rs" >&2
+          if ! grep -q "^version = \"${VERSION}\"$" Cargo.toml; then
+            echo "release: Cargo.toml version does not match ${TAG}" >&2
             exit 1
           fi
-          exec cargo run --release --locked -p vn-core-demo -- "$@"
-          EOF
-          chmod +x "dist/${ROOT}/run.sh"
+          if ! grep -q "^## ${VERSION}" CHANGELOG.md; then
+            echo "release: CHANGELOG.md has no ## ${VERSION} section" >&2
+            exit 1
+          fi
+          if ! grep -q "tag = \"${TAG}\"" README.md; then
+            echo "release: README.md does not pin ${TAG}" >&2
+            exit 1
+          fi
+          STATUS=$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --jq .status)
+          case "$STATUS" in
+            identical|behind) echo "release: ${TAG} is on main (${STATUS})" ;;
+            *)
+              echo "release: ${TAG} is not on main (${STATUS}); tag main's merge commit" >&2
+              exit 1
+              ;;
+          esac
+          awk -v heading="## ${VERSION}" '
+            index($0, heading) == 1 { found = 1; next }
+            found && index($0, "## ") == 1 { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "release: the changelog section is empty" >&2
+            exit 1
+          fi
+          printf '\n\n---\n\nThe release asset `%s-%s.zip` is the tagged repository source. GitHub also provides Source code (zip) and (tar.gz) for this tag.\n' "$STEM" "$VERSION" >> notes.md
+          mkdir -p dist
+          git archive --format=zip --prefix="${STEM}-${VERSION}/" -o "dist/${STEM}-${VERSION}.zip" HEAD
+          echo "ASSET=dist/${STEM}-${VERSION}.zip" >> "$GITHUB_ENV"
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "NOTES=notes.md" >> "$GITHUB_ENV"
 
-          cat > "dist/${ROOT}/run.bat" <<'EOF'
-          @echo off
-          rem Run the reference application on Windows with a stable Rust toolchain.
-          cd /d "%~dp0"
-          where cargo >nul 2>nul
-          if errorlevel 1 (
-            echo vn-core needs a Rust toolchain: https://rustup.rs 1>&2
-            exit /b 1
-          )
-          cargo run --release --locked -p vn-core-demo -- %*
-          EOF
-
-          (cd dist && zip -qr "${NAME}.zip" "${ROOT}")
-          echo "ASSET=dist/${NAME}.zip" >> "$GITHUB_ENV"
-
-      - name: Upload
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          gh release upload "$TAG" "$ASSET" --clobber
-
-  checksums:
-    name: SHA256SUMS.txt
-    needs: universal
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      # A checksum file computed before the last upload is a lie, so this job waits for
-      # the archive and re-downloads what was actually published.
-      - name: Collect and publish
+      - name: Publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          mkdir -p assets
-          gh release download "$TAG" --pattern '*' --dir assets
-          rm -f assets/SHA256SUMS.txt
-          (cd assets && sha256sum ./* > SHA256SUMS.txt)
-          gh release upload "$TAG" assets/SHA256SUMS.txt --clobber
+          NEWEST=$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/v" --paginate \
+            --jq '.[].ref' | grep -E '^refs/tags/v[0-9]' | sed 's#^refs/tags/##' | sort -V | tail -n 1)
+          if [ "$TAG" = "$NEWEST" ]; then
+            LATEST=(--latest)
+          else
+            LATEST=(--latest=false)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+            gh release edit "$TAG" --notes-file "$NOTES" "${LATEST[@]}"
+          else
+            gh release create "$TAG" --title "${STEM} ${VERSION}" --notes-file "$NOTES" \
+              "${LATEST[@]}" "$ASSET"
+          fi
 
-  publish:
-    name: Publish
-    needs: checksums
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          gh release edit "$TAG" --draft=false
-
-  # The newest release is the only one a person is expected to download. The earlier ones
-  # keep their notes and their tag, and GitHub keeps their source archives; their built
-  # assets go. `release-assets.yml` defaults to a dry run when started by hand.
   release-assets:
-    name: Keep only the newest release's assets
-    needs: publish
-    if: needs.publish.result == 'success'
+    name: Keep only the latest source zip
+    needs: release
+    if: needs.release.result == 'success'
     permissions:
       contents: write
     uses: ./.github/workflows/release-assets.yml

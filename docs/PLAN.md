@@ -1,6 +1,6 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.5.0 is released. It delivers the A7 synthesizer core — fixed-capacity voice
+**Status:** 0.5.1 is released. It delivers the A7 synthesizer core — fixed-capacity voice
 allocation, an LFO, the first oscillator stack, a bounded audio-rate modulation matrix with
 live signed row depths, and a voice builder/atlas with a shared LFO, per-voice filter and
 velocity gain — plus the two-tab Audio page and the control-side spectrum path
@@ -8,9 +8,12 @@ velocity gain — plus the two-tab Audio page and the control-side spectrum path
 0.4.9 A4 file/rate adapters and optional `vn-audio-session`/FLAC, and the 0.4.8 A2 graph
 lifecycle and platform-neutral A3 device-truth slices. **The recorded A3 hardware rows, the
 real input-callback guard and the 24-hour soak remain open; A5 musical time and host adapters
-are next, and the A7.3–A7.8 gaps are in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).** On the
-development line after 0.5.0, `OscStack` adds Helm's step and pyramid waveform families and a
-sub-oscillator shuffle; the remaining A7 gaps are still open.
+are next, and the A7.3–A7.8 gaps are in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).** 0.5.1 adds
+Helm's step and pyramid waveform families and a sub-oscillator shuffle, replaces the release
+pipeline with a source zip on a single Ubuntu gate, and records the Helm front-end study, the
+visualisation inventory and the Helm-shaped Audio page proposal in
+[`AUDIO-HELM.md`](AUDIO-HELM.md), with the design reference at
+[`mockups/audio-helm.html`](mockups/audio-helm.html). The remaining A7 gaps are still open.
 The release keeps the capability work of this line: Processar previews the file it is
 converting and reads as four steps, the assistant owns the page while its Ollama panel docks
 beside it, keeps its conversations in `data/sessions`, trims the prompt to the model's window
@@ -521,52 +524,46 @@ theme switch, the title-bar palette repair — comes from the crates.
 
 ## 7. CI and releases
 
-Two workflows, both deliberately small.
+The automatic workflows are `ci.yml`, `release.yml` and `release-assets.yml`. `quality.yml`
+and `deny.yml` are manual; they do not run for every pull request or release.
 
-### 7.1 `ci.yml` — one fast Linux job
+### 7.1 `ci.yml` — one fast Ubuntu job
 
 | Concern | Decision |
 | --- | --- |
-| Runner | `ubuntu-latest` only, 20-minute timeout. Linux is the fastest cold build and the cheapest minute. |
-| Command | `cargo xtask ci`: fmt check → clippy `-D warnings` → tests → audits. The same command a contributor runs. |
-| Cross-platform proof | after the gate, `cargo check` (not clippy, not link) for `x86_64-pc-windows-msvc` and `x86_64-apple-darwin`. A `#[cfg]` mistake is a compile error; linking is the release job's business. |
-| Tests | `vn-core`, `vn-platform`, `vn-net`, `vn-pdf`, `vn-docker`, `vn-ui`, `vn-shell` are tested. `vn-core-demo` is **checked**, not tested: linking wgpu for zero tests is the slowest useful thing CI can do. |
-| Cache | `Swatinem/rust-cache` keyed `vn-core-ci`, `CARGO_INCREMENTAL=0`, `[profile.ci]` at opt-level 0 with line tables. |
-| Triggers | `pull_request` (no branch filter, no path filter — a docs-only pull request must still report the required check), `workflow_dispatch`, `workflow_call`. |
+| Runner | `ubuntu-latest` only, 25-minute timeout. Linux is the fastest cold build and the cheapest minute. |
+| Command | `cargo xtask ci`: fmt check → clippy `-D warnings` → tests → docs → audits. The same command a contributor runs. |
+| Tests | the workspace tests, including the reference application's headless page tests. |
+| Cross-platform proof | none in the workflow. Windows and macOS are not part of every pull request; a platform-specific change runs the gate locally on that platform before merge. |
+| Cache | `Swatinem/rust-cache` keyed `vn-core-ubuntu`, `CARGO_INCREMENTAL=0`, `[profile.ci]` at opt-level 0 with line tables. |
+| Triggers | `pull_request` (no branch filter, no path filter — a docs-only pull request must still report the required check) and `workflow_dispatch`. |
 | Concurrency | `ci-${{ github.ref }}`, cancel in progress. |
 
-The README's **tests badge** is the Linux gate's sum of `passed`; refresh the number when a
+The README's **tests badge** is the gate's sum of `passed`; refresh the number when a
 release adds or removes tests, so the badge never claims a count the tree does not have.
 
-### 7.2 `release.yml` — a tag, one portable archive
+### 7.2 `release.yml` — a tag, one source zip
 
-`gate` (calls `ci.yml`, so the published tree is the tested tree) → `universal` →
-`checksums` → `publish`.
-
-One job, one archive:
+A tag publishes the tagged repository as one zip:
 
 ```
-vn-core-0.1.7-universal.zip
+vn-core-0.5.1.zip
 ```
 
-It is the tagged source tree plus `run.sh` and `run.bat`. That is the only
-artifact that genuinely runs on every operating system, because a native
-executable is linked by one operating system's linker and cannot run on
-another — building three of them would be three builds, which is exactly what
-this repository does not do. The archive needs a Rust toolchain and the
-platform's window libraries, and the README says so rather than implying an
-installer.
+The release job runs on Ubuntu, checks the version, changelog section, README pin and that
+the tag is contained in `main`, runs `git archive` from the tag and attaches the zip. There
+is no gate, MSRV, API, Windows/macOS or launcher job in the release; the pull-request gate is
+the verification, and the release is a source package rather than a platform build. GitHub's
+own `Source code (zip)` and `(tar.gz)` remain available for every tag.
 
-`cargo xtask dist` still produces a native archive for the machine it runs on,
-for a developer who wants one; a downstream product publishes native builds of
-its own.
+`cargo xtask dist` still produces a native archive for the machine it runs on, for a
+developer who wants one; a downstream product publishes native builds of its own.
+`release-assets.yml` runs after publishing and keeps only the newest release's zip; older
+releases keep their notes, their tag and GitHub's source archives.
 
-The release is created as a draft and only published once the archive and
-`SHA256SUMS.txt` are attached, so a half-finished release cannot be downloaded.
-
-"Super fast" is a budget, not an aspiration: a warm gate under two minutes, a
-cold gate under six, and a release under five. `xtask` prints the elapsed time
-of each phase so a regression is visible.
+"Super fast" is a budget, not an aspiration: a warm gate under two minutes, a cold gate under
+six, and a release under five. `xtask` prints the elapsed time of each phase so a regression
+is visible.
 
 ### 7.3 Branch protection
 
@@ -631,13 +628,14 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M5 | Documents | **P1 in 0.1.2, P2–P3 in 0.1.3, P4 in 0.1.4**: `vn-pdf`, the bounded text reader and its fuzz proof |
 | M6 | Tools | **shipped in 0.1.3**: `vn-docker` — validated identifiers, one argv per operation, total parsers; the executor in `vn-platform::docker` |
 | M7 | Desktop | **autostart, detect, watch, elevation and battery in 0.1.4**; `tray` is ahead, and it needs a real desktop session to verify (`tray-icon` on Windows/macOS, `ksni` on Linux) |
-| M8 | The release line | **running**: `v0.1.0` … `v0.5.0` released; one universal archive and `SHA256SUMS.txt` per tag |
+| M8 | The release line | **running**: `v0.1.0` … `v0.5.1` released; one source zip per tag, with only the newest release keeping its zip |
 | M9 | The real-time-safe core | **delivered in 0.1.5**: `text`, `search`, `color`, `time`, `window`, `diff`, `csv` — the seven modules of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) wave two |
 | M10 | The honest parser | **delivered in 0.1.6**: `report`, `time::parse_iso`, `glob`, `vn-signature`, `vn-binary` — wave three, and the parser door it established |
 | M11 | The rule language | **delivered in 0.1.7**: `compare`, `lines`, `hex` and `vn-binary::import_hash` — one comparison for the two rule languages, one log reader, one name a digest makes |
 | M12 | Downstream ports | **delivered**: launcher 0.1.3, personal 0.1.4, finance 0.1.8, ranger 0.1.9, each on an exact tag; the 0.3.x line closed the seams they found |
 | M13 | The node graph | **N1 in 0.3.3, N2 in 0.3.4, N3–N5 in 0.3.5–0.3.6, and 0.4.5 polishes the canvas**: the model, the engine, the worksheet, the canvas, the file format and the Graph screen; N6 stays deferred — [`PLAN-NODES.md`](PLAN-NODES.md) |
-| M14 | Polyphonic synthesizer core | **in progress under audio A7**: voice allocation with sustain, mono/legato and portamento (A7.1), an LFO (A7.2), a bounded audio-rate modulation matrix and per-voice routing (A7.3), the first oscillator stack (A7.4) and a voice builder/atlas (A7.6) are delivered; further oscillator/filter expansions, effects/presets and the MIDI/host path remain — [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) |
+| M14 | Polyphonic synthesizer core | **in progress under audio A7**: voice allocation with sustain, mono/legato and portamento (A7.1), an LFO (A7.2), a bounded audio-rate modulation matrix and per-voice routing (A7.3), the oscillator stack (A7.4, now 12 waveforms with sub shuffle) and a voice builder/atlas (A7.6) are delivered; further oscillator/filter expansions, effects/presets and the MIDI/host path remain — [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) |
+| M15 | Helm-shaped Audio page | **proposal in 0.5.1**: front-end study, visualisation inventory and pure-Rust widget plan; the mockup is [`mockups/audio-helm.html`](mockups/audio-helm.html); the H1–H5 page slices remain — [`AUDIO-HELM.md`](AUDIO-HELM.md) |
 
 The first three milestones were the first pull request. M4 shipped in 0.1.1, M5 across
 0.1.2–0.1.4, M6 in 0.1.3, M7's five modules in 0.1.4, the seven wave-two vocabulary modules in

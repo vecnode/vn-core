@@ -2,15 +2,9 @@ name: Advisories
 
 # `cargo deny` answers the questions the repository's own audits do not: is a dependency
 # known-vulnerable, is its licence one an AGPL binary can carry, and does the graph come
-# from the registry the suite expects. It runs on the pull request and every week, because
-# a CVE is published against a version that was safe when it was merged.
+# from the registry the suite expects. It is manual rather than a pull-request check so the
+# repository does not spend Actions minutes on every edit; run it when dependencies change.
 on:
-  pull_request:
-    paths:
-      - '**/Cargo.toml'
-      - 'Cargo.lock'
-      - 'deny.toml'
-      - '.github/workflows/deny.yml'
   workflow_dispatch:
 
 permissions:

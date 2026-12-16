@@ -8,18 +8,18 @@ of them have moved.
 
 | Artifact | Built by | Proof |
 | --- | --- | --- |
-| `vn-core-<version>-universal.zip` | one `universal` job on Ubuntu, from the tag | the tagged tree, `run.sh`, `run.bat` |
-| `SHA256SUMS.txt` | the same workflow, after the archive is attached | one checksum per asset |
+| `vn-core-<version>.zip` | one `release` job on Ubuntu, from the tag | the tagged repository tree |
 | the tag's release notes | `CHANGELOG.md` | the section naming the version |
 
-**One archive, every platform.** The gate tests on Linux, Windows and macOS, but those jobs
-publish nothing: the release is a single portable source zip, built once, that a person on
-any of the three unpacks and runs with `cargo`. It is not one zip per platform and it
-contains no binaries.
+**One source zip, one job.** The release is the tagged repository as a zip, built once on
+Ubuntu. There are no per-platform binaries, no universal launcher, no checksum rebuild and no
+Windows/macOS release jobs. GitHub also keeps its own `Source code (zip)` and `(tar.gz)` for
+every tag; both are the same tree.
 
-A native executable is not shipped: a binary cannot be built once and run on three
-operating systems, so the archive is portable source and each application ships its own
-native builds.
+The pull-request gate runs `cargo xtask ci` on Ubuntu only. The MSRV, API diff and
+`cargo deny` workflows are manual; the release does not spend action minutes rebuilding them.
+The older attached assets are removed by `release-assets.yml`, which keeps only the latest
+release's zip.
 
 ## The steps
 
@@ -32,17 +32,18 @@ native builds.
 4. **Bump the README pin** (`tag = "v<version>"`) and any documentation that names the
    current release.
 5. **Run the gate.** `cargo xtask ci` from `dev`: fmt, clippy `-D warnings`, tests, the
-   audits and the notices freshness check. On CI the same command runs on Linux, Windows
-   and macOS in parallel; the release workflow also runs the `Quality` workflow (MSRV and
-   the API diff) and builds the documentation with warnings denied.
+   audits and the notices freshness check. On CI the same command runs once on Ubuntu.
+   Run the platform-specific checks locally when the change is platform-specific. The
+   `Quality` and Advisories workflows are manual.
 6. **Open the pull request into `main`**, wait for `Gate`, squash-merge, then align `dev`
    to `main`.
 7. **Tag the merge commit** — `git tag v<version> && git push origin v<version>`. The tag
    is what publishes; never tag a branch tip that `main` does not point at. The release
-   workflow asks GitHub whether the tag is contained in `main` and refuses to create a
-   draft when it is not, so a tag placed on `dev` fails before anything is published.
-8. **Verify the release.** `gh release view v<version>` must list the archive and
-   `SHA256SUMS.txt`, and `gh release download` plus a checksum check must match.
+   workflow checks the version, changelog section, README pin and that the tag is contained
+   in `main`; then it attaches `vn-core-<version>.zip` and publishes the release.
+8. **Verify the release.** `gh release view v<version>` must list the source zip;
+   `gh release download v<version>` must give the same tree as `git archive v<version>`.
+   The `release-assets.yml` job keeps that zip only on the latest release.
 9. **Ask the downstream repositories where they stand.**
 
    ```text
@@ -60,8 +61,8 @@ native builds.
 
 - A `[patch]`, a `path = "…"` or a `branch = "…"` in a committed downstream manifest.
 - A tag moved after publication. A mistake is a new version.
-- A release published before its archive and checksums are attached; the workflow creates
-  a draft and only then publishes it.
+- A release published without its source zip; the workflow creates the release with the zip
+  in one call, and it refuses a tag that is not on `main`.
 
 ## The application version rule
 

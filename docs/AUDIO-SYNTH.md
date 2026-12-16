@@ -1,6 +1,6 @@
 # Audio A7 — from a signal engine to a polyphonic synthesizer core
 
-**Status (2026-12-16, development line after 0.5.0).** `vn-audio` is a pure, real-time,
+**Status (2026-12-16, 0.5.1).** `vn-audio` is a pure, real-time,
 allocation-free signal engine with a small reference node set. It is not yet a full
 synthesizer engine. A7.1 (voice allocation with sustain, mono/legato and `Portamento`), A7.2
 (the LFO generator), A7.3 (the bounded audio-rate modulation matrix and per-voice routing) and
@@ -15,7 +15,9 @@ the slices add in pure safe real-time Rust, and what deliberately stays outside 
 
 The contract and the earlier phases are in [`AUDIO.md`](AUDIO.md). The A5 plan (MIDI,
 transport and host adapters) is unchanged; A7 supplies the voice and modulation primitives
-that A5 and a plugin host can feed.
+that A5 and a plugin host can feed. The front-end study, visualisation inventory and
+Helm-shaped Audio page plan are in [`AUDIO-HELM.md`](AUDIO-HELM.md), with the design reference
+at [`mockups/audio-helm.html`](mockups/audio-helm.html).
 
 ## 1. The comparison
 
@@ -32,14 +34,14 @@ of those primitives.
 | 32-voice polyphony and note stealing | `VoiceAllocator` drives a `VoiceBuilder`/`VoiceAtlas` graph: fixed-capacity notes, retrigger, stealing, sustain, mono/legato, `Portamento` and sample-accurate gate/frequency events. The default template carries a per-voice filter, velocity gain and a shared LFO. The demo still builds two fixed voices. | A master filter/effects chain, a second shared/per-voice LFO, and the A5 MIDI/MPE input path. |
 | Note input, velocity, aftertouch | No note event type; parameters and scheduled parameter events only. MIDI is A5. | Note events with velocity, per-note frequency and release, polyphonic aftertouch and MPE routing. |
 | Dual oscillators, sub oscillator with shuffle waveshaping, unison, detune | `Signal` supplies ten calibration waveforms; `OscStack` now has a 15-voice unison bank with detune/spread, a second oscillator with FM and hard sync, a half-frequency sub oscillator with phase-shuffle, feedback, saturation, pulse width and twelve periodic waveforms, including Helm's step and pyramid families. | A second unison bank, per-voice phase reset/spread, exact fixed-point waveform tables and the full Helm oscillator surface. |
-| 12/24 dB low/band/high filters and shelves | `Filter` with off/low-pass/high-pass/band-pass/notch, one-pole and topology-preserving biquad forms; cutoff/Q smoothing and optional audio-rate cutoff/Q modulation inputs. | 4-pole or slope-blended responses, low/high shelves, a per-voice filter in the default template and a filter envelope path. |
+| 12/24 dB low/band/high filters and shelves | `Filter` with off/low-pass/high-pass/band-pass/notch, one-pole and topology-preserving biquad forms; cutoff/Q smoothing, optional audio-rate cutoff/Q modulation inputs and a per-voice filter in the default template. | 4-pole or slope-blended responses, low/high shelves, filter drive/keytrack, a filter envelope path and a control-side response readout for the page. |
 | Several ADSR envelopes | One linear ADSR `Envelope` per voice, gate parameter and smoothed ranges; an envelope can be a matrix source through a DC signal. | Multiple envelopes, velocity/delay/hold stages, curve control and envelope-time modulation targets. |
 | 2 mono + 1 poly LFO, mod matrix, aftertouch sources | `Lfo` (one shared in the default voice graph), `VoiceSignal` (velocity/key/aftertouch/gate) and a bounded audio-rate `ModulationMatrix` node with live signed depth parameters; audio-rate cutoff/Q, oscillator frequency, gain and pan inputs exist on their processors. | A second shared/per-voice LFO, matrix source/target live editing (they are fixed at build), envelope-time targets and aftertouch input from MIDI/MPE. |
 | Effects: formant, stutter, delay, distortion, reverb | The engine is dry; the device tap and the spectrum are the only analysis. | Effect nodes or a separate effects crate, wet/dry and lookahead where required. |
 | Step sequencer and arpeggiator | No transport or sequence clock. | Sequence/clock primitives (A5) and an arpeggiator policy on the control side. |
 | Presets and a plugin-hostable state | `GraphPlan`, parameter targets and readback exist; there is no patch document. | A versioned preset/state schema and mapping between stable node keys and voice parameters. |
 | Host formats (VST/AU/LV2/CLAP) | No plugin host. CLAP is the first target in A5. | The host adapter, ABI boundary and host state/latency contract. |
-| Interactive instrument and visual modulation feedback | The demo has the Audio page and a bounded output-tap spectrum. | Per-voice/per-oscillator analysis, voice activity, envelope/LFO displays and modulation visualisation. |
+| Interactive instrument and visual modulation feedback | The demo has the Audio page and a bounded output-tap spectrum; the Helm-shaped page, visualisation inventory and widget plan are in [`AUDIO-HELM.md`](AUDIO-HELM.md). | Per-voice/per-oscillator analysis, voice activity, envelope/LFO displays and modulation visualisation. |
 
 The gaps are not all engine work. A preset browser, a step sequencer UI, an arpeggiator UI and
 a plugin GUI belong to an application or a separate adapter crate. The engine's job is to make

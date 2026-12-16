@@ -109,23 +109,22 @@ A tag is a release, and a release is only ever made from `main`:
 1. Merge the pull request into `main` - **squash or rebase**; the ruleset forbids merge
    commits and requires linear history.
 2. Tag `main`'s own commit: `git tag -a vX.Y.Z -m "..."`, then `git push origin vX.Y.Z`.
-3. The tag push runs `release.yml`. It refuses a tag that is not on `main`, builds the
-   universal archive, and publishes only once the archive and `SHA256SUMS.txt` are attached.
+3. The tag push runs `release.yml` on Ubuntu. It checks the version, changelog section and
+   README pin, refuses a tag that is not on `main`, attaches one source zip
+   (`vn-core-X.Y.Z.zip`) and publishes the release. It builds no platform binaries and no
+   universal launcher.
 4. Reset `dev` to `main` (`git reset --hard origin/main`, push with lease) so the two never
    diverge.
 
 A tag cut on `dev` can never be released: the squash that lands the work produces a new
 commit, so the tagged one is not on `main`. That is how 0.3.8 was tagged and withdrawn.
 
-**Only the newest tag gets built assets.** Every tag keeps GitHub's own source archive and
-its release notes, so an old version can always be rebuilt; the binary/archive convenience
-belongs to the release a person is expected to download. `release.yml` first resolves
-whether the tag is the newest, and a re-dispatch of an older tag stops after the gate unless
-`force` is set; a release created that way is marked `--latest=false` so it cannot take the
-Latest badge. After a successful publish, `release-assets.yml` keeps the newest `keep`
-releases' assets (1 here) and deletes the assets of everything older. The workflow is
-reusable: a downstream application calls the same file in its own repository with
-`keep: 2`, which leaves the newest release and the one before it as a rollback window.
+**Only the newest release keeps its custom source zip.** Every tag keeps GitHub's own source
+archive and its release notes. `release-assets.yml`, called by `release.yml` with `keep: 1`,
+deletes the attached zip from older releases. The workflow is reusable by a downstream
+application with its own `keep` value. The pull-request CI runs `cargo xtask ci` on Ubuntu only
+to keep Actions minutes low; a platform-specific change needs a local run on that platform
+before merge.
 
 ## Definition of done
 

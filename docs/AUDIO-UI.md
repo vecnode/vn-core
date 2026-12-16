@@ -94,9 +94,21 @@ the analysis adapter is on the control side.
 6. **Sample corpus and more codecs:** still deferred; they are content work, not spectrum
    work.
 
+## Proposed Helm-shaped page
+
+This document describes the implemented two-tab page. A Helm-shaped synth surface has been
+studied and mocked up separately: the Synth tab would carry the oscillator/sub/mixer/filter/
+envelope/LFO/voice controls and the Analysis tab would keep the existing spectrum. The
+visualisation inventory and the pure-Rust custom widget plan are in
+[`AUDIO-HELM.md`](AUDIO-HELM.md); the design reference is
+[`mockups/audio-helm.html`](mockups/audio-helm.html). This is a proposal, not the current
+page, and the engine gaps it exposes stay tracked in [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
+
 ## Related
 
 - [`AUDIO.md`](AUDIO.md) — the engine contract and the existing A2 Audio page.
+- [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) — the Helm comparison and the synthesizer-core plan.
+- [`AUDIO-HELM.md`](AUDIO-HELM.md) — the Helm front-end study, visualisations and widget plan.
 - [`AUDIO-A3.md`](AUDIO-A3.md) — the device runbook and open hardware rows.
 - [`AUDIO-A4.md`](AUDIO-A4.md) — file, rate and session adapters.
 - [`UI.md`](UI.md) — the palette, type, widgets and accessibility rules.
