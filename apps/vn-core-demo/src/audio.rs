@@ -1395,6 +1395,8 @@ pub struct AudioUi {
     pub patch_names: Vec<String>,
     /// The last patch save/load message.
     pub patch_notice: Option<String>,
+    /// Whether the Synth page's patch browser popup is open.
+    pub patch_browser_open: bool,
     /// Raw bytes typed into the page's MIDI/MPE field.
     pub midi_hex: String,
     /// The last MIDI/MPE message.
@@ -1480,6 +1482,7 @@ impl Default for AudioUi {
             patch_name: "Init".to_owned(),
             patch_names: Vec::new(),
             patch_notice: None,
+            patch_browser_open: false,
             midi_hex: String::new(),
             midi_notice: None,
             midi_devices: Vec::new(),

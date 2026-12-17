@@ -75,6 +75,13 @@ impl<'a> Knob<'a> {
             .default_value(descriptor.default)
     }
 
+    /// Replace the display label while keeping the descriptor's range and value text.
+    #[must_use]
+    pub fn label(mut self, label: &'a str) -> Self {
+        self.label = label;
+        self
+    }
+
     /// The unit appended to the value text, separated by a space.
     #[must_use]
     pub fn unit(mut self, unit: &'a str) -> Self {

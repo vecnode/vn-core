@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — Audio UI widget foundation (U1.1)
+## Unreleased — Audio UI widget foundation and Synth shell (U1.1–U1.2)
 
 ### Added
 
@@ -27,6 +27,14 @@ The suite follows a single workspace version: every crate is released together.
   selector keyboard cycling, explicit enabled/disabled states and shared descriptor-driven
   value text are covered by headless tests. `vn_ui_test::step_events_with_modifiers` carries
   a held Shift state for the fine-drag test.
+- **Synth shell and top bar (U1.2)** — the Synth tab opens with the mockup's instrument bar:
+  patch mark, name and bank meta, Browse and Save, output scope and peak, Volume/BPM/Voices
+  knobs and the ARP switch. Browse opens a patch-browser popover. The instrument cards sit in
+  the mockup's four-column grouping at the reference width, collapse to two columns at 1,180
+  px and one at 760 px, and use compact `synth_card` frames. Voice · Analysis moved to a
+  collapsible strip below the grid; the Audio page's tabs and header remain, and device
+  actions stay below the bar. Headless tests cover the column order, reference/narrow/small
+  widths and the patch-browser popover.
 
 ## 0.5.4 — modulation routing R3/R4: shared targets, amplitude-envelope source and Helm reference (2026-12-17)
 

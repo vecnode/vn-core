@@ -14,11 +14,17 @@ The Synth tab runs its own prepared 32-voice graph, separate from the Signal & m
 The page is built from the parameter descriptors the engine publishes, so a control's range
 and label come from the same place as its target.
 
-- **Patch strip** — a name field, Save, and the patch bank: the embedded 24-patch original
-  factory bank plus the user's local JSON bank. A name chip loads that patch. A user patch
-  with the same name shadows the factory entry. The document is the versioned `SynthPatch`
-  control document; it stores controls, not graph keys or audio state.
-- **Master row** — the master gain, a Panic control and the live voice count.
+- **Instrument bar** — patch mark, editable patch name and bank meta, Browse and Save; an
+  output scope with the current dBFS peak; Volume, BPM, Voices and ARP controls. Browse opens
+  a popover listing the factory and local bank names; selecting one loads it through the host
+  action. Save writes the current `SynthPatch`; the patch document stores controls, not graph
+  keys or audio state. "Panic · all notes off" in Voice · Dynamics is the panic path.
+- **Four-column grid** — at the reference width the cards sit in four columns: oscillators and
+  amplitude envelope; filter and its two sibling envelopes; LFOs, step sequencer and modulation
+  matrix; arpeggiator and effects. At 1,180 px and below the grid is two columns and at 760 px
+  and below one column. The cards use the compact `synth_card` primitive; the mockup's separate
+  Sub · Mixer and Feedback cards and the compact effects rail are U1.3/U1.5 work. Every
+  existing control remains reachable in the grid, the bottom row or the Voice · Analysis strip.
 - **Oscillator card** — two oscillators with waveform, transpose, tune, unison, detune,
   spread, harmonize and level; sub oscillator waveform/octave/shuffle/level; noise level;
   cross-modulation, sync, feedback (amount, transpose, tune), saturation, pulse width and
@@ -47,8 +53,9 @@ and label come from the same place as its target.
 - **Arpeggiator** — on/off, pattern (up, down, up-down, as played, random), octaves, gate,
   sync/division and retrigger. It owns held keyboard notes while enabled and schedules them
   through the allocator.
-- **Voice · Analysis** — select one of the 32 voices and draw its amplitude, filter and
-  modulation envelope histories from the lock-free readback, once per UI frame.
+- **Voice · Analysis** — a collapsible strip below the grid. Select one of the 32 voices and
+  draw its amplitude, filter and modulation envelope histories from the lock-free readback,
+  once per UI frame.
 - **Voice · Dynamics and keyboard** — the bottom row splits 50/50. Voice · Dynamics has the
   voice mode (poly/mono/legato), portamento, polyphony (1–32), velocity track, velocity,
   aftertouch, mod wheel, pitch bend and bend range, aftertouch/bend controls, the sustain pedal
@@ -114,19 +121,22 @@ spectrum's claim limits.
   outside the tests.
 - **No plugin hosting.** VST/AU/LV2/CLAP hosting is deferred by product decision.
 - **No patch search, delete, Save As or external patch import.** The bank is the factory list
-  plus names saved under the application data folder; the strip loads and saves by name.
+  plus names saved under the application data folder; the instrument bar loads and saves by
+  name, and its Browse popover lists the bank.
 
 ## 5. Tests
 
-- **UI kit (`vn-ui`)** — the pure audio widgets: knob, waveform, filter response, envelope
-  editor, LFO, scope, step sequencer, modulation matrix, modulation meter, voice meter and
-  playable keyboard. Preview helpers are pure and deterministic.
-- **Reference application** — the three tabs draw without a device; the Synth tab's controls,
-  effects card, feedback, aftertouch, two shared LFOs plus the per-voice LFO, route editor
-  with source chips/meters and the R1/R2 target catalogue, three envelope editors, allocator
-  policy, Hold latch, MIDI/MPE byte parser, step editor, patch round-trip, route migration,
-  factory bank, selected-voice envelope history and narrow-width layouts are covered
-  headlessly. The patch bank has its own host tests with a temporary data folder.
+- **UI kit (`vn-ui`)** — the pure audio widgets: parameter-bound knob, selector, slider and
+  switch, waveform, filter response, envelope editor, LFO, scope, step sequencer, modulation
+  matrix, modulation meter, voice meter and playable keyboard. Preview helpers are pure and
+  deterministic.
+- **Reference application** — the three tabs draw without a device; the Synth tab's instrument
+  bar, four-column grid, effect card, feedback, aftertouch, two shared LFOs plus the per-voice
+  LFO, route editor with source chips/meters and the R1/R2 target catalogue, three envelope
+  editors, allocator policy, Hold latch, MIDI/MPE byte parser, step editor, patch browser,
+  patch round-trip, route migration, factory bank, selected-voice envelope history and
+  reference/narrow/small-width layouts are covered headlessly. The patch bank has its own host
+  tests with a temporary data folder.
 - **Spectrum** — `vn-audio-analysis` tests sine/two-tone/DC calibration, streaming parity,
   window sizes, smoothing, reset, allocation-free `push`, malformed configuration and
   non-finite input; the chart and tap have their own tests.

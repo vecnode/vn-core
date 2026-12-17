@@ -1,7 +1,7 @@
 # Audio UI and widget plan — U1
 
-**Status: in progress (U1.1 started 2026-12-17).** This is the execution plan for the
-Synth-page mockup-parity pass (U1) and the widget hardening around it. It builds on
+**Status: in progress — U1.2 complete (2026-12-17); U1.3 next.** This is the execution plan
+for the Synth-page mockup-parity pass (U1) and the widget hardening around it. It builds on
 [`AUDIO-UI.md`](AUDIO-UI.md), the checklist in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) section 8
 and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
 
@@ -29,6 +29,12 @@ and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
   and switch have an explicit enabled state and draw with the disabled treatment when off;
   `parameter_value_text` formats numbers, choices, switches and pan from the descriptor.
   The reference application's choice text uses that shared formatter.
+- **U1.2 — shell and top bar (2026-12-17):** the Synth tab now opens with the mockup's
+  instrument bar (patch mark/name/meta, Browse/Save, output scope, Volume/BPM/Voices/ARP), uses
+  a four-column grid at reference width with two- and one-column fallbacks, uses compact
+  `synth_card` frames, and moves Voice · Analysis to a collapsible strip below the grid. The
+  Audio page keeps its tab/header chrome; the device actions stay below the bar. Headless tests
+  cover the four-column order, the reference/narrow/small widths and the patch-browser popover.
 
 ## 1. Outcome
 
