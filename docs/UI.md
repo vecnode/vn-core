@@ -211,12 +211,16 @@ gate rather than reaching a screen-reader user.
 ## Audio instrument views
 
 `vn_ui::audio` (behind the `audio` feature) draws the synth-specific views with
-`egui::Painter`/`Shape`: the rotary `Knob`, `WaveView`, `FilterResponseView`, `EnvelopeView`,
-`LfoView`, `ScopeView`, `StepSequencerView`, `ModMatrixView`, `VoiceMeter` and the playable
-`KeyboardView`. Every view is a value for one frame built from parameters, borrowed samples or
-a row list; none touches the engine, an audio callback or a lock. The wave, LFO and filter
-previews use the pure preview helpers in `vn-audio`; the keyboard returns `KeyboardEvent`
-values for the page's allocator. Generic cards, buttons, dropdowns and sliders stay in the kit.
+`egui::Painter`/`Shape`: the rotary `Knob` (accent, amber and small variants), the vertical
+`LevelBar`, `WaveView`, `FilterResponseView`, `FormantResponseView`, `EnvelopeView` and
+`EnvelopeEditor`, `LfoView`, `ScopeView`, `StepSequencerView` and `StepSequencerEditor`,
+`ModMatrixView`, `ModMeterView`, `ModSourceButton`, `ModulationOverlay`, `XyPad`, `VoiceMeter`
+and the playable `KeyboardView`. Every view is a value for one frame built from parameters,
+borrowed samples or a row list; none touches the engine, an audio callback or a lock. The wave,
+LFO, filter and formant previews use the pure preview helpers in `vn-audio`; the keyboard returns
+`KeyboardEvent` values for the page's allocator. Generic cards, buttons, dropdowns and sliders
+stay in the kit. The Helm panel/widget inventory and remaining gaps are in
+[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
 
 ## The Audio page
 

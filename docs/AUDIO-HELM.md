@@ -296,3 +296,7 @@ update this document and explain the change.
   zone/RPN rows; this fixture document remains the measured reference and does not claim new
   Helm parity numbers for those additions.
 - No Helm patch import is implied. The factory bank remains vn-core's original 24 patches.
+
+The UI-side inventory — which Helm panels and widgets are implemented, which use a different
+vn-core presentation, and what remains missing (the per-control modulation highlight and a full
+modulation manager) — is in [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).

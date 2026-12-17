@@ -26,6 +26,20 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Added
 
+- **Panel info buttons and Helm-shaped panel structure** — every Synth panel keeps its controls
+  and moves its explanatory paragraph into an **i** circle in the header (shown on hover and
+  exposed as the accessible button label). The oscillator card now places the wave at left and
+  the controls at right, Sub · Mixer places the sub controls at left and the mixer levels at
+  right, and the LFO card is three side-by-side sub-cards.
+- **Helm-style `LevelBar`** — the vertical linear-bar widget used for the four mixer levels,
+  with click/drag, keyboard steps, a value tooltip and an accessible slider role.
+- **Pointer feedback** — knobs and sliders use resize cursors, envelope handles distinguish
+  horizontal-time from vertical-sustain drags, step bars resize vertically, and the XY pad uses
+  a crosshair while hovering and a grabbing hand while dragging. Headless tests cover the
+  envelope and step cursors.
+- **Helm parity inventory** — `docs/AUDIO-HELM-PARITY.md` records the panel and widget status
+  against the inspected Helm source, and names the remaining gaps (per-control modulation
+  highlight and the full modulation manager).
 - **U1.7 hardening** — a headless 100/125/150% scale guard (`vn_ui_test::draw_scaled`), an
   accessible-primary-controls test for the Synth page and a manual ignored headless draw-loop
   measurement test. The measured draw loop (2026-12-17 debug host) is 1.317 ms/frame at

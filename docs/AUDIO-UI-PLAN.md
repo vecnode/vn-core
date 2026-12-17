@@ -67,6 +67,13 @@ and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
   (including the second small/amber knob type), toggles, selectors, effects rail, step bars,
   matrix header, modulation-source buttons and keyboard to the mockup's control language
   without removing any control.
+- **U1.7 follow-up — panel structure and info buttons (2026-12-17):** each panel's explanatory
+  paragraph moved into a header **i** button (hover/accessible label) so the panel body is only
+  its controls; the oscillator card is wave-left/controls-right, Sub · Mixer is
+  sub-left/`LevelBar` mixer bars-right, and the LFOs are three side-by-side sub-cards. Cursor
+  shapes now match the gesture. The Helm widget/panel inventory and the remaining gaps
+  (per-control modulation highlight and the full modulation manager) are in
+  [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
 - **U1.6 — F1/M1 parity features (2026-12-17):** the engine formant gained four per-band
   tune/resonance/level offsets with smoothed linear scales, a pure `formant_bands`/
   `formant_response_db` pair and the XY pad plus four-band tuner and response view. The voice

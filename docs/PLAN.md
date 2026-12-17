@@ -9,7 +9,8 @@ and device protocol are described in [`AUDIO.md`](AUDIO.md),
 [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md), [`AUDIO-UI.md`](AUDIO-UI.md),
 [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md), [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
 [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md); R1–R4 are implemented, the Helm
-reference is in [`AUDIO-HELM.md`](AUDIO-HELM.md), and the later routing/UI slices are in
+reference is in [`AUDIO-HELM.md`](AUDIO-HELM.md), the panel/widget inventory is in
+[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md), and the later routing/UI slices are in
 [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md). The recorded hardware rows, the real
 input-callback guard and the 24-hour soak remain open; the audio-rate transport is not
 implemented, a hardware MIDI capture remains open, and plugin hosting is deferred.

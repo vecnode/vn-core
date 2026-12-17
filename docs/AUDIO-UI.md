@@ -7,7 +7,8 @@ the page actually does. The engine contract is in [`AUDIO.md`](AUDIO.md) and [`A
 the current Synth design reference is [`mockups/audio-helm.html`](mockups/audio-helm.html)
 (values are illustrative) with [`mockups/audio-helm.png`](mockups/audio-helm.png) beside it.
 The execution plan for the mockup-parity pass and the widget hardening is
-[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
+[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md). What is already done and what is still missing against
+Helm's widgets and panels is tracked in [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
 
 ## 1. Synth tab
 
@@ -28,10 +29,17 @@ and label come from the same place as its target.
   `synth_card` primitive. The arpeggiator card sits below the bottom keyboard row, and every
   existing control remains reachable in the grid, the bottom row, the Voice · Analysis strip or
   the arpeggiator card.
+- **Panel headers and the info button** — every panel header carries its title, its metadata and
+  an **i** circle. Hovering the circle shows that panel's explanation (also exposed as the
+  button's accessible label); the explanation is no longer painted under the controls, so the
+  panel body is only its actual controls. A few dynamic status lines remain where they are live
+  state rather than help text.
 - **Oscillators card** — two oscillators with waveform, transpose, tune, unison, detune,
-  spread and harmonize, plus cross-modulation, sync, pulse width and saturation.
-- **Sub · Mixer card** — sub waveform, octave and shuffle, with the four mixer levels for
-  OSC 1, OSC 2, SUB and NOISE.
+  spread and harmonize, plus cross-modulation, sync, pulse width and saturation. Each
+  oscillator is laid out like the mockup: its header selects the waveform, the wave preview sits
+  at left and the controls wrap in the right-hand column.
+- **Sub · Mixer card** — sub controls on the left (waveform, octave, shuffle) and the four
+  mixer levels on the right as Helm-style vertical `LevelBar`s for OSC 1, OSC 2, SUB and NOISE.
 - **Feedback card** — the Helm-style one-period feedback loop with amount, transpose and tune.
 - **Arpeggiator** — the full card sits below the keyboard row; its switch is also in the top
   instrument bar. It owns held keyboard notes while enabled and schedules them through the
@@ -42,13 +50,14 @@ and label come from the same place as its target.
   shelf gain and filter-envelope depth. The filter-response view is drawn from the same
   parameters.
 - **Effects** — the five-node master tail: Distortion, Delay, Reverb, Formant and Stutter. A
-  compact rail carries each node's bypass switch and an Edit control; the inspector below the
-  rail shows the selected node's full parameters. Delay time, stutter repeat and stutter
+  compact rail carries each node as a bypass toggle and an uppercase name cell; the inspector
+  below the rail shows the selected node's full parameters. Delay time, stutter repeat and stutter
   resample can run free or follow the tempo with a synced division. The Formant inspector has
   the X/Y vowel pad, four bands of tune (semitones), resonance (percent of the morphed Q) and
   level (decibels), and a four-band response view drawn from the node's own equations.
 - **LFOs** — two shared mono LFOs and one per-voice LFO with waveform, rate, depth, phase,
-  sync/division and the shared LFOs' free/retrigger/playhead choice.
+  sync/division and the shared LFOs' free/retrigger/playhead choice. The three LFOs sit in
+  side-by-side sub-cards like the mockup instead of stacking vertically.
 - **Modulation matrix** — the route editor: the matrix table shows the selected source's
   highlighted rows; each editable row is a source dropdown, a target dropdown, a signed
   normalized depth and a remove control; the depth row also states the target's full-scale
@@ -88,7 +97,11 @@ and label come from the same place as its target.
   arpeggiator rows; a 22 × 12 toggle; compact 2 px-radius selectors; the effects-rail
   toggle/name cells; gradient step bars with an amber playhead; a Source/Destination/Amount
   matrix header; three-column modulation-source buttons with a live level line; and a light
-  white-key / dark black-key keyboard. The note and waveform views keep their fills.
+  white-key / dark black-key keyboard. The note and waveform views keep their fills. The mixer
+  uses the new `LevelBar` (Helm's vertical linear bar) with click/drag, arrow keys and a value
+  tooltip. Cursors now say what a control does: knobs and sliders resize, envelope handles show
+  horizontal or vertical resize by handle, step bars resize vertically, and the XY pad shows a
+  crosshair while hovering and a grab hand while dragging.
 
 The Synth tab installs its prepared plan at the next block boundary. The older Signal & mixer
 and Analysis views still exist in code for a later tab; they are not part of the current page.
@@ -128,13 +141,17 @@ spectrum's claim limits.
 - **Mockup comparison.** Against [`mockups/audio-helm.png`](mockups/audio-helm.png), the
   instrument bar, the four-column card order (oscillators/feedback/LFOs/extra modulation
   starting the columns), the compact effects rail with an inspector, the modulation matrix
-  and the bottom Voice · Dynamics/keyboard row are present. Recorded deltas: the mockup has no
+  and the bottom Voice · Dynamics/keyboard row are present. The oscillator wave/controls split,
+  the Sub · Mixer sub-left/level-bars-right split, the three side-by-side LFO sub-cards and the
+  hover-only panel explanations are now also in place. Recorded deltas: the mockup has no
   app host header or shell rail; the app keeps the host frame and the device action strip; the
   Synth page has extra engine cards and a Voice · Analysis strip the mockup does not show; the
   route editor is a live list beside the matrix table rather than the mockup's read-only
   rows; the effects inspector expands under the rail; and egui's font metrics differ from the
   mockup's web typography. The older Signal & mixer and Analysis views are kept in code but
-  are not offered as tabs for now.
+  are not offered as tabs for now. The full widget/panel inventory, including the missing
+  per-control modulation highlight, is in
+  [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
 - **DPI guard.** `vn_ui_test::draw_scaled` runs the Synth page at 100%, 125% and 150% pixels
   per point and checks the primary cards still paint; the real-window capture uses the host's
   150% scale. A physical 100%/125% monitor pass is not automated.

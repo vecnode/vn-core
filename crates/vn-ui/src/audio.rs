@@ -733,8 +733,10 @@ fn pan_slider(ui: &mut Ui, description: &ParameterDescriptor, value: &mut f64) -
     response.widget_info(|| {
         egui::WidgetInfo::slider(true, *value, format!("{}: {}", description.name, value_text))
     });
-    if hot || response.has_focus() {
-        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    if response.dragged() {
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+    } else if hot || response.has_focus() {
+        ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
     }
     changed
 }
@@ -1161,6 +1163,12 @@ impl<'a> EnvelopeEditor<'a> {
                 .memory_mut(|memory| memory.data.remove::<usize>(response.id));
             None
         };
+        let hover_handle = pointer.and_then(|position| {
+            shape
+                .handles
+                .iter()
+                .position(|point| point.distance(position) <= 16.0)
+        });
         let dragged = response.dragged();
         if dragged && let (Some(handle), Some(pointer)) = (active_handle, pointer) {
             let x_fraction = ((pointer.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
@@ -1192,11 +1200,20 @@ impl<'a> EnvelopeEditor<'a> {
                 ),
             )
         });
-        response.on_hover_cursor(if dragged {
+        let cursor = if dragged {
             CursorIcon::Grabbing
+        } else if let Some(handle) = active_handle.or(hover_handle) {
+            if handle == 2 {
+                CursorIcon::ResizeVertical
+            } else {
+                CursorIcon::ResizeHorizontal
+            }
+        } else if response.hovered() {
+            CursorIcon::PointingHand
         } else {
-            CursorIcon::Grab
-        })
+            CursorIcon::Default
+        };
+        response.on_hover_cursor(cursor)
     }
 }
 
@@ -1465,7 +1482,12 @@ impl<'a> StepSequencerEditor<'a> {
                 format!("Step sequencer: {step_count} steps"),
             )
         });
-        let response = response.on_hover_cursor(CursorIcon::PointingHand);
+        let cursor = if response.dragged() {
+            CursorIcon::Grabbing
+        } else {
+            CursorIcon::ResizeVertical
+        };
+        let response = response.on_hover_cursor(cursor);
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
         if self.steps.is_empty() {
@@ -1598,6 +1620,161 @@ impl<'a> ModMatrixView<'a> {
                     ui.end_row();
                 }
             });
+    }
+}
+
+/// A vertical level bar bound to a parameter descriptor.
+///
+/// This is the Helm-style `LinearBarVertical` control used by the mixer: a narrow filled track
+/// whose height is the value, with a short label below. The caller owns the value; dragging
+/// anywhere on the track sets it from the pointer height. A non-finite value reads as the
+/// declared default when the bar is drawn, and out-of-range values are clamped on interaction.
+pub struct LevelBar<'a> {
+    descriptor: &'a ParameterDescriptor,
+    value: &'a mut f64,
+    label: Option<&'a str>,
+    height: f32,
+    enabled: bool,
+}
+
+impl<'a> LevelBar<'a> {
+    /// Bind a numeric descriptor to the caller's value.
+    #[must_use]
+    pub fn from_descriptor(descriptor: &'a ParameterDescriptor, value: &'a mut f64) -> Self {
+        Self {
+            descriptor,
+            value,
+            label: None,
+            height: 57.0,
+            enabled: true,
+        }
+    }
+
+    /// Replace the short label under the bar while keeping the descriptor's name for tooltips
+    /// and accessibility.
+    #[must_use]
+    pub fn label(mut self, label: &'a str) -> Self {
+        self.label = Some(label);
+        self
+    }
+
+    /// The height of the filled track.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(24.0, 240.0);
+        self
+    }
+
+    /// Whether the bar accepts pointer and keyboard input.
+    #[must_use]
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Draw the bar and return whether the value changed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        if self.enabled {
+            self.show_enabled(ui)
+        } else {
+            ui.add_enabled_ui(false, |ui| self.show_enabled(ui)).inner
+        }
+    }
+
+    fn show_enabled(self, ui: &mut Ui) -> bool {
+        if self.descriptor.kind != ParameterKind::Number {
+            return false;
+        }
+        let palette = theme::palette(ui.ctx());
+        let min = self.descriptor.min;
+        let max = self.descriptor.max;
+        let span = max - min;
+        if !span.is_finite() || span <= 0.0 {
+            return false;
+        }
+        let width = 30.0;
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(width, self.height + 14.0), Sense::click_and_drag());
+        let cursor = if response.dragged() {
+            CursorIcon::Grabbing
+        } else {
+            CursorIcon::ResizeVertical
+        };
+        let response = response.on_hover_cursor(cursor);
+        let before = *self.value;
+        let mut value = if self.value.is_finite() {
+            self.value.clamp(min, max)
+        } else {
+            self.descriptor.default.clamp(min, max)
+        };
+        let track = Rect::from_min_size(
+            pos2(rect.center().x - 4.5, rect.top() + 1.0),
+            Vec2::new(9.0, self.height),
+        );
+        let pointer = response.interact_pointer_pos();
+        if (response.clicked() || response.dragged())
+            && let Some(pointer) = pointer
+        {
+            let fraction = ((track.bottom() - pointer.y) / track.height()).clamp(0.0, 1.0);
+            let step = 10_f64.powi(-i32::from(self.descriptor.precision));
+            let raw = min + f64::from(fraction) * span;
+            value = ((raw / step).round() * step).clamp(min, max);
+        }
+        if response.has_focus() {
+            let step = span / 100.0;
+            let delta = ui.input(|input| {
+                f64::from(
+                    i32::from(
+                        input.key_pressed(egui::Key::ArrowUp) || input.key_pressed(egui::Key::ArrowRight),
+                    ) - i32::from(
+                        input.key_pressed(egui::Key::ArrowDown) || input.key_pressed(egui::Key::ArrowLeft),
+                    ),
+                )
+            });
+            if delta != 0.0 {
+                value = (value + delta * step).clamp(min, max);
+            }
+            if ui.input(|input| input.key_pressed(egui::Key::Home)) {
+                value = min;
+            }
+            if ui.input(|input| input.key_pressed(egui::Key::End)) {
+                value = max;
+            }
+        }
+        let changed = (value - before).abs() > 1e-12;
+        if changed {
+            *self.value = value;
+        }
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(track, egui::CornerRadius::same(3), palette.surface_3);
+        let fraction = (((value - min) / span).clamp(0.0, 1.0)) as f32;
+        if fraction > 0.0 {
+            let fill = Rect::from_min_size(
+                pos2(track.left(), track.bottom() - track.height() * fraction),
+                Vec2::new(track.width(), track.height() * fraction),
+            );
+            draw_step_bar(&painter, fill, false, &palette);
+        }
+        painter.text(
+            pos2(rect.center().x, rect.bottom() - 1.0),
+            Align2::CENTER_BOTTOM,
+            self.label.unwrap_or(self.descriptor.name),
+            FontId::new(7.5, egui::FontFamily::Monospace),
+            palette.text_4,
+        );
+        let shown = value_text(
+            value,
+            usize::from(self.descriptor.precision),
+            self.descriptor.unit,
+        );
+        response.widget_info(|| {
+            egui::WidgetInfo::slider(true, value, format!("{}: {shown}", self.descriptor.name))
+        });
+        if response.clicked() {
+            response.request_focus();
+        }
+        let _ = response.on_hover_text(format!("{}: {shown}", self.descriptor.name));
+        changed
     }
 }
 
@@ -2262,6 +2439,12 @@ impl<'a> XyPad<'a> {
         let palette = theme::palette(ui.ctx());
         let side = self.size;
         let (outer, response) = ui.allocate_exact_size(Vec2::new(side, side + 30.0), Sense::click_and_drag());
+        let cursor = if response.dragged() {
+            CursorIcon::Grabbing
+        } else {
+            CursorIcon::Crosshair
+        };
+        let response = response.on_hover_cursor(cursor);
         let plot = Rect::from_min_size(outer.min, Vec2::new(side, side));
         let mut x = if self.x.is_finite() {
             self.x.clamp(0.0, 1.0)
@@ -3478,6 +3661,79 @@ mod tests {
             output.shapes.len() > 4,
             "the amber knob painted: {}",
             output.shapes.len()
+        );
+    }
+
+    #[test]
+    fn the_level_bar_binds_its_descriptor_and_paints_from_the_value() {
+        let descriptor = vn_audio::OSC_PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::OSC_LEVEL)
+            .expect("the oscillator level descriptor");
+        let mut value = 40.0_f64;
+        let output = run(160.0, 160.0, |ui| {
+            assert!(
+                !LevelBar::from_descriptor(descriptor, &mut value)
+                    .label("OSC1")
+                    .show(ui)
+            );
+        });
+        assert_eq!(value, 40.0);
+        assert!(
+            output.shapes.len() > 2,
+            "the level bar painted: {}",
+            output.shapes.len()
+        );
+    }
+
+    #[test]
+    fn the_envelope_handles_show_their_resize_cursors() {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let mut attack = 100.0_f64;
+        let mut decay = 100.0_f64;
+        let mut sustain = 50.0_f64;
+        let mut release = 100.0_f64;
+        let mut frame = |events: Vec<egui::Event>| {
+            let drawn = vn_ui_test::step_events(&context, 320.0, 120.0, events, |ui| {
+                let _ = EnvelopeEditor::new(&mut attack, &mut decay, &mut sustain, &mut release)
+                    .height(80.0)
+                    .show(ui);
+            });
+            drawn
+                .output
+                .expect("the frame output")
+                .platform_output
+                .cursor_icon
+        };
+        let _ = frame(Vec::new());
+        let horizontal = frame(vec![egui::Event::PointerMoved(pos2(74.0, 8.0))]);
+        assert_eq!(horizontal, CursorIcon::ResizeHorizontal);
+        let vertical = frame(vec![egui::Event::PointerMoved(pos2(187.0, 40.0))]);
+        assert_eq!(vertical, CursorIcon::ResizeVertical);
+    }
+
+    #[test]
+    fn the_step_editor_shows_a_vertical_resize_cursor() {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let mut steps = [0.25_f64; 8];
+        let mut frame = |events: Vec<egui::Event>| {
+            let drawn = vn_ui_test::step_events(&context, 320.0, 120.0, events, |ui| {
+                let _ = StepSequencerEditor::new(&mut steps).height(80.0).show(ui);
+            });
+            drawn
+                .output
+                .expect("the frame output")
+                .platform_output
+                .cursor_icon
+        };
+        let _ = frame(Vec::new());
+        assert_eq!(
+            frame(vec![egui::Event::PointerMoved(pos2(40.0, 40.0))]),
+            CursorIcon::ResizeVertical
         );
     }
 

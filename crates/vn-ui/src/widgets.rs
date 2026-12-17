@@ -1083,8 +1083,10 @@ pub fn slider(ui: &mut Ui, label: &str, value: &mut u16, min: u16, max: u16, suf
     }
     response
         .widget_info(|| egui::WidgetInfo::slider(true, f64::from(*value), format!("{label}: {value_text}")));
-    if hot || response.has_focus() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    if response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if hot || response.has_focus() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
     changed
 }
@@ -1278,8 +1280,10 @@ fn slider_f64_impl(
         }
     }
     response.widget_info(|| egui::WidgetInfo::slider(true, *value, format!("{label}: {value_text}")));
-    if hot || response.has_focus() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    if response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if hot || response.has_focus() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
     changed
 }
@@ -1504,8 +1508,10 @@ fn slider_log_f64_impl(
         }
     }
     response.widget_info(|| egui::WidgetInfo::slider(true, *value, format!("{label}: {value_text}")));
-    if hot || response.has_focus() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    if response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if hot || response.has_focus() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
     changed
 }
