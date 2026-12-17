@@ -5,6 +5,8 @@ a compact **Analysis** page with a live spectrum. This note describes what the p
 does. The engine contract is in [`AUDIO.md`](AUDIO.md) and [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md);
 the current Synth design reference is [`mockups/audio-helm.html`](mockups/audio-helm.html)
 (values are illustrative) with [`mockups/audio-helm.png`](mockups/audio-helm.png) beside it.
+The execution plan for the mockup-parity pass and the widget hardening is
+[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
 
 ## 1. Synth tab
 

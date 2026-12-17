@@ -452,7 +452,8 @@ it is clocked on the control side.
 6. **M1 — MIDI.** MPE zone/timbre (CC 74), RPN bend-range parsing and a hardware capture row;
    the keyboard remains clickable and the plugin host stays out of scope.
 7. **U1 — mockup-parity pass.** Only after the routing/target and instrument slices. The
-   starting checklist is in section 8.
+   starting checklist is in section 8; the execution plan is in
+   [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
 
 Each slice keeps the gate green, adds tests and a benchmark where the render path changes, and
 records the current limits rather than hidden behaviour.
