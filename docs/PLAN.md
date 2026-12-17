@@ -1,6 +1,6 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.5.6 is released. The Audio page exposes one tab for now, the Synth instrument; the older Signal and Analysis views remain in code. The Synth tab runs a 32-voice
+**Status:** 0.5.5 is released; the 0.5.6 release candidate is on `dev` (U1.7 complete, visual review pending). The Audio page exposes one tab for now, the Synth instrument; the older Signal and Analysis views remain in code. The Synth tab runs a 32-voice
 prepared graph with two shared LFOs, a per-voice LFO, three envelopes, a route-based matrix
 with a source/target/depth editor and the R1–R4 targets, a five-node effects chain, a tempo-synced step
 sequencer, a held-note arpeggiator, MIDI/MPE input and an embedded factory bank of original

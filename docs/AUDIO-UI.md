@@ -81,6 +81,14 @@ and label come from the same place as its target.
   RPN 0 data entry sets the global bend range; RPN 6 configures the lower and upper member
   counts on the lower master (channel 1) and upper master (channel 16); CC 74 is a separate
   timbre source, with a channel-wide Timbre control in Voice · Dynamics.
+- **Widgets** — the audio kit now follows the mockup's control language while keeping every
+  existing control: a knob with a conic value ring, dark radial dial and pointer; a second
+  amber-ringed knob type for modulation/amount controls (cross modulation, feedback, filter
+  resonance, envelope depth, velocity track); a 25 px small knob for the top bar, LFO, step and
+  arpeggiator rows; a 22 × 12 toggle; compact 2 px-radius selectors; the effects-rail
+  toggle/name cells; gradient step bars with an amber playhead; a Source/Destination/Amount
+  matrix header; three-column modulation-source buttons with a live level line; and a light
+  white-key / dark black-key keyboard. The note and waveform views keep their fills.
 
 The Synth tab installs its prepared plan at the next block boundary. The older Signal & mixer
 and Analysis views still exist in code for a later tab; they are not part of the current page.

@@ -6,6 +6,16 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Changed
 
+- **Widget pass toward the mockup** — the audio widgets keep every control and interaction
+  while adopting the mockup's presentation: the knob now has a conic ring over a dark radial
+  dial and pointer, with a **second knob type** (`KnobTone::Amber` for modulation/amount
+  controls) and the compact 25 px `Knob::small` size; the toggle is the mockup's 22 × 12
+  accent/amber pill; selectors are compact (120 px) 2 px-radius fields; the effects rail is a
+  row of toggle + uppercase name cells; the step bars and waveform/response views use the
+  mockup's gradient and fill; the matrix has its Source/Destination/Amount header; modulation
+  sources are 3-column buttons with a live level line; and the keyboard uses light white keys
+  and dark black keys. All existing controls, gestures, descriptors, accessibility metadata
+  and tests remain.
 - **One Audio tab for now** — the Audio page offers only the Synth instrument. The older
   Signal & mixer and Analysis views remain in the code and their tests for a later tab, but
   they are not reachable from the page.

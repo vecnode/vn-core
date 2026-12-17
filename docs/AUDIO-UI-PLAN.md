@@ -1,6 +1,7 @@
 # Audio UI and widget plan — U1
 
-**Status: complete — U1.7 delivered (2026-12-17); release 0.5.6.** This is the execution plan
+**Status: U1.7 delivered (2026-12-17); the 0.5.6 release candidate is on `dev` and the tag is
+pending the visual review.** This is the execution plan
 for the Synth-page mockup-parity pass (U1) and the widget hardening around it. It builds on
 [`AUDIO-UI.md`](AUDIO-UI.md), the checklist in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) section 8
 and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
@@ -62,7 +63,10 @@ and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
   accessible-primary-controls test cover the cross-width/DPI/accessibility pass. The headless
   Synth draw loop was measured (1.317 ms/frame at 1360 × 4600, 1.188 ms/frame at 700 × 7600 on
   the 2026-12-17 debug host) and the page histories remain bounded. The mockup delta list and
-  current limits are recorded in `AUDIO-UI.md`.
+  current limits are recorded in `AUDIO-UI.md`. A follow-up widget pass restyled the knobs
+  (including the second small/amber knob type), toggles, selectors, effects rail, step bars,
+  matrix header, modulation-source buttons and keyboard to the mockup's control language
+  without removing any control.
 - **U1.6 — F1/M1 parity features (2026-12-17):** the engine formant gained four per-band
   tune/resonance/level offsets with smoothed linear scales, a pure `formant_bands`/
   `formant_response_db` pair and the XY pad plus four-band tuner and response view. The voice
@@ -405,7 +409,8 @@ as Helm parity until U1.6 is complete.
       behaviour and its remaining limits.
 - [x] No Helm code, asset, font, icon, preset or GPL source is present in the repository or
       the release archive.
-- [x] The release is prepared from `main` only, with the tag on the merged commit.
+- [ ] The 0.5.6 release is tagged from `main` only, with the tag on the merged commit, after
+      the visual pass is accepted.
 
 ## 11. Risks and open decisions
 

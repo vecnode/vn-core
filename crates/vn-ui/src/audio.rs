@@ -69,7 +69,7 @@ impl<'a> Knob<'a> {
             unit: "",
             decimals: 0,
             logarithmic: false,
-            size: 34.0,
+            size: 30.0,
             default_value: None,
             enabled: true,
             tone: KnobTone::Accent,
@@ -142,7 +142,7 @@ impl<'a> Knob<'a> {
 
     /// An amber-ringed knob, the mockup's second knob type for modulation amounts.
     #[must_use]
-    pub fn amber(mut self) -> Self {
+    pub fn amber(self) -> Self {
         self.tone(KnobTone::Amber)
     }
 
@@ -259,7 +259,13 @@ impl<'a> Knob<'a> {
             Stroke::new(inset, ring_colour),
         );
         let dial_radius = (radius - inset).max(1.0);
-        painter.circle_filled(center, dial_radius, palette.surface_2);
+        draw_radial_dial(
+            &painter,
+            center,
+            dial_radius,
+            palette.surface_3,
+            palette.surface_2,
+        );
         painter.circle_stroke(center, dial_radius, Stroke::new(1.0, palette.border));
         let angle = start_angle + sweep * fraction;
         let tip = pos2(
@@ -311,6 +317,7 @@ pub struct ParameterSelector<'a> {
     value: &'a mut f64,
     salt: &'a str,
     enabled: bool,
+    width: f32,
 }
 
 impl<'a> ParameterSelector<'a> {
@@ -322,7 +329,19 @@ impl<'a> ParameterSelector<'a> {
             value,
             salt,
             enabled: true,
+            width: 120.0,
         }
+    }
+
+    /// The widest the closed selector may be, in pixels.
+    ///
+    /// The mockup's selectors are compact inline controls rather than full-card fields. The
+    /// caller can ask for a narrower one for a dense row; the control never exceeds the
+    /// available width.
+    #[must_use]
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width.clamp(64.0, 320.0);
+        self
     }
 
     /// Whether the selector accepts pointer and keyboard input.
@@ -358,8 +377,8 @@ impl<'a> ParameterSelector<'a> {
             let visuals = &mut ui.style_mut().visuals;
             visuals.window_fill = palette.surface;
             visuals.window_stroke = Stroke::new(1.0, palette.border);
-            visuals.window_corner_radius = theme::radius();
-            visuals.menu_corner_radius = theme::radius();
+            visuals.window_corner_radius = egui::CornerRadius::same(2);
+            visuals.menu_corner_radius = egui::CornerRadius::same(2);
             let widgets = &mut visuals.widgets;
             for widget in [
                 &mut widgets.inactive,
@@ -367,25 +386,25 @@ impl<'a> ParameterSelector<'a> {
                 &mut widgets.active,
                 &mut widgets.open,
             ] {
-                widget.weak_bg_fill = palette.surface_2;
-                widget.bg_fill = palette.surface_2;
+                widget.weak_bg_fill = palette.surface_3;
+                widget.bg_fill = palette.surface_3;
                 widget.bg_stroke = Stroke::new(1.0, palette.border_2);
                 widget.fg_stroke = Stroke::new(1.0, palette.text_2);
-                widget.corner_radius = theme::radius();
+                widget.corner_radius = egui::CornerRadius::same(2);
             }
             let combo_id = ui.make_persistent_id(self.salt);
             let interaction = egui::ComboBox::from_id_salt(self.salt)
-                .width(ui.available_width())
+                .width(ui.available_width().min(self.width))
                 .truncate()
-                .selected_text(
-                    RichText::new(selected_text)
-                        .size(theme::BODY_SMALL)
-                        .color(palette.text_2),
-                )
+                .selected_text(RichText::new(selected_text).size(9.5).color(palette.text_2))
                 .show_ui(ui, |ui| {
                     for choice in self.descriptor.choices {
                         changed |= ui
-                            .selectable_value(self.value, choice.value, choice.label)
+                            .selectable_value(
+                                self.value,
+                                choice.value,
+                                RichText::new(choice.label).size(9.5).color(palette.text_2),
+                            )
                             .changed();
                     }
                 });
@@ -1388,12 +1407,7 @@ impl<'a> StepSequencerView<'a> {
                 pos2(x, top + height * (1.0 - value)),
                 Vec2::new(width, (height * value).max(1.0)),
             );
-            let colour = if self.playhead == Some(index) {
-                palette.warn
-            } else {
-                palette.accent
-            };
-            painter.rect_filled(bar, egui::CornerRadius::same(1), colour);
+            draw_step_bar(&painter, bar, self.playhead == Some(index), &palette);
         }
         response
     }
@@ -1496,12 +1510,7 @@ impl<'a> StepSequencerEditor<'a> {
             let bar_height = (height * 0.5 * value.abs()).max(1.0);
             let y = if value >= 0.0 { mid - bar_height } else { mid };
             let bar = Rect::from_min_size(pos2(x, y), Vec2::new(width, bar_height));
-            let colour = if self.playhead == Some(index) {
-                palette.warn
-            } else {
-                palette.accent
-            };
-            painter.rect_filled(bar, egui::CornerRadius::same(1), colour);
+            draw_step_bar(&painter, bar, self.playhead == Some(index), &palette);
         }
         changed
     }
@@ -1546,8 +1555,20 @@ impl<'a> ModMatrixView<'a> {
         }
         egui::Grid::new("vn-audio-mod-matrix")
             .num_columns(3)
-            .spacing(Vec2::new(10.0, 5.0))
+            .spacing(Vec2::new(10.0, 4.0))
             .show(ui, |ui| {
+                for (heading, colour) in [
+                    ("Source", palette.text_4),
+                    ("Destination", palette.text_4),
+                    ("Amount", palette.text_4),
+                ] {
+                    ui.label(
+                        egui::RichText::new(heading)
+                            .font(FontId::new(8.5, egui::FontFamily::Monospace))
+                            .color(colour),
+                    );
+                }
+                ui.end_row();
                 for row in self.rows {
                     let source_colour = if row.highlighted {
                         palette.accent
@@ -1556,27 +1577,139 @@ impl<'a> ModMatrixView<'a> {
                     };
                     ui.label(
                         egui::RichText::new(row.source)
-                            .size(theme::CAPTION)
+                            .font(FontId::new(9.0, egui::FontFamily::Monospace))
                             .color(source_colour),
                     );
                     ui.label(
                         egui::RichText::new(row.destination)
-                            .size(theme::CAPTION)
+                            .font(FontId::new(9.0, egui::FontFamily::Monospace))
                             .color(palette.warn),
                     );
                     ui.horizontal(|ui| {
                         let width = 74.0;
-                        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 10.0), Sense::hover());
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 6.0), Sense::hover());
                         draw_signed_depth(ui.painter(), rect, row.depth, &palette);
                         ui.label(
                             egui::RichText::new(format!("{:+.2}", row.depth))
-                                .font(FontId::new(theme::CAPTION, egui::FontFamily::Monospace))
-                                .color(palette.text_3),
+                                .font(FontId::new(8.5, egui::FontFamily::Monospace))
+                                .color(palette.text_4),
                         );
                     });
                     ui.end_row();
                 }
             });
+    }
+}
+
+/// A mockup-style modulation source button with its live level line.
+///
+/// The button is a compact grid cell: an uppercase main label, an optional small detail
+/// (for example `MOD` over `WHEEL`) and a two-pixel level line whose width follows the latest
+/// readback. The caller owns selection and the level; the widget never reads the engine.
+pub struct ModSourceButton<'a> {
+    label: &'a str,
+    detail: &'a str,
+    level: f64,
+    selected: bool,
+}
+
+impl<'a> ModSourceButton<'a> {
+    /// A source button with a main label, a secondary label and a `0..=1` level.
+    #[must_use]
+    pub fn new(label: &'a str, detail: &'a str, level: f64) -> Self {
+        Self {
+            label,
+            detail,
+            level,
+            selected: false,
+        }
+    }
+
+    /// Whether this source is the matrix highlight.
+    #[must_use]
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    /// Draw the button and return its response.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width().max(56.0), 38.0), Sense::click());
+        let painter = ui.painter().with_clip_rect(rect);
+        let fill = if self.selected {
+            palette.accent_bg
+        } else {
+            palette.surface_2
+        };
+        let border = if self.selected {
+            palette.accent_border
+        } else {
+            palette.border
+        };
+        painter.rect_filled(rect, egui::CornerRadius::same(2), fill);
+        painter.rect_stroke(
+            rect,
+            egui::CornerRadius::same(2),
+            Stroke::new(1.0, border),
+            egui::StrokeKind::Inside,
+        );
+        let main_colour = if self.selected {
+            palette.accent_2
+        } else {
+            palette.text_3
+        };
+        let detail_colour = if self.selected {
+            palette.accent_2
+        } else {
+            palette.text_4
+        };
+        painter.text(
+            pos2(rect.left() + 6.0, rect.top() + 5.0),
+            Align2::LEFT_TOP,
+            self.label,
+            FontId::new(8.0, egui::FontFamily::Monospace),
+            main_colour,
+        );
+        if !self.detail.is_empty() {
+            painter.text(
+                pos2(rect.left() + 6.0, rect.top() + 15.0),
+                Align2::LEFT_TOP,
+                self.detail,
+                FontId::new(7.0, egui::FontFamily::Monospace),
+                detail_colour,
+            );
+        }
+        let level = if self.level.is_finite() {
+            self.level.abs().clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        let line = Rect::from_min_size(
+            pos2(rect.left() + 6.0, rect.bottom() - 7.0),
+            Vec2::new((rect.width() - 12.0).max(1.0), 2.0),
+        );
+        painter.rect_filled(line, egui::CornerRadius::same(1), palette.surface_3);
+        if level > 0.0 {
+            painter.rect_filled(
+                Rect::from_min_size(line.min, Vec2::new(line.width() * level, 2.0)),
+                egui::CornerRadius::same(1),
+                palette.accent,
+            );
+        }
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::Role::Button,
+                true,
+                self.selected,
+                format!("{} {}", self.label, self.detail),
+            )
+        });
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        response
     }
 }
 
@@ -1900,12 +2033,16 @@ impl<'a> KeyboardView<'a> {
             painter.rect_filled(
                 key.shrink(0.5),
                 egui::CornerRadius::same(2),
-                if on { palette.accent_2 } else { palette.surface_2 },
+                if on {
+                    palette.accent_2
+                } else {
+                    Color32::from_rgb(0xDA, 0xE3, 0xEF)
+                },
             );
             painter.rect_stroke(
                 key.shrink(0.5),
                 egui::CornerRadius::same(2),
-                Stroke::new(1.0, palette.border),
+                Stroke::new(1.0, Color32::from_rgb(0x8F, 0xA0, 0xB6)),
                 egui::StrokeKind::Inside,
             );
             let semitone = note_index % 12;
@@ -1916,8 +2053,8 @@ impl<'a> KeyboardView<'a> {
                     pos2(key.center().x, key.bottom() - 10.0),
                     Align2::CENTER_CENTER,
                     format!("C{octave}"),
-                    FontId::new(theme::CAPTION - 1.0, egui::FontFamily::Monospace),
-                    palette.text_4,
+                    FontId::new(8.5, egui::FontFamily::Monospace),
+                    Color32::from_rgb(0x2B, 0x3A, 0x4D),
                 );
             }
         }
@@ -1932,7 +2069,11 @@ impl<'a> KeyboardView<'a> {
             painter.rect_filled(
                 key,
                 egui::CornerRadius::same(2),
-                if on { palette.accent } else { palette.surface_3 },
+                if on {
+                    palette.accent
+                } else {
+                    Color32::from_rgb(0x1D, 0x29, 0x39)
+                },
             );
         }
 
@@ -2431,6 +2572,27 @@ pub fn parameter_value_text(descriptor: &ParameterDescriptor, value: f64) -> Str
     value_text(value, usize::from(descriptor.precision), descriptor.unit)
 }
 
+fn draw_radial_dial(painter: &egui::Painter, center: Pos2, radius: f32, inner: Color32, outer: Color32) {
+    if radius <= 0.0 {
+        return;
+    }
+    let mut mesh = egui::Mesh::default();
+    let center_index = mesh.vertices.len() as u32;
+    mesh.colored_vertex(center, inner);
+    let segments = 24;
+    for index in 0..=segments {
+        let angle = std::f32::consts::TAU * index as f32 / segments as f32;
+        mesh.colored_vertex(
+            pos2(center.x + radius * angle.cos(), center.y + radius * angle.sin()),
+            outer,
+        );
+    }
+    for index in 0..segments {
+        mesh.add_triangle(center_index, center_index + 1 + index, center_index + 2 + index);
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
 fn draw_arc(painter: &egui::Painter, center: Pos2, radius: f32, start: f64, end: f64, stroke: Stroke) {
     if (end - start).abs() < 1e-4 {
         return;
@@ -2494,6 +2656,15 @@ fn draw_wave_points(painter: &egui::Painter, rect: Rect, values: &[f64], colour:
             pos2(x, sample_y(*value, top, height))
         })
         .collect();
+    let mut fill = points.clone();
+    fill.push(pos2(rect.right(), rect.bottom()));
+    fill.push(pos2(rect.left(), rect.bottom()));
+    painter.add(Shape::Path(egui::epaint::PathShape {
+        points: fill,
+        closed: true,
+        fill: colour.gamma_multiply(0.12),
+        stroke: Stroke::NONE.into(),
+    }));
     painter.add(Shape::line(points, Stroke::new(1.5, colour)));
 }
 
@@ -2517,7 +2688,30 @@ fn draw_response_points(painter: &egui::Painter, rect: Rect, values: &[f64], col
             pos2(x, top + height * (1.0 - normalised))
         })
         .collect();
+    let mut fill = points.clone();
+    fill.push(pos2(rect.right(), rect.bottom()));
+    fill.push(pos2(rect.left(), rect.bottom()));
+    painter.add(Shape::Path(egui::epaint::PathShape {
+        points: fill,
+        closed: true,
+        fill: colour.gamma_multiply(0.08),
+        stroke: Stroke::NONE.into(),
+    }));
     painter.add(Shape::line(points, Stroke::new(1.5, colour)));
+}
+
+fn draw_step_bar(painter: &egui::Painter, rect: Rect, playhead: bool, palette: &theme::Palette) {
+    if rect.height() <= 0.0 || rect.width() <= 0.0 {
+        return;
+    }
+    let (top, bottom) = if playhead {
+        (palette.warn, palette.warn.gamma_multiply(0.62))
+    } else {
+        (palette.accent, palette.accent.gamma_multiply(0.58))
+    };
+    painter.rect_filled(rect, egui::CornerRadius::same(1), bottom);
+    let highlight = Rect::from_min_size(rect.min, Vec2::new(rect.width(), (rect.height() * 0.55).max(1.0)));
+    painter.rect_filled(highlight, egui::CornerRadius::same(1), top);
 }
 
 fn draw_signed_depth(painter: &egui::Painter, rect: Rect, depth: f64, palette: &theme::Palette) {
@@ -3264,6 +3458,26 @@ mod tests {
             empty.shapes.len() > 8,
             "the empty states painted: {}",
             empty.shapes.len()
+        );
+    }
+
+    #[test]
+    fn the_small_amber_knob_is_the_second_knob_type_and_keeps_the_same_contract() {
+        let mut value = 0.25_f64;
+        let output = run(220.0, 180.0, |ui| {
+            assert!(
+                !Knob::new("Amount", &mut value, 0.0, 1.0)
+                    .small()
+                    .amber()
+                    .default_value(0.5)
+                    .show(ui)
+            );
+        });
+        assert_eq!(value, 0.25);
+        assert!(
+            output.shapes.len() > 4,
+            "the amber knob painted: {}",
+            output.shapes.len()
         );
     }
 

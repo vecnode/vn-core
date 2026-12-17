@@ -40,9 +40,10 @@ use crate::widgets::{self, ButtonKind, Tone};
 use crate::window::Window;
 use crate::world::World;
 use vn_ui::audio::{
-    EnvelopeEditor, FilterResponseView, FormantResponseView, KeyboardEvent, KeyboardView, Knob, LfoView,
-    ModMatrixRow, ModMatrixView, ModMeterRow, ModMeterView, ModulationOverlay, ModulationOverlayRow,
-    ParameterSelector, ParameterSlider, ParameterSwitch, ScopeView, StepSequencerEditor, WaveView, XyPad,
+    EnvelopeEditor, FilterResponseView, FormantResponseView, KeyboardEvent, KeyboardView, Knob, KnobTone,
+    LfoView, ModMatrixRow, ModMatrixView, ModMeterRow, ModMeterView, ModSourceButton, ModulationOverlay,
+    ModulationOverlayRow, ParameterSelector, ParameterSlider, ParameterSwitch, ScopeView,
+    StepSequencerEditor, WaveView, XyPad,
 };
 use vn_ui::chart::{ChartStyle, SpectrumChart};
 
@@ -82,7 +83,7 @@ pub(crate) fn header_chips(
 
 /// The page's uppercase micro-label, one step below the kit's so the Audio cards read tighter.
 fn micro_label(ui: &mut Ui, text: &str, colour: egui::Color32) {
-    let font = egui::FontId::proportional(10.0);
+    let font = egui::FontId::new(8.5, egui::FontFamily::Monospace);
     let mut job = egui::text::LayoutJob::single_section(
         text.to_uppercase(),
         egui::text::TextFormat {
@@ -99,14 +100,14 @@ fn micro_label(ui: &mut Ui, text: &str, colour: egui::Color32) {
 /// A caption one step below the kit's body-small, for the Audio page's dense cards.
 fn caption(ui: &mut Ui, text: &str) {
     let palette = theme::palette(ui.ctx());
-    ui.label(RichText::new(text).size(11.0).color(palette.text_3));
+    ui.label(RichText::new(text).size(9.0).color(palette.text_3));
 }
 
 /// A small monospace caption, for codes and measurements.
 fn mono_caption(ui: &mut Ui, text: &str, colour: egui::Color32) {
     ui.label(
         RichText::new(text)
-            .font(egui::FontId::new(10.0, egui::FontFamily::Monospace))
+            .font(egui::FontId::new(8.5, egui::FontFamily::Monospace))
             .color(colour),
     );
 }
@@ -682,19 +683,19 @@ fn synth_top_controls(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                 if let Some(description) = descriptor(Mixer::PARAMETERS, MASTER_GAIN_DB) {
                     *changed |= Knob::from_descriptor(description, &mut audio.master_gain_db)
                         .label("Volume")
-                        .size(26.0)
+                        .small()
                         .show(ui);
                 }
                 if let Some(description) = descriptor(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM) {
                     *changed |= Knob::from_descriptor(description, &mut audio.synth.tempo_bpm)
                         .label("BPM")
-                        .size(26.0)
+                        .small()
                         .show(ui);
                 }
                 let polyphony_before = audio.synth.polyphony;
                 *changed |= Knob::new("Voices", &mut audio.synth.polyphony, 1.0, SYNTH_VOICES as f64)
                     .decimals(0)
-                    .size(26.0)
+                    .small()
                     .show(ui);
                 if (audio.synth.polyphony - polyphony_before).abs() > 1e-9 {
                     audio.set_synth_polyphony(audio.synth.polyphony);
@@ -824,7 +825,7 @@ fn synth_oscillators_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) 
         });
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_FM_AMOUNT, &mut synth.osc.fm_amount);
+            *changed |= parameter_knob_small(ui, OSC_PARAMETERS, OSC_FM_AMOUNT, &mut synth.osc.fm_amount);
             *changed |= parameter_switch(ui, OSC_PARAMETERS, OSC_SYNC, &mut synth.osc.sync);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_PULSE_WIDTH, &mut synth.osc.pulse_width);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SATURATION, &mut synth.osc.saturation);
@@ -1177,7 +1178,7 @@ fn synth_lfo_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
                         68.0,
                     );
                 } else {
-                    *changed |= parameter_knob(ui, LFO_PARAMETERS, LFO_RATE, &mut lfo.rate_hz);
+                    *changed |= parameter_knob_small(ui, LFO_PARAMETERS, LFO_RATE, &mut lfo.rate_hz);
                 }
                 if index < SYNTH_SHARED_LFOS {
                     micro_label(ui, "trigger", palette.text_4);
@@ -1196,8 +1197,8 @@ fn synth_lfo_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
                 caption(ui, &format!("{hz:.2} Hz from {tempo_bpm:.0} BPM"));
             }
             ui.horizontal_wrapped(|ui| {
-                *changed |= parameter_knob(ui, LFO_PARAMETERS, LFO_DEPTH, &mut lfo.depth_percent);
-                *changed |= parameter_knob(ui, LFO_PARAMETERS, LFO_PHASE, &mut lfo.phase_percent);
+                *changed |= parameter_knob_small(ui, LFO_PARAMETERS, LFO_DEPTH, &mut lfo.depth_percent);
+                *changed |= parameter_knob_small(ui, LFO_PARAMETERS, LFO_PHASE, &mut lfo.phase_percent);
             });
         }
         ui.add_space(4.0);
@@ -1242,7 +1243,7 @@ fn synth_step_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
                     .unit("Hz")
                     .decimals(2)
                     .logarithmic(true)
-                    .size(30.0)
+                    .small()
                     .show(ui);
             }
             micro_label(ui, "trigger", palette.text_4);
@@ -1255,19 +1256,20 @@ fn synth_step_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
             );
         });
         ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_knob(
+            *changed |= parameter_knob_small(
                 ui,
                 STEP_SEQUENCER_PARAMETERS,
                 STEP_NUM_STEPS,
                 &mut synth.step.num_steps,
             );
-            *changed |= parameter_knob(
+            *changed |= parameter_knob_small(
                 ui,
                 STEP_SEQUENCER_PARAMETERS,
                 STEP_SMOOTHING_MS,
                 &mut synth.step.smoothing_ms,
             );
-            *changed |= parameter_knob(ui, STEP_SEQUENCER_PARAMETERS, PATTERN_BPM, &mut synth.tempo_bpm);
+            *changed |=
+                parameter_knob_small(ui, STEP_SEQUENCER_PARAMETERS, PATTERN_BPM, &mut synth.tempo_bpm);
         });
         let sync = TempoSync::from_code(synth.step.sync).unwrap_or(TempoSync::Seconds);
         if sync.is_synced() {
@@ -1329,7 +1331,7 @@ fn synth_arp_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                     .unit("Hz")
                     .decimals(2)
                     .logarithmic(true)
-                    .size(30.0)
+                    .small()
                     .show(ui);
             }
             micro_label(ui, "trigger", palette.text_4);
@@ -1344,12 +1346,12 @@ fn synth_arp_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         ui.horizontal_wrapped(|ui| {
             *changed |= Knob::new("Octaves", &mut synth.arp.octaves, 1.0, 4.0)
                 .decimals(0)
-                .size(30.0)
+                .small()
                 .show(ui);
             *changed |= Knob::new("Gate", &mut synth.arp.gate_percent, 0.0, 100.0)
                 .unit("%")
                 .decimals(0)
-                .size(30.0)
+                .small()
                 .show(ui);
         });
         let sync = TempoSync::from_code(synth.arp.sync).unwrap_or(TempoSync::Seconds);
@@ -1439,6 +1441,22 @@ const MOD_SOURCES: [(&str, usize); 15] = [
     ("Step seq", MODULATION_SOURCE_STEP_SEQUENCER),
     ("Timbre", MODULATION_SOURCE_TIMBRE),
 ];
+
+fn mod_source_parts(label: &str) -> (&str, &str) {
+    match label {
+        "LFO 1" => ("LFO", "1"),
+        "LFO 2" => ("LFO", "2"),
+        "Poly LFO" => ("POLY", "LFO"),
+        "Filter env" => ("FILTER", "ENV"),
+        "Mod env" => ("MOD", "ENV"),
+        "Amp env" => ("AMP", "ENV"),
+        "Aftertouch" => ("AFTER", "TOUCH"),
+        "Pitch wheel" => ("PITCH", "WHEEL"),
+        "Mod wheel" => ("MOD", "WHEEL"),
+        "Step seq" => ("STEP", "SEQ"),
+        _ => (label, ""),
+    }
+}
 
 fn route_source_label(route: &SynthRoute) -> &str {
     route
@@ -1845,6 +1863,7 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
             *changed |= Knob::new("Vel track", &mut audio.synth.velocity_track, -1.0, 1.0)
                 .decimals(2)
                 .size(30.0)
+                .amber()
                 .show(ui);
             *changed |= Knob::new("Velocity", &mut audio.synth.velocity, 0.0, 1.0)
                 .decimals(2)
@@ -1949,7 +1968,7 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
         ui.add_space(2.0);
         let events = KeyboardView::new(&audio.synth.pressed)
             .octaves(4)
-            .height(74.0)
+            .height(96.0)
             .velocity(audio.synth.velocity)
             .show(ui);
         for event in events {
@@ -2074,13 +2093,20 @@ fn synth_extra_modulation_card(ui: &mut Ui, synth: &mut SynthUi) {
         ui.set_width(ui.available_width());
         card_header(ui, "Extra modulation", "source buttons · live readback");
         let selected = synth.selected_mod_source;
+        let readback = synth.modulation.clone();
         egui::Grid::new("synth-extra-mod-sources")
             .num_columns(3)
             .spacing(egui::Vec2::new(4.0, 4.0))
             .show(ui, |ui| {
-                for (index, (label, _)) in MOD_SOURCES.iter().enumerate() {
+                for (index, (label, slot)) in MOD_SOURCES.iter().enumerate() {
                     let is_selected = selected == Some(*label);
-                    if widgets::chip(ui, is_selected, label).clicked() {
+                    let (main, detail) = mod_source_parts(label);
+                    let level = readback.as_ref().map_or(0.0, |readback| readback.value(*slot));
+                    if ModSourceButton::new(main, detail, level)
+                        .selected(is_selected)
+                        .show(ui)
+                        .clicked()
+                    {
                         synth.selected_mod_source = if is_selected { None } else { Some(*label) };
                     }
                     if index % 3 == 2 {
@@ -2132,51 +2158,31 @@ fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool, samp
         let mut selected = synth.selected_effect.min(4);
         {
             let effects = &mut synth.effects;
-            ui.horizontal(|ui| {
-                *changed |= parameter_switch(
-                    ui,
-                    DISTORTION_PARAMETERS,
-                    DISTORTION_ENABLED,
-                    &mut effects.distortion_enabled,
-                );
-                if ui.selectable_label(selected == 0, "Edit").clicked() {
-                    selected = 0;
-                }
-            });
-            ui.horizontal(|ui| {
-                *changed |= parameter_switch(ui, DELAY_PARAMETERS, DELAY_ENABLED, &mut effects.delay_enabled);
-                if ui.selectable_label(selected == 1, "Edit").clicked() {
-                    selected = 1;
-                }
-            });
+            let distortion = descriptor(DISTORTION_PARAMETERS, DISTORTION_ENABLED)
+                .map_or("Distortion", |description| description.name);
+            let delay =
+                descriptor(DELAY_PARAMETERS, DELAY_ENABLED).map_or("Delay", |description| description.name);
+            let reverb = descriptor(REVERB_PARAMETERS, REVERB_ENABLED)
+                .map_or("Reverb", |description| description.name);
+            let formant = descriptor(FORMANT_PARAMETERS, FORMANT_ENABLED)
+                .map_or("Formant", |description| description.name);
+            let stutter = descriptor(STUTTER_PARAMETERS, STUTTER_ENABLED)
+                .map_or("Stutter", |description| description.name);
             ui.horizontal(|ui| {
                 *changed |=
-                    parameter_switch(ui, REVERB_PARAMETERS, REVERB_ENABLED, &mut effects.reverb_enabled);
-                if ui.selectable_label(selected == 2, "Edit").clicked() {
-                    selected = 2;
-                }
+                    effect_rail_row(ui, distortion, &mut effects.distortion_enabled, 0, &mut selected);
             });
             ui.horizontal(|ui| {
-                *changed |= parameter_switch(
-                    ui,
-                    FORMANT_PARAMETERS,
-                    FORMANT_ENABLED,
-                    &mut effects.formant_enabled,
-                );
-                if ui.selectable_label(selected == 3, "Edit").clicked() {
-                    selected = 3;
-                }
+                *changed |= effect_rail_row(ui, delay, &mut effects.delay_enabled, 1, &mut selected);
             });
             ui.horizontal(|ui| {
-                *changed |= parameter_switch(
-                    ui,
-                    STUTTER_PARAMETERS,
-                    STUTTER_ENABLED,
-                    &mut effects.stutter_enabled,
-                );
-                if ui.selectable_label(selected == 4, "Edit").clicked() {
-                    selected = 4;
-                }
+                *changed |= effect_rail_row(ui, reverb, &mut effects.reverb_enabled, 2, &mut selected);
+            });
+            ui.horizontal(|ui| {
+                *changed |= effect_rail_row(ui, formant, &mut effects.formant_enabled, 3, &mut selected);
+            });
+            ui.horizontal(|ui| {
+                *changed |= effect_rail_row(ui, stutter, &mut effects.stutter_enabled, 4, &mut selected);
             });
         }
         synth.selected_effect = selected;
@@ -2457,12 +2463,19 @@ fn analysis_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
 
 fn card_header(ui: &mut Ui, title: &str, meta: &str) {
     let palette = theme::palette(ui.ctx());
-    ui.horizontal(|ui| {
+    let row = ui.horizontal(|ui| {
         micro_label(ui, title, palette.text_2);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             mono_caption(ui, meta, palette.text_4);
         });
     });
+    let rect = row.response.rect;
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() + 2.0,
+        egui::Stroke::new(1.0, palette.border),
+    );
+    ui.add_space(4.0);
 }
 
 fn spectrum_card(ui: &mut Ui, audio: &mut AudioUi) {
@@ -3647,8 +3660,21 @@ fn parameter_choice(
         return false;
     }
     let palette = theme::palette(ui.ctx());
-    micro_label(ui, description.name, palette.text_4);
-    ParameterSelector::from_descriptor(description, value, salt).show(ui)
+    ui.horizontal(|ui| {
+        micro_label(ui, description.name, palette.text_4);
+        ParameterSelector::from_descriptor(description, value, salt).show(ui)
+    })
+    .inner
+}
+
+fn knob_tone(parameters: &'static [ParameterDescriptor], id: ParameterId) -> KnobTone {
+    let amplitude = std::ptr::eq(parameters, OSC_PARAMETERS) && (id == OSC_FM_AMOUNT || id == OSC_FEEDBACK);
+    let expression = std::ptr::eq(parameters, Filter::PARAMETERS) && (id == Q || id == FILTER_ENV_DEPTH);
+    if amplitude || expression {
+        KnobTone::Amber
+    } else {
+        KnobTone::Accent
+    }
 }
 
 fn parameter_knob(
@@ -3663,7 +3689,27 @@ fn parameter_knob(
     if description.kind != ParameterKind::Number {
         return false;
     }
-    Knob::from_descriptor(description, value).show(ui)
+    Knob::from_descriptor(description, value)
+        .tone(knob_tone(parameters, id))
+        .show(ui)
+}
+
+fn parameter_knob_small(
+    ui: &mut Ui,
+    parameters: &'static [ParameterDescriptor],
+    id: ParameterId,
+    value: &mut f64,
+) -> bool {
+    let Some(description) = descriptor(parameters, id) else {
+        return false;
+    };
+    if description.kind != ParameterKind::Number {
+        return false;
+    }
+    Knob::from_descriptor(description, value)
+        .small()
+        .tone(knob_tone(parameters, id))
+        .show(ui)
 }
 
 fn parameter_slider(
@@ -3691,6 +3737,25 @@ fn parameter_switch(
         return false;
     };
     ParameterSwitch::from_descriptor(description, on).show(ui)
+}
+
+fn effect_rail_row(ui: &mut Ui, name: &str, enabled: &mut bool, index: usize, selected: &mut usize) -> bool {
+    let palette = theme::palette(ui.ctx());
+    let before = *enabled;
+    if widgets::switch(ui, *enabled, "") {
+        *enabled = !*enabled;
+    }
+    let label = egui::RichText::new(name.to_uppercase())
+        .font(egui::FontId::new(8.0, egui::FontFamily::Monospace))
+        .color(if *selected == index {
+            palette.accent_2
+        } else {
+            palette.text_3
+        });
+    if ui.selectable_label(*selected == index, label).clicked() {
+        *selected = index;
+    }
+    before != *enabled
 }
 
 fn buffer_label(frames: Option<u32>) -> String {
@@ -4138,7 +4203,6 @@ mod tests {
             "Retrigger",
             "Mod wheel",
             "1/16",
-            "Amp env",
             "Step seq",
             "Open output",
             "Cutoff",
@@ -4160,10 +4224,10 @@ mod tests {
             "Noise level",
             "Feedback transpose",
             "Aftertouch",
-            "Distortion",
-            "Reverb",
-            "Formant",
-            "Stutter",
+            "DISTORTION",
+            "REVERB",
+            "FORMANT",
+            "STUTTER",
             "Resample",
             "MPE ZONES",
             "RPN BEND RANGE",

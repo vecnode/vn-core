@@ -220,7 +220,7 @@ values for the page's allocator. Generic cards, buttons, dropdowns and sliders s
 
 ## The Audio page
 
-The reference application's Audio page exposes one tab in 0.5.6, **Synth** (the
+The reference application's Audio page exposes one tab in the 0.5.6 release candidate, **Synth** (the
 instrument surface over a 32-voice prepared voice graph with a live 1–32 polyphony limit).
 The older **Signal & mixer** (engine test page) and **Analysis** (spectrum, device, latency
 and diagnostics) views remain in the code and their tests but are not currently offered as

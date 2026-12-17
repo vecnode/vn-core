@@ -823,34 +823,46 @@ pub fn chip(ui: &mut Ui, selected: bool, text: &str) -> egui::Response {
 /// caller owns the state: this draws what it is told and reports the click.
 pub fn switch(ui: &mut Ui, on: bool, label: &str) -> bool {
     let palette = palette(ui.ctx());
+    // The instrument mockup's toggle: a 22 x 12 track with an 8 px thumb, tinted with the
+    // accent surface when on instead of a bright white pill. The label stays beside it.
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),
-        FontId::proportional(theme::CAPTION),
-        palette.text_2,
+        FontId::proportional(9.5),
+        if on { palette.accent_2 } else { palette.text_3 },
     );
-    let track = Vec2::new(30.0, 18.0);
-    let width = track.x + 8.0 + galley.size().x;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click());
+    let track = Vec2::new(22.0, 12.0);
+    let width = track.x + 6.0 + galley.size().x;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 16.0), Sense::click());
     let track_rect = Rect::from_center_size(egui::pos2(rect.left() + track.x / 2.0, rect.center().y), track);
-    let fill = if on { palette.accent } else { palette.surface_3 };
-    ui.painter().rect_filled(track_rect, 9.0, fill);
+    let fill = if on { palette.accent_bg } else { palette.surface_3 };
+    ui.painter().rect_filled(track_rect, 6.0, fill);
     ui.painter().rect_stroke(
         track_rect,
-        9.0,
-        Stroke::new(1.0, if on { palette.accent } else { palette.border_2 }),
+        6.0,
+        Stroke::new(
+            1.0,
+            if on {
+                palette.accent_border
+            } else {
+                palette.border_2
+            },
+        ),
         egui::StrokeKind::Inside,
     );
     let knob = if on {
-        track_rect.right() - 9.0
+        track_rect.right() - 8.0
     } else {
-        track_rect.left() + 9.0
+        track_rect.left() + 6.0
     };
-    ui.painter()
-        .circle_filled(egui::pos2(knob, track_rect.center().y), 7.0, Color32::WHITE);
+    ui.painter().circle_filled(
+        egui::pos2(knob, track_rect.center().y),
+        4.0,
+        if on { palette.accent } else { palette.text_3 },
+    );
     ui.painter().galley(
-        egui::pos2(track_rect.right() + 8.0, rect.center().y - galley.size().y / 2.0),
+        egui::pos2(track_rect.right() + 6.0, rect.center().y - galley.size().y / 2.0),
         galley,
-        palette.text_2,
+        if on { palette.accent_2 } else { palette.text_3 },
     );
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
     if response.hovered() {
@@ -889,19 +901,19 @@ where
         let visuals = &mut ui.style_mut().visuals;
         visuals.window_fill = palette.surface;
         visuals.window_stroke = Stroke::new(1.0, palette.border);
-        visuals.window_corner_radius = theme::radius();
-        visuals.menu_corner_radius = theme::radius();
+        visuals.window_corner_radius = egui::CornerRadius::same(2);
+        visuals.menu_corner_radius = egui::CornerRadius::same(2);
         let widgets = &mut visuals.widgets;
-        widgets.inactive.weak_bg_fill = palette.surface_2;
+        widgets.inactive.weak_bg_fill = palette.surface_3;
         widgets.hovered.weak_bg_fill = palette.surface_3;
         widgets.active.weak_bg_fill = palette.surface_3;
         widgets.open.weak_bg_fill = palette.surface_3;
-        widgets.inactive.bg_fill = palette.surface_2;
+        widgets.inactive.bg_fill = palette.surface_3;
         widgets.hovered.bg_fill = palette.surface_3;
         widgets.active.bg_fill = palette.surface_3;
         widgets.open.bg_fill = palette.surface_3;
         widgets.inactive.bg_stroke = Stroke::new(1.0, palette.border_2);
-        widgets.hovered.bg_stroke = Stroke::new(1.0, palette.accent_border);
+        widgets.hovered.bg_stroke = Stroke::new(1.0, palette.border_2);
         widgets.active.bg_stroke = Stroke::new(1.0, palette.accent_border);
         widgets.open.bg_stroke = Stroke::new(1.0, palette.accent_border);
         widgets.inactive.fg_stroke = Stroke::new(1.0, palette.text_2);
@@ -914,23 +926,19 @@ where
             &mut widgets.active,
             &mut widgets.open,
         ] {
-            widget.corner_radius = theme::radius();
+            widget.corner_radius = egui::CornerRadius::same(2);
         }
         egui::ComboBox::from_id_salt(id)
             .width(ui.available_width())
             .truncate()
-            .selected_text(
-                RichText::new(selected_text)
-                    .size(theme::BODY_SMALL)
-                    .color(palette.text_2),
-            )
+            .selected_text(RichText::new(selected_text).size(9.5).color(palette.text_2))
             .show_ui(ui, |ui| {
                 for (value, label) in options {
                     changed |= ui
                         .selectable_value(
                             selected,
                             value.clone(),
-                            RichText::new(label).size(theme::BODY_SMALL).color(palette.text_2),
+                            RichText::new(label).size(9.5).color(palette.text_2),
                         )
                         .changed();
                 }
