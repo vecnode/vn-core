@@ -147,8 +147,9 @@ automated suite.
   keytrack/envelope depth and per-voice LFO rate/depth. R3 adds the shared matrix, the shared
   performance source, the four shared LFO controls, master gain and the thirteen effect targets
   (shared targets accept only mono sources, up to 16 shared rows); R4a adds the amplitude
-  envelope as a poly source at its control level. The Helm evidence half (R4b) is still open.
-  The contract and work order are in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
+  envelope as a poly source at its control level. The Helm reference evidence is recorded in
+  [`AUDIO-HELM.md`](AUDIO-HELM.md). The contract and work order are in
+  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **The arpeggiator clock is control-side.** The step sequencer is sample-rate, but the
   arpeggiator and LFO/step sync conversions use scheduled control-side events. An extreme rate
   or a stalled UI can make a note late. An audio-rate transport and arpeggiator node are not

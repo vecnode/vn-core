@@ -2,9 +2,22 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — modulation routing R3 and R4a: shared targets and the amplitude-envelope source
+## 0.5.4 — modulation routing R3/R4: shared targets, amplitude-envelope source and Helm reference (2026-12-17)
 
 ### Added
+
+- **Helm reference evidence (R4b)** — [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) records the
+  out-of-tree Helm fixture set (pinned commit `abdedd527e6e1cf86636f0f1e8a3e75b06ed166a`), the
+  18 fixture definitions, measured peak/RMS, harmonic and filter-curve tables, envelope and
+  modulation timings, effect comparisons and the documented tolerances. The measurements record
+  the expected oscillator/envelope-law differences, the unison normalisation difference, the
+  filter's high-frequency divergence, the reverb input-gain difference (`0.25` versus Helm's
+  `0.015`) and the formant gain/partial differences. No Helm source, patch, skin or GPL asset is
+  committed and no CI job requires Helm.
+- **Routed-synth benchmark** — `crates/vn-audio/benches/render.rs` gains an eight-voice routed
+  synth row covering the shared and voice matrices, shared LFOs, step sequencer, amplitude
+  envelope source and effects chain. The measured 2026-12-17 baseline is recorded in
+  `docs/AUDIO-CONFORMANCE.md`.
 
 - **Amplitude-envelope source (R4a)** — `ModulationSource::AmplitudeEnvelope` is the fifteenth
   source, key `amp_envelope`, kind poly. The routed template builds the amplitude envelope as a

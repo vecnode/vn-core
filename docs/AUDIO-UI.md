@@ -102,7 +102,7 @@ spectrum's claim limits.
   per-voice LFO rate/depth. R3 adds the shared matrix, the shared performance source and the
   shared LFO, effect and master gain targets, offered only from mono sources. R4a adds the
   amplitude envelope as a poly source at its control level; the Helm evidence half of R4 is
-  still open. See [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
+  recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md). See [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **The effects are a master tail.** The order is distortion, delay, reverb, formant and
   stutter after the voice sum; formant/stutter are not per-voice placements.
 - **The arpeggiator runs on the control side.** The step sequencer is sample-rate; an extreme

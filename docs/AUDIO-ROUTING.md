@@ -1,12 +1,12 @@
 # Live modulation routing — plan
 
-**Status: R1–R3 and R4a implemented; R4b, F1, M1 and U1 proposed.** This is the contract for
-the synthesizer work: a source can be routed to any supported destination. R1 delivered the
-route contract, the route-aware voice matrix, version-3 patches and the route editor; R2
-delivered the oscillator, filter and per-voice LFO targets; R3 delivered the shared matrix, the
-shared performance source and the shared LFO, effect and master targets; R4a delivered the
-amplitude-envelope source and its control-level readback. The later slices remain listed in
-section 7.
+**Status: R1–R4 implemented; F1, M1 and U1 proposed.** This is the contract for the
+synthesizer work: a source can be routed to any supported destination. R1 delivered the route
+contract, the route-aware voice matrix, version-3 patches and the route editor; R2 delivered
+the oscillator, filter and per-voice LFO targets; R3 delivered the shared matrix, the shared
+performance source and the shared LFO, effect and master targets; R4a delivered the
+amplitude-envelope source and its control-level readback; R4b recorded the Helm reference
+fixtures and measured deltas. The later slices remain listed in section 7.
 
 Agreed boundaries:
 
@@ -424,6 +424,15 @@ unison normalisation is deliberately different. The purpose is to find bugs, set
 tolerances and keep changes honest—not to claim bit identity. No Helm source, patch, skin or
 GPL asset is committed, and no CI job requires Helm.
 
+**R4b result.** The fixture set, parameters, measured tables and tolerances are in
+[`AUDIO-HELM.md`](AUDIO-HELM.md). Eighteen fixtures cover single-voice waveforms, unison, sub
+and noise levels, 24 dB low-pass and high-pass filter curves, the ADSR envelope, LFO and step modulation,
+the amplitude-envelope source, and the five effects. The measurements record the expected
+oscillator/envelope-law differences, the unison normalisation difference, the filter's
+high-frequency divergence, the reverb input-gain difference (`0.25` versus Helm's `0.015`) and
+the formant gain/partial differences. The arpeggiator is out of this engine-level set because
+it is clocked on the control side.
+
 ## 7. Work order
 
 1. **R1 — route contract and plan input. Done.** Source/target registries, route validation,
@@ -435,9 +444,9 @@ GPL asset is committed, and no CI job requires Helm.
 3. **R3 — shared targets. Done.** Shared matrix, shared performance source, shared LFO and
    master gain targets, and the thirteen effect target inputs. The UI routes shared targets
    only from mono sources.
-4. **R4 — remaining sources and evidence.** **R4a done:** `amp_envelope` as a source with
-   cycle rules and control-level readback. **R4b next:** finish the Helm reference fixture set
-   and record the measured deltas.
+4. **R4 — remaining sources and evidence. Done.** R4a added `amp_envelope` as a source with
+   cycle rules and control-level readback. R4b recorded the Helm reference fixture set and the
+   measured deltas in [`AUDIO-HELM.md`](AUDIO-HELM.md).
 5. **F1 — instrument features.** Formant per-band tuning and X/Y pad; per-voice waveform and
    LFO traces; destination overlays once the route editor is stable.
 6. **M1 — MIDI.** MPE zone/timbre (CC 74), RPN bend-range parsing and a hardware capture row;

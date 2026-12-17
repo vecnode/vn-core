@@ -6,7 +6,7 @@ of code.
 
 ## Measurement
 
-Measured on 2026-12-17 with the workspace at `0.5.3` plus the Synth page, modulation routing
+Measured on 2026-12-17 with the workspace at `0.5.4` plus the Synth page, modulation routing
 R1–R3 and R4a, the audio conformance, the original factory patch bank and the current audio
 documentation:
 
@@ -156,8 +156,8 @@ Audio subcategory detail:
    envelope history is bounded and oldest-first, and its amplitude readback slot is checked in
    the full-template test. R1/R2/R3 route editing is covered, including the shared targets,
    the shared matrix and the effect target inputs; R4a covers the amplitude-envelope source and
-   its control-level readback. The Helm evidence (R4b), the full step/pyramid alias table and a
-   running-window Synth capture remain open; see
+   its control-level readback. The Helm evidence is recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md);
+   the full step/pyramid alias table and a running-window Synth capture remain open; see
    [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) and [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). Plugin
    hosting is deferred.
 
