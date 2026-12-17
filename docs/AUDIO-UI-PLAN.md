@@ -78,6 +78,17 @@ widget inventory is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
   unison counts; the knob/card/column margins clamp before wrapping; and the Synth page is
   checked at 100/125/150/200% and at narrow/tight widths. The reference and narrow captures were
   refreshed. Engine laws and the vn-core visual skin are unchanged.
+- **U1.8 follow-up — compact instrument surface (2026-12-17):** the Audio screen is its own
+  surface (no shell page heading, no one-tab strip, full-width) with one compact status/device
+  bar; the four-column mockup layout starts at 1,050 px of content width; card headers truncate
+  metadata; secondary controls (oscillator sync/pulse/saturation, envelope delay/hold/curve,
+  LFO waveform/sync/trigger/phase, step sync/trigger) sit in **…** menus while primary controls
+  stay visible; the matrix editor is behind **Edit routes**, the effects inspector opens on a
+  rail click, and the extra modulation card uses the buttons' level lines. Oscillator unison is
+  a narrow stacked `TextSlider`; the step editor draws its active steps and step numbers. The
+  reference/narrow captures were refreshed again.
+
+
 - **U1.7 follow-up — panel structure and info buttons (2026-12-17):** each panel's explanatory
   paragraph moved into a header **i** button (hover/accessible label) so the panel body is only
   its controls; the oscillator card is wave-left/controls-right, Sub · Mixer is

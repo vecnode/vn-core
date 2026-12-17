@@ -14,22 +14,24 @@ Reference source inspected for behaviour (not copied): `mtytel/helm` commit
 
 The Synth page's four-column grid now has the mockup's panel order. Every panel has a compact
 header (title, metadata, and an **i** circle that shows the panel explanation on hover) and no
-explanatory paragraph under its controls.
+explanatory paragraph under its controls. The Audio screen is its own surface: no shell page
+heading and no one-tab strip, with one compact status/device bar above the instrument bar; the
+host rail and application top bar remain.
 
 | Panel | vn-core location | Structure | Status |
 | --- | --- | --- | --- |
 | Oscillators | column 1 | wave left, controls right (1fr / 138 px), two oscillators | done |
 | Sub · Mixer | column 1 | sub controls left, four vertical mixer level bars right | done |
-| Amplitude envelope | column 1 | ADSR graph + knobs | done |
+| Amplitude envelope | column 1 | ADSR graph + four knobs + secondary menu | done |
 | Feedback | column 2 | three knobs | done |
 | Filter | column 2 | response graph + selectors + knobs | done |
-| Filter envelope | column 2 | ADSR graph + knobs | done |
-| Modulation envelope | column 2 | ADSR graph + knobs | done |
-| LFOs | column 3 | three side-by-side sub-cards (two mono + one poly) | done |
-| Step sequencer | column 3 | editable 32-step graph + sync/smoothing | done |
-| Modulation matrix | column 3 | live table + editable route list | done |
-| Extra modulation | column 4 | three-column source buttons + meters + destination overlay | done |
-| Effects | column 4 | five-node rail + inspector (distortion, delay, reverb, formant, stutter) | done |
+| Filter envelope | column 2 | ADSR graph + four knobs + secondary menu | done |
+| Modulation envelope | column 2 | ADSR graph + four knobs + secondary menu | done |
+| LFOs | column 3 | three side-by-side sub-cards (two mono + one poly), primary rate/depth + menu | done |
+| Step sequencer | column 3 | active-step graph with numbers + primary knobs + menu | done |
+| Modulation matrix | column 3 | live table + manager (selected source) or Edit routes editor | done |
+| Extra modulation | column 4 | three-column source buttons with level lines + destination overlay | done |
+| Effects | column 4 | five-node rail + click-to-open inspector (distortion, delay, reverb, formant, stutter) | done |
 | Voice · Dynamics | bottom row | policy, portamento, voice/expression knobs | done |
 | Keyboard | bottom row | four-octave keyboard, hold, MIDI/MPE rows | done |
 | Arpeggiator | below the keyboard row | live pattern/octave/gate controls (not in the mockup, kept for the engine's full arp) | extra |
@@ -106,8 +108,8 @@ These are behavioural differences, not missing controls; the measured numbers ar
   in its accessible label. The destination overlay and the matrix-row highlight remain.
 - Selecting a source turns the matrix card into a page-based modulation manager: that source's
   destinations appear with signed depth strips, each can be removed, and **Add destination**
-  offers only valid free targets. With no source selected the original full route editor is
-  still shown. The modal full-window manager is not reproduced (section 5).
+  offers only valid free targets. With no source selected, **Edit routes** expands the full
+  route editor; the modal full-window manager is not reproduced (section 5).
 - `ModulationSlider` is the dedicated compact signed strip used for every route depth. The
   matrix now addresses the voice and shared depth tables by their own row index instead of the
   mixed route-list index.
@@ -120,6 +122,26 @@ These are behavioural differences, not missing controls; the measured numbers ar
   oscillator controls column, mixer bars, LFO sub-cards and the instrument-bar control row
   clamp their widths/gaps before wrapping or stacking. Generic linear/log sliders no longer
   force a 120 px minimum.
+
+## 4c. Follow-up visual pass toward the Helm/mockup surface
+
+- The Audio screen is its own surface: the shell does not draw a page heading above it, the
+  one-tab strip is gone, and the screen fills the available content width. A single compact
+  bar carries the live rate/state chips and the Open/Close/Refresh device actions.
+- The four-column mockup layout engages from 1,050 px of content width, so the reference-sized
+  desktop window shows the mockup shape instead of the two-column fallback.
+- Card headers keep the title and truncate the metadata to the remaining width; the LFO,
+  oscillators, envelopes and step cards keep their primary controls visible and move secondary
+  controls into their **…** menus. The oscillator unison count is a narrow stacked
+  `TextSlider`; the shared row carries Cross mod and the two spreads; Harmonize sits in each
+  oscillator header.
+- The modulation matrix's full editor is collapsed behind **Edit routes** until opened; the
+  effects inspector is collapsed until an effect name is clicked. Selecting a modulation source
+  still opens the page-based manager. The extra modulation card keeps the source buttons'
+  level line instead of a separate meter table.
+- The step editor draws active steps with step numbers; the knobs use the tighter margin and
+  type scale; the envelope and filter response views are shorter. The refreshed reference and
+  narrow captures are in [`screenshots/`](screenshots/).
 
 ## 5. Remaining deferrals
 
@@ -139,8 +161,8 @@ These are behavioural differences, not missing controls; the measured numbers ar
 
 - **2026-12-17:** U1.1a–U1.8 are delivered on `dev`; the 0.5.6 release candidate is held on
   `dev` without a PR or tag at the user's request. The mockup panel structure, info buttons,
-  `LevelBar`, pointer cursors and the U1.8 parity/density work above are in the tree, with the
-  headless tests and refreshed reference/narrow captures.
+  `LevelBar`, pointer cursors, the U1.8 parity/density work and the follow-up visual pass above
+  are in the tree, with the headless tests and refreshed reference/narrow captures.
 - The engine's measured Helm deltas (section 3) are a separate record: they are not waiting on
   this UI slice.
 

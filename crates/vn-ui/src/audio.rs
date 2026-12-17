@@ -40,6 +40,8 @@ pub struct Knob<'a> {
     decimals: usize,
     logarithmic: bool,
     size: f32,
+    width: Option<f32>,
+    display_label: Option<&'a str>,
     default_value: Option<f64>,
     enabled: bool,
     tone: KnobTone,
@@ -140,6 +142,8 @@ impl<'a> Knob<'a> {
             decimals: 0,
             logarithmic: false,
             size: 30.0,
+            width: None,
+            display_label: None,
             default_value: None,
             enabled: true,
             tone: KnobTone::Accent,
@@ -169,6 +173,13 @@ impl<'a> Knob<'a> {
         self
     }
 
+    /// Shorten the painted label while the full name stays in the tooltip and accessible label.
+    #[must_use]
+    pub fn short_label(mut self, label: &'a str) -> Self {
+        self.display_label = Some(label);
+        self
+    }
+
     /// The unit appended to the value text, separated by a space.
     #[must_use]
     pub fn unit(mut self, unit: &'a str) -> Self {
@@ -194,6 +205,16 @@ impl<'a> Knob<'a> {
     #[must_use]
     pub fn size(mut self, size: f32) -> Self {
         self.size = size.clamp(24.0, 96.0);
+        self
+    }
+
+    /// The preferred slot width, for dense rows where two knobs must share a sub-card.
+    ///
+    /// Without it the knob reserves at least its dial's 60 px label slot. The width is ignored
+    /// when the row has less space, where the normal compact behaviour applies.
+    #[must_use]
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width.clamp(24.0, 240.0));
         self
     }
 
@@ -255,7 +276,7 @@ impl<'a> Knob<'a> {
         // A tight row absorbs the knob's margins before the wrapped layout pushes it to the
         // next line: first the top/side padding and label/value depth shrink, then the dial
         // steps down, never below the 24 px hit target.
-        let normal_width = self.size.max(60.0);
+        let normal_width = self.width.unwrap_or_else(|| self.size.max(60.0));
         let available = ui.available_width();
         let compact = available.is_finite() && available < normal_width;
         let width = if compact {
@@ -263,8 +284,8 @@ impl<'a> Knob<'a> {
         } else {
             normal_width
         };
-        let top_pad = if compact { 2.0 } else { 8.0 };
-        let label_depth = if compact { 30.0 } else { 46.0 };
+        let top_pad = if compact { 1.0 } else { 2.0 };
+        let label_depth = if compact { 24.0 } else { 28.0 };
         let dial_size = if compact {
             self.size.min((width - 4.0).max(24.0))
         } else {
@@ -376,21 +397,21 @@ impl<'a> Knob<'a> {
 
         let (label_font, value_font) = if compact {
             (
+                FontId::new(7.5, egui::FontFamily::Monospace),
                 FontId::new(8.0, egui::FontFamily::Monospace),
-                FontId::new(8.5, egui::FontFamily::Monospace),
             )
         } else {
             (
+                FontId::new(8.0, egui::FontFamily::Monospace),
                 FontId::new(8.5, egui::FontFamily::Monospace),
-                FontId::new(9.0, egui::FontFamily::Monospace),
             )
         };
-        let label_gap = if compact { 1.0 } else { 4.0 };
-        let value_gap = if compact { 1.0 } else { 2.0 };
+        let label_gap = if compact { 1.0 } else { 2.0 };
+        let value_gap = 1.0;
         ui.painter().text(
             pos2(rect.center().x, rect.top() + top_pad + dial_size + label_gap),
             Align2::CENTER_TOP,
-            self.label,
+            self.display_label.unwrap_or(self.label),
             label_font,
             palette.text_3,
         );
@@ -708,6 +729,8 @@ pub struct TextSlider<'a> {
     descriptor: &'a ParameterDescriptor,
     value: &'a mut f64,
     width: f32,
+    display_label: Option<&'a str>,
+    stacked: bool,
     enabled: bool,
     modulation: Option<f64>,
 }
@@ -720,15 +743,31 @@ impl<'a> TextSlider<'a> {
             descriptor,
             value,
             width: 138.0,
+            display_label: None,
+            stacked: false,
             enabled: true,
             modulation: None,
         }
+    }
+
+    /// Shorten the painted label while the full name stays in the tooltip and accessible label.
+    #[must_use]
+    pub fn short_label(mut self, label: &'a str) -> Self {
+        self.display_label = Some(label);
+        self
     }
 
     /// The widest the control may be, in pixels; it never exceeds the available width.
     #[must_use]
     pub fn width(mut self, width: f32) -> Self {
         self.width = width.clamp(48.0, 320.0);
+        self
+    }
+
+    /// Stack the label, track and value for a narrow cell beside another knob.
+    #[must_use]
+    pub fn stacked(mut self) -> Self {
+        self.stacked = true;
         self
     }
 
@@ -771,7 +810,8 @@ impl<'a> TextSlider<'a> {
         } else {
             self.width
         };
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 30.0), Sense::click_and_drag());
+        let height = if self.stacked { 42.0 } else { 30.0 };
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
         let start = *self.value;
         let mut value = if start.is_finite() {
             start.clamp(min, max)
@@ -782,8 +822,14 @@ impl<'a> TextSlider<'a> {
         let mut fraction = value_fraction(value, min, max, logarithmic);
         let mut changed = false;
         let track = Rect::from_min_max(
-            pos2(rect.left() + 2.0, rect.top() + 20.0),
-            pos2(rect.right() - 2.0, rect.top() + 26.0),
+            pos2(
+                rect.left() + 2.0,
+                rect.top() + if self.stacked { 18.0 } else { 20.0 },
+            ),
+            pos2(
+                rect.right() - 2.0,
+                rect.top() + if self.stacked { 24.0 } else { 26.0 },
+            ),
         );
         if (response.clicked() || response.dragged())
             && let Some(pointer) = response.interact_pointer_pos()
@@ -826,20 +872,38 @@ impl<'a> TextSlider<'a> {
         if let Some(depth) = self.modulation {
             ModulationHighlight::new(depth).paint_rect(ui, rect.shrink(1.0));
         }
-        painter.text(
-            pos2(rect.left(), rect.top() + 1.0),
-            Align2::LEFT_TOP,
-            self.descriptor.name,
-            FontId::new(8.5, egui::FontFamily::Monospace),
-            palette.text_3,
-        );
-        painter.text(
-            pos2(rect.right(), rect.top() + 1.0),
-            Align2::RIGHT_TOP,
-            &text,
-            FontId::new(8.5, egui::FontFamily::Monospace),
-            palette.text_2,
-        );
+        let label = self.display_label.unwrap_or(self.descriptor.name);
+        if self.stacked {
+            painter.text(
+                pos2(rect.center().x, rect.top() + 1.0),
+                Align2::CENTER_TOP,
+                label,
+                FontId::new(8.0, egui::FontFamily::Monospace),
+                palette.text_3,
+            );
+            painter.text(
+                pos2(rect.center().x, rect.bottom() - 1.0),
+                Align2::CENTER_BOTTOM,
+                &text,
+                FontId::new(8.0, egui::FontFamily::Monospace),
+                palette.text_2,
+            );
+        } else {
+            painter.text(
+                pos2(rect.left(), rect.top() + 1.0),
+                Align2::LEFT_TOP,
+                label,
+                FontId::new(8.5, egui::FontFamily::Monospace),
+                palette.text_3,
+            );
+            painter.text(
+                pos2(rect.right(), rect.top() + 1.0),
+                Align2::RIGHT_TOP,
+                &text,
+                FontId::new(8.5, egui::FontFamily::Monospace),
+                palette.text_2,
+            );
+        }
         painter.rect_filled(track, egui::CornerRadius::same(3), palette.surface_3);
         let handle_x = track.left() + track.width() * fraction as f32;
         if fraction > 0.0 {
@@ -1887,7 +1951,7 @@ impl<'a> StepSequencerView<'a> {
         let gap = 2.0;
         let width = ((rect.width() - gap * (steps.len() as f32 - 1.0)) / steps.len() as f32).max(1.0);
         let top = rect.top() + 4.0;
-        let height = (rect.height() - 8.0).max(1.0);
+        let height = (rect.height() - 15.0).max(1.0);
         for (index, step) in steps.iter().enumerate() {
             let value = if step.is_finite() {
                 step.clamp(0.0, 1.0)
@@ -1901,6 +1965,7 @@ impl<'a> StepSequencerView<'a> {
             );
             draw_step_bar(&painter, bar, self.playhead == Some(index), &palette);
         }
+        draw_step_numbers(&painter, rect, steps.len(), &palette);
         response
     }
 }
@@ -1979,7 +2044,7 @@ impl<'a> StepSequencerEditor<'a> {
         let gap = 2.0;
         let width = ((rect.width() - gap * (count as f32 - 1.0)) / count as f32).max(1.0);
         let top = rect.top() + 4.0;
-        let height = (rect.height() - 8.0).max(1.0);
+        let height = (rect.height() - 15.0).max(1.0);
         let mid = top + height * 0.5;
         painter.line_segment(
             [pos2(rect.left(), mid), pos2(rect.right(), mid)],
@@ -2009,6 +2074,7 @@ impl<'a> StepSequencerEditor<'a> {
             let bar = Rect::from_min_size(pos2(x, y), Vec2::new(width, bar_height));
             draw_step_bar(&painter, bar, self.playhead == Some(index), &palette);
         }
+        draw_step_numbers(&painter, rect, count, &palette);
         changed
     }
 }
@@ -2312,17 +2378,17 @@ impl<'a> ModSourceButton<'a> {
     pub fn show(self, ui: &mut Ui) -> Response {
         let palette = theme::palette(ui.ctx());
         let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width().max(56.0), 38.0), Sense::click());
+            ui.allocate_exact_size(Vec2::new(ui.available_width().max(48.0), 28.0), Sense::click());
         let painter = ui.painter().with_clip_rect(rect);
         let fill = if self.selected {
             palette.accent_bg
         } else {
-            palette.surface_2
+            palette.surface_3
         };
         let border = if self.selected {
             palette.accent_border
         } else {
-            palette.border
+            palette.border_2
         };
         painter.rect_filled(rect, egui::CornerRadius::same(2), fill);
         painter.rect_stroke(
@@ -2334,7 +2400,7 @@ impl<'a> ModSourceButton<'a> {
         let main_colour = if self.selected {
             palette.accent_2
         } else {
-            palette.text_3
+            palette.text_2
         };
         let detail_colour = if self.selected {
             palette.accent_2
@@ -2342,18 +2408,18 @@ impl<'a> ModSourceButton<'a> {
             palette.text_4
         };
         painter.text(
-            pos2(rect.left() + 6.0, rect.top() + 5.0),
+            pos2(rect.left() + 6.0, rect.top() + 3.0),
             Align2::LEFT_TOP,
             self.label,
-            FontId::new(8.0, egui::FontFamily::Monospace),
+            FontId::new(7.5, egui::FontFamily::Monospace),
             main_colour,
         );
         if !self.detail.is_empty() {
             painter.text(
-                pos2(rect.left() + 6.0, rect.top() + 15.0),
+                pos2(rect.left() + 6.0, rect.top() + 12.0),
                 Align2::LEFT_TOP,
                 self.detail,
-                FontId::new(7.0, egui::FontFamily::Monospace),
+                FontId::new(6.5, egui::FontFamily::Monospace),
                 detail_colour,
             );
         }
@@ -2363,7 +2429,7 @@ impl<'a> ModSourceButton<'a> {
             0.0
         };
         let line = Rect::from_min_size(
-            pos2(rect.left() + 6.0, rect.bottom() - 7.0),
+            pos2(rect.left() + 6.0, rect.bottom() - 5.0),
             Vec2::new((rect.width() - 12.0).max(1.0), 2.0),
         );
         painter.rect_filled(line, egui::CornerRadius::same(1), palette.surface_3);
@@ -3199,7 +3265,16 @@ impl<'a> FormantTuner<'a> {
                                 .iter()
                                 .find(|parameter| parameter.id == ids[band])
                             {
-                                changed |= Knob::from_descriptor(parameter, &mut value[band]).show(ui);
+                                let short = if ids == FORMANT_BAND_TUNE {
+                                    "Tune"
+                                } else if ids == FORMANT_BAND_RESONANCE {
+                                    "Resonance"
+                                } else {
+                                    "Level"
+                                };
+                                changed |= Knob::from_descriptor(parameter, &mut value[band])
+                                    .short_label(short)
+                                    .show(ui);
                             }
                         }
                     });
@@ -3495,6 +3570,30 @@ fn draw_step_bar(painter: &egui::Painter, rect: Rect, playhead: bool, palette: &
     painter.rect_filled(rect, egui::CornerRadius::same(1), bottom);
     let highlight = Rect::from_min_size(rect.min, Vec2::new(rect.width(), (rect.height() * 0.55).max(1.0)));
     painter.rect_filled(highlight, egui::CornerRadius::same(1), top);
+}
+
+fn draw_step_numbers(painter: &egui::Painter, rect: Rect, count: usize, palette: &theme::Palette) {
+    if count == 0 {
+        return;
+    }
+    let gap = 2.0;
+    let width = ((rect.width() - gap * (count as f32 - 1.0)) / count as f32).max(1.0);
+    let interval = if count > 16 { 8 } else { 4 };
+    let last = count - 1;
+    let mut indices: Vec<usize> = (0..count).step_by(interval).collect();
+    if !last.is_multiple_of(interval) {
+        indices.push(last);
+    }
+    for index in indices {
+        let x = rect.left() + (width + gap) * index as f32 + width * 0.5;
+        painter.text(
+            pos2(x, rect.bottom() - 1.0),
+            Align2::CENTER_BOTTOM,
+            (index + 1).to_string(),
+            FontId::new(6.5, egui::FontFamily::Monospace),
+            palette.text_4,
+        );
+    }
 }
 
 fn draw_signed_depth(painter: &egui::Painter, rect: Rect, depth: f64, palette: &theme::Palette) {
@@ -4616,9 +4715,12 @@ mod tests {
             for control in ["tune", "resonance", "level"] {
                 let expected = format!("Band {band} {control}");
                 assert!(
-                    drawn.contains(&expected),
-                    "missing {expected:?}: {}",
-                    drawn.transcript()
+                    drawn
+                        .accessible
+                        .iter()
+                        .any(|(role, label)| { *role == egui::Role::Slider && label.starts_with(&expected) }),
+                    "missing {expected:?}: {:?}",
+                    drawn.accessible
                 );
             }
         }

@@ -1,8 +1,8 @@
 # Audio page — Synth, with the older Signal & mixer and Analysis views kept in code
 
-The Audio page currently exposes **one tab, the Synth instrument** (the Helm-shaped surface).
-The older **Signal & mixer** test page and the **Analysis** spectrum page remain in the code
-and their tests, but they are not reachable from the page for now. This note describes what
+The Audio page currently exposes **one view, the Synth instrument** (the Helm-shaped surface),
+with no tab strip. The older **Signal & mixer** test page and the **Analysis** spectrum page
+remain in the code and their tests, but they are not reachable from the page for now. This note describes what
 the page actually does. The engine contract is in [`AUDIO.md`](AUDIO.md) and [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md);
 the current Synth design reference is [`mockups/audio-helm.html`](mockups/audio-helm.html)
 (values are illustrative) with [`mockups/audio-helm.png`](mockups/audio-helm.png) beside it.
@@ -16,6 +16,10 @@ The Synth tab runs its own prepared 32-voice graph, separate from the Signal & m
 The page is built from the parameter descriptors the engine publishes, so a control's range
 and label come from the same place as its target.
 
+- **Surface chrome** — the Audio screen is its own surface: the shell does not draw a page
+  heading above it and there is no one-tab strip. A compact bar at the top carries the Synth
+  label, the live rate/stereo/block/output chips and the Open/Close/Refresh device actions; the
+  host rail and application top bar remain. The screen fills the available content width.
 - **Instrument bar** — patch mark, editable patch name and bank meta, Browse and Save; an
   output scope with the current dBFS peak; Volume, BPM, Voices and ARP controls. Browse opens
   a searchable popover listing the factory and local bank names; selecting one loads it and
@@ -24,7 +28,7 @@ and label come from the same place as its target.
   Voice · Dynamics is the panic path.
 - **Four-column grid** — at the reference width the cards sit in four columns: oscillators,
   sub/mixer and amplitude envelope; feedback, filter, filter envelope and modulation envelope;
-  LFOs, step sequencer and modulation matrix; extra modulation and effects. At 1,180 px and
+  LFOs, step sequencer and modulation matrix; extra modulation and effects. At 1,050 px and
   below the grid is two columns and at 760 px and below one column. The cards use the compact
   `synth_card` primitive. The arpeggiator card sits below the bottom keyboard row, and every
   existing control remains reachable in the grid, the bottom row, the Voice · Analysis strip or
@@ -36,8 +40,10 @@ and label come from the same place as its target.
   state rather than help text.
 - **Oscillators card** — two oscillators with waveform, transpose, tune, unison, detune,
   spread and harmonize, plus cross-modulation, sync, pulse width and saturation. Each
-  oscillator is laid out like the mockup: its header selects the waveform, the wave preview sits
-  at left and the controls wrap in the right-hand column.
+  oscillator is laid out like the mockup: its header carries the waveform and harmonize
+  controls, the wave preview sits at left and the controls wrap in the right-hand column. The
+  unison count is the compact stacked `TextSlider`; the shared row shows cross-mod and the two
+  spreads, with Sync, Pulse width and Saturation in its menu.
 - **Sub · Mixer card** — sub controls on the left (waveform, octave, shuffle) and the four
   mixer levels on the right as Helm-style vertical `LevelBar`s for OSC 1, OSC 2, SUB and NOISE.
 - **Feedback card** — the Helm-style one-period feedback loop with amount, transpose and tune.
@@ -45,23 +51,25 @@ and label come from the same place as its target.
   instrument bar. It owns held keyboard notes while enabled and schedules them through the
   allocator.
 - **Envelopes** — amplitude, filter and modulation envelopes, each with a draggable ADSR
-  editor and delay, hold and curve controls.
+  editor, the four ADSR knobs and a menu for delay, hold and curve.
 - **Filter** — response type, 1-pole/biquad form, cutoff, Q, drive, keytrack, pass blend,
   shelf gain and filter-envelope depth. The filter-response view is drawn from the same
   parameters.
 - **Effects** — the five-node master tail: Distortion, Delay, Reverb, Formant and Stutter. A
-  compact rail carries each node as a bypass toggle and an uppercase name cell; the inspector
-  below the rail shows the selected node's full parameters. Delay time, stutter repeat and stutter
+  compact rail carries each node as a bypass toggle and an uppercase name cell; clicking a name
+  opens or closes the inspector with that node's full parameters. Delay time, stutter repeat and stutter
   resample can run free or follow the tempo with a synced division. The Formant inspector has
   the X/Y vowel pad, a dedicated four-band `FormantTuner` board for tune (semitones), resonance
   (percent of the morphed Q) and level (decibels), and a four-band response view drawn from the
   node's own equations.
 - **LFOs** — two shared mono LFOs and one per-voice LFO with waveform, rate, depth, phase,
   sync/division and the shared LFOs' free/retrigger/playhead choice. The three LFOs sit in
-  side-by-side sub-cards like the mockup instead of stacking vertically.
+  side-by-side sub-cards like the mockup; rate and depth are the primary knobs and the sub-card
+  menu holds waveform, sync, trigger and phase.
 - **Modulation matrix** — the route editor: the matrix table shows the selected source's
-  highlighted rows. With no source selected, each editable row is a source dropdown, a target
-  dropdown, a signed `ModulationSlider` depth strip and a remove control; the depth row also
+  highlighted rows. With no source selected, **Edit routes** expands the full editor: each row
+  is a source dropdown, a target dropdown, a signed `ModulationSlider` depth strip and a remove
+  control; the depth row also
   states the target's full-scale value and unit. Selecting a source turns the card into that
   source's page-based modulation manager with one destination row per route, its depth strip,
   remove, Overlay and an **Add destination** menu that offers only valid free targets. "Add
@@ -71,7 +79,8 @@ and label come from the same place as its target.
   boundary, and a running Synth graph reports that sounding notes were released. A per-route ⋮
   menu can remove every route to the same destination. The amplitude-envelope source is live at
   its control level.
-- **Extra modulation** — the source buttons and the live block-rate source meters. Selecting a
+- **Extra modulation** — the source buttons with the live block-rate value under each button
+  (in the mockup order, including the source buttons' level lines). Selecting a
   source highlights its matrix rows and every descriptor-bound destination control elsewhere on
   the page (`ModulationHighlight`, with the signed depth in the accessible label). The buttons
   cover every source the engine declares, including the amplitude envelope, the shared and
@@ -80,7 +89,9 @@ and label come from the same place as its target.
   with a signed bar per source. The overlay remains a second view beside the per-control
   highlight.
 - **Step sequencer** — a signed 32-step pattern, active-step count, tempo/division, smoothing
-  and retrigger; its value is a route source (add Step seq → Cutoff to use it).
+  and retrigger; the editor shows the active steps with step numbers, the primary knobs are
+  Steps/Smoothing/Tempo, and a menu holds sync, division/free rate and trigger. Its value is a
+  route source (add Step seq → Cutoff to use it).
 - **Voice · Analysis** — a collapsible strip below the grid and arpeggiator card. Select one of
   the 32 voices and draw its amplitude, filter and modulation envelope histories, its
   poly-LFO history and its bounded waveform trace. The envelope and LFO histories are sampled
@@ -142,32 +153,36 @@ spectrum's claim limits.
   content width: [`screenshots/audio-synth-reference.png`](screenshots/audio-synth-reference.png)
   and [`screenshots/audio-synth-narrow.png`](screenshots/audio-synth-narrow.png). The reference
   window is 1684 px wide (about 1360 px of content after the shell rail); the narrow window is
-  1440 px (about 1100 px of content) and uses the two-column fallback. The captures are the
-  window's own painted output, not a composited mockup.
+  1440 px (about 1100 px of content) and uses the compact four-column layout. The captures are
+  the window's own painted output, not a composited mockup.
 - **Mockup comparison.** Against [`mockups/audio-helm.png`](mockups/audio-helm.png), the
   instrument bar, the four-column card order (oscillators/feedback/LFOs/extra modulation
   starting the columns), the compact effects rail with an inspector, the modulation matrix
   and the bottom Voice · Dynamics/keyboard row are present. The oscillator wave/controls split,
   the Sub · Mixer sub-left/level-bars-right split, the three side-by-side LFO sub-cards and the
-  hover-only panel explanations are now also in place. Recorded deltas: the mockup has no
-  app host header or shell rail; the app keeps the host frame and the device action strip; the
-  Synth page has extra engine cards and a Voice · Analysis strip the mockup does not show; the
-  route editor is a live list beside the matrix table rather than the mockup's read-only
-  rows; the effects inspector expands under the rail; and egui's font metrics differ from the
-  mockup's web typography. The older Signal & mixer and Analysis views are kept in code but
-  are not offered as tabs for now. The full widget/panel inventory, including the U1.8
-  modulation highlight and manager, is in
+  hover-only panel explanations are now also in place. The Audio screen has no shell page
+  heading or one-tab strip; its compact top bar carries the status chips and device actions,
+  and the cards put non-mockup secondary controls in small menus so the primary surface keeps
+  the mockup's four-column density. Recorded deltas that remain: the mockup has no app host
+  top bar or shell rail; the Synth page has extra engine cards (Arpeggiator, Voice · Analysis)
+  the mockup does not show; the route editor is an expanded editor reached by **Edit routes**
+  rather than the mockup's read-only rows; the effects inspector opens on a rail click; and
+  egui's font metrics differ from the mockup's web typography. The older Signal & mixer and
+  Analysis views are kept in code but are not reachable from the surface. The full widget/panel
+  inventory, including the U1.8 modulation highlight and manager, is in
   [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
 - **DPI guard.** `vn_ui_test::draw_scaled` runs the Synth page at 100%, 125%, 150% and 200%
   pixels per point and checks the primary cards still paint; a tight-width geometry test and
   the narrow/small-width tests assert no text runs past the page. The real-window capture uses
   the host's 150% scale. A physical 100%/125% monitor pass is not automated.
-- **Density is adaptive (U1.8).** The `Knob` reduces its top/side padding and label/value
-  depth before stepping the dial down, never below the 24 px hit target; cards tighten their
-  padding below 280 px; the oscillator controls column, mixer bars, LFO sub-cards and
-  instrument-bar row clamp their widths/gaps before stacking; generic sliders no longer force
-  a 120 px minimum. Descriptor binding, value text, accessible labels and the value model are
-  unchanged. The refreshed reference/narrow captures record the result.
+- **Density is adaptive (U1.8 and follow-up).** The `Knob` reduces its top/side padding and
+  label/value depth before stepping the dial down, never below the 24 px hit target; cards
+  tighten their padding below 280 px and their row spacing; the oscillator controls column,
+  mixer bars, LFO sub-cards and instrument-bar row clamp their widths/gaps before stacking;
+  generic sliders no longer force a 120 px minimum. The surface uses the four-column layout
+  from 1,050 px of content width. Descriptor binding, value text, accessible labels and the
+  value model are unchanged; hidden secondary controls remain reachable in their menus. The
+  refreshed reference/narrow captures record the result.
 - **Performance.** The ignored test
   `pages::audio::tests::measure_the_synth_draw_loop` reuses one headless context and window
   and measured **1.317 ms/frame at 1360 × 4600** and **1.188 ms/frame at 700 × 7600** on the

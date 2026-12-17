@@ -68,6 +68,15 @@ The suite follows a single workspace version: every crate is released together.
   widths/gaps before wrapping or stacking; generic sliders no longer force a 120 px minimum.
   The Synth page is checked at 100/125/150/200% and at a tight width, and the reference/narrow
   captures in `docs/screenshots/` were refreshed.
+- **U1.8 compact instrument surface follow-up** — the Audio screen is its own full-width
+  surface: the shell page heading and one-tab strip are gone, replaced by one compact
+  status/device bar above the instrument bar. The four-column mockup layout begins at 1,050 px
+  of content width; card metadata truncates instead of overlapping the title; secondary
+  oscillator, envelope, LFO and step controls live in **…** menus while primary controls stay
+  visible; the matrix editor is behind **Edit routes**; the effects inspector opens on a rail
+  click; and the extra modulation card uses the source buttons' own level lines. The oscillator
+  unison is a narrow stacked `TextSlider`, the step editor shows active steps with numbers, and
+  the capture pair was refreshed.
 
 ## 0.5.5 — Audio UI widget foundation and Synth parity slices (U1.1–U1.6) (2026-12-17)
 

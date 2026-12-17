@@ -901,6 +901,11 @@ pub struct SynthUi {
     pub selected_mod_source: Option<&'static str>,
     /// The target key whose destination overlay is shown, when one is selected.
     pub selected_mod_target: Option<String>,
+    /// Whether the modulation matrix's full route editor is expanded when no source manager
+    /// is showing. The matrix table always stays visible.
+    pub routes_editor_open: bool,
+    /// Whether the selected effect's inspector is expanded below the effects rail.
+    pub effects_open: bool,
     /// Controls for the five master effects.
     pub effects: EffectsControls,
     /// The effect shown in the Synth page's effects inspector: distortion, delay, reverb,
@@ -971,6 +976,8 @@ impl Default for SynthUi {
             routes: default_synth_routes(),
             selected_mod_source: None,
             selected_mod_target: None,
+            routes_editor_open: false,
+            effects_open: false,
             effects: EffectsControls::default(),
             selected_effect: 0,
             tempo_bpm: default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM),
@@ -1683,19 +1690,6 @@ impl AudioUi {
         self.tap = tap;
         self.reset_spectrum();
         self.push_parameters();
-        self.ensure_graph_for_tab();
-    }
-
-    /// Change the selected Audio tab and install the graph that tab drives.
-    ///
-    /// The Analysis tab keeps whichever graph is already running. Synth and Signal & mixer each
-    /// have their own prepared plan; the switch is a control-side install at the next block
-    /// boundary, never work in the device callback.
-    pub fn select_tab(&mut self, tab: AudioTab) {
-        if self.tab == tab {
-            return;
-        }
-        self.tab = tab;
         self.ensure_graph_for_tab();
     }
 
