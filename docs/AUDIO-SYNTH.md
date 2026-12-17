@@ -30,9 +30,11 @@ range. The fixed nodes are:
   Seconds/Tempo/Dotted/Triplet selector and the free/retrigger/playhead choices to an
   effective rate and reset events.
 - **`Envelope`** — delay, hold, attack, decay, sustain and release with a 0–100% curve and an
-  optional readback. A voice can carry an amplitude, a filter and a modulation envelope. All
-  seven time parameters also have audio-rate modulation inputs; the default template wires the
-  amplitude envelope's time inputs.
+  optional readback of the shaped control level. A voice can carry an amplitude, a filter and
+  a modulation envelope. All seven time parameters also have audio-rate modulation inputs; the
+  default template wires the amplitude envelope's time inputs. The routed template splits the
+  amplitude envelope into a control-level generator before the matrix and a linear gain after
+  the oscillator, so `amp_envelope` can be a route source without closing a cycle.
 - **`Filter`** — response codes for off, low-pass, high-pass, band-pass, notch, the 12 and
   24 dB pass responses, the 12/24 dB low-band-high blend, and low/band/high shelves; one-pole
   and topology-preserving biquad forms. Cutoff, Q, drive, keytrack, blend, shelf gain and a
@@ -40,17 +42,20 @@ range. The fixed nodes are:
   the filter-envelope input, blend, drive, keytrack amount and envelope depth have optional
   audio-rate modulation inputs.
 - **`Gain`** and **`ModulationMatrix`** — the voice matrix holds up to 32 route rows, each
-  multiplying a source by a signed depth into a target. R1/R2's routable source catalogue is
-  velocity, note, aftertouch, gate, performance pitch bend, random, filter/modulation
+  multiplying a source by a signed depth into a target. The routable source catalogue is
+  velocity, note, aftertouch, gate, performance pitch bend, random, filter/modulation/amplitude
   envelopes, the per-voice LFO, shared LFO 1/2, the step sequencer, mod wheel and raw pitch
-  wheel. The amplitude envelope has an analysis-only readback but is not a route source yet.
+  wheel. The amplitude envelope is a poly source at its control level (`0..=1`), so it cannot
+  drive a shared target and cannot also drive its own time parameters.
   A prepared plan fixes the source/target pairs; depths are live. Targets now cover gain,
   cutoff, the amplitude/filter/modulation envelope times, oscillator pitch/levels/shape and
   feedback, filter resonance/blend/drive/keytrack/envelope depth, and per-voice LFO rate and
-  depth. Validation refuses an unknown key, an unavailable node, a duplicate pair, more than 32
-  rows, a non-finite depth, a kind mismatch, an envelope cycle and the per-voice LFO
-  source-to-own-target cycle. Shared targets and the shared matrix are R3; the contract is in
-  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
+  depth. R3 adds the shared matrix, the shared performance source and the shared LFO, effect
+  and master gain targets; shared targets accept only mono sources. Validation refuses an
+  unknown key, an unavailable node, a duplicate pair, more than 32 voice or 16 shared rows, a
+  non-finite depth, a kind mismatch, an envelope cycle, the per-voice LFO source-to-own-target
+  cycle and a shared LFO that is both a shared-matrix source and a shared target. The contract
+  is in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **Effects** — `Distortion` (soft clip, hard clip, linear fold, sine fold; drive and mix),
   `Delay` (time, feedback, mix, fractional read), `Reverb` (damping, feedback, mix; comb and
   all-pass network), `Formant` (four parallel bands with an X/Y vowel morph) and `Stutter`
@@ -139,15 +144,18 @@ automated suite.
 - **The route set is fixed for a prepared plan.** R1/R2 support up to 32 voice routes from the
   catalogue; depth is live, and a changed source, target, added row or removed row prepares a
   new plan. R2 adds oscillator pitch/levels/shape/feedback, filter resonance/blend/drive/
-  keytrack/envelope depth and per-voice LFO rate/depth. Shared targets, the shared matrix and
-  the shared performance source are R3; the amplitude envelope is not a route source until R4.
-  The contract and work order are in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
+  keytrack/envelope depth and per-voice LFO rate/depth. R3 adds the shared matrix, the shared
+  performance source, the four shared LFO controls, master gain and the thirteen effect targets
+  (shared targets accept only mono sources, up to 16 shared rows); R4a adds the amplitude
+  envelope as a poly source at its control level. The Helm reference evidence is recorded in
+  [`AUDIO-HELM.md`](AUDIO-HELM.md). The contract and work order are in
+  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **The arpeggiator clock is control-side.** The step sequencer is sample-rate, but the
   arpeggiator and LFO/step sync conversions use scheduled control-side events. An extreme rate
   or a stalled UI can make a note late. An audio-rate transport and arpeggiator node are not
   implemented.
-- **Per-voice analysis is envelope-only.** The readback's amplitude-envelope slot is
-  analysis-only; per-voice waveform and per-voice LFO traces are not published.
+- **Per-voice analysis is envelope-only.** The readback's amplitude-envelope slot now publishes
+  the control level; per-voice waveform and per-voice LFO traces are not published.
 - **Formant is a four-band macro.** A per-band tuner and an X/Y pad are not implemented.
 - **Effects are a master tail.** Formant and stutter are not placed per voice.
 - **MIDI/MPE.** RPN parsing, MPE zone configuration and MPE timbre (CC 74) are not

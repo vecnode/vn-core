@@ -8,6 +8,8 @@ use crate::smooth;
 
 /// The mixer's master gain parameter, in decibels.
 pub const MASTER_GAIN_DB: ParameterId = ParameterId::new(0);
+/// The master-gain modulation input's full-scale range, in decibels.
+pub const MASTER_GAIN_MODULATION_DB: f64 = 24.0;
 
 /// The parameters this node declares.
 pub const PARAMETERS: &[ParameterDescriptor] = &[ParameterDescriptor {
@@ -38,6 +40,7 @@ pub struct Mixer {
     current_gain: f64,
     smoothing_seconds: f64,
     coefficient: f64,
+    gain_modulation: bool,
 }
 
 impl Mixer {
@@ -60,7 +63,19 @@ impl Mixer {
             current_gain: target_gain,
             smoothing_seconds: 0.010,
             coefficient: 1.0,
+            gain_modulation: false,
         }
+    }
+
+    /// Add an audio-rate gain modulation input after the stereo channels.
+    ///
+    /// The input is normalised to `-1..=1`; its full-scale range is
+    /// [`MASTER_GAIN_MODULATION_DB`] decibels. The smoothed base gain remains the declared
+    /// `MASTER_GAIN_DB` control.
+    #[must_use]
+    pub fn with_gain_modulation(mut self) -> Self {
+        self.gain_modulation = true;
+        self
     }
 
     /// Set the master-gain smoother's time constant in seconds. Zero makes a change immediate.
@@ -85,7 +100,7 @@ impl Mixer {
 
 impl Processor for Mixer {
     fn input_channels(&self) -> usize {
-        self.stereo_inputs * 2
+        self.stereo_inputs * 2 + usize::from(self.gain_modulation)
     }
 
     fn output_channels(&self) -> usize {
@@ -121,6 +136,11 @@ impl Processor for Mixer {
         let starting_gain = self.current_gain;
         let starting_target_gain_db = self.target_gain_db;
         let starting_target_gain = self.target_gain;
+        let gain_modulation = if self.gain_modulation {
+            inputs.channel(self.stereo_inputs * 2)
+        } else {
+            None
+        };
         for channel in 0..outputs_count {
             let Some(output) = outputs.channel_mut(channel) else {
                 continue;
@@ -157,7 +177,14 @@ impl Processor for Mixer {
                     }
                 }
                 current_gain += (target_gain - current_gain) * self.coefficient;
-                *slot = mixed * current_gain;
+                let modulation_db = gain_modulation
+                    .and_then(|source| source.get(frame).copied())
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.0)
+                    .clamp(-1.0, 1.0)
+                    * MASTER_GAIN_MODULATION_DB;
+                let modulation_gain = 10.0_f64.powf(modulation_db / 20.0);
+                *slot = mixed * current_gain * modulation_gain;
             }
             self.current_gain = current_gain;
             self.target_gain_db = target_gain_db;

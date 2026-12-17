@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1490 tests" src="https://img.shields.io/badge/tests-1490-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1508 tests" src="https://img.shields.io/badge/tests-1508-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -75,13 +75,13 @@ Depend on an exact tag, never a branch:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-core" }
-vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-doc" }
-vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-media" }
-vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-net" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.3", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.4", package = "vn-core" }
+vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.4", package = "vn-doc" }
+vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.4", package = "vn-media" }
+vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.4", package = "vn-net" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.4", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.4", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.4", package = "vn-shell" }
 ```
 
 ## Running it
@@ -142,7 +142,8 @@ platform binary and no signing. Only the newest release keeps its attached zip.
 | [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
 | [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the three-tab Audio page, the Synth surface, the spectrum implementation and its current limits |
 | [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the synthesizer core: voice graph, route-based matrix, effects, patterns, patch documents, tests and current limits |
-| [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md) | the live modulation-routing contract (R1/R2 implemented; later slices proposed): route model, target/source inventory, patch migration, tests and the later UI-parity checklist |
+| [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md) | the live modulation-routing contract (R1–R4 implemented; F1/M1/U1 proposed): route model, target/source inventory, patch migration, tests and the later UI-parity checklist |
+| [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) | the Helm reference fixture set, measured pitch/harmonic/filter/envelope/effect deltas, tolerances and known differences |
 | [`presets/README.md`](presets/README.md) | the 24 original factory Synth patches and how the reference application embeds and lists them |
 | [`docs/TESTS.md`](docs/TESTS.md) | the categorized test inventory, counts and improvement targets |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |

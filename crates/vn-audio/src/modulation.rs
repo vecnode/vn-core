@@ -384,6 +384,143 @@ fn signal_value(channel: usize, targets: &[f64; SIGNAL_PARAMETERS]) -> f64 {
     }
 }
 
+/// The shared performance node's mod-wheel parameter, in `0..=1`.
+pub const PERFORMANCE_MOD_WHEEL: ParameterId = ParameterId::new(0);
+/// The shared performance node's raw pitch-wheel parameter, in `-1..=1`.
+pub const PERFORMANCE_PITCH_WHEEL: ParameterId = ParameterId::new(1);
+
+/// The parameters [`SharedPerformance`] declares.
+pub const SHARED_PERFORMANCE_PARAMETERS: &[ParameterDescriptor] = &[
+    ParameterDescriptor {
+        id: PERFORMANCE_MOD_WHEEL,
+        name: "Mod wheel",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: PERFORMANCE_PITCH_WHEEL,
+        name: "Pitch wheel",
+        unit: "",
+        default: 0.0,
+        min: -1.0,
+        max: 1.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+];
+
+/// The instrument-wide performance source: mod wheel on channel `0`, raw pitch wheel on `1`.
+///
+/// This is the mono counterpart of [`VoiceSignal`]'s expression channels. It carries no voice
+/// state and no gate; a shared target reads the latest value at control rate.
+#[derive(Debug)]
+pub struct SharedPerformance {
+    mod_wheel: f64,
+    pitch_wheel: f64,
+}
+
+impl SharedPerformance {
+    /// A performance source with both wheels at zero.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            mod_wheel: 0.0,
+            pitch_wheel: 0.0,
+        }
+    }
+}
+
+impl Default for SharedPerformance {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Processor for SharedPerformance {
+    fn input_channels(&self) -> usize {
+        0
+    }
+
+    fn output_channels(&self) -> usize {
+        2
+    }
+
+    fn parameters(&self) -> &'static [ParameterDescriptor] {
+        SHARED_PERFORMANCE_PARAMETERS
+    }
+
+    fn parameter_value(&self, parameter: ParameterId) -> Option<f64> {
+        match parameter {
+            PERFORMANCE_MOD_WHEEL => Some(self.mod_wheel),
+            PERFORMANCE_PITCH_WHEEL => Some(self.pitch_wheel),
+            _ => None,
+        }
+    }
+
+    fn prepare(&mut self, _context: &PrepareContext) {
+        self.mod_wheel = self.mod_wheel.clamp(0.0, 1.0);
+        self.pitch_wheel = self.pitch_wheel.clamp(-1.0, 1.0);
+    }
+
+    fn process(
+        &mut self,
+        _context: &ProcessContext,
+        _inputs: InputBlock<'_>,
+        mut outputs: OutputBlock<'_>,
+        events: &[Event],
+    ) {
+        let channels = outputs.channels().min(2);
+        for channel in 0..channels {
+            let Some(output) = outputs.channel_mut(channel) else {
+                continue;
+            };
+            let mut value = if channel == 0 {
+                self.mod_wheel
+            } else {
+                self.pitch_wheel
+            };
+            let mut event_index = 0_usize;
+            for (frame, slot) in output.iter_mut().enumerate() {
+                while let Some(event) = events.get(event_index) {
+                    if event.frame() as usize > frame {
+                        break;
+                    }
+                    if let Event::Parameter {
+                        parameter,
+                        value: next,
+                        ..
+                    } = *event
+                        && next.is_finite()
+                    {
+                        match (channel, parameter) {
+                            (0, PERFORMANCE_MOD_WHEEL) => value = next.clamp(0.0, 1.0),
+                            (1, PERFORMANCE_PITCH_WHEEL) => value = next.clamp(-1.0, 1.0),
+                            _ => {}
+                        }
+                    }
+                    event_index += 1;
+                }
+                *slot = value;
+            }
+            if channel == 0 {
+                self.mod_wheel = value;
+            } else {
+                self.pitch_wheel = value;
+            }
+        }
+    }
+}
+
 /// The most rows one matrix can hold.
 ///
 /// Each row has a live depth parameter at the same parameter id as its row index. A negative
@@ -924,5 +1061,33 @@ mod tests {
         assert_eq!(&data[..2], &[0.5, 0.5]);
         assert_eq!(&data[2..], &[-0.25, -0.25]);
         assert_eq!(matrix.parameter_value(ParameterId::new(0)), Some(-0.25));
+    }
+
+    #[test]
+    fn shared_performance_carries_the_mod_and_pitch_wheels() {
+        let mut performance = SharedPerformance::new();
+        performance.prepare(&PrepareContext {
+            sample_rate: 48_000.0,
+            max_block_frames: 4,
+        });
+        let events = [
+            Event::parameter(crate::event::NodeId::new(0), PERFORMANCE_MOD_WHEEL, 1, 0.5),
+            Event::parameter(crate::event::NodeId::new(0), PERFORMANCE_PITCH_WHEEL, 2, -0.25),
+        ];
+        let mut data = [0.0; 8];
+        performance.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: 4,
+            },
+            InputBlock::empty(4),
+            OutputBlock::new(&mut data, 2, 4, 4),
+            &events,
+        );
+        assert_eq!(&data[..4], &[0.0, 0.5, 0.5, 0.5]);
+        assert_eq!(&data[4..], &[0.0, 0.0, -0.25, -0.25]);
+        assert_eq!(performance.parameter_value(PERFORMANCE_MOD_WHEEL), Some(0.5));
+        assert_eq!(performance.parameter_value(PERFORMANCE_PITCH_WHEEL), Some(-0.25));
     }
 }

@@ -12,7 +12,9 @@
 
 use crate::channel::ChannelStrip;
 use crate::dc::DcBlocker;
-use crate::effects::{Delay, Distortion, Formant, Reverb, Stutter};
+use crate::effects::{
+    Delay, Distortion, EffectModulationInputs, EffectModulationTarget, EffectNode, Formant, Reverb, Stutter,
+};
 use crate::envelope::{
     Envelope, GATE as ENVELOPE_GATE, MODULATION_INPUT_COUNT as ENVELOPE_MODULATION_INPUT_COUNT,
 };
@@ -30,8 +32,8 @@ use crate::meter::{
 use crate::mixer::Mixer;
 use crate::modulation::{
     AFTERTOUCH as SIGNAL_AFTERTOUCH, GATE as SIGNAL_GATE, MOD_WHEEL as SIGNAL_MOD_WHEEL, ModulationMatrix,
-    NOTE as SIGNAL_NOTE, PITCH_BEND as SIGNAL_PITCH_BEND, PITCH_WHEEL as SIGNAL_PITCH_WHEEL,
-    VELOCITY as SIGNAL_VELOCITY, VoiceSignal,
+    NOTE as SIGNAL_NOTE, PERFORMANCE_MOD_WHEEL, PERFORMANCE_PITCH_WHEEL, PITCH_BEND as SIGNAL_PITCH_BEND,
+    PITCH_WHEEL as SIGNAL_PITCH_WHEEL, SharedPerformance, VELOCITY as SIGNAL_VELOCITY, VoiceSignal,
 };
 use crate::osc::{FREQUENCY as OSCILLATOR_FREQUENCY, OscModulationInputs, OscModulationTarget, OscStack};
 use crate::pattern::{StepPositionReadback, StepSequencer};
@@ -149,6 +151,17 @@ pub const MATRIX_TARGET_FILTER_ENV_DEPTH: usize = 44;
 pub const MATRIX_TARGET_POLY_LFO_FREQUENCY: usize = 45;
 /// The matrix target for the per-voice LFO depth.
 pub const MATRIX_TARGET_POLY_LFO_AMPLITUDE: usize = 46;
+
+/// The shared-matrix target for the first shared LFO rate.
+pub const MATRIX_SHARED_TARGET_MONO_LFO_1_FREQUENCY: usize = 0;
+/// The shared-matrix target for the second shared LFO rate.
+pub const MATRIX_SHARED_TARGET_MONO_LFO_2_FREQUENCY: usize = 1;
+/// The shared-matrix target for the first shared LFO depth.
+pub const MATRIX_SHARED_TARGET_MONO_LFO_1_AMPLITUDE: usize = 2;
+/// The shared-matrix target for the second shared LFO depth.
+pub const MATRIX_SHARED_TARGET_MONO_LFO_2_AMPLITUDE: usize = 3;
+/// The shared-matrix target for the master gain.
+pub const MATRIX_SHARED_TARGET_MASTER_GAIN: usize = 4;
 
 /// The most shared LFOs a builder can add before the voices.
 ///
@@ -603,6 +616,7 @@ struct RoutedVoice {
     mod_time_target: bool,
     filter_source_used: bool,
     mod_source_used: bool,
+    amp_source_used: bool,
     osc_modulation: OscModulationInputs,
     filter_modulation: FilterModulationInputs,
     lfo_source_used: bool,
@@ -630,6 +644,7 @@ impl RoutedVoice {
         let mut mod_time_target = false;
         let mut filter_source_used = false;
         let mut mod_source_used = false;
+        let mut amp_source_used = false;
         let mut osc_modulation = OscModulationInputs::none();
         let mut filter_modulation = FilterModulationInputs::none();
         let mut lfo_source_used = false;
@@ -652,6 +667,9 @@ impl RoutedVoice {
             }
             if route.source == ModulationSource::ModEnvelope {
                 mod_source_used = true;
+            }
+            if route.source == ModulationSource::AmplitudeEnvelope {
+                amp_source_used = true;
             }
             if let Some(source) = source_slots[route.source.index()] {
                 let signed = if route.depth.is_finite() {
@@ -701,6 +719,7 @@ impl RoutedVoice {
             mod_time_target,
             filter_source_used,
             mod_source_used,
+            amp_source_used,
             osc_modulation,
             filter_modulation,
             lfo_source_used,
@@ -733,11 +752,10 @@ impl VoiceTemplate for RoutedVoice {
         } else {
             None
         };
-        let envelope_source = if has_filter_envelope || has_mod_envelope {
-            Some(builder.add(keys.key(7), Box::new(Signal::new(1, 0.0, Waveform::Dc))))
-        } else {
-            None
-        };
+        // The amplitude envelope is a control-level generator feeding both the matrix and the
+        // audio gain that applies it. The DC signal is its input; the common envelope node
+        // multiplies its own input by the level, so a constant input makes the output the level.
+        let envelope_source = builder.add(keys.key(7), Box::new(Signal::new(1, 0.0, Waveform::Dc)));
         let mut filter_envelope: Option<NodeId> = None;
         if has_filter_envelope && self.filter_source_used {
             let mut envelope = Envelope::new(1);
@@ -745,9 +763,7 @@ impl VoiceTemplate for RoutedVoice {
                 envelope = envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_FILTER_ENVELOPE);
             }
             let envelope = builder.add(keys.key(8), Box::new(envelope));
-            if let Some(source) = envelope_source {
-                builder.connect(envelope, 0, Source::node(source, 0))?;
-            }
+            builder.connect(envelope, 0, Source::node(envelope_source, 0))?;
             filter_envelope = Some(envelope);
         }
         let mut mod_envelope: Option<NodeId> = None;
@@ -758,13 +774,29 @@ impl VoiceTemplate for RoutedVoice {
                     envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_MODULATION_ENVELOPE);
             }
             let envelope = builder.add(keys.key(9), Box::new(envelope));
-            if let Some(source) = envelope_source {
-                builder.connect(envelope, 0, Source::node(source, 0))?;
-            }
+            builder.connect(envelope, 0, Source::node(envelope_source, 0))?;
             mod_envelope = Some(envelope);
         }
+        // When the amplitude envelope is a matrix source it must come before the matrix. When it
+        // is only a time target it must come after the matrix, like the filter and modulation
+        // envelopes. Validation refuses a plan that asks for both.
+        let mut amp_envelope: Option<NodeId> = None;
+        if self.amp_source_used {
+            let mut envelope = if self.amp_time_target {
+                Envelope::new(1).with_modulation()
+            } else {
+                Envelope::new(1)
+            };
+            if let Some(readback) = &readback {
+                envelope =
+                    envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_AMPLITUDE_ENVELOPE);
+            }
+            let node = builder.add(keys.key(3), Box::new(envelope));
+            builder.connect(node, 0, Source::node(envelope_source, 0))?;
+            amp_envelope = Some(node);
+        }
 
-        let mut matrix = ModulationMatrix::new(self.source_count, ModulationTarget::ALL.len());
+        let mut matrix = ModulationMatrix::new(self.source_count, ModulationTarget::voice_target_count());
         for row in &self.rows {
             let _ = matrix.add_row(row.source, row.target, row.depth.abs(), row.depth < 0.0);
         }
@@ -793,6 +825,7 @@ impl VoiceTemplate for RoutedVoice {
                 }
                 ModulationSource::ModWheel => Some(Source::node(signal, 5)),
                 ModulationSource::PitchWheel => Some(Source::node(signal, 6)),
+                ModulationSource::AmplitudeEnvelope => amp_envelope.map(|node| Source::node(node, 0)),
             };
             let Some(connection) = connection else {
                 return Err(GraphError::UnconnectedInput {
@@ -845,18 +878,32 @@ impl VoiceTemplate for RoutedVoice {
             poly_lfo = Some(node);
         }
 
-        let envelope = {
-            let mut envelope = if self.amp_time_target {
-                Envelope::new(2).with_modulation()
-            } else {
-                Envelope::new(2)
-            };
-            if let Some(readback) = &readback {
-                envelope =
-                    envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_AMPLITUDE_ENVELOPE);
+        let amp_envelope = match amp_envelope {
+            Some(node) => node,
+            None => {
+                let mut envelope = if self.amp_time_target {
+                    Envelope::new(1).with_modulation()
+                } else {
+                    Envelope::new(1)
+                };
+                if let Some(readback) = &readback {
+                    envelope =
+                        envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_AMPLITUDE_ENVELOPE);
+                }
+                let node = builder.add(keys.key(3), Box::new(envelope));
+                builder.connect(node, 0, Source::node(envelope_source, 0))?;
+                node
             }
-            builder.add(keys.key(3), Box::new(envelope))
         };
+        let envelope_gain = builder.add(
+            keys.key(11),
+            Box::new(
+                Gain::new(2, 1.0)
+                    .with_smoothing_seconds(0.0)
+                    .with_gain_modulation()
+                    .with_linear_modulation(),
+            ),
+        );
         if has_filter_envelope && !self.filter_source_used {
             let mut envelope = if self.filter_time_target {
                 Envelope::new(1).with_modulation()
@@ -867,9 +914,7 @@ impl VoiceTemplate for RoutedVoice {
                 envelope = envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_FILTER_ENVELOPE);
             }
             let envelope = builder.add(keys.key(8), Box::new(envelope));
-            if let Some(source) = envelope_source {
-                builder.connect(envelope, 0, Source::node(source, 0))?;
-            }
+            builder.connect(envelope, 0, Source::node(envelope_source, 0))?;
             filter_envelope = Some(envelope);
         }
         if has_mod_envelope && !self.mod_source_used {
@@ -883,9 +928,7 @@ impl VoiceTemplate for RoutedVoice {
                     envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_MODULATION_ENVELOPE);
             }
             let envelope = builder.add(keys.key(9), Box::new(envelope));
-            if let Some(source) = envelope_source {
-                builder.connect(envelope, 0, Source::node(source, 0))?;
-            }
+            builder.connect(envelope, 0, Source::node(envelope_source, 0))?;
             mod_envelope = Some(envelope);
         }
         let mut filter = Filter::new(2).with_cutoff(20_000.0).with_keytrack_modulation();
@@ -935,11 +978,12 @@ impl VoiceTemplate for RoutedVoice {
 
         builder.connect(oscillator, 0, Source::node(signal, 4))?;
         for channel in 0..2 {
-            builder.connect(envelope, channel, Source::node(oscillator, channel))?;
-            builder.connect(filter, channel, Source::node(envelope, channel))?;
+            builder.connect(envelope_gain, channel, Source::node(oscillator, channel))?;
+            builder.connect(filter, channel, Source::node(envelope_gain, channel))?;
             builder.connect(gain, channel, Source::node(filter, channel))?;
             builder.connect(strip, channel, Source::node(gain, channel))?;
         }
+        builder.connect(envelope_gain, 2, Source::node(amp_envelope, 0))?;
         builder.connect(gain, 2, Source::node(matrix, MATRIX_TARGET_GAIN))?;
         if self.cutoff_target {
             builder.connect(filter, 2, Source::node(matrix, MATRIX_TARGET_CUTOFF))?;
@@ -954,8 +998,8 @@ impl VoiceTemplate for RoutedVoice {
         if self.amp_time_target {
             for index in 0..ENVELOPE_MODULATION_INPUT_COUNT {
                 builder.connect(
-                    envelope,
-                    2 + index,
+                    amp_envelope,
+                    1 + index,
                     Source::node(matrix, MATRIX_TARGET_AMP_ATTACK + index),
                 )?;
             }
@@ -995,6 +1039,85 @@ impl VoiceTemplate for RoutedVoice {
             strip: Some(keys.key(6)),
             output: strip,
         })
+    }
+}
+
+struct SharedRoutedRow {
+    source: usize,
+    target: usize,
+    depth: f64,
+}
+
+struct SharedRouting {
+    rows: Vec<SharedRoutedRow>,
+    source_slots: [Option<usize>; ModulationSource::ALL.len()],
+    source_count: usize,
+    lfo_inputs: [LfoModulationInputs; MAX_SHARED_LFOS],
+    effect_inputs: EffectModulationInputs,
+    master_gain: bool,
+}
+
+impl SharedRouting {
+    fn new(routes: &[ModulationRoute]) -> Self {
+        let mut used = [false; ModulationSource::ALL.len()];
+        for route in routes {
+            if route.target.shared_target_index().is_some() {
+                used[route.source.index()] = true;
+            }
+        }
+        let mut source_slots = [None; ModulationSource::ALL.len()];
+        let mut source_count = 0;
+        for source in ModulationSource::ALL {
+            if used[source.index()] {
+                source_slots[source.index()] = Some(source_count);
+                source_count += 1;
+            }
+        }
+        let mut rows = Vec::new();
+        let mut lfo_inputs = [LfoModulationInputs::none(); MAX_SHARED_LFOS];
+        let mut effect_inputs = EffectModulationInputs::none();
+        let mut master_gain = false;
+        for route in routes {
+            let Some(target) = route.target.shared_target_index() else {
+                continue;
+            };
+            let Some(source) = source_slots[route.source.index()] else {
+                continue;
+            };
+            let depth = if route.depth.is_finite() {
+                route.depth.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+            rows.push(SharedRoutedRow {
+                source,
+                target,
+                depth,
+            });
+            if let Some((lfo, input)) = route.target.shared_lfo_target()
+                && let Some(mask) = lfo_inputs.get_mut(lfo)
+            {
+                *mask = mask.with(input);
+            }
+            if let Some(effect) = route.target.effect_modulation() {
+                effect_inputs = effect_inputs.with(effect);
+            }
+            if route.target == ModulationTarget::MasterGain {
+                master_gain = true;
+            }
+        }
+        Self {
+            rows,
+            source_slots,
+            source_count,
+            lfo_inputs,
+            effect_inputs,
+            master_gain,
+        }
+    }
+
+    fn active(&self) -> bool {
+        !self.rows.is_empty()
     }
 }
 
@@ -1199,6 +1322,7 @@ impl VoiceBuilder {
             mod_envelope: self.mod_envelope,
             poly_lfo: self.poly_lfo,
             step_sequencer: self.step_sequencer,
+            effects: self.effects,
         }
     }
 
@@ -1230,7 +1354,8 @@ impl VoiceBuilder {
     pub fn build_routed(self, routes: &[ModulationRoute]) -> Result<VoiceGraph, VoiceBuildError> {
         validate_voice_routes(routes, self.route_features())?;
         let template = RoutedVoice::new(routes);
-        self.build_with(template).map_err(VoiceBuildError::Graph)
+        self.build_with_routes(template, routes)
+            .map_err(VoiceBuildError::Graph)
     }
 
     /// Build one voice per voice count from `template`, then add the shared mixer, DC blocker and
@@ -1245,7 +1370,15 @@ impl VoiceBuilder {
     ///
     /// Returns the graph builder's typed refusal for an invalid rate, block size, channel count
     /// or connection.
-    pub fn build_with<T: VoiceTemplate>(self, mut template: T) -> Result<VoiceGraph, GraphError> {
+    pub fn build_with<T: VoiceTemplate>(self, template: T) -> Result<VoiceGraph, GraphError> {
+        self.build_with_routes(template, &[])
+    }
+
+    fn build_with_routes<T: VoiceTemplate>(
+        self,
+        mut template: T,
+        routes: &[ModulationRoute],
+    ) -> Result<VoiceGraph, GraphError> {
         let voices = self.voices.clamp(1, MAX_VOICES);
         let shared_lfo_count = self.shared_lfos.min(MAX_SHARED_LFOS);
         let modulation_readback = if self.modulation_readback {
@@ -1254,21 +1387,23 @@ impl VoiceBuilder {
             None
         };
         let mut builder = EngineBuilder::new(self.sample_rate, self.max_block_frames, 0, 2)?;
-        let mut shared_lfo_keys = [None; MAX_SHARED_LFOS];
         let mut shared_lfo_nodes = [None; MAX_SHARED_LFOS];
-        let lfo_base = self
-            .key_base
-            .saturating_add(MAX_VOICES as u64 * VOICE_KEY_STRIDE)
-            .saturating_add(2);
+        let mut shared_lfo_keys = [None; MAX_SHARED_LFOS];
+        let shared = SharedRouting::new(routes);
+        let mixer_key = NodeKey::new(self.key_base.saturating_add(MAX_VOICES as u64 * VOICE_KEY_STRIDE));
+        let lfo_base = mixer_key.get().saturating_add(2);
+        let shared_matrix_key =
+            NodeKey::new(lfo_base.saturating_add(MAX_SHARED_LFOS as u64).saturating_add(7));
         for index in 0..shared_lfo_count {
             let key = NodeKey::new(lfo_base.saturating_add(index as u64));
-            let mut lfo = Lfo::new(1, LfoWaveform::Sine).with_seed(index as u64 + 1);
-            if let Some(readback) = &modulation_readback {
-                lfo = lfo.with_readback(readback.clone(), 0, MODULATION_SOURCE_LFO_1 + index);
-            }
-            let node = builder.add(key, Box::new(lfo));
             shared_lfo_keys[index] = Some(key);
-            shared_lfo_nodes[index] = Some(node);
+            if shared.lfo_inputs[index].is_empty() {
+                let mut lfo = Lfo::new(1, LfoWaveform::Sine).with_seed(index as u64 + 1);
+                if let Some(readback) = &modulation_readback {
+                    lfo = lfo.with_readback(readback.clone(), 0, MODULATION_SOURCE_LFO_1 + index);
+                }
+                shared_lfo_nodes[index] = Some(builder.add(key, Box::new(lfo)));
+            }
         }
         let step_sequencer = if self.step_sequencer {
             let key = NodeKey::new(lfo_base.saturating_add(MAX_SHARED_LFOS as u64).saturating_add(6));
@@ -1282,6 +1417,76 @@ impl VoiceBuilder {
         } else {
             None
         };
+        let mut shared_matrix_node = None;
+        if shared.active() {
+            let performance_key = NodeKey::new(shared_matrix_key.get().saturating_add(1));
+            let performance = builder.add(performance_key, Box::new(SharedPerformance::new()));
+            let mut matrix =
+                ModulationMatrix::new(shared.source_count, ModulationTarget::SHARED_TARGETS.len());
+            for row in &shared.rows {
+                let _ = matrix.add_row(row.source, row.target, row.depth.abs(), row.depth < 0.0);
+            }
+            let matrix = builder.add(shared_matrix_key, Box::new(matrix));
+            for source in ModulationSource::ALL {
+                let Some(slot) = shared.source_slots[source.index()] else {
+                    continue;
+                };
+                let connection = match source {
+                    ModulationSource::MonoLfo1 => shared_lfo_nodes[0].map(|node| Source::node(node, 0)),
+                    ModulationSource::MonoLfo2 => shared_lfo_nodes[1].map(|node| Source::node(node, 0)),
+                    ModulationSource::StepSequencer => {
+                        step_sequencer.as_ref().map(|(_, node, _)| Source::node(*node, 0))
+                    }
+                    ModulationSource::ModWheel => Some(Source::node(performance, 0)),
+                    ModulationSource::PitchWheel => Some(Source::node(performance, 1)),
+                    _ => None,
+                };
+                let Some(connection) = connection else {
+                    return Err(GraphError::UnconnectedInput {
+                        node: matrix,
+                        input: slot,
+                    });
+                };
+                builder.connect(matrix, slot, connection)?;
+            }
+            shared_matrix_node = Some(matrix);
+            for index in 0..shared_lfo_count {
+                if shared.lfo_inputs[index].is_empty() {
+                    continue;
+                }
+                let Some(key) = shared_lfo_keys[index] else {
+                    continue;
+                };
+                let mut lfo = Lfo::new(1, LfoWaveform::Sine).with_seed(index as u64 + 1);
+                if let Some(readback) = &modulation_readback {
+                    lfo = lfo.with_readback(readback.clone(), 0, MODULATION_SOURCE_LFO_1 + index);
+                }
+                if shared.lfo_inputs[index].contains(LfoModulationTarget::Frequency) {
+                    lfo = lfo.with_rate_modulation();
+                }
+                if shared.lfo_inputs[index].contains(LfoModulationTarget::Amplitude) {
+                    lfo = lfo.with_depth_modulation();
+                }
+                let node = builder.add(key, Box::new(lfo));
+                for input_target in LfoModulationTarget::ALL {
+                    let Some(input) = shared.lfo_inputs[index].input_index(input_target) else {
+                        continue;
+                    };
+                    let target = match (index, input_target) {
+                        (0, LfoModulationTarget::Frequency) => ModulationTarget::MonoLfo1Frequency,
+                        (0, LfoModulationTarget::Amplitude) => ModulationTarget::MonoLfo1Amplitude,
+                        (1, LfoModulationTarget::Frequency) => ModulationTarget::MonoLfo2Frequency,
+                        (1, LfoModulationTarget::Amplitude) => ModulationTarget::MonoLfo2Amplitude,
+                        _ => continue,
+                    };
+                    let Some(target_index) = target.shared_target_index() else {
+                        continue;
+                    };
+                    builder.connect(node, input, Source::node(matrix, target_index))?;
+                }
+                shared_lfo_nodes[index] = Some(node);
+            }
+        }
         let mut nodes = Vec::with_capacity(voices);
         for voice in 0..voices {
             let keys = VoiceKeySpace {
@@ -1299,8 +1504,20 @@ impl VoiceBuilder {
             };
             nodes.push(template.add(voice, keys, &mut builder)?);
         }
-        let mixer_key = NodeKey::new(self.key_base.saturating_add(MAX_VOICES as u64 * VOICE_KEY_STRIDE));
-        let mixer = builder.add(mixer_key, Box::new(Mixer::new(voices, self.master_gain_db)));
+        let mut mixer_processor = Mixer::new(voices, self.master_gain_db);
+        if shared.master_gain {
+            mixer_processor = mixer_processor.with_gain_modulation();
+        }
+        let mixer = builder.add(mixer_key, Box::new(mixer_processor));
+        if shared.master_gain
+            && let Some(matrix) = shared_matrix_node
+        {
+            builder.connect(
+                mixer,
+                voices * 2,
+                Source::node(matrix, MATRIX_SHARED_TARGET_MASTER_GAIN),
+            )?;
+        }
         for (voice, node) in nodes.iter().enumerate() {
             builder.connect(mixer, voice * 2, Source::node(node.output, 0))?;
             builder.connect(mixer, voice * 2 + 1, Source::node(node.output, 1))?;
@@ -1320,17 +1537,51 @@ impl VoiceBuilder {
             let reverb_key = NodeKey::new(base.saturating_add(2));
             let formant_key = NodeKey::new(base.saturating_add(3));
             let stutter_key = NodeKey::new(base.saturating_add(4));
-            let distortion = builder.add(distortion_key, Box::new(Distortion::new(2)));
-            let delay = builder.add(delay_key, Box::new(Delay::new(2)));
-            let reverb = builder.add(reverb_key, Box::new(Reverb::new(2)));
-            let formant = builder.add(formant_key, Box::new(Formant::new(2)));
-            let stutter = builder.add(stutter_key, Box::new(Stutter::new(2)));
+            let distortion = builder.add(
+                distortion_key,
+                Box::new(Distortion::new(2).with_modulation_inputs(shared.effect_inputs)),
+            );
+            let delay = builder.add(
+                delay_key,
+                Box::new(Delay::new(2).with_modulation_inputs(shared.effect_inputs)),
+            );
+            let reverb = builder.add(
+                reverb_key,
+                Box::new(Reverb::new(2).with_modulation_inputs(shared.effect_inputs)),
+            );
+            let formant = builder.add(
+                formant_key,
+                Box::new(Formant::new(2).with_modulation_inputs(shared.effect_inputs)),
+            );
+            let stutter = builder.add(
+                stutter_key,
+                Box::new(Stutter::new(2).with_modulation_inputs(shared.effect_inputs)),
+            );
             for channel in 0..2 {
                 builder.connect(distortion, channel, Source::node(dc, channel))?;
                 builder.connect(delay, channel, Source::node(distortion, channel))?;
                 builder.connect(reverb, channel, Source::node(delay, channel))?;
                 builder.connect(formant, channel, Source::node(reverb, channel))?;
                 builder.connect(stutter, channel, Source::node(formant, channel))?;
+            }
+            if let Some(matrix) = shared_matrix_node {
+                for (node, kind) in [
+                    (distortion, EffectNode::Distortion),
+                    (delay, EffectNode::Delay),
+                    (reverb, EffectNode::Reverb),
+                    (formant, EffectNode::Formant),
+                    (stutter, EffectNode::Stutter),
+                ] {
+                    for target in EffectModulationTarget::ALL {
+                        let Some(input) = shared.effect_inputs.input_index_for(kind, target) else {
+                            continue;
+                        };
+                        let Some(target_index) = target.modulation_target().shared_target_index() else {
+                            continue;
+                        };
+                        builder.connect(node, 2 + input, Source::node(matrix, target_index))?;
+                    }
+                }
             }
             let keys = MasterEffectsKeys {
                 distortion: distortion_key,
@@ -1376,6 +1627,10 @@ impl VoiceBuilder {
                 master_filter,
                 effects: effects.map(|(keys, _)| keys),
                 step_sequencer: step_sequencer.as_ref().map(|(key, _, _)| *key),
+                shared_matrix: shared.active().then_some(shared_matrix_key),
+                shared_performance: shared
+                    .active()
+                    .then_some(NodeKey::new(shared_matrix_key.get().saturating_add(1))),
             },
             modulation: modulation_readback,
             step_position: step_sequencer.as_ref().map(|(_, _, position)| position.clone()),
@@ -1421,6 +1676,8 @@ pub struct VoiceAtlas {
     step_sequencer: Option<NodeKey>,
     master_filter: Option<NodeKey>,
     effects: Option<MasterEffectsKeys>,
+    shared_matrix: Option<NodeKey>,
+    shared_performance: Option<NodeKey>,
 }
 
 impl VoiceAtlas {
@@ -1464,6 +1721,18 @@ impl VoiceAtlas {
     #[must_use]
     pub fn shared_lfo_count(&self) -> usize {
         self.shared_lfos.len()
+    }
+
+    /// The optional shared modulation matrix's stable key.
+    #[must_use]
+    pub const fn shared_matrix(&self) -> Option<NodeKey> {
+        self.shared_matrix
+    }
+
+    /// The optional shared performance source's stable key.
+    #[must_use]
+    pub const fn shared_performance(&self) -> Option<NodeKey> {
+        self.shared_performance
     }
 
     /// The optional master filter's stable key.
@@ -1641,6 +1910,48 @@ impl VoiceAtlas {
             events.push(ScheduledEvent::new(
                 signal,
                 SIGNAL_PITCH_WHEEL,
+                frame,
+                value.clamp(-1.0, 1.0),
+            ));
+        }
+        events
+    }
+
+    /// Set the shared mod wheel at `frame`, for shared-matrix routes.
+    ///
+    /// This targets the shared performance source, not a voice signal. It returns no events
+    /// when the graph has no shared routes or the value is not finite.
+    #[must_use]
+    pub fn shared_mod_wheel(&self, value: f64, frame: u64) -> VoiceEvents {
+        let mut events = VoiceEvents::new();
+        if !value.is_finite() {
+            return events;
+        }
+        if let Some(node) = self.shared_performance {
+            events.push(ScheduledEvent::new(
+                node,
+                PERFORMANCE_MOD_WHEEL,
+                frame,
+                value.clamp(0.0, 1.0),
+            ));
+        }
+        events
+    }
+
+    /// Set the shared raw pitch wheel at `frame`, for shared-matrix routes.
+    ///
+    /// This targets the shared performance source, not a voice signal. It returns no events
+    /// when the graph has no shared routes or the value is not finite.
+    #[must_use]
+    pub fn shared_pitch_wheel(&self, value: f64, frame: u64) -> VoiceEvents {
+        let mut events = VoiceEvents::new();
+        if !value.is_finite() {
+            return events;
+        }
+        if let Some(node) = self.shared_performance {
+            events.push(ScheduledEvent::new(
+                node,
+                PERFORMANCE_PITCH_WHEEL,
                 frame,
                 value.clamp(-1.0, 1.0),
             ));
@@ -2587,6 +2898,24 @@ mod tests {
     }
 
     #[test]
+    fn routed_builder_refuses_the_amplitude_envelope_as_source_and_time_target() {
+        let routes = [
+            routed_route(ModulationSource::AmplitudeEnvelope, ModulationTarget::Cutoff, 0.5),
+            routed_route(ModulationSource::Velocity, ModulationTarget::AmpAttack, 0.5),
+        ];
+        let error = routed_builder()
+            .build_routed(&routes)
+            .expect_err("the amplitude envelope cannot drive its own time");
+        assert!(matches!(
+            error,
+            VoiceBuildError::Route(ModulationRouteError::EnvelopeCycle {
+                envelope: ModulationSource::AmplitudeEnvelope,
+                target: ModulationTarget::AmpAttack,
+            })
+        ));
+    }
+
+    #[test]
     fn routed_builder_accepts_an_empty_route_list() {
         let graph = routed_builder()
             .build_routed(&[])
@@ -2630,6 +2959,195 @@ mod tests {
         let lfo = voice.poly_lfo.expect("the per-voice LFO");
         let info = graph.plan.node_info(lfo).expect("the per-voice LFO node");
         assert_eq!(info.input_channels, 2);
+    }
+
+    #[test]
+    fn routed_builder_creates_the_shared_matrix_and_master_gain_input() {
+        let routes = [
+            routed_route(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+            routed_route(ModulationSource::ModWheel, ModulationTarget::MasterGain, 0.2),
+        ];
+        let graph = routed_builder().build_routed(&routes).expect("the shared target");
+        let matrix = graph.atlas.shared_matrix().expect("the shared matrix");
+        assert!(graph.atlas.shared_performance().is_some());
+        let matrix_info = graph.plan.node_info(matrix).expect("the shared matrix node");
+        assert_eq!(matrix_info.input_channels, 1);
+        assert_eq!(
+            matrix_info.output_channels,
+            ModulationTarget::SHARED_TARGETS.len()
+        );
+        let mixer_info = graph.plan.node_info(graph.atlas.mixer()).expect("the mixer node");
+        assert_eq!(mixer_info.input_channels, 3);
+        assert_eq!(graph.atlas.shared_mod_wheel(0.5, 4).as_slice().len(), 1);
+        assert_eq!(graph.atlas.shared_pitch_wheel(-0.5, 4).as_slice().len(), 1);
+    }
+
+    #[test]
+    fn routed_builder_targets_a_shared_lfo_after_the_shared_matrix() {
+        let routes = [routed_route(
+            ModulationSource::ModWheel,
+            ModulationTarget::MonoLfo1Frequency,
+            0.2,
+        )];
+        let graph = routed_builder()
+            .build_routed(&routes)
+            .expect("the shared LFO target");
+        let lfo = graph.atlas.shared_lfos()[0];
+        let info = graph.plan.node_info(lfo).expect("the shared LFO node");
+        assert_eq!(info.input_channels, 1);
+        let matrix = graph.atlas.shared_matrix().expect("the shared matrix");
+        assert_eq!(
+            graph
+                .plan
+                .node_info(matrix)
+                .expect("the shared matrix node")
+                .input_channels,
+            1
+        );
+    }
+
+    #[test]
+    fn a_targeted_shared_lfo_may_still_feed_the_voice_matrix() {
+        let routes = [
+            routed_route(
+                ModulationSource::ModWheel,
+                ModulationTarget::MonoLfo1Frequency,
+                0.2,
+            ),
+            routed_route(ModulationSource::MonoLfo1, ModulationTarget::Cutoff, 0.3),
+        ];
+        let graph = routed_builder()
+            .build_routed(&routes)
+            .expect("the shared target and voice source are acyclic");
+        assert!(graph.atlas.shared_matrix().is_some());
+        assert!(graph.plan.node_id(graph.atlas.shared_lfos()[0]).is_some());
+    }
+
+    #[test]
+    fn routed_builder_wires_the_amplitude_envelope_source() {
+        let routes = [
+            routed_route(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+            routed_route(
+                ModulationSource::AmplitudeEnvelope,
+                ModulationTarget::Osc1Tune,
+                0.25,
+            ),
+            routed_route(
+                ModulationSource::AmplitudeEnvelope,
+                ModulationTarget::Resonance,
+                0.5,
+            ),
+        ];
+        let graph = routed_builder()
+            .with_modulation_readback(true)
+            .build_routed(&routes)
+            .expect("the amplitude-envelope source");
+        let voice = graph.atlas.voice(0).expect("the voice");
+        let envelope = graph
+            .plan
+            .node_info(voice.envelope)
+            .expect("the amplitude-envelope generator");
+        assert_eq!(envelope.input_channels, 1);
+        assert_eq!(envelope.output_channels, 1);
+        let matrix = graph
+            .plan
+            .node_info(voice.matrix.expect("the matrix"))
+            .expect("the matrix node");
+        assert_eq!(matrix.input_channels, 2, "velocity and the amplitude envelope");
+        let readback = graph.modulation.clone().expect("the readback handle");
+        let atlas = graph.atlas.clone();
+        let mut engine = engine_of(graph);
+        let mut allocator = VoiceAllocator::new(1);
+        let assignment = allocator.note_on(60, 0.8);
+        process(&mut engine, 256, atlas.note_on(assignment, 0).as_slice());
+        let level = readback.value(MODULATION_SOURCE_AMPLITUDE_ENVELOPE);
+        assert!(
+            level > 0.0 && level <= 1.0,
+            "the amplitude envelope level stays in the control range: {level}"
+        );
+    }
+
+    #[test]
+    fn the_amplitude_envelope_source_is_audible_on_oscillator_and_filter_targets() {
+        for target in [ModulationTarget::Osc1Tune, ModulationTarget::Resonance] {
+            let dry = [
+                routed_route(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+                routed_route(ModulationSource::AmplitudeEnvelope, target, 0.0),
+            ];
+            let wet = [
+                routed_route(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+                routed_route(ModulationSource::AmplitudeEnvelope, target, 0.5),
+            ];
+            let dry_output = render_note(
+                routed_builder()
+                    .build_routed(&dry)
+                    .expect("the dry amplitude-envelope route"),
+                8,
+            );
+            let wet_output = render_note(
+                routed_builder()
+                    .build_routed(&wet)
+                    .expect("the wet amplitude-envelope route"),
+                8,
+            );
+            assert!(
+                dry_output
+                    .iter()
+                    .zip(&wet_output)
+                    .any(|(left, right)| (left - right).abs() > 1e-9),
+                "{:?} must respond to the amplitude-envelope source",
+                target
+            );
+            assert!(dry_output.iter().all(|sample| sample.is_finite()));
+            assert!(wet_output.iter().all(|sample| sample.is_finite()));
+        }
+    }
+
+    #[test]
+    fn routed_builder_wires_effect_modulation_targets() {
+        let mut routes = vec![routed_route(
+            ModulationSource::Velocity,
+            ModulationTarget::AmpGain,
+            1.0,
+        )];
+        for target in ModulationTarget::ALL {
+            if target.effect_modulation().is_some() {
+                routes.push(routed_route(ModulationSource::ModWheel, target, 0.0));
+            }
+        }
+        let graph = routed_builder()
+            .with_effects(true)
+            .build_routed(&routes)
+            .expect("every effect target");
+        let effects = graph.atlas.effects().expect("the effects chain");
+        let delay = graph.plan.node_info(effects.delay).expect("the delay");
+        assert_eq!(delay.input_channels, 5);
+        let formant = graph.plan.node_info(effects.formant).expect("the formant");
+        assert_eq!(formant.input_channels, 4);
+        assert_eq!(
+            graph
+                .plan
+                .node_info(effects.distortion)
+                .expect("the distortion")
+                .input_channels,
+            4
+        );
+        assert_eq!(
+            graph
+                .plan
+                .node_info(effects.reverb)
+                .expect("the reverb")
+                .input_channels,
+            5
+        );
+        assert_eq!(
+            graph
+                .plan
+                .node_info(effects.stutter)
+                .expect("the stutter")
+                .input_channels,
+            5
+        );
     }
 
     #[test]

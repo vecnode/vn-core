@@ -2,6 +2,80 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.5.4 — modulation routing R3/R4: shared targets, amplitude-envelope source and Helm reference (2026-12-17)
+
+### Added
+
+- **Helm reference evidence (R4b)** — [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) records the
+  out-of-tree Helm fixture set (pinned commit `abdedd527e6e1cf86636f0f1e8a3e75b06ed166a`), the
+  18 fixture definitions, measured peak/RMS, harmonic and filter-curve tables, envelope and
+  modulation timings, effect comparisons and the documented tolerances. The measurements record
+  the expected oscillator/envelope-law differences, the unison normalisation difference, the
+  filter's high-frequency divergence, the reverb input-gain difference (`0.25` versus Helm's
+  `0.015`) and the formant gain/partial differences. No Helm source, patch, skin or GPL asset is
+  committed and no CI job requires Helm.
+- **Routed-synth benchmark** — `crates/vn-audio/benches/render.rs` gains an eight-voice routed
+  synth row covering the shared and voice matrices, shared LFOs, step sequencer, amplitude
+  envelope source and effects chain. The measured 2026-12-17 baseline is recorded in
+  `docs/AUDIO-CONFORMANCE.md`.
+
+- **Amplitude-envelope source (R4a)** — `ModulationSource::AmplitudeEnvelope` is the fifteenth
+  source, key `amp_envelope`, kind poly. The routed template builds the amplitude envelope as a
+  control-level `Envelope::new(1)` generator fed a DC signal before the matrix, and applies its
+  `0..=1` level to the voice audio through a linear `Gain` after the oscillator. The envelope
+  can therefore drive oscillator and filter targets without closing a cycle against the
+  oscillator. The fixed `build()` template keeps its audio-multiplying envelope, and the routed
+  legacy route set still matches it sample for sample.
+- **Control-level envelope readback** — `Envelope` now publishes the shaped envelope level
+  instead of the audio sample multiplied by the level. For the filter and modulation envelopes
+  (fed DC) the value is unchanged; the amplitude-envelope meter and per-voice analysis trace now
+  read the `0..=1` control value.
+- **Amplitude-envelope cycle rule** — amplitude-envelope time targets now own the amplitude
+  envelope as their source, so a route list that uses `amp_envelope` as a source and also
+  targets `amp_attack/decay/sustain/release/delay/hold/curve` is refused with `EnvelopeCycle`.
+  The Synth page's existing Amp env chip is a live route source and its help text says so.
+
+- **Shared modulation matrix** — a `ModulationMatrix` for shared targets, bounded at
+  `MAX_SHARED_MODULATION_ROWS = 16` rows and wired only to the mono sources its route list
+  uses. It carries the stable shared target order: the four shared LFO controls, master gain
+  and the thirteen effect controls. The voice matrix keeps its 32-row bound.
+- **Shared performance source** — a `SharedPerformance` node supplies the mono mod-wheel and
+  raw pitch-wheel values to the shared matrix; the per-voice `VoiceSignal` channels remain for
+  voice targets.
+- **Shared LFO and master gain targets** — routing `mono_lfo_1/2_frequency` or
+  `mono_lfo_1/2_amplitude` creates the targeted shared LFO after the shared matrix and wires
+  only the enabled inputs. A shared LFO that is both a shared-matrix source and a shared
+  target is refused as a cycle. Routing `master_gain` adds a modulation input to the mixer.
+- **Effect modulation targets** — `Distortion`, `Delay`, `Reverb`, `Formant` and `Stutter`
+  gain optional modulation inputs for drive/mix, time/feedback/mix, damping/feedback/mix,
+  formant X/Y and stutter rate/resample/softness, appended after the audio channels in a
+  stable per-node order and enabled only when a route names them. Each input adds a declared
+  full-scale range before the parameter's safety clamp. The routed builder wires the shared
+  matrix outputs to those inputs when the effect chain exists; validation refuses the targets
+  when it does not.
+- **Route editor and tests** — the Synth page offers shared targets only from the five mono
+  sources and labels each target's full-scale depth. Tests cover the per-node input order, a
+  non-zero response for every effect target, shared route capacity and cycles, the routed
+  builder's effect input counts, the editor's mono-source filtering and an allocation-free
+  routed render that includes the effect targets. The routing contract and work order are
+  updated in [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md).
+
+### Upgrading
+
+- `ModulationTarget` gained thirteen effect variants (`DistortionDrive` through
+  `StutterSoftness`) and `ModulationTarget::ALL` and `SHARED_TARGETS` changed length; a
+  downstream exhaustive match needs the new arms. `RouteFeatures` gained the public `effects`
+  field, so a struct literal must name it.
+- `ModulationSource` gained `AmplitudeEnvelope`; a downstream exhaustive match needs the new
+  arm. The key is `amp_envelope`, the kind is poly and the source is available in every voice
+  template.
+- `VoiceNodes::envelope` in a routed voice now names the amplitude-envelope level generator
+  (the same key, gate and parameter events, and its readback is the level). A custom caller
+  that connected voice audio through that node should use the routed builder instead.
+- `Envelope::with_readback` publishes the shaped control level; a caller that read the audio
+  output through the readback sees the level now. The amplitude-envelope `EnvelopeCycle` now
+  names `ModulationSource::AmplitudeEnvelope` for amplitude-envelope time targets.
+
 ## 0.5.3 — Audio revision, original presets and modulation routing R1/R2 (2026-12-16)
 
 ### Added

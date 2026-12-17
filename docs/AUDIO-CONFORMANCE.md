@@ -97,7 +97,7 @@ existing unit test, an integration test, an audit, or the record in this page.
 | Device | `vn-audio-io` unit tests check shape, rate and ring refusal before a device opens; tests cover the input ring, both overload paths, partition invariance at three rates, typed selection, structured metadata mapping, classified stream errors, recovery advice, the capture drain and the control-side restart operation. | The recorded hardware rows, real-device unplug/replug/default-change cases, the verified clock relation and the 24-hour soak. |
 | Rate conversion | `vn-audio-rate` tests cover the named `Fast`/`Balanced`/`High` profiles, fitted-sine quality at the documented rate pairs, the 1:1 bit-exact bypass, the latency/tail/flush report and typed invalid-rate/channel/buffer refusals. `vn-audio-session` tests cover direct and 44.1→48 kHz file feeding through offline engines and the separation of declared engine/adapter latency from measured device latency. | No automated test opens a real device; no measured hardware latency is claimed. |
 | Spectrum analysis | `vn-audio-analysis` tests sine/two-tone/DC calibration, silence floor, streamed-window parity, window sizes, power smoothing, reset, no-allocation `push`, malformed configurations and non-finite input. `vn-audio-io` tests the bounded output tap's whole-frame drops, stereo order, sanitization, shapes and callback copy under the allocation guard. `vn-ui` tests the spectrum chart's axes/bins, caps and no-data state; the demo tests its tabs, L/R selection, window/smoothing display and no-device drawing. | Mid/Side, dual traces, overlap/zero-padding, a window-shape choice and a calibrated hardware claim. |
-| Synth core | `vn-audio` tests cover voice allocation (free/same-note/stealing/sustain/mono/legato/polyphony/portamento/velocity track), thirteen LFO waveforms, the oscillator stack and its twelve waveforms and modulation, three envelopes and time inputs, the filter responses and modulation inputs, the 32-row route-aware matrix and the legacy 19-row template, the route catalogue and validation, the R2 oscillator/filter/per-voice-LFO targets and their node tests, readback sources, five effects, step/arp patterns, MIDI parsing and allocation-free render paths. | Shared targets and the shared matrix, the amplitude envelope as a route source, per-voice waveform/LFO traces and the audio-rate transport remain open; see [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) §5. |
+| Synth core | `vn-audio` tests cover voice allocation (free/same-note/stealing/sustain/mono/legato/polyphony/portamento/velocity track), thirteen LFO waveforms, the oscillator stack and its twelve waveforms and modulation, three envelopes and time inputs, the filter responses and modulation inputs, the 32-row route-aware matrix, the 16-row shared matrix and the legacy 19-row template, the route catalogue and validation, the R2 oscillator/filter/per-voice-LFO targets, the R3 shared LFO/effect/master targets and the R4a amplitude-envelope source with control-level readback and their node tests, five effects, step/arp patterns, MIDI parsing and allocation-free render paths. | The Helm reference evidence is recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md); per-voice waveform/LFO traces and the audio-rate transport remain open; see [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) §5. |
 | Diagnostics | `status.rs` unit tests cover finite peaks, clip, frame, error, dropped-event, input overrun/underrun and separate input/output timing observations; `output.rs` tests late-event and full-queue counting. | A named observation window for every value under real devices and a peak that is not missed between UI frames where such a claim is made. |
 | Evidence | The DSP tests, `conformance.rs`, the benchmark and this record. | A performance budget, a hardware matrix and a 24-hour soak. |
 | Extension and licence | `unsafe` and layering audits; MIT crate manifests; this record. | A plugin host; plugin sandboxing stays out of scope. |
@@ -169,6 +169,21 @@ and output channels times the prepared block times 8 bytes: 6 channels for the t
 footprint, not a heap measurement; schedule storage, event slots, processor state, the
 compensation delay lines and allocator overhead are excluded.
 
+### Routed synth fixture (added 2026-12-17)
+
+The R3/R4a render path has its own row. It prepares eight routed voices with two shared LFOs,
+the per-voice LFO, filter and modulation envelopes, the amplitude-envelope source, the step
+sequencer, shared-matrix targets and the effects chain, then plays eight notes. The node I/O
+figure is the sum over the prepared plan's `node_infos()`, not a hand count. On the same host
+and with rustc 1.100.1 the single measured run was:
+
+| Chain | Measured | Multiple of real time | Fixed node I/O |
+| --- | ---: | ---: | ---: |
+| Routed synth, 8 voices | 9,197.79 ns/frame | 2× | 419,840 B |
+
+This row is a baseline, not a budget. It makes the cost of the full routed synth visible next
+to the six generic chains; the earlier rows were not re-run on this date.
+
 These numbers are a baseline for comparison on this machine and toolchain, not a budget and not
 a portability claim. The correctness gate remains allocation and semantics only; a wall-clock
 threshold belongs in a separate measurement policy once more builds are recorded.
@@ -180,8 +195,10 @@ threshold belongs in a separate measurement policy once more builds are recorded
 - The audio-rate transport and arpeggiator node are not implemented; the page clocks the
   arpeggiator on the control side.
 - A route-set change needs a new prepared plan. R1/R2 targets cover the existing envelope/gain
-  targets plus oscillator, filter and per-voice LFO targets; shared targets, the shared matrix
-  and the amplitude envelope as a route source are not implemented yet. Depth is live.
+  targets plus oscillator, filter and per-voice LFO targets; R3 adds the shared matrix, the
+  shared performance source and the shared LFO, effect and master gain targets; R4a adds the
+  amplitude envelope as a poly source at its control level. The Helm reference evidence for
+  that work is recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md). Depth is live.
 - Per-voice waveform and LFO traces, a formant per-band tuner and an X/Y pad are not
   implemented.
 - Other compressed codecs and a sample corpus remain deferred; the spectrum offers L/R,

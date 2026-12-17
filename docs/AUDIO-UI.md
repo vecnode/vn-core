@@ -39,7 +39,7 @@ and label come from the same place as its target.
   a removed row prepares and installs a new plan at a block boundary, and a running Synth
   graph reports that sounding notes were released. Source chips select a source for row
   highlighting, and the source meters read the lock-free block-rate readback. The
-  amplitude-envelope chip is analysis-only.
+  amplitude-envelope chip is a live route source at its control level.
 - **Step sequencer** — a signed 32-step pattern, active-step count, tempo/division, smoothing
   and retrigger; its value is a route source (add Step seq → Cutoff to use it).
 - **Arpeggiator** — on/off, pattern (up, down, up-down, as played, random), octaves, gate,
@@ -93,15 +93,16 @@ spectrum's claim limits.
 - **The spectrum is not a calibrated measurement.** The chart's 20 Hz–20 kHz axis and
   −120..0 dBFS range are reference axes; no hardware claim is made.
 - **The Synth page does not draw a per-voice waveform or per-voice LFO trace.** Voice ·
-  Analysis traces envelopes at block rate; the amplitude-envelope slot is analysis-only and is
-  not a matrix source.
+  Analysis traces envelopes at block rate; the amplitude-envelope slot is the control level and
+  is also a matrix source.
 - **Matrix routes are fixed for a prepared plan.** The route editor changes sources, targets
   and rows, but that requires a new plan; a running Synth graph is cut and its sounding notes
   stop. Depth is live. R1/R2 targets are gain, cutoff, the envelope times, oscillator
   pitch/levels/shape/feedback, filter resonance/blend/drive/keytrack/envelope depth and
-  per-voice LFO rate/depth. Shared targets, the shared matrix and the shared performance source
-  are R3; the amplitude envelope is not a route source yet (R4). See
-  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
+  per-voice LFO rate/depth. R3 adds the shared matrix, the shared performance source and the
+  shared LFO, effect and master gain targets, offered only from mono sources. R4a adds the
+  amplitude envelope as a poly source at its control level; the Helm evidence half of R4 is
+  recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md). See [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **The effects are a master tail.** The order is distortion, delay, reverb, formant and
   stutter after the voice sum; formant/stutter are not per-voice placements.
 - **The arpeggiator runs on the control side.** The step sequencer is sample-rate; an extreme

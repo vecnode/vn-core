@@ -14,8 +14,9 @@ use std::time::Instant;
 
 use vn_audio::{
     ChannelStrip, DcBlocker, Engine, EngineBuilder, Envelope, Event, FREQUENCY, Filter, GAIN_DB, GATE, Gain,
-    GraphError, InputBlock, MASTER_GAIN_DB, Mixer, NodeKey, OutputBlock, ParameterTarget, PrepareContext,
-    ProcessContext, Processor, Q, RenderError, ScheduledEvent, Signal, Sine, Source, Waveform,
+    GraphError, InputBlock, MASTER_GAIN_DB, Mixer, ModulationRoute, ModulationSource, ModulationTarget,
+    NodeKey, OutputBlock, ParameterTarget, PrepareContext, ProcessContext, Processor, Q, RenderError,
+    ScheduledEvent, Signal, Sine, Source, VoiceAllocator, VoiceBuilder, Waveform,
 };
 
 const SAMPLE_RATE: f64 = 48_000.0;
@@ -315,6 +316,55 @@ fn measure(
     println!("{name:<28} {ns_per_frame:>8.2} ns/frame  {realtime:>8.0}x real-time  {io_bytes:>7} B node I/O");
 }
 
+fn route(source: ModulationSource, target: ModulationTarget, depth: f64) -> ModulationRoute {
+    ModulationRoute {
+        source,
+        target,
+        depth,
+    }
+}
+
+fn routed_synth() -> Result<(Engine, Vec<ScheduledEvent>, usize), String> {
+    let routes = [
+        route(ModulationSource::Velocity, ModulationTarget::AmpGain, 1.0),
+        route(ModulationSource::PolyLfo, ModulationTarget::Cutoff, 0.2),
+        route(ModulationSource::MonoLfo1, ModulationTarget::Cutoff, 0.2),
+        route(
+            ModulationSource::AmplitudeEnvelope,
+            ModulationTarget::Osc1Tune,
+            0.1,
+        ),
+        route(ModulationSource::StepSequencer, ModulationTarget::Cutoff, 0.2),
+        route(ModulationSource::ModWheel, ModulationTarget::MasterGain, 0.1),
+        route(ModulationSource::ModWheel, ModulationTarget::DistortionDrive, 0.1),
+    ];
+    let graph = VoiceBuilder::new(8, SAMPLE_RATE, BLOCK_FRAMES)
+        .with_shared_lfo_count(2)
+        .with_filter_envelope(true)
+        .with_mod_envelope(true)
+        .with_poly_lfo(true)
+        .with_envelope_time_modulation(true)
+        .with_effects(true)
+        .with_step_sequencer(true)
+        .with_modulation_readback(true)
+        .build_routed(&routes)
+        .map_err(|error| error.to_string())?;
+    let io_channels = graph
+        .plan
+        .node_infos()
+        .map(|info| info.input_channels + info.output_channels)
+        .sum();
+    let atlas = graph.atlas.clone();
+    let mut allocator = VoiceAllocator::new(8);
+    let mut events = Vec::new();
+    for note in 60_u8..68 {
+        let assignment = allocator.note_on(note, 0.8);
+        let batch = atlas.note_on(assignment, 0);
+        events.extend_from_slice(batch.as_slice());
+    }
+    Ok((Engine::new(graph.plan), events, io_channels))
+}
+
 fn main() {
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
@@ -367,4 +417,13 @@ fn main() {
     let base_frame = u64::from(WARMUP_ITERATIONS.min(ITERATIONS)) * BLOCK_FRAMES as u64;
     let events = scheduled_strip_events(&chain, ITERATIONS as usize, base_frame);
     measure("full chain, 1 event/block", &mut chain.engine, &events, &[], 34);
+
+    let (mut engine, events, io_channels) = match routed_synth() {
+        Ok(result) => result,
+        Err(error) => {
+            eprintln!("could not build routed synth: {error}");
+            std::process::exit(1);
+        }
+    };
+    measure("routed synth, 8 voices", &mut engine, &events, &[], io_channels);
 }

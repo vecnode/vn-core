@@ -38,6 +38,190 @@ fn finite_or(value: f64, fallback: f64) -> f64 {
     if value.is_finite() { value } else { fallback }
 }
 
+fn modulation_sample(signal: Option<&[f64]>, frame: usize) -> f64 {
+    signal
+        .and_then(|channel| channel.get(frame).copied())
+        .filter(|value| value.is_finite())
+        .unwrap_or(0.0)
+        .clamp(-1.0, 1.0)
+}
+
+/// The distortion drive modulation input's full-scale range, in decibels.
+pub const DISTORTION_DRIVE_MODULATION_DB: f64 = 30.0;
+/// The distortion mix modulation range.
+pub const DISTORTION_MIX_MODULATION: f64 = 1.0;
+/// The delay time modulation input's full-scale range, in milliseconds.
+pub const DELAY_TIME_MODULATION_MS: f64 = 2_000.0;
+/// The delay feedback modulation input's full-scale range, in percentage points.
+pub const DELAY_FEEDBACK_MODULATION_PERCENT: f64 = 95.0;
+/// The delay mix modulation range.
+pub const DELAY_MIX_MODULATION: f64 = 1.0;
+/// The reverb damping modulation range.
+pub const REVERB_DAMPING_MODULATION: f64 = 1.0;
+/// The reverb feedback modulation range.
+pub const REVERB_FEEDBACK_MODULATION: f64 = 0.19;
+/// The reverb mix modulation range.
+pub const REVERB_MIX_MODULATION: f64 = 1.0;
+/// The formant X modulation range.
+pub const FORMANT_X_MODULATION: f64 = 1.0;
+/// The formant Y modulation range.
+pub const FORMANT_Y_MODULATION: f64 = 1.0;
+/// The stutter rate modulation input's full-scale range, in hertz.
+pub const STUTTER_RATE_MODULATION_HZ: f64 = 31.0;
+/// The stutter resample-rate modulation input's full-scale range, in hertz.
+pub const STUTTER_RESAMPLE_MODULATION_HZ: f64 = 7.75;
+/// The stutter softness modulation input's full-scale range, in percentage points.
+pub const STUTTER_SOFTNESS_MODULATION_PERCENT: f64 = 100.0;
+
+/// One master-effects node that can receive routed modulation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EffectNode {
+    /// The distortion node.
+    Distortion,
+    /// The delay node.
+    Delay,
+    /// The reverb node.
+    Reverb,
+    /// The formant node.
+    Formant,
+    /// The stutter node.
+    Stutter,
+}
+
+/// A shared effect parameter that a routed modulation input can drive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EffectModulationTarget {
+    /// Distortion drive.
+    DistortionDrive,
+    /// Distortion mix.
+    DistortionMix,
+    /// Delay time.
+    DelayTime,
+    /// Delay feedback.
+    DelayFeedback,
+    /// Delay mix.
+    DelayMix,
+    /// Reverb damping.
+    ReverbDamping,
+    /// Reverb feedback.
+    ReverbFeedback,
+    /// Reverb mix.
+    ReverbMix,
+    /// Formant X.
+    FormantX,
+    /// Formant Y.
+    FormantY,
+    /// Stutter rate.
+    StutterRate,
+    /// Stutter resample rate.
+    StutterResampleRate,
+    /// Stutter softness.
+    StutterSoftness,
+}
+
+impl EffectModulationTarget {
+    /// Every effect modulation target, in the shared input order.
+    pub const ALL: [Self; 13] = [
+        Self::DistortionDrive,
+        Self::DistortionMix,
+        Self::DelayTime,
+        Self::DelayFeedback,
+        Self::DelayMix,
+        Self::ReverbDamping,
+        Self::ReverbFeedback,
+        Self::ReverbMix,
+        Self::FormantX,
+        Self::FormantY,
+        Self::StutterRate,
+        Self::StutterResampleRate,
+        Self::StutterSoftness,
+    ];
+
+    /// The stable position in the shared input order.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The effect node this target belongs to.
+    #[must_use]
+    pub const fn node(self) -> EffectNode {
+        match self {
+            Self::DistortionDrive | Self::DistortionMix => EffectNode::Distortion,
+            Self::DelayTime | Self::DelayFeedback | Self::DelayMix => EffectNode::Delay,
+            Self::ReverbDamping | Self::ReverbFeedback | Self::ReverbMix => EffectNode::Reverb,
+            Self::FormantX | Self::FormantY => EffectNode::Formant,
+            Self::StutterRate | Self::StutterResampleRate | Self::StutterSoftness => EffectNode::Stutter,
+        }
+    }
+}
+
+/// The effect modulation inputs enabled on one node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct EffectModulationInputs {
+    mask: u16,
+}
+
+impl EffectModulationInputs {
+    /// No effect modulation inputs.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self { mask: 0 }
+    }
+
+    /// Enable one effect target.
+    #[must_use]
+    pub const fn with(mut self, target: EffectModulationTarget) -> Self {
+        self.mask |= 1 << target.index();
+        self
+    }
+
+    /// Whether a target is enabled.
+    #[must_use]
+    pub const fn contains(self, target: EffectModulationTarget) -> bool {
+        self.mask & (1 << target.index()) != 0
+    }
+
+    /// How many inputs are enabled in total.
+    #[must_use]
+    pub const fn count(self) -> usize {
+        self.mask.count_ones() as usize
+    }
+
+    /// Whether no input is enabled.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.mask == 0
+    }
+
+    /// How many inputs are enabled for one node.
+    #[must_use]
+    pub fn count_for(self, node: EffectNode) -> usize {
+        EffectModulationTarget::ALL
+            .iter()
+            .filter(|target| target.node() == node && self.contains(**target))
+            .count()
+    }
+
+    /// The input channel of an enabled target for one node, relative to the audio channels.
+    #[must_use]
+    pub fn input_index_for(self, node: EffectNode, target: EffectModulationTarget) -> Option<usize> {
+        if target.node() != node || !self.contains(target) {
+            return None;
+        }
+        let mut index = 0;
+        for candidate in EffectModulationTarget::ALL {
+            if candidate.node() == node && self.contains(candidate) {
+                if candidate == target {
+                    return Some(index);
+                }
+                index += 1;
+            }
+        }
+        None
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Distortion
 // ---------------------------------------------------------------------------------------------
@@ -199,6 +383,7 @@ pub struct Distortion {
     mix_current: f64,
     smoothing_seconds: f64,
     coefficient: f64,
+    modulation: EffectModulationInputs,
 }
 
 impl Distortion {
@@ -219,6 +404,7 @@ impl Distortion {
             mix_current: 1.0,
             smoothing_seconds: 0.005,
             coefficient: 1.0,
+            modulation: EffectModulationInputs::none(),
         }
     }
 
@@ -228,11 +414,18 @@ impl Distortion {
         self.smoothing_seconds = finite_or(seconds, 0.005).max(0.0);
         self
     }
+
+    /// Add the enabled routed modulation inputs after the audio channels.
+    #[must_use]
+    pub fn with_modulation_inputs(mut self, modulation: EffectModulationInputs) -> Self {
+        self.modulation = modulation;
+        self
+    }
 }
 
 impl Processor for Distortion {
     fn input_channels(&self) -> usize {
-        self.channels
+        self.channels + self.modulation.count_for(EffectNode::Distortion)
     }
 
     fn output_channels(&self) -> usize {
@@ -274,6 +467,14 @@ impl Processor for Distortion {
         events: &[Event],
     ) {
         let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        let drive_modulation = self
+            .modulation
+            .input_index_for(EffectNode::Distortion, EffectModulationTarget::DistortionDrive)
+            .and_then(|index| inputs.channel(self.channels + index));
+        let mix_modulation = self
+            .modulation
+            .input_index_for(EffectNode::Distortion, EffectModulationTarget::DistortionMix)
+            .and_then(|index| inputs.channel(self.channels + index));
         let starting_enabled = self.enabled_target;
         let starting_enabled_mix = self.enabled_mix;
         let starting_kind = self.kind_target;
@@ -320,9 +521,15 @@ impl Processor for Distortion {
                 drive += (drive_target - drive) * self.coefficient;
                 mix += (mix_target - mix) * self.coefficient;
                 let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
-                let driven = dry * 10.0_f64.powf(drive / 20.0);
+                let effective_drive = (drive
+                    + modulation_sample(drive_modulation, frame) * DISTORTION_DRIVE_MODULATION_DB)
+                    .clamp(-30.0, 30.0);
+                let effective_mix = (mix
+                    + modulation_sample(mix_modulation, frame) * DISTORTION_MIX_MODULATION)
+                    .clamp(0.0, 1.0);
+                let driven = dry * 10.0_f64.powf(effective_drive / 20.0);
                 let shaped = kind.apply(driven);
-                *slot = dry + (shaped - dry) * mix * enabled_mix;
+                *slot = dry + (shaped - dry) * effective_mix * enabled_mix;
             }
             self.enabled_target = enabled;
             self.enabled_mix = enabled_mix;
@@ -421,6 +628,7 @@ pub struct Delay {
     sample_rate: f64,
     smoothing_seconds: f64,
     coefficient: f64,
+    modulation: EffectModulationInputs,
     buffers: Vec<Vec<f64>>,
     write: Vec<usize>,
 }
@@ -445,6 +653,7 @@ impl Delay {
             sample_rate: 0.0,
             smoothing_seconds: 0.01,
             coefficient: 1.0,
+            modulation: EffectModulationInputs::none(),
             buffers: Vec::new(),
             write: Vec::new(),
         }
@@ -454,6 +663,13 @@ impl Delay {
     #[must_use]
     pub fn with_smoothing_seconds(mut self, seconds: f64) -> Self {
         self.smoothing_seconds = finite_or(seconds, 0.01).max(0.0);
+        self
+    }
+
+    /// Add the enabled routed modulation inputs after the audio channels.
+    #[must_use]
+    pub fn with_modulation_inputs(mut self, modulation: EffectModulationInputs) -> Self {
+        self.modulation = modulation;
         self
     }
 
@@ -468,7 +684,7 @@ impl Delay {
 
 impl Processor for Delay {
     fn input_channels(&self) -> usize {
-        self.channels
+        self.channels + self.modulation.count_for(EffectNode::Delay)
     }
 
     fn output_channels(&self) -> usize {
@@ -528,6 +744,18 @@ impl Processor for Delay {
         events: &[Event],
     ) {
         let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        let time_modulation = self
+            .modulation
+            .input_index_for(EffectNode::Delay, EffectModulationTarget::DelayTime)
+            .and_then(|index| inputs.channel(self.channels + index));
+        let feedback_modulation = self
+            .modulation
+            .input_index_for(EffectNode::Delay, EffectModulationTarget::DelayFeedback)
+            .and_then(|index| inputs.channel(self.channels + index));
+        let mix_modulation = self
+            .modulation
+            .input_index_for(EffectNode::Delay, EffectModulationTarget::DelayMix)
+            .and_then(|index| inputs.channel(self.channels + index));
         let starting_enabled = self.enabled_target;
         let starting_enabled_mix = self.enabled_mix;
         let starting_time_target = self.time_target;
@@ -576,6 +804,14 @@ impl Processor for Delay {
                 time += (time_target - time) * self.coefficient;
                 feedback += (feedback_target - feedback) * self.coefficient;
                 mix += (mix_target - mix) * self.coefficient;
+                let effective_time = (time
+                    + modulation_sample(time_modulation, frame) * DELAY_TIME_MODULATION_MS)
+                    .clamp(1.0, DELAY_MAX_TIME_MS);
+                let effective_feedback = (feedback
+                    + modulation_sample(feedback_modulation, frame) * DELAY_FEEDBACK_MODULATION_PERCENT)
+                    .clamp(-95.0, 95.0);
+                let effective_mix =
+                    (mix + modulation_sample(mix_modulation, frame) * DELAY_MIX_MODULATION).clamp(0.0, 1.0);
                 let capacity = buffer.len();
                 let capacity_f = capacity as f64;
                 if capacity < 4 {
@@ -583,17 +819,17 @@ impl Processor for Delay {
                     continue;
                 }
                 write %= capacity;
-                let delay = (time * self.sample_rate / 1_000.0).clamp(1.0, capacity_f - 2.0);
+                let delay = (effective_time * self.sample_rate / 1_000.0).clamp(1.0, capacity_f - 2.0);
                 let read = (write as f64 - delay).rem_euclid(capacity_f);
                 let first = read.floor() as usize % capacity;
                 let second = (first + 1) % capacity;
                 let fraction = read - read.floor();
                 let wet = buffer[first] * (1.0 - fraction) + buffer[second] * fraction;
                 let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
-                let value = dry + wet * (feedback / 100.0);
+                let value = dry + wet * (effective_feedback / 100.0);
                 buffer[write] = value;
                 write = (write + 1) % capacity;
-                *slot = dry + (wet - dry) * mix * enabled_mix;
+                *slot = dry + (wet - dry) * effective_mix * enabled_mix;
             }
             self.enabled_target = enabled;
             self.enabled_mix = enabled_mix;
@@ -778,6 +1014,7 @@ pub struct Reverb {
     mix_current: f64,
     smoothing_seconds: f64,
     coefficient: f64,
+    modulation: EffectModulationInputs,
     states: Vec<ReverbChannel>,
 }
 
@@ -800,6 +1037,7 @@ impl Reverb {
             mix_current: 0.5,
             smoothing_seconds: 0.01,
             coefficient: 1.0,
+            modulation: EffectModulationInputs::none(),
             states: Vec::new(),
         }
     }
@@ -810,11 +1048,18 @@ impl Reverb {
         self.smoothing_seconds = finite_or(seconds, 0.01).max(0.0);
         self
     }
+
+    /// Add the enabled routed modulation inputs after the audio channels.
+    #[must_use]
+    pub fn with_modulation_inputs(mut self, modulation: EffectModulationInputs) -> Self {
+        self.modulation = modulation;
+        self
+    }
 }
 
 impl Processor for Reverb {
     fn input_channels(&self) -> usize {
-        self.channels
+        self.channels + self.modulation.count_for(EffectNode::Reverb)
     }
 
     fn output_channels(&self) -> usize {
@@ -873,6 +1118,18 @@ impl Processor for Reverb {
         events: &[Event],
     ) {
         let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        let damping_modulation = self
+            .modulation
+            .input_index_for(EffectNode::Reverb, EffectModulationTarget::ReverbDamping)
+            .and_then(|index| inputs.channel(self.channels + index));
+        let feedback_modulation = self
+            .modulation
+            .input_index_for(EffectNode::Reverb, EffectModulationTarget::ReverbFeedback)
+            .and_then(|index| inputs.channel(self.channels + index));
+        let mix_modulation = self
+            .modulation
+            .input_index_for(EffectNode::Reverb, EffectModulationTarget::ReverbMix)
+            .and_then(|index| inputs.channel(self.channels + index));
         let starting_enabled = self.enabled_target;
         let starting_enabled_mix = self.enabled_mix;
         let starting_damping_target = self.damping_target;
@@ -920,9 +1177,17 @@ impl Processor for Reverb {
                 damping += (damping_target - damping) * self.coefficient;
                 feedback += (feedback_target - feedback) * self.coefficient;
                 mix += (mix_target - mix) * self.coefficient;
+                let effective_damping = (damping
+                    + modulation_sample(damping_modulation, frame) * REVERB_DAMPING_MODULATION)
+                    .clamp(0.0, 1.0);
+                let effective_feedback = (feedback
+                    + modulation_sample(feedback_modulation, frame) * REVERB_FEEDBACK_MODULATION)
+                    .clamp(0.8, 0.99);
+                let effective_mix =
+                    (mix + modulation_sample(mix_modulation, frame) * REVERB_MIX_MODULATION).clamp(0.0, 1.0);
                 let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
-                let wet = state.tick(dry * 0.25, feedback, damping);
-                *slot = dry + (wet - dry) * mix * enabled_mix;
+                let wet = state.tick(dry * 0.25, effective_feedback, effective_damping);
+                *slot = dry + (wet - dry) * effective_mix * enabled_mix;
             }
             self.enabled_target = enabled;
             self.enabled_mix = enabled_mix;
@@ -1111,6 +1376,7 @@ pub struct Formant {
     sample_rate: f64,
     smoothing_seconds: f64,
     coefficient: f64,
+    modulation: EffectModulationInputs,
     states: Vec<FormantChannel>,
 }
 
@@ -1132,6 +1398,7 @@ impl Formant {
             sample_rate: 0.0,
             smoothing_seconds: 0.01,
             coefficient: 1.0,
+            modulation: EffectModulationInputs::none(),
             states: Vec::new(),
         }
     }
@@ -1142,11 +1409,18 @@ impl Formant {
         self.smoothing_seconds = finite_or(seconds, 0.01).max(0.0);
         self
     }
+
+    /// Add the enabled routed modulation inputs after the audio channels.
+    #[must_use]
+    pub fn with_modulation_inputs(mut self, modulation: EffectModulationInputs) -> Self {
+        self.modulation = modulation;
+        self
+    }
 }
 
 impl Processor for Formant {
     fn input_channels(&self) -> usize {
-        self.channels
+        self.channels + self.modulation.count_for(EffectNode::Formant)
     }
 
     fn output_channels(&self) -> usize {
@@ -1200,6 +1474,14 @@ impl Processor for Formant {
         events: &[Event],
     ) {
         let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        let x_modulation = self
+            .modulation
+            .input_index_for(EffectNode::Formant, EffectModulationTarget::FormantX)
+            .and_then(|index| inputs.channel(self.channels + index));
+        let y_modulation = self
+            .modulation
+            .input_index_for(EffectNode::Formant, EffectModulationTarget::FormantY)
+            .and_then(|index| inputs.channel(self.channels + index));
         let starting_enabled = self.enabled_target;
         let starting_enabled_mix = self.enabled_mix;
         let starting_x_target = self.x_target;
@@ -1241,7 +1523,11 @@ impl Processor for Formant {
                 enabled_mix += (enabled_goal(enabled) - enabled_mix) * self.coefficient;
                 x += (x_target - x) * self.coefficient;
                 y += (y_target - y) * self.coefficient;
-                let vowel = formant_vowel(x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+                let effective_x =
+                    (x + modulation_sample(x_modulation, frame) * FORMANT_X_MODULATION).clamp(0.0, 1.0);
+                let effective_y =
+                    (y + modulation_sample(y_modulation, frame) * FORMANT_Y_MODULATION).clamp(0.0, 1.0);
+                let vowel = formant_vowel(effective_x, effective_y);
                 let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
                 let mut wet = 0.0;
                 for (index, band) in state.bands.iter_mut().enumerate() {
@@ -1347,6 +1633,7 @@ pub struct Stutter {
     sample_rate: f64,
     smoothing_seconds: f64,
     coefficient: f64,
+    modulation: EffectModulationInputs,
     buffers: Vec<Vec<f64>>,
     phase: usize,
 }
@@ -1371,6 +1658,7 @@ impl Stutter {
             sample_rate: 0.0,
             smoothing_seconds: 0.01,
             coefficient: 1.0,
+            modulation: EffectModulationInputs::none(),
             buffers: Vec::new(),
             phase: 0,
         }
@@ -1380,6 +1668,13 @@ impl Stutter {
     #[must_use]
     pub fn with_smoothing_seconds(mut self, seconds: f64) -> Self {
         self.smoothing_seconds = finite_or(seconds, 0.01).max(0.0);
+        self
+    }
+
+    /// Add the enabled routed modulation inputs after the audio channels.
+    #[must_use]
+    pub fn with_modulation_inputs(mut self, modulation: EffectModulationInputs) -> Self {
+        self.modulation = modulation;
         self
     }
 
@@ -1394,7 +1689,7 @@ impl Stutter {
 
 impl Processor for Stutter {
     fn input_channels(&self) -> usize {
-        self.channels
+        self.channels + self.modulation.count_for(EffectNode::Stutter)
     }
 
     fn output_channels(&self) -> usize {
@@ -1457,6 +1752,18 @@ impl Processor for Stutter {
         events: &[Event],
     ) {
         let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        let rate_modulation = self
+            .modulation
+            .input_index_for(EffectNode::Stutter, EffectModulationTarget::StutterRate)
+            .and_then(|index| inputs.channel(self.channels + index));
+        let resample_modulation = self
+            .modulation
+            .input_index_for(EffectNode::Stutter, EffectModulationTarget::StutterResampleRate)
+            .and_then(|index| inputs.channel(self.channels + index));
+        let softness_modulation = self
+            .modulation
+            .input_index_for(EffectNode::Stutter, EffectModulationTarget::StutterSoftness)
+            .and_then(|index| inputs.channel(self.channels + index));
         let starting_enabled = self.enabled_target;
         let starting_enabled_mix = self.enabled_mix;
         let starting_rate_target = self.rate_target;
@@ -1508,11 +1815,20 @@ impl Processor for Stutter {
                 rate += (rate_target - rate) * self.coefficient;
                 resample += (resample_target - resample) * self.coefficient;
                 softness += (softness_target - softness) * self.coefficient;
+                let effective_rate = (rate
+                    + modulation_sample(rate_modulation, frame) * STUTTER_RATE_MODULATION_HZ)
+                    .clamp(1.0, 32.0);
+                let effective_resample = (resample
+                    + modulation_sample(resample_modulation, frame) * STUTTER_RESAMPLE_MODULATION_HZ)
+                    .clamp(STUTTER_MIN_RESAMPLE_RATE, 8.0);
+                let effective_softness = (softness
+                    + modulation_sample(softness_modulation, frame) * STUTTER_SOFTNESS_MODULATION_PERCENT)
+                    .clamp(0.0, 100.0);
                 let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
                 let stuttered = if enabled && self.sample_rate > 0.0 && buffer.len() > 4 {
-                    let repeat_len = (self.sample_rate / rate.max(1.0)).max(1.0) as usize;
-                    let resample_len =
-                        (self.sample_rate / resample.max(STUTTER_MIN_RESAMPLE_RATE)).max(1.0) as usize;
+                    let repeat_len = (self.sample_rate / effective_rate.max(1.0)).max(1.0) as usize;
+                    let resample_len = (self.sample_rate / effective_resample.max(STUTTER_MIN_RESAMPLE_RATE))
+                        .max(1.0) as usize;
                     if phase >= resample_len {
                         phase = 0;
                     }
@@ -1523,8 +1839,8 @@ impl Processor for Stutter {
                     } else {
                         let local = (phase - capture_len) % capture_len;
                         let mut value = buffer[local];
-                        if softness > 0.01 && capture_len > 2 {
-                            let edge = (softness / 100.0 * capture_len as f64 * 0.5).max(1.0);
+                        if effective_softness > 0.01 && capture_len > 2 {
+                            let edge = (effective_softness / 100.0 * capture_len as f64 * 0.5).max(1.0);
                             let distance = (local as f64).min((capture_len - 1 - local) as f64);
                             let window = (distance / edge).clamp(0.0, 1.0);
                             value *= 0.5 - 0.5 * (PI * window).cos();
@@ -1732,5 +2048,168 @@ mod tests {
             assert!((left - right).abs() < 1e-12, "{left} != {right}");
         }
         assert!(output.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
+    fn effect_modulation_input_order_is_stable_per_node() {
+        let mask = EffectModulationInputs::none()
+            .with(EffectModulationTarget::DelayMix)
+            .with(EffectModulationTarget::DelayTime);
+        assert_eq!(mask.count(), 2);
+        assert_eq!(mask.count_for(EffectNode::Delay), 2);
+        assert_eq!(
+            mask.input_index_for(EffectNode::Delay, EffectModulationTarget::DelayTime),
+            Some(0)
+        );
+        assert_eq!(
+            mask.input_index_for(EffectNode::Delay, EffectModulationTarget::DelayMix),
+            Some(1)
+        );
+        assert_eq!(
+            mask.input_index_for(EffectNode::Delay, EffectModulationTarget::DistortionDrive),
+            None
+        );
+        assert_eq!(
+            EffectModulationTarget::DelayTime.modulation_target().key(),
+            "delay_time"
+        );
+    }
+
+    fn effect_target_value(target: EffectModulationTarget, value: f64) -> Vec<f64> {
+        let samples = 16_384;
+        let sample_rate = 48_000.0;
+        let mask = EffectModulationInputs::none().with(target);
+        let mut processor: Box<dyn Processor> = match target.node() {
+            EffectNode::Distortion => Box::new(
+                Distortion::new(1)
+                    .with_smoothing_seconds(0.0)
+                    .with_modulation_inputs(mask),
+            ),
+            EffectNode::Delay => Box::new(
+                Delay::new(1)
+                    .with_smoothing_seconds(0.0)
+                    .with_modulation_inputs(mask),
+            ),
+            EffectNode::Reverb => Box::new(
+                Reverb::new(1)
+                    .with_smoothing_seconds(0.0)
+                    .with_modulation_inputs(mask),
+            ),
+            EffectNode::Formant => Box::new(
+                Formant::new(1)
+                    .with_smoothing_seconds(0.0)
+                    .with_modulation_inputs(mask),
+            ),
+            EffectNode::Stutter => Box::new(
+                Stutter::new(1)
+                    .with_smoothing_seconds(0.0)
+                    .with_modulation_inputs(mask),
+            ),
+        };
+        let node = NodeId::new(0);
+        let events = match target {
+            EffectModulationTarget::DistortionDrive => vec![
+                Event::parameter(node, DISTORTION_ENABLED, 0, 1.0),
+                Event::parameter(node, DISTORTION_DRIVE, 0, 0.0),
+                Event::parameter(node, DISTORTION_MIX, 0, 1.0),
+            ],
+            EffectModulationTarget::DistortionMix => vec![
+                Event::parameter(node, DISTORTION_ENABLED, 0, 1.0),
+                Event::parameter(node, DISTORTION_DRIVE, 0, 20.0),
+                Event::parameter(node, DISTORTION_MIX, 0, 0.0),
+            ],
+            EffectModulationTarget::DelayTime => vec![
+                Event::parameter(node, DELAY_ENABLED, 0, 1.0),
+                Event::parameter(node, DELAY_TIME_MS, 0, 1.0),
+                Event::parameter(node, DELAY_FEEDBACK, 0, 0.0),
+                Event::parameter(node, DELAY_MIX, 0, 1.0),
+            ],
+            EffectModulationTarget::DelayFeedback => vec![
+                Event::parameter(node, DELAY_ENABLED, 0, 1.0),
+                Event::parameter(node, DELAY_TIME_MS, 0, 1.0),
+                Event::parameter(node, DELAY_FEEDBACK, 0, 0.0),
+                Event::parameter(node, DELAY_MIX, 0, 1.0),
+            ],
+            EffectModulationTarget::DelayMix => vec![
+                Event::parameter(node, DELAY_ENABLED, 0, 1.0),
+                Event::parameter(node, DELAY_TIME_MS, 0, 1.0),
+                Event::parameter(node, DELAY_FEEDBACK, 0, 0.0),
+                Event::parameter(node, DELAY_MIX, 0, 0.0),
+            ],
+            EffectModulationTarget::ReverbDamping => vec![
+                Event::parameter(node, REVERB_ENABLED, 0, 1.0),
+                Event::parameter(node, REVERB_DAMPING, 0, 0.0),
+                Event::parameter(node, REVERB_FEEDBACK, 0, 0.8),
+                Event::parameter(node, REVERB_MIX, 0, 1.0),
+            ],
+            EffectModulationTarget::ReverbFeedback => vec![
+                Event::parameter(node, REVERB_ENABLED, 0, 1.0),
+                Event::parameter(node, REVERB_DAMPING, 0, 0.5),
+                Event::parameter(node, REVERB_FEEDBACK, 0, 0.8),
+                Event::parameter(node, REVERB_MIX, 0, 1.0),
+            ],
+            EffectModulationTarget::ReverbMix => vec![
+                Event::parameter(node, REVERB_ENABLED, 0, 1.0),
+                Event::parameter(node, REVERB_DAMPING, 0, 0.5),
+                Event::parameter(node, REVERB_FEEDBACK, 0, 0.9),
+                Event::parameter(node, REVERB_MIX, 0, 0.0),
+            ],
+            EffectModulationTarget::FormantX | EffectModulationTarget::FormantY => {
+                vec![Event::parameter(node, FORMANT_ENABLED, 0, 1.0)]
+            }
+            EffectModulationTarget::StutterRate | EffectModulationTarget::StutterResampleRate => vec![
+                Event::parameter(node, STUTTER_ENABLED, 0, 1.0),
+                Event::parameter(node, STUTTER_RATE, 0, 8.0),
+                Event::parameter(node, STUTTER_RESAMPLE_RATE, 0, 1.0),
+                Event::parameter(node, STUTTER_SOFTNESS, 0, 20.0),
+            ],
+            EffectModulationTarget::StutterSoftness => vec![
+                Event::parameter(node, STUTTER_ENABLED, 0, 1.0),
+                Event::parameter(node, STUTTER_RATE, 0, 8.0),
+                Event::parameter(node, STUTTER_RESAMPLE_RATE, 0, 1.0),
+                Event::parameter(node, STUTTER_SOFTNESS, 0, 0.0),
+            ],
+        };
+        processor.prepare(&PrepareContext {
+            sample_rate,
+            max_block_frames: samples,
+        });
+        let audio: Vec<f64> = (0..samples)
+            .map(|index| {
+                let phase = (index as f64 * 220.0 / sample_rate).fract();
+                (phase * 2.0 - 1.0) * 0.5
+            })
+            .collect();
+        let channels = processor.input_channels();
+        let mut data = vec![0.0; channels * samples];
+        data[..samples].copy_from_slice(&audio);
+        data[samples..].fill(value);
+        let mut output = vec![0.0; samples];
+        processor.process(
+            &ProcessContext {
+                sample_rate,
+                frame: 0,
+                block_frames: samples,
+            },
+            InputBlock::new(&data, channels, samples, samples),
+            OutputBlock::new(&mut output, 1, samples, samples),
+            &events,
+        );
+        output
+    }
+
+    #[test]
+    fn every_effect_modulation_target_changes_the_output() {
+        for target in EffectModulationTarget::ALL {
+            let baseline = effect_target_value(target, 0.0);
+            let modulated = effect_target_value(target, 1.0);
+            assert!(
+                baseline
+                    .iter()
+                    .zip(&modulated)
+                    .any(|(left, right)| left.to_bits() != right.to_bits()),
+                "{target:?} should change its effect's output"
+            );
+        }
     }
 }

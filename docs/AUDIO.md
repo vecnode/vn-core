@@ -131,12 +131,14 @@ recorded device run per [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
   arpeggiator and LFO/step sync conversions are scheduled on the control side. A stalled UI can
   make a scheduled note late. An audio-rate transport and arpeggiator node are not implemented.
 - **The modulation matrix route set is fixed for a prepared plan.** R1/R2 support up to 32 voice
-  routes from the source/target catalogue; depth is live, and changing a route shape installs a
-  new plan. R2 targets cover oscillator pitch/levels/shape/feedback, filter resonance/blend/
-  drive/keytrack/envelope depth and per-voice LFO rate/depth. Shared targets, the shared
-  matrix, the shared performance source and the amplitude envelope as a route source are later
-  slices; the current contract and work order are in
-  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
+  routes and R3 up to 16 shared routes from the source/target catalogue; depth is live, and
+  changing a route shape installs a new plan. R2 targets cover oscillator pitch/levels/shape/
+  feedback, filter resonance/blend/drive/keytrack/envelope depth and per-voice LFO rate/depth.
+  R3 adds the shared matrix, the shared performance source and the shared LFO, effect and
+  master gain targets (mono sources only). R4a adds the amplitude envelope as a poly route
+  source at its control level, with its own time targets refused while it is a source. The Helm
+  reference evidence is recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md); the current contract and
+  work order are in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **Per-voice analysis is envelope-only.** The Voice · Analysis card traces amplitude, filter
   and modulation envelopes at UI-frame rate from the readback. It is not a per-voice waveform
   or a per-voice LFO oscilloscope.

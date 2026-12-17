@@ -15,21 +15,22 @@ use vn_audio::{
     Envelope, FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN,
     FILTER_TYPE, FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB, GATE,
     GraphPlan, HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_RESET, LFO_WAVEFORM,
-    MASTER_GAIN_DB, MAX_MODULATION_ROWS, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS, MAX_VOICES,
-    MODULATION_SOURCE_AMPLITUDE_ENVELOPE, MODULATION_SOURCE_FILTER_ENVELOPE,
-    MODULATION_SOURCE_MODULATION_ENVELOPE, MidiMessage, MidiParser, Mixer, ModulationReadback,
-    ModulationRoute, ModulationSource, ModulationTarget, NUM_STEPS as STEP_NUM_STEPS, NodeId, NodeKey,
-    OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE,
-    OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE,
-    OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS,
-    OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE,
-    OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN, PATTERN_BPM,
-    ParameterDescriptor, ParameterId, PortamentoType, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED,
-    REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, STEP_PARAMETERS, STEP_RESET, STEP_SEQUENCER_PARAMETERS,
-    STEP_SMOOTHING_MS, STEPS_PER_BEAT, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE,
-    STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN, ScheduledEvent, Signal, Source, StepPositionReadback,
-    Tail, TempoSync, VoiceAllocator, VoiceAssignment, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode,
-    VoicePhase, WAVEFORM, Waveform, step_timing, synced_hz, synced_ms, tracked_velocity,
+    MASTER_GAIN_DB, MAX_MODULATION_ROWS, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS,
+    MAX_SHARED_MODULATION_ROWS, MAX_VOICES, MODULATION_SOURCE_AMPLITUDE_ENVELOPE,
+    MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_MODULATION_ENVELOPE, MidiMessage, MidiParser, Mixer,
+    ModulationReadback, ModulationRoute, ModulationSource, ModulationTarget, ModulationTargetKind,
+    NUM_STEPS as STEP_NUM_STEPS, NodeId, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO,
+    OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK,
+    OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL,
+    OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL,
+    OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON,
+    OSC_WAVEFORM, PAN, PATTERN_BPM, PERFORMANCE_MOD_WHEEL, PERFORMANCE_PITCH_WHEEL, ParameterDescriptor,
+    ParameterId, PortamentoType, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX,
+    REVERB_PARAMETERS, STEP_PARAMETERS, STEP_RESET, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS,
+    STEPS_PER_BEAT, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE,
+    STUTTER_SOFTNESS, SUSTAIN, ScheduledEvent, Signal, Source, StepPositionReadback, Tail, TempoSync,
+    VoiceAllocator, VoiceAssignment, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM,
+    Waveform, step_timing, synced_hz, synced_ms, tracked_velocity,
 };
 use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
 use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
@@ -122,7 +123,7 @@ pub const SYNTH_LFOS: usize = SYNTH_SHARED_LFOS + 1;
 /// patches are migrated from this table.
 pub const SYNTH_MATRIX_ROWS: usize = 19;
 /// The most modulation routes a Synth plan can hold.
-pub const SYNTH_ROUTE_LIMIT: usize = MAX_MODULATION_ROWS;
+pub const SYNTH_ROUTE_LIMIT: usize = MAX_MODULATION_ROWS + MAX_SHARED_MODULATION_ROWS;
 /// Frames between the control side's queued note event and its intended frame.
 ///
 /// The event must still be in the future when the callback receives it, so the lead is larger
@@ -2152,6 +2153,9 @@ impl AudioUi {
                 let _ = handle.send_event(*event);
             }
         }
+        for event in layout.shared_pitch_wheel(value, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
     }
 
     /// Set the channel mod wheel sent to every sounding Synth voice.
@@ -2186,6 +2190,9 @@ impl AudioUi {
             for event in layout.mod_wheel(voice, value, frame).as_slice() {
                 let _ = handle.send_event(*event);
             }
+        }
+        for event in layout.shared_mod_wheel(value, frame).as_slice() {
+            let _ = handle.send_event(*event);
         }
     }
 
@@ -3091,10 +3098,33 @@ impl AudioUi {
                 self.send_parameter(filter, FILTER_ENV_DEPTH, self.filter_env_depth);
             }
             if let Some(matrix) = nodes.matrix {
-                for (row, route) in self.synth.routes.iter().enumerate() {
-                    self.send_parameter(matrix, ParameterId::new(row as u16), route.depth);
+                let mut row = 0_usize;
+                for route in &self.synth.routes {
+                    if route
+                        .target_enum()
+                        .is_some_and(|target| target.kind() == ModulationTargetKind::Voice)
+                    {
+                        self.send_parameter(matrix, ParameterId::new(row as u16), route.depth);
+                        row += 1;
+                    }
                 }
             }
+        }
+        if let Some(matrix) = layout.shared_matrix() {
+            let mut row = 0_usize;
+            for route in &self.synth.routes {
+                if route
+                    .target_enum()
+                    .is_some_and(|target| target.kind() == ModulationTargetKind::Shared)
+                {
+                    self.send_parameter(matrix, ParameterId::new(row as u16), route.depth);
+                    row += 1;
+                }
+            }
+        }
+        if let Some(performance) = layout.shared_performance() {
+            self.send_parameter(performance, PERFORMANCE_MOD_WHEEL, self.synth.mod_wheel);
+            self.send_parameter(performance, PERFORMANCE_PITCH_WHEEL, self.synth.pitch_bend);
         }
         for (index, lfo_key) in layout.shared_lfos().iter().enumerate() {
             let Some(lfo) = self.synth.lfos.get(index) else {
@@ -3376,7 +3406,7 @@ mod tests {
         for voice in 0..SYNTH_VOICES {
             let nodes = graph.atlas.voice(voice).expect("the voice");
             let matrix = nodes.matrix.expect("the voice matrix");
-            for row in 0..SYNTH_ROUTE_LIMIT {
+            for row in 0..MAX_MODULATION_ROWS {
                 let expected = routes.get(row).map_or(0.0, |route| route.depth);
                 assert_eq!(
                     graph.plan.parameter_value(matrix, ParameterId::new(row as u16)),
