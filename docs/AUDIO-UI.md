@@ -40,13 +40,15 @@ and label come from the same place as its target.
   each row offers Delete for user patches. Save writes the current `SynthPatch`; the patch
   document stores controls, not graph keys or audio state. "Panic · all notes off" in
   Voice · Dynamics is the panic path.
-- **Four-column grid** — at the reference width the cards sit in four columns: oscillators,
-  sub/mixer and amplitude envelope; feedback, filter, filter envelope and modulation envelope;
-  LFOs, step sequencer and modulation matrix; extra modulation and effects. At 1,050 px and
-  below the grid is two columns and at 760 px and below one column. The cards use the compact
-  `synth_card` primitive. The arpeggiator card sits below the bottom keyboard row, and every
-  existing control remains reachable in the grid, the bottom row, the Voice · Analysis strip or
-  the arpeggiator card.
+- **Helm board** — the top band is the actual Helm six-column measure split into three
+  2-column groups: oscillators above a split Sub/Mixer pair; feedback above filter with the
+  modulation matrix filling the middle group; and effects above extra modulation and the
+  arpeggiator in the right group. The next band holds the three envelopes side by side, each
+  with a wide graph and a 2×2 A/D/S/R cluster; the LFO and step cards share the row below, and
+  the footer is 2/6 voice controls beside a 4/6 keyboard. At 1,050 px and below the older
+  responsive grid (two columns, then one) remains. The arpeggiator card moved into the right
+  top group, and every existing control remains reachable in the board, footer, Voice ·
+  Analysis strip or arpeggiator card.
 - **Panel headers and the info button** — every panel header carries its title, its metadata and
   an **i** circle. Hovering the circle shows that panel's explanation (also exposed as the
   button's accessible label); the explanation is no longer painted under the controls, so the
@@ -167,23 +169,23 @@ spectrum's claim limits.
   content width: [`screenshots/audio-synth-reference.png`](screenshots/audio-synth-reference.png)
   and [`screenshots/audio-synth-narrow.png`](screenshots/audio-synth-narrow.png). The reference
   window is 1684 px wide (about 1360 px of content after the shell rail); the narrow window is
-  1440 px (about 1100 px of content) and uses the compact four-column layout. The captures are
-  the window's own painted output, not a composited mockup.
-- **Mockup comparison.** Against [`mockups/audio-helm.png`](mockups/audio-helm.png), the
-  instrument bar, the four-column card order (oscillators/feedback/LFOs/extra modulation
-  starting the columns), the compact effects rail with an inspector, the modulation matrix
-  and the bottom Voice · Dynamics/keyboard row are present. The oscillator wave/controls split,
-  the Sub · Mixer sub-left/level-bars-right split, the three side-by-side LFO sub-cards and the
-  hover-only panel explanations are now also in place. The Audio screen has no shell page
-  heading or one-tab strip; its compact top bar carries the status chips and device actions,
-  and the cards put non-mockup secondary controls in small menus so the primary surface keeps
-  the mockup's four-column density. Recorded deltas that remain: the mockup has no app host
-  top bar or shell rail; the Synth page has extra engine cards (Arpeggiator, Voice · Analysis)
-  the mockup does not show; the route editor is an expanded editor reached by **Edit routes**
-  rather than the mockup's read-only rows; the effects inspector opens on a rail click; and
-  egui's font metrics differ from the mockup's web typography. The older Signal & mixer and
-  Analysis views are kept in code but are not reachable from the surface. The full widget/panel
-  inventory, including the U1.8 modulation highlight and manager, is in
+  1440 px (about 1100 px of content) and uses the Helm-shaped six-column board. The captures
+  are the window's own painted output, not a composited mockup.
+- **Helm comparison.** The actual Helm screenshot (tytel.org) uses a six-column board: three
+  2-column groups at the top, three envelopes across, then LFO/step modules and a voice/keyboard
+  footer. The page now follows that measure, with separate Sub and Mixer cards, the modulation
+  matrix and arpeggiator filling the shorter top groups, wide envelope graphs with A/D/S/R
+  controls beside them, and a 2/6–4/6 voice/keyboard footer. The supplied mockup remains the
+  source for the vn-core palette and its compact instrument-bar treatment. The Audio screen has
+  no shell page heading or one-tab strip; its top bar carries the status chips and device
+  actions, and the cards put non-mockup secondary controls in small menus so the primary
+  surface keeps the Helm density. Recorded deltas that remain: the mockup and Helm have no app
+  host top bar or shell rail; the page has extra engine cards (Arpeggiator, Voice · Analysis)
+  they do not show; the route editor is an expanded editor reached by **Edit routes** rather
+  than the mockup's read-only rows; the effects inspector opens on a rail click; and egui's
+  font metrics differ from both references. The older Signal & mixer and Analysis views are
+  kept in code but are not reachable from the surface. The full widget/panel inventory,
+  including the U1.8 modulation highlight and manager, is in
   [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
 - **DPI guard.** `vn_ui_test::draw_scaled` runs the Synth page at 100%, 125%, 150% and 200%
   pixels per point and checks the primary cards still paint; a tight-width geometry test and
@@ -191,9 +193,9 @@ spectrum's claim limits.
   the host's 150% scale. A physical 100%/125% monitor pass is not automated.
 - **Density is adaptive (U1.8 and follow-up).** The `Knob` reduces its top/side padding and
   label/value depth before stepping the dial down, never below the 24 px hit target; cards
-  tighten their padding below 280 px and their row spacing; the oscillator controls column,
+  tighten their padding below 220 px and their row spacing; the oscillator controls column,
   mixer bars, LFO sub-cards and instrument-bar row clamp their widths/gaps before stacking;
-  generic sliders no longer force a 120 px minimum. The surface uses the four-column layout
+  generic sliders no longer force a 120 px minimum. The surface uses the Helm six-column board
   from 1,050 px of content width. Descriptor binding, value text, accessible labels and the
   value model are unchanged; hidden secondary controls remain reachable in their menus. The
   refreshed reference/narrow captures record the result.
@@ -256,8 +258,8 @@ spectrum's claim limits.
   matrix, modulation meter, voice meter and playable keyboard. Preview helpers are pure and
   deterministic.
 - **Reference application** — the Synth tab and the code-only Signal/Analysis views draw without a device; the Synth tab's instrument
-  bar, four-column grid, split oscillator/sub-mixer/feedback cards, filter form, effects rail
-  and inspector, aftertouch, two shared LFOs plus the per-voice LFO, route editor and
+  bar, Helm six-column bands, split oscillator/sub/mixer/feedback cards, filter form, effects
+  rail and inspector, aftertouch, two shared LFOs plus the per-voice LFO, route editor and
   extra-modulation source buttons/meters with the R1/R2 target catalogue, three envelope editors,
   allocator policy, Hold latch, MIDI/MPE byte parser, RPN bend range and MPE zone routing, the
   formant XY pad/four-band tuner/response, the destination overlay, the per-voice waveform and

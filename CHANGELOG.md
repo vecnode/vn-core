@@ -91,6 +91,12 @@ The suite follows a single workspace version: every crate is released together.
   the oscillator and filter cards; the filter selectors sit below the knobs; LFO sub-card
   headers shrink to fit the four-column grid; and the Edit routes helper truncates instead of
   widening the matrix card. The narrow-layout tests now cover the zero-overflow result.
+- **Audio Helm board** — the actual Helm six-column module board replaces the equal four-column
+  layout above 1,050 px of content width. The top band has oscillators above split Sub/Mixer,
+  feedback above filter with the modulation matrix, and effects above extra modulation and the
+  arpeggiator; the three envelopes are wide panels with graphs beside 2x2 A/D/S/R clusters; the
+  LFO and step cards share the next row; and the footer is voice controls at 2/6 width beside a
+  4/6 keyboard. The older responsive grid remains below that width.
 
 ## 0.5.5 — Audio UI widget foundation and Synth parity slices (U1.1–U1.6) (2026-12-17)
 

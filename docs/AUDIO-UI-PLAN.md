@@ -80,8 +80,8 @@ widget inventory is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
   refreshed. Engine laws and the vn-core visual skin are unchanged.
 - **U1.8 follow-up — compact instrument surface (2026-12-17):** the Audio screen is its own
   surface (no shell page heading, no one-tab strip, full-width); on Synth the instrument bar is
-  the only top bar, with status chips and device actions in its patch card; the four-column
-  mockup layout starts at 1,050 px of content width; card headers truncate metadata; secondary
+  the only top bar, with status chips and device actions in its patch card; the actual Helm
+  six-column board starts at 1,050 px of content width; card headers truncate metadata; secondary
   controls (oscillator sync/pulse/saturation/OSC 2 ratio, envelope delay/hold/curve, LFO
   waveform/sync/trigger/phase, step sync/trigger, filter Shelf gain/DC blocker) sit in **…**
   menus while primary controls stay visible; the matrix editor is behind **Edit routes**, the
@@ -92,6 +92,12 @@ widget inventory is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
   the ADSR drag uses stable per-frame deltas with the release handle at the sustain plateau's
   end, and the card inset/gap restore the mockup's spacing. The reference/narrow captures were
   refreshed again.
+- **Actual Helm board pass (2026-12-17):** the real Helm screenshot (tytel.org) drove the
+  structural rework: three 2-column groups on top (oscillators above split Sub/Mixer, feedback
+  above filter with the modulation matrix, effects above extra modulation and the arpeggiator),
+  three wide envelopes with 2×2 A/D/S/R clusters, LFO and step cards sharing the next row, and
+  the 2/6 voice + 4/6 keyboard footer. Tests assert the Helm band order; the headless narrow
+  and small-width layouts remain on the older responsive fallback.
 
 
 - **U1.7 follow-up — panel structure and info buttons (2026-12-17):** each panel's explanatory

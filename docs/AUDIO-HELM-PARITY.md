@@ -12,36 +12,37 @@ Reference source inspected for behaviour (not copied): `mtytel/helm` commit
 
 ## 1. Panels
 
-The Synth page's four-column grid now has the mockup's panel order. Every panel has a compact
-header (title, metadata, and an **i** circle that shows the panel explanation on hover) and no
-explanatory paragraph under its controls. The Audio screen is its own surface: no shell page
-heading and no one-tab strip, with one compact status/device bar above the instrument bar; the
-host rail and application top bar remain.
+The Synth page's Helm six-column board now has Helm's panel order and band grouping. Every panel
+has a compact header (title, metadata, and an **i** circle that shows the panel explanation on
+hover) and no explanatory paragraph under its controls. The Audio screen is its own surface: no
+shell page heading and no one-tab strip, with one compact status/device bar above the instrument
+bar; the host rail and application top bar remain.
 
 | Panel | vn-core location | Structure | Status |
 | --- | --- | --- | --- |
-| Oscillators | column 1 | wave left, controls right (1fr / 138 px), two oscillators | done |
-| Sub · Mixer | column 1 | sub controls left, four vertical mixer level bars right | done |
-| Amplitude envelope | column 1 | ADSR graph + four knobs + secondary menu | done |
-| Feedback | column 2 | three knobs | done |
-| Filter | column 2 | response graph + selectors + knobs | done |
-| Filter envelope | column 2 | ADSR graph + four knobs + secondary menu | done |
-| Modulation envelope | column 2 | ADSR graph + four knobs + secondary menu | done |
-| LFOs | column 3 | three side-by-side sub-cards (two mono + one poly), primary rate/depth + menu | done |
-| Step sequencer | column 3 | active-step graph with numbers + primary knobs + menu | done |
-| Modulation matrix | column 3 | live table + manager (selected source) or Edit routes editor | done |
-| Extra modulation | column 4 | three-column source buttons with level lines + destination overlay | done |
-| Effects | column 4 | five-node rail + click-to-open inspector (distortion, delay, reverb, formant, stutter) | done |
-| Voice · Dynamics | bottom row | policy, portamento, voice/expression knobs | done |
-| Keyboard | bottom row | four-octave keyboard, hold, MIDI/MPE rows | done |
-| Arpeggiator | below the keyboard row | live pattern/octave/gate controls (not in the mockup, kept for the engine's full arp) | extra |
-| Voice · Analysis | collapsible strip below the arp | per-voice envelope, LFO and waveform traces (not in the mockup) | extra |
+| Oscillators | top-left 2-column group | wave left, controls right (1fr / 138 px), two oscillators | done |
+| Sub / Mixer | below Oscillators, split into two 1-column cards | sub controls left; four vertical mixer level bars right | done |
+| Amplitude envelope | envelope band, left | wide ADSR graph + 2x2 knobs + secondary menu | done |
+| Feedback | top-middle 2-column group | three knobs | done |
+| Filter | top-middle group, below Feedback | response graph + knobs + selectors + secondary menu | done |
+| Filter envelope | envelope band, middle | wide ADSR graph + 2x2 knobs + secondary menu | done |
+| Modulation envelope | envelope band, right | wide ADSR graph + 2x2 knobs + secondary menu | done |
+| LFOs | LFO band, left half | three side-by-side sub-cards (two mono + one poly), primary rate/depth + menu | done |
+| Step sequencer | LFO band, right half | active-step graph with numbers + primary knobs + menu | done |
+| Modulation matrix | top-middle group, below Filter | live table + manager (selected source) or Edit routes editor | done |
+| Extra modulation | top-right 2-column group, below Effects | three-column source buttons with level lines + destination overlay | done |
+| Effects | top-right 2-column group | five-node rail + click-to-open inspector (distortion, delay, reverb, formant, stutter) | done |
+| Voice · Dynamics | footer, 2/6 width | policy, portamento, voice/expression knobs | done |
+| Keyboard | footer, 4/6 width | four-octave keyboard, hold, MIDI/MPE rows | done |
+| Arpeggiator | top-right group, below Extra modulation | live pattern/octave/gate controls (not in Helm's module set, kept for the engine's full arp) | extra |
+| Voice · Analysis | collapsible strip below the board | per-voice envelope, LFO and waveform traces (not in Helm) | extra |
 
-**Known structural difference from the full Helm application:** Helm's own window splits some
-sections that the mockup combines (for example separate Sub and Mixer sections, separate
-Distortion/Delay/Reverb sections, and its own LFO/step row). This page follows the supplied
-mockup. If exact Helm-window section splitting is required, it is a further layout change, not a
-missing engine control.
+**Known structural difference from the full Helm application:** Helm has five separate effect
+cards in its right-hand area, while this page keeps the five-node effects rail and one
+click-to-open inspector; the extra modulation card, modulation matrix and arpeggiator fill the
+shorter groups so the six-column bands align. The title bars also keep their metadata and info
+controls instead of Helm's plain centered titles. These are deliberate vn-core workflow and
+accessibility choices; no control is missing.
 
 ## 2. Widgets
 
@@ -130,8 +131,8 @@ These are behavioural differences, not missing controls; the measured numbers ar
   instrument bar is the only bar: its patch card carries the live rate/stereo/state chips and
   the Open/Close/Refresh device actions. The older Signal and Analysis tabs keep the compact
   bar.
-- The four-column mockup layout engages from 1,050 px of content width, so the reference-sized
-  desktop window shows the mockup shape instead of the two-column fallback.
+- The Helm six-column board engages from 1,050 px of content width, so the reference-sized
+  desktop window shows the Helm shape instead of the two-column fallback.
 - Card headers keep the title and truncate the metadata to the remaining width; the LFO,
   oscillators, envelopes and step cards keep their primary controls visible and move secondary
   controls into their **…** menus. The oscillator unison count is a narrow stacked
@@ -142,8 +143,8 @@ These are behavioural differences, not missing controls; the measured numbers ar
   still opens the page-based manager. The extra modulation card keeps the source buttons'
   level line instead of a separate meter table.
 - The step editor draws active steps with step numbers; the knobs use the tighter margin and
-  type scale; the envelope and filter response views are shorter. The refreshed reference and
-  narrow captures are in [`screenshots/`](screenshots/).
+  type scale. The refreshed reference and narrow captures are in
+  [`screenshots/`](screenshots/).
 - The top bar stays fixed; only the instrument surface scrolls. Menu triggers and combo
   hover/selection use the suite palette (no neutral-grey egui surfaces), the compact `…`
   trigger shrinks to its glyph, waveform/response/envelope/LFO/scope views no longer paint
@@ -151,14 +152,22 @@ These are behavioural differences, not missing controls; the measured numbers ar
   deltas with the release handle at the sustain plateau's end.
 - A spacing pass restores the mockup's card inset and inter-card gap, moves OSC 2 ratio to the
   oscillator menu and Shelf gain/DC blocker to the filter menu, shortens the LFO sub-card
-  headers, and truncates the Edit routes helper text so the four-column grid keeps its
-  geometry without widening at narrow desktop widths.
+  headers, and truncates the Edit routes helper text so the board keeps its geometry without
+  widening at narrow desktop widths.
+- **Actual Helm pass:** the real Helm screenshot (tytel.org) was used as the structural
+  reference. The top band is now oscillators above split Sub/Mixer, feedback above filter with
+  the modulation matrix, and effects above extra modulation and the arpeggiator; three wide
+  envelopes span the next band; the LFO and step cards share the next row; and the footer is
+  2/6 voice controls beside a 4/6 keyboard. This closes the earlier "exact Helm-window panel
+  split" difference for the top-level grouping; the effects card and extra engine cards keep
+  their documented workflow exceptions.
 
 ## 5. Remaining deferrals
 
-1. **Exact Helm-window panel split** as described in section 1. This remains an explicit
-   optional layout change because the page follows the supplied mockup; it is not an engine or
-   control gap.
+1. **Five separate effect cards.** Helm draws Distortion, Delay, Reverb, Formant and Stutter as
+   separate right-hand modules. This page keeps the five-node effects rail with one
+   click-to-open inspector, while the six-column band around it follows Helm; this is a
+   workflow choice, not an engine or control gap.
 2. **Full-window modulation modal.** The page-based manager (selected source, highlights,
    in-place depths, add/remove) is the accepted workflow; reproducing Helm's modal presentation
    is a recorded non-goal.
@@ -171,9 +180,10 @@ These are behavioural differences, not missing controls; the measured numbers ar
 ## 6. Where this sits in the development plan
 
 - **2026-12-17:** U1.1a–U1.8 are delivered on `dev`; the 0.5.6 release candidate is held on
-  `dev` without a PR or tag at the user's request. The mockup panel structure, info buttons,
-  `LevelBar`, pointer cursors, the U1.8 parity/density work and the follow-up visual pass above
-  are in the tree, with the headless tests and refreshed reference/narrow captures.
+  `dev` without a PR or tag at the user's request. The actual Helm six-column board, the mockup
+  panel structure, info buttons, `LevelBar`, pointer cursors, the U1.8 parity/density work and
+  the follow-up visual passes above are in the tree, with the headless tests and refreshed
+  reference/narrow captures.
 - The engine's measured Helm deltas (section 3) are a separate record: they are not waiting on
   this UI slice.
 

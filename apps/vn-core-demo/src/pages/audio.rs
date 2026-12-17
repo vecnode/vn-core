@@ -165,15 +165,15 @@ fn audio_section(ui: &mut Ui, title: &str, hint: Option<&str>, lead: Option<&str
     ui.add_space(10.0);
 }
 
-/// A compact card for the Synth panel's dense four-column instrument surface.
+/// A compact card for the Synth panel's dense Helm-band instrument surface.
 ///
 /// A narrow card tightens its own padding before its controls wrap or stack, so the mockup's
-/// shape is kept at the reference width and a four-column page degrades gracefully.
+/// shape is kept at the reference width and a narrow page degrades gracefully.
 fn synth_card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let palette = theme::palette(ui.ctx());
     let width = ui.available_width();
-    // The mockup's cards keep a readable inset even when the four-column surface narrows; only
-    // an extremely tight slot falls back to the smaller padding.
+    // The mockup's cards keep a readable inset even when the Helm bands narrow; only an
+    // extremely tight slot falls back to the smaller padding.
     let (pad, vertical) = if width.is_finite() && width < 220.0 {
         (4, 4)
     } else {
@@ -453,16 +453,17 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         .id_salt("audio-synth-body")
         .show(ui, |ui| {
             let width = ui.available_width();
-            // The mockup's four-column instrument surface is the page's default shape. The shell rail
-            // leaves a typical desktop window just over 1,050 px of content, so the fallback should not
-            // engage until the mockup shape genuinely no longer fits.
+            // The actual Helm board starts with the three 2-column groups; the shell rail
+            // leaves a typical desktop window just over 1,050 px of content, so the older
+            // fallback should not engage until the Helm-shaped board genuinely no longer fits.
             if width >= 1_050.0 {
-                ui.columns(4, |columns| {
-                    synth_column_one(&mut columns[0], audio, &mut changed);
-                    synth_column_two(&mut columns[1], audio, sample_rate, &mut changed);
-                    synth_column_three(&mut columns[2], audio, &mut changed);
-                    synth_column_four(&mut columns[3], audio, &mut changed);
-                });
+                // The Helm board: three 2-column groups on top, a 2x3 envelope band, then
+                // LFOs/step/matrix and the voice/keyboard strip.
+                synth_helm_top_band(ui, audio, sample_rate, &mut changed);
+                ui.add_space(8.0);
+                synth_helm_envelope_row(ui, &mut audio.synth, &mut changed);
+                ui.add_space(8.0);
+                synth_helm_lfo_row(ui, audio, &mut changed);
             } else if width >= 760.0 {
                 ui.columns(2, |columns| {
                     synth_column_one(&mut columns[0], audio, &mut changed);
@@ -484,8 +485,10 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
             }
             ui.add_space(8.0);
             synth_bottom_row(ui, audio, &mut changed, actions);
-            ui.add_space(8.0);
-            synth_arp_card(ui, audio, &mut changed);
+            if width < 1_050.0 {
+                ui.add_space(8.0);
+                synth_arp_card(ui, audio, &mut changed);
+            }
             ui.add_space(8.0);
             synth_voice_analysis_strip(ui, &mut audio.synth);
             ui.add_space(12.0);
@@ -502,6 +505,45 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     if changed {
         audio.push_parameters();
     }
+}
+
+fn synth_helm_top_band(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed: &mut bool) {
+    let sample_rate_f64 = f64::from(sample_rate);
+    ui.columns(3, |columns| {
+        synth_oscillators_card(&mut columns[0], &mut audio.synth, changed);
+        columns[0].add_space(8.0);
+        columns[0].columns(2, |cells| {
+            synth_sub_card(&mut cells[0], &mut audio.synth, changed);
+            synth_mixer_card(&mut cells[1], &mut audio.synth, changed);
+        });
+
+        synth_feedback_card(&mut columns[1], &mut audio.synth, changed);
+        columns[1].add_space(8.0);
+        synth_filter_card(&mut columns[1], audio, sample_rate, changed);
+        columns[1].add_space(8.0);
+        synth_matrix_card(&mut columns[1], audio, changed);
+
+        synth_effects_card(&mut columns[2], &mut audio.synth, changed, sample_rate_f64);
+        columns[2].add_space(8.0);
+        synth_extra_modulation_card(&mut columns[2], &mut audio.synth);
+        columns[2].add_space(8.0);
+        synth_arp_card(&mut columns[2], audio, changed);
+    });
+}
+
+fn synth_helm_envelope_row(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+    ui.columns(3, |columns| {
+        synth_envelope_card(&mut columns[0], synth, changed);
+        synth_filter_envelope_card(&mut columns[1], synth, changed);
+        synth_mod_envelope_card(&mut columns[2], synth, changed);
+    });
+}
+
+fn synth_helm_lfo_row(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
+    ui.columns(2, |columns| {
+        synth_lfo_card(&mut columns[0], &mut audio.synth, changed);
+        synth_step_card(&mut columns[1], &mut audio.synth, changed);
+    });
 }
 
 fn synth_column_one(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
@@ -1026,6 +1068,34 @@ fn synth_sub_mixer_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     });
 }
 
+fn synth_sub_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+    synth_card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header_info(
+            ui,
+            "Sub",
+            "sub oscillator",
+            "Sub waveform, octave and shuffle shape the sub oscillator beneath the two main \
+             oscillators.",
+        );
+        synth_sub_controls(ui, synth, changed);
+    });
+}
+
+fn synth_mixer_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+    synth_card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header_info(
+            ui,
+            "Mixer",
+            "oscillator levels",
+            "The four mixer levels are the oscillator stack's OSC 1, OSC 2, SUB and NOISE \
+             levels.",
+        );
+        synth_mixer_bars(ui, synth, changed);
+    });
+}
+
 fn synth_sub_controls(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     let palette = theme::palette(ui.ctx());
     ui.horizontal(|ui| {
@@ -1125,39 +1195,102 @@ fn synth_feedback_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
 }
 
 fn synth_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
-    synth_card(ui, |ui| {
-        ui.set_width(ui.available_width());
-        card_header_info(
-            ui,
-            "Amplitude envelope",
-            "ADSR",
-            "Each voice has its own amplitude envelope; the allocator's gate events open and \
-             release it. Drag the handles for attack, decay, sustain and release; delay, hold \
-             and curve are live targets alongside the ADSR times. Velocity and the modulation \
-             envelope can drive the amplitude-envelope time rows.",
-        );
-        *changed |= envelope_editor(ui, &mut synth.envelope);
-        envelope_primary_row(ui, EnvelopeFamily::Amplitude, &mut synth.envelope, changed);
-    });
+    synth_envelope_panel(
+        ui,
+        EnvelopeFamily::Amplitude,
+        "Amplitude envelope",
+        "ADSR",
+        "Each voice has its own amplitude envelope; the allocator's gate events open and \
+         release it. Drag the handles for attack, decay, sustain and release; delay, hold and \
+         curve are live targets alongside the ADSR times. Velocity and the modulation envelope \
+         can drive the amplitude-envelope time rows.",
+        &mut synth.envelope,
+        changed,
+    );
 }
 
 fn synth_filter_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+    synth_envelope_panel(
+        ui,
+        EnvelopeFamily::Filter,
+        "Filter envelope",
+        "ADSR",
+        "A second gated envelope per voice feeds the filter's dedicated envelope input. It is \
+         not in the route list by default; add a Filter env → Cutoff route, or set Env depth on \
+         the filter card, to hear it in the cutoff.",
+        &mut synth.filter_envelope,
+        changed,
+    );
+}
+
+/// The Helm-shaped-wide envelope module: a large graph at left and the A/D/S/R knobs in a 2x2
+/// cluster at right. A narrow slot keeps the graph above the full knob row.
+fn synth_envelope_panel(
+    ui: &mut Ui,
+    family: EnvelopeFamily,
+    title: &str,
+    meta: &str,
+    info: &str,
+    envelope: &mut EnvelopeControls,
+    changed: &mut bool,
+) {
     synth_card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header_info(
-            ui,
-            "Filter envelope",
-            "ADSR",
-            "A second gated envelope per voice feeds the filter's dedicated envelope input. It is \
-             not in the route list by default; add a Filter env → Cutoff route, or set Env depth \
-             on the filter card, to hear it in the cutoff.",
-        );
-        *changed |= envelope_editor(ui, &mut synth.filter_envelope);
-        envelope_primary_row(ui, EnvelopeFamily::Filter, &mut synth.filter_envelope, changed);
+        card_header_info(ui, title, meta, info);
+        if ui.available_width() >= 300.0 {
+            let controls_width = 120.0;
+            let gap = 8.0;
+            let graph_width = (ui.available_width() - controls_width - gap).max(120.0);
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.allocate_ui_with_layout(
+                    egui::Vec2::new(graph_width, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(graph_width);
+                        *changed |= envelope_editor_sized(ui, envelope, 96.0);
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    egui::Vec2::new(controls_width, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(controls_width);
+                        envelope_knob_grid(ui, family, envelope, changed);
+                    },
+                );
+            });
+        } else {
+            *changed |= envelope_editor(ui, envelope);
+            envelope_primary_row(ui, family, envelope, changed);
+        }
+    });
+}
+
+fn envelope_knob_grid(
+    ui: &mut Ui,
+    family: EnvelopeFamily,
+    envelope: &mut EnvelopeControls,
+    changed: &mut bool,
+) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        *changed |= parameter_envelope_knob(ui, family, ATTACK, &mut envelope.attack_ms);
+        *changed |= parameter_envelope_knob(ui, family, DECAY, &mut envelope.decay_ms);
+    });
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        *changed |= parameter_envelope_knob(ui, family, SUSTAIN, &mut envelope.sustain_percent);
+        *changed |= parameter_envelope_knob(ui, family, RELEASE, &mut envelope.release_ms);
+        envelope_extra_menu(ui, family, envelope, changed);
     });
 }
 
 fn envelope_editor(ui: &mut Ui, envelope: &mut EnvelopeControls) -> bool {
+    envelope_editor_sized(ui, envelope, 56.0)
+}
+
+fn envelope_editor_sized(ui: &mut Ui, envelope: &mut EnvelopeControls, height: f32) -> bool {
     let before = (
         envelope.attack_ms,
         envelope.decay_ms,
@@ -1170,7 +1303,7 @@ fn envelope_editor(ui: &mut Ui, envelope: &mut EnvelopeControls) -> bool {
         &mut envelope.sustain_percent,
         &mut envelope.release_ms,
     )
-    .height(56.0)
+    .height(height)
     .show(ui);
     before
         != (
@@ -1182,18 +1315,16 @@ fn envelope_editor(ui: &mut Ui, envelope: &mut EnvelopeControls) -> bool {
 }
 
 fn synth_mod_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
-    synth_card(ui, |ui| {
-        ui.set_width(ui.available_width());
-        card_header_info(
-            ui,
-            "Modulation envelope",
-            "free source",
-            "The third envelope is a free modulation source. Add Mod env → Cutoff or Mod env → \
-             Amp decay routes in the matrix to use it.",
-        );
-        *changed |= envelope_editor(ui, &mut synth.mod_envelope);
-        envelope_primary_row(ui, EnvelopeFamily::Modulation, &mut synth.mod_envelope, changed);
-    });
+    synth_envelope_panel(
+        ui,
+        EnvelopeFamily::Modulation,
+        "Modulation envelope",
+        "free source",
+        "The third envelope is a free modulation source. Add Mod env → Cutoff or Mod env → Amp \
+         decay routes in the matrix to use it.",
+        &mut synth.mod_envelope,
+        changed,
+    );
 }
 
 fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed: &mut bool) {
@@ -2278,7 +2409,7 @@ fn synth_voice_analysis_content(ui: &mut Ui, synth: &mut SynthUi) {
 }
 
 fn synth_bottom_row(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, actions: &mut Vec<Action>) {
-    const GAP: f32 = 14.0;
+    const GAP: f32 = 8.0;
     let width = ui.available_width();
     if width < 1_050.0 {
         synth_voice_dynamics_card(ui, audio, changed);
@@ -2286,7 +2417,10 @@ fn synth_bottom_row(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, action
         synth_keyboard_card(ui, audio, actions);
         return;
     }
-    let left_width = ((width - GAP) * 0.5).max(320.0);
+    // Helm's footer is 2/6 voice controls and 4/6 keyboard; the same six-column measure as
+    // the module board above keeps the two grids aligned.
+    let column = (width - GAP * 5.0) / 6.0;
+    let left_width = (column * 2.0 + GAP).max(320.0);
     let right_width = (width - GAP - left_width).max(0.0);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
@@ -5100,7 +5234,8 @@ mod tests {
             "Voices",
             "ARP",
             "OSCILLATOR",
-            "SUB · MIXER",
+            "SUB",
+            "MIXER",
             "FEEDBACK",
             "AMPLITUDE ENVELOPE",
             "FILTER ENVELOPE",
@@ -5190,31 +5325,87 @@ mod tests {
     }
 
     #[test]
-    fn the_synth_grid_uses_the_four_mockup_columns() {
+    fn the_synth_grid_follows_the_helm_module_bands() {
         let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
             let world = World::default();
             let mut window = Window::new(ui.ctx(), &world);
             let _ = show(&mut window, ui, &world);
         });
-        let columns = [
+        let top = [
             drawn.rect_of("OSCILLATOR").expect("oscillator card"),
             drawn.rect_of("FEEDBACK").expect("feedback card"),
-            drawn.rect_of("LFOS").expect("LFO card"),
-            drawn.rect_of("EXTRA MODULATION").expect("extra modulation card"),
+            drawn.rect_of("EFFECTS").expect("effects card"),
         ];
-        for pair in columns.windows(2) {
+        for pair in top.windows(2) {
             assert!(
                 pair[0].left() < pair[1].left(),
-                "cards are not in left-to-right column order: {columns:?}"
+                "the top Helm groups are not left to right: {top:?}"
             );
         }
-        let top = columns[0].top();
-        for column in &columns[1..] {
+        for group in &top[1..] {
             assert!(
-                (column.top() - top).abs() < 8.0,
-                "the four first cards do not share the top row: {columns:?}"
+                (group.top() - top[0].top()).abs() < 8.0,
+                "the three Helm groups do not share the top band: {top:?}"
             );
         }
+        let sub = drawn.rect_of("SUB").expect("sub card");
+        let mixer = drawn.rect_of("MIXER").expect("mixer card");
+        assert!(sub.top() > top[0].top(), "Sub sits below Oscillators");
+        assert!(
+            (sub.top() - mixer.top()).abs() < 8.0,
+            "Sub and Mixer share a row: {sub:?} {mixer:?}"
+        );
+        assert!(sub.left() < mixer.left(), "Sub sits left of Mixer");
+        let filter = drawn.rect_of("FILTER").expect("filter card");
+        let extra = drawn.rect_of("EXTRA MODULATION").expect("extra modulation card");
+        let matrix = drawn.rect_of("MODULATION MATRIX").expect("matrix card");
+        assert!(filter.top() > top[1].top(), "Filter sits below Feedback");
+        assert!(
+            matrix.top() > filter.top(),
+            "Matrix sits under Filter in the middle group"
+        );
+        assert!(extra.top() > top[2].top(), "Extra modulation sits below Effects");
+
+        let envelopes = [
+            drawn.rect_of("AMPLITUDE ENVELOPE").expect("amplitude envelope"),
+            drawn.rect_of("FILTER ENVELOPE").expect("filter envelope"),
+            drawn.rect_of("MODULATION ENVELOPE").expect("modulation envelope"),
+        ];
+        for pair in envelopes.windows(2) {
+            assert!(
+                pair[0].left() < pair[1].left(),
+                "the envelope band is not left to right: {envelopes:?}"
+            );
+        }
+        for envelope in &envelopes {
+            assert!(
+                (envelope.top() - envelopes[0].top()).abs() < 8.0,
+                "the three envelopes do not share a band: {envelopes:?}"
+            );
+        }
+
+        let lfos = [
+            drawn.rect_of("LFOS").expect("lfo card"),
+            drawn.rect_of("STEP SEQUENCER").expect("step card"),
+        ];
+        assert!(
+            lfos[0].left() < lfos[1].left(),
+            "the Helm LFO/step band is not left to right: {lfos:?}"
+        );
+        for row in &lfos {
+            assert!(
+                (row.top() - lfos[0].top()).abs() < 8.0,
+                "LFOs and step do not share a band: {lfos:?}"
+            );
+        }
+
+        let voice = drawn.rect_of("VOICE · DYNAMICS").expect("voice card");
+        let keyboard = drawn.rect_of("KEYBOARD").expect("keyboard card");
+        assert!(voice.left() < keyboard.left());
+        assert!(
+            (voice.top() - keyboard.top()).abs() < 8.0,
+            "voice and keyboard share the footer band: {voice:?} {keyboard:?}"
+        );
     }
 
     #[test]
