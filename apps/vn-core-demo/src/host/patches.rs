@@ -191,6 +191,43 @@ pub fn save(paths: &Paths, mut patch: SynthPatch) -> Result<(), String> {
         .map_err(|error| format!("could not write the patch bank: {error}"))
 }
 
+/// Delete one user patch by name.
+///
+/// Factory patches are read-only, so deleting one of their names is refused even when no user
+/// patch shadows it. The user bank is rewritten atomically only after the patch is found.
+///
+/// # Errors
+///
+/// Returns a sentence when the name is empty, the patch is absent, the name belongs to the
+/// factory bank, the bank is damaged or the file cannot be written.
+pub fn delete(paths: &Paths, name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("the patch name is empty".to_owned());
+    }
+    let mut bank = read_bank(paths)?;
+    let before = bank.patches.len();
+    bank.patches.retain(|patch| patch.name.trim() != name);
+    if bank.patches.len() == before {
+        let factory_has = read_factory()
+            .map(|bank| bank.patches.iter().any(|patch| patch.name.trim() == name))
+            .unwrap_or(false);
+        if factory_has {
+            return Err(format!(
+                "{name:?} is a factory patch; the factory bank is read-only."
+            ));
+        }
+        return Err(format!("no saved patch named {name:?}."));
+    }
+    bank.version = BANK_VERSION;
+    let json = serde_json::to_string_pretty(&bank)
+        .map_err(|error| format!("could not write the patch bank: {error}"))?;
+    std::fs::create_dir_all(dir(paths))
+        .map_err(|error| format!("could not make the patches folder: {error}"))?;
+    vn_platform::store::write_atomic(&bank_path(paths), json.as_bytes())
+        .map_err(|error| format!("could not write the patch bank: {error}"))
+}
+
 /// The version stamped on a saved Synth patch is checked by [`load`] and
 /// [`crate::audio::PATCH_VERSION`]; see the tests below.
 #[cfg(test)]
@@ -258,6 +295,29 @@ mod tests {
             load(&paths, "Zed").expect("the replacement").filter_cutoff_hz,
             900.0
         );
+    }
+
+    #[test]
+    fn deleting_a_user_patch_removes_it_and_factory_patches_are_refused() {
+        let root = a_folder();
+        let paths = paths_in(root.path());
+        let factory_name = read_factory()
+            .expect("the factory bank")
+            .names()
+            .into_iter()
+            .next()
+            .expect("at least one factory patch");
+        let patch = SynthPatch {
+            name: "Warm pad".to_owned(),
+            ..SynthPatch::default()
+        };
+        save(&paths, patch).expect("the user patch saves");
+        assert!(list(&paths).contains(&"Warm pad".to_owned()));
+        delete(&paths, "Warm pad").expect("the user patch deletes");
+        assert!(!list(&paths).contains(&"Warm pad".to_owned()));
+        let error = delete(&paths, &factory_name).expect_err("a factory name is refused");
+        assert!(error.contains("factory"), "unexpected refusal: {error}");
+        assert!(delete(&paths, "Missing").is_err());
     }
 
     #[test]

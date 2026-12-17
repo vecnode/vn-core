@@ -735,12 +735,34 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
                 caption(ui, "No patches in the bank; name this one and press Save.");
                 return;
             }
+            let width = ui.available_width();
+            ui.add(
+                egui::TextEdit::singleline(&mut audio.patch_search)
+                    .hint_text("search patches")
+                    .desired_width(width),
+            );
+            ui.add_space(4.0);
+            let needle = audio.patch_search.trim().to_lowercase();
+            let matches: Vec<&String> = audio
+                .patch_names
+                .iter()
+                .filter(|name| needle.is_empty() || name.to_lowercase().contains(&needle))
+                .collect();
+            if matches.is_empty() {
+                caption(ui, "No patches match that search.");
+                return;
+            }
             egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                for name in &audio.patch_names {
+                for name in matches {
                     let selected = audio.patch_name.trim() == name;
-                    if widgets::chip(ui, selected, name).clicked() {
-                        actions.push(Action::AudioPatchLoad { name: name.clone() });
-                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if widgets::chip(ui, selected, name).clicked() {
+                            actions.push(Action::AudioPatchLoad { name: name.clone() });
+                        }
+                        if widgets::button_with(ui, ButtonKind::Ghost, None, "Delete", true).clicked() {
+                            actions.push(Action::AudioPatchDelete { name: name.clone() });
+                        }
+                    });
                 }
             });
         });
@@ -4081,6 +4103,26 @@ mod tests {
                 drawn.transcript()
             );
         }
+    }
+
+    #[test]
+    fn the_synth_patch_browser_filters_and_offers_delete() {
+        let drawn = vn_ui_test::draw(1400.0, 2400.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.patch_names = vec!["Glass Horizon".to_owned(), "Warm Pad".to_owned()];
+            window.audio.patch_name = "Other".to_owned();
+            window.audio.patch_search = "glass".to_owned();
+            window.audio.patch_browser_open = true;
+            let _ = show(&mut window, ui, &world);
+        });
+        assert!(drawn.contains("Glass Horizon"), "the match is listed");
+        assert!(
+            !drawn.contains("Warm Pad"),
+            "the non-matching patch is hidden: {}",
+            drawn.transcript()
+        );
+        assert!(drawn.contains("Delete"), "the match offers delete");
     }
 
     #[test]

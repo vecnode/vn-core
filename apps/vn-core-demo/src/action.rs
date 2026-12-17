@@ -407,6 +407,12 @@ pub enum Action {
         /// The name in the browser.
         name: String,
     },
+    /// Delete a named user Synth patch; factory patches are refused by the host.
+    #[cfg(feature = "audio")]
+    AudioPatchDelete {
+        /// The name in the browser.
+        name: String,
+    },
     /// Ask the worker to list the machine's MIDI input ports.
     #[cfg(feature = "audio")]
     AudioMidiRefresh,

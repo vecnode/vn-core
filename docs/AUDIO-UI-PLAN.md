@@ -1,6 +1,6 @@
 # Audio UI and widget plan — U1
 
-**Status: in progress — U1.4 complete (2026-12-17); U1.5 next.** This is the execution plan
+**Status: in progress — U1.5 complete (2026-12-17); U1.6 next.** This is the execution plan
 for the Synth-page mockup-parity pass (U1) and the widget hardening around it. It builds on
 [`AUDIO-UI.md`](AUDIO-UI.md), the checklist in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) section 8
 and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
@@ -49,6 +49,12 @@ and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
   menu that removes every route to the same destination, alongside the existing per-row Remove
   and Add route flow. The route editor and plan rebuild semantics are unchanged; destination
   overlays remain tied to F1.
+- **U1.5 — effects and patch workflow (2026-12-17):** the effects rail and full per-node
+  inspector are in place; the patch browser is searchable and each row offers Delete for user
+  patches. Delete is a host action that rewrites the user bank atomically and refuses factory
+  names or a missing user patch; Save under an edited name is the Save As path. Factory/local
+  shadowing stays in the host bank and the page shows the host's refusal/notice text. No UI
+  code touches the bank file.
 
 ## 1. Outcome
 

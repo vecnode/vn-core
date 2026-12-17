@@ -631,7 +631,9 @@ impl State {
             Action::AudioStop => self.stop_audio(),
             // Patch save/load is carried out by the frame, which owns the live page controls.
             #[cfg(feature = "audio")]
-            Action::AudioPatchSave { .. } | Action::AudioPatchLoad { .. } => {}
+            Action::AudioPatchSave { .. }
+            | Action::AudioPatchLoad { .. }
+            | Action::AudioPatchDelete { .. } => {}
             #[cfg(feature = "audio")]
             Action::AudioMidiRefresh => self.refresh_midi_devices(),
             #[cfg(feature = "audio")]

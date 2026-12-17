@@ -1397,6 +1397,8 @@ pub struct AudioUi {
     pub patch_name: String,
     /// The patch names found in the bank.
     pub patch_names: Vec<String>,
+    /// The text filtering the patch-browser list.
+    pub patch_search: String,
     /// The last patch save/load message.
     pub patch_notice: Option<String>,
     /// Whether the Synth page's patch browser popup is open.
@@ -1485,6 +1487,7 @@ impl Default for AudioUi {
             synth_error: None,
             patch_name: "Init".to_owned(),
             patch_names: Vec::new(),
+            patch_search: String::new(),
             patch_notice: None,
             patch_browser_open: false,
             midi_hex: String::new(),

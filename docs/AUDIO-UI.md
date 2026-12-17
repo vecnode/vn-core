@@ -16,9 +16,10 @@ and label come from the same place as its target.
 
 - **Instrument bar** — patch mark, editable patch name and bank meta, Browse and Save; an
   output scope with the current dBFS peak; Volume, BPM, Voices and ARP controls. Browse opens
-  a popover listing the factory and local bank names; selecting one loads it through the host
-  action. Save writes the current `SynthPatch`; the patch document stores controls, not graph
-  keys or audio state. "Panic · all notes off" in Voice · Dynamics is the panic path.
+  a searchable popover listing the factory and local bank names; selecting one loads it and
+  each row offers Delete for user patches. Save writes the current `SynthPatch`; the patch
+  document stores controls, not graph keys or audio state. "Panic · all notes off" in
+  Voice · Dynamics is the panic path.
 - **Four-column grid** — at the reference width the cards sit in four columns: oscillators,
   sub/mixer and amplitude envelope; feedback, filter, filter envelope and modulation envelope;
   LFOs, step sequencer and modulation matrix; extra modulation and effects. At 1,180 px and
@@ -127,9 +128,9 @@ spectrum's claim limits.
   through the worker, and the byte field uses the same parser; hardware runs are evidence
   outside the tests.
 - **No plugin hosting.** VST/AU/LV2/CLAP hosting is deferred by product decision.
-- **No patch search, delete, Save As or external patch import.** The bank is the factory list
-  plus names saved under the application data folder; the instrument bar loads and saves by
-  name, and its Browse popover lists the bank.
+- **No external patch import and no editing of factory patches.** The bank is the factory list
+  plus names saved under the application data folder. Saving under a new name is the Save As
+  path; the factory bank is read-only and its names are refused by Delete.
 
 ## 5. Tests
 
@@ -140,11 +141,11 @@ spectrum's claim limits.
 - **Reference application** — the three tabs draw without a device; the Synth tab's instrument
   bar, four-column grid, split oscillator/sub-mixer/feedback cards, filter form, effects rail
   and inspector, aftertouch, two shared LFOs plus the per-voice LFO, route editor and
-  extra-modulation source buttons/meters with the R1/R2 target catalogue, three envelope editors, allocator policy,
-  Hold latch, MIDI/MPE byte parser, step editor, patch browser, patch round-trip, route
-  migration, factory bank, selected-voice envelope history and reference/narrow/small-width
-  layouts are covered headlessly. The patch bank has its own host tests with a temporary data
-  folder.
+  extra-modulation source buttons/meters with the R1/R2 target catalogue, three envelope editors,
+  allocator policy, Hold latch, MIDI/MPE byte parser, step editor, patch browser, patch search
+  and delete, patch round-trip, route migration, factory bank, selected-voice envelope history
+  and reference/narrow/small-width layouts are covered headlessly. The patch bank has its own
+  host tests with a temporary data folder, including the factory-delete refusal.
 - **Spectrum** — `vn-audio-analysis` tests sine/two-tone/DC calibration, streaming parity,
   window sizes, smoothing, reset, allocation-free `push`, malformed configuration and
   non-finite input; the chart and tap have their own tests.

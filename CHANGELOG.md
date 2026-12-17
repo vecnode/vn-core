@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — Audio UI widget foundation, Synth shell, instrument cards and modulation (U1.1–U1.4)
+## Unreleased — Audio UI widget foundation and Synth parity slices (U1.1–U1.5)
 
 ### Added
 
@@ -47,6 +47,11 @@ The suite follows a single workspace version: every crate is released together.
   route row gained a ⋮ menu that removes all routes to the same destination, alongside the
   per-row Remove and Add route flow. Depth edits stay live and structural route edits still
   install at the block boundary; destination overlays remain with F1.
+- **Effects and patch workflow (U1.5)** — the effects inspector covers every node parameter and
+  the patch browser gained a search field plus per-row Delete. Delete is a host action that
+  rewrites the user bank atomically, refuses factory names and leaves a missing user patch
+  reported in the page notice; saving under an edited name remains the Save As path. No UI
+  code touches the patch-bank file.
 
 ## 0.5.4 — modulation routing R3/R4: shared targets, amplitude-envelope source and Helm reference (2026-12-17)
 
