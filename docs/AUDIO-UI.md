@@ -133,7 +133,10 @@ and label come from the same place as its target.
   key sends NoteOn/NoteOff to the active Synth graph (the page test clicks C3 and checks the
   allocator holds MIDI note 48); the card says that the output must be open to hear it. Opening
   the output now replaces the starter graph with the Synth graph successfully because the audio
-  target table reserves 4,096 slots. The keyboard card has a Hold latch that shares the sustain state, a playable four-octave keyboard
+  target table reserves 4,096 slots. Every factory patch is checked for a velocity-to-amplitude
+  route and a buildable Synth graph; a keyboard drag emits NoteOff for the old key and NoteOn
+  for the new one, and release closes the dragged-to note. The keyboard card has a Hold latch
+  that shares the sustain state, a playable four-octave keyboard
   (C3–B6), the MIDI input selector, the MIDI/MPE byte field and
   rows for the MPE zone state, the RPN bend range and the hardware-capture status. Both the
   keyboard and the raw MIDI bytes go through the same channel-preserving parser and router.

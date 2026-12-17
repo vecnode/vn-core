@@ -5788,6 +5788,11 @@ mod tests {
             },
         );
         assert!(!window.audio.synth.pressed[48]);
+        assert_eq!(
+            window.audio.synth.allocator.held_voices(),
+            0,
+            "releasing the key should release the allocator voice"
+        );
     }
 
     #[test]

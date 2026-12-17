@@ -143,8 +143,10 @@ platform binary and no signing. Only the newest release keeps its attached zip.
 | [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
 | [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the current single-tab Audio page (the Synth surface), the older Signal/Analysis views kept in code, the spectrum implementation and its current limits |
 | [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the synthesizer core: voice graph, route-based matrix, effects, patterns, patch documents, tests and current limits |
-| [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md) | the live modulation-routing contract (R1–R4 implemented; F1/M1/U1 proposed): route model, target/source inventory, patch migration, tests and the later UI-parity checklist |
+| [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md) | the live modulation-routing contract (R1–R4, F1/M1 and U1 delivered): route model, target/source inventory, patch migration and tests |
 | [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) | the Helm reference fixture set, measured pitch/harmonic/filter/envelope/effect deltas, tolerances and known differences |
+| [`docs/AUDIO-HELM-PARITY.md`](docs/AUDIO-HELM-PARITY.md) | the remaining Helm **UI** differences, H1–H14 |
+| [`docs/AUDIO-HELM-GAPS.md`](docs/AUDIO-HELM-GAPS.md) | the full Helm port gap register for next versions: engine/DSP parity, MIDI, patches, UI interactions, host gaps and verification gaps |
 | [`docs/AUDIO-UI-PLAN.md`](docs/AUDIO-UI-PLAN.md) | the remaining Helm-interface plan for the Synth page; delivered phase history is in git and the changelog |
 | [`presets/README.md`](presets/README.md) | the 24 original factory Synth patches and how the reference application embeds and lists them |
 | [`docs/TESTS.md`](docs/TESTS.md) | the categorized test inventory, counts and improvement targets |

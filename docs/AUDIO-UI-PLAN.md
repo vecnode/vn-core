@@ -3,7 +3,8 @@
 **Status (2026-12-17):** U1.1a–U1.8, the actual Helm six-column board and the control/theme
 polish are delivered on `dev`. This file keeps only what is still open; the historical phase
 log is in `CHANGELOG.md` and git history. The widget/panel inventory is
-[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md), current behavior is
+[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md), the full non-UI port gap register is
+[`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md), current behavior is
 [`AUDIO-UI.md`](AUDIO-UI.md), and the engine reference is [`AUDIO-HELM.md`](AUDIO-HELM.md).
 
 ## Delivered baseline

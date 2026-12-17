@@ -117,6 +117,17 @@ The suite follows a single workspace version: every crate is released together.
 - **Docs prune** — the Helm UI plan and parity inventory now keep only the remaining interface
   gaps (H1–H14); the completed U1 phase history and old mockup checklist were removed from
   those living documents and remain in git history/changelog.
+- **Helm port gap register** — new [`docs/AUDIO-HELM-GAPS.md`](docs/AUDIO-HELM-GAPS.md) lists
+  every missing or differing Helm feature for next versions: measured DSP deltas (envelope law,
+  filter high-frequency response, reverb gain, formant gain/partials, unison normalisation,
+  oscillator peaks, stutter), audio-rate arpeggiation, polyphonic steal-legato, aftertouch
+  fallback, MIDI Learn, multiple MIDI inputs, keyboard range shifting, Helm patch/bank
+  compatibility and metadata, the remaining UI interactions, host/plugin gaps and verification
+  gaps. The Helm UI plan, parity table, engine pages and README point to it.
+- **Factory bank audibility check** — every one of the 24 factory presets is now checked for a
+  velocity-to-amplitude route and a buildable Synth graph; the keyboard widget test also covers
+  a press, a drag to another key and the release, each emitting the MIDI-style NoteOff/NoteOn
+  pair.
 
 ## 0.5.5 — Audio UI widget foundation and Synth parity slices (U1.1–U1.6) (2026-12-17)
 

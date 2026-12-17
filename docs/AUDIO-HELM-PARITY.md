@@ -2,9 +2,10 @@
 
 **Status (2026-12-17):** the actual Helm six-column board and the U1.8/widget-polish work are
 delivered on `dev`. The historical parity inventory was removed from this file; what remains is
-the open difference list. The execution plan is [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md), current
-behavior is [`AUDIO-UI.md`](AUDIO-UI.md), and the engine reference is
-[`AUDIO-HELM.md`](AUDIO-HELM.md).
+the open UI difference list. The execution plan is [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md), the
+full Helm port register (engine, MIDI, patches, host and verification gaps) is
+[`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md), current behavior is
+[`AUDIO-UI.md`](AUDIO-UI.md), and the engine reference is [`AUDIO-HELM.md`](AUDIO-HELM.md).
 
 The structural reference is the official Helm screenshot:
 <https://tytel.org/static/images/helm_screenshot.png> (from <https://tytel.org/helm/>). No Helm

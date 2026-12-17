@@ -154,6 +154,11 @@ automated suite.
 
 ## 5. Current limits
 
+The Helm-specific port gaps beyond these engine limits — measured DSP deltas, MIDI learn,
+Helm patch/bank compatibility, audio-rate arpeggiation, polyphonic steal-legato, aftertouch
+fallback and host features — are collected for next versions in
+[`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md).
+
 - **The route set is fixed for a prepared plan.** R1/R2 support up to 32 voice routes from the
   catalogue; depth is live, and a changed source, target, added row or removed row prepares a
   new plan. R2 adds oscillator pitch/levels/shape/feedback, filter resonance/blend/drive/

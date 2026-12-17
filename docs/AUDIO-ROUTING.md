@@ -1,6 +1,8 @@
 # Live modulation routing — plan
 
-**Status: R1–R4 and F1/M1 implemented; U1 in progress (U1.6 complete).** This is the contract for the
+**Status: R1–R4, F1/M1 and U1 delivered.** The remaining Helm interface work is in
+[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md) and the full Helm port gap register is
+[`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). This is the contract for the
 synthesizer work: a source can be routed to any supported destination. R1 delivered the route
 contract, the route-aware voice matrix, version-3 patches and the route editor; R2 delivered
 the oscillator, filter and per-voice LFO targets; R3 delivered the shared matrix, the shared

@@ -2,8 +2,9 @@
 
 **Status:** 0.5.5 is released; the 0.5.6 release candidate is on `dev`. The Synth page follows
 the actual Helm six-column board; the remaining Helm interface work is the short plan in
-[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md) with the open difference table in
-[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). The Audio page exposes the Synth instrument
+[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md) with the open UI difference table in
+[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md) and the full port gap register for next versions
+in [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). The Audio page exposes the Synth instrument
 without a page heading or tab strip; the older Signal and Analysis views remain in code. The Synth tab runs a 32-voice
 prepared graph with two shared LFOs, a per-voice LFO, three envelopes, a route-based matrix
 with a source/target/depth editor and the R1–R4 targets, a five-node effects chain, a tempo-synced step

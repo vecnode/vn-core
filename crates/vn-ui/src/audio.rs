@@ -4321,6 +4321,78 @@ mod tests {
     }
 
     #[test]
+    fn the_keyboard_emits_note_off_and_note_on_when_a_drag_changes_key() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        theme::apply(&ctx, true);
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 160.0));
+        let held = [false; 128];
+        let key_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 80.0));
+        let press = pos2(125.7, 70.0);
+        let drag = pos2(194.3, 70.0);
+        let run = |ctx: &egui::Context, events: Vec<egui::Event>| {
+            let mut released = Vec::new();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(key_rect)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    released = KeyboardView::new(&held).height(80.0).show(&mut child);
+                },
+            );
+            output.textures_delta.clear();
+            released
+        };
+        let press_events = run(
+            &ctx,
+            vec![egui::Event::PointerButton {
+                pos: press,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        let KeyboardEvent::NoteOn { note: first, .. } = press_events[0] else {
+            panic!("expected the press to send NoteOn: {press_events:?}");
+        };
+        let drag_events = run(&ctx, vec![egui::Event::PointerMoved(drag)]);
+        assert_eq!(
+            drag_events.len(),
+            2,
+            "a drag to another key closes the old note and opens the new one: {drag_events:?}"
+        );
+        assert!(matches!(
+            drag_events[0],
+            KeyboardEvent::NoteOff { note } if note == first
+        ));
+        let KeyboardEvent::NoteOn { note: second, .. } = drag_events[1] else {
+            panic!("expected the drag to send NoteOn: {drag_events:?}");
+        };
+        assert_ne!(first, second);
+        let release_events = run(
+            &ctx,
+            vec![egui::Event::PointerButton {
+                pos: drag,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert_eq!(release_events.len(), 1, "release sends one note-off");
+        assert!(
+            matches!(release_events[0], KeyboardEvent::NoteOff { note } if note == second),
+            "release closes the dragged-to note: {release_events:?}"
+        );
+    }
+
+    #[test]
     fn scope_steps_matrix_and_voice_meter_paint_without_data() {
         let samples = [0.0_f64, 0.25, -0.5, 1.0];
         let steps = [0.2_f64, 0.8, 0.5, 0.0];

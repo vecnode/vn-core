@@ -126,6 +126,9 @@ recorded device run per [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
 
 ## 6. Limits and non-goals
 
+The complete Helm port gap register, including the measured DSP deltas and the product gaps
+that are deferred rather than fixed, is [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md).
+
 - **No plugin host.** VST/AU/LV2/CLAP hosting is deferred by product decision. There is no host
   adapter, and the reference application does not promise plugin state round-trips.
 - **No sample-accurate musical transport.** The step sequencer runs at sample rate, but the
