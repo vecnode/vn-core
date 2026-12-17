@@ -1,10 +1,12 @@
 # Audio UI and widget plan — U1
 
-**Status: U1.7 delivered (2026-12-17); the 0.5.6 release candidate is on `dev` and the tag is
-pending the visual review.** This is the execution plan
+**Status (2026-12-17): U1.1a–U1.7 delivered on `dev`; the 0.5.6 release candidate is held on
+`dev` without a PR or tag at the user's request. U1.8 (Helm widget parity and responsive
+density) is the next phase and is planned, not started.** This is the execution plan
 for the Synth-page mockup-parity pass (U1) and the widget hardening around it. It builds on
 [`AUDIO-UI.md`](AUDIO-UI.md), the checklist in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) section 8
-and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
+and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md). The current done/missing
+widget inventory is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
 
 ## Progress
 
@@ -85,6 +87,68 @@ and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
   Dynamics page gained a Timbre control; the keyboard card states the zone, RPN bend range
   and hardware-capture state. The fixture limits remain explicit in AUDIO-SYNTH/AUDIO-UI:
   RPN bend range is global, zones are session state, and hardware capture is not automated.
+
+## U1.8 — Helm widget parity and responsive density (planned, not started)
+
+**Where we are.** The page now has the mockup's panel order and control vocabulary: the header
+**i** buttons replaced the explanatory paragraphs, the oscillator wave/controls split, the
+Sub · Mixer sub-left/level-bars-right split, the three side-by-side LFO sub-cards, the
+`LevelBar` mixer bars and the pointer cursors are in place. The 0.5.6 candidate on `dev` is
+intentionally held without a PR or tag. This section records the next slice; nothing here
+should be described as delivered until its tests and screenshots exist.
+
+**What still separates the page from Helm's own widgets and panels**
+
+| Gap | Helm behaviour | vn-core today | U1.8 direction |
+| --- | --- | --- | --- |
+| Per-control modulation highlight | Selecting a modulation source draws a translucent highlight over destination controls | Extra modulation source selection, matrix-row highlighting and a destination overlay panel only | Add a pure-safe `ModulationHighlight` primitive and wire it to destination controls; keep the overlay as a second view |
+| Full modulation manager | Workflow for selecting a source, seeing destinations and editing depths in place | Source buttons + matrix editor + overlay | Decide whether to reproduce the modal/overlay workflow or keep the page-based flow; document the decision |
+| Dedicated modulation slider | `ModulationSlider` strip for route depth | Route depth uses the ordinary knob (and a `ParameterSlider` exists) | Add a compact per-route slider/knob variant that reads the same descriptors |
+| Formant tuner | Dedicated four-band tuner board | `XyPad` + four bands of knobs + response | Reproduce the tuner arrangement while keeping every per-band control |
+| Text/linear sliders | Some Helm controls are text sliders or linear bars (for example unison voice counts) | Descriptor-bound knob or selector | Choose the control type per parameter where it makes the engine value clearer; do not drop a control |
+| Exact Helm window sections | Actual Helm splits Sub/Mixer and Distortion/Delay/Reverb into separate sections, with its own LFO/step row | Follows the supplied mockup (combined cards, effects rail + inspector) | Optional: a separate layout pass if exact Helm-window splitting is preferred over the mockup |
+| Visual skin | Helm's own colours, fonts, shadows and pop-up placement | vn-core theme and egui typography | Keep the vn-core theme; match geometry, hierarchy and interaction, not copied assets |
+
+**Responsive density and scaling (the next concrete UI slice)**
+
+- Scale the whole Synth page at 100%, 125% and 150% as now, and add a 200% check and a narrow
+  content-width check with the same primary controls still painted.
+- Make widget margins density-aware. The current `Knob` reserves an 8 px top pad and a 46 px
+  label/value depth and allocates at least 60 px of width regardless of the space left. At tight
+  widths it wraps earlier than Helm's controls. U1.8 should reduce the top pad and side margins
+  when the available width is small, allow the label/value rows to tighten before a control
+  wraps, and keep a hit target of at least 24 px and the accessible label intact. The knob's
+  dial size may step down with the available space; it must not become unreadable or lose its
+  mouse/keyboard behaviour.
+- Let fixed columns (the 138 px oscillator controls, the mixer bars and the three LFO
+  sub-cards) use clamped widths: keep their mockup shape at reference width and shrink margins
+  and gaps before stacking. Cards should reduce padding before hiding or truncating a control.
+- Apply the same rule to `LevelBar`, selectors, the envelope/step editors, the XY pad and the
+  keyboard: a compact mode is a tighter layout, not a different value model. Descriptor ranges,
+  plans, engine semantics and accessibility metadata stay identical at every scale.
+- Record measured draw times and capture real-window reference/narrow screenshots after the
+  density change; the existing 1.317 ms/frame (1360 × 4600) and 1.188 ms/frame (700 × 7600)
+  baseline remains the comparison point.
+
+**Pure safe Rust constraints for U1.8**
+
+Every widget and helper remains in `vn-ui` (control-side) with `unsafe_code = "forbid"`; no
+JUCE, no C++ and no copied Helm source, skin or asset. `vn-audio` remains the pure engine and
+keeps the no-allocation/no-lock/no-log render-path contract; `vn-ui` may allocate its per-frame
+egui scratch but must not touch the engine, a device, the network or the filesystem. Any new
+widget needs a headless gesture test, an accessible role/label where applicable and a
+documented non-finite/bounds policy. The remaining work is therefore control-side and
+incremental; no audio invariant needs to be loosened to achieve it.
+
+**U1.8 exit criteria**
+
+- The rows in the table above are either delivered or re-recorded as explicit, accepted
+  deferrals in [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
+- The Synth page paints its primary controls at 100/125/150/200% and at the narrow width, with
+  no clipped control and no lost descriptor binding.
+- Tight-width captures show reduced knob/card margins before controls wrap, and existing
+  gesture, keyboard, cursor and accessibility tests still pass.
+- `cargo xtask ci` is green and the new screenshots are committed.
 
 ## 1. Outcome
 
@@ -379,7 +443,8 @@ limits rather than implied parity. A phase is not merged until:
 ## 9. Delivery phases
 
 Rough sizing is relative, not a schedule promise. Each phase is one or more commits on `dev`
-with the gate green; the release is cut only after U1.7.
+with the gate green. The 0.5.6 release candidate is held on `dev` without a PR or tag; U1.8 is
+the planned next phase on `dev`.
 
 | Phase | Work | Exit criteria |
 | --- | --- | --- |
@@ -391,6 +456,7 @@ with the gate green; the release is cut only after U1.7.
 | **U1.5 Effects and patch workflow** | Full effect inspector for all five nodes; patch browser search/delete/save/save-as; factory/local shadowing; error notices | Every effect parameter reachable; patch workflow round-trips through host tests; no UI disk I/O |
 | **U1.6 F1/M1 parity features** | Formant four-band tuner + XY pad + response; per-voice waveform/LFO traces; destination overlays; MPE zone/timbre and RPN bend-range rows, hardware capture row | Feature matrix rows marked F1/M1 are exposed and tested; no mockup control is faked |
 | **U1.7 Hardening and release** | Cross-width/DPI/accessibility pass; screenshot comparison; performance notes; docs, changelog, version and release; final mockup delta record | Acceptance checklist below passes; release tagged from `main` |
+| **U1.8 Helm widget parity and density** | Per-control modulation highlight/manager; dedicated modulation slider and formant tuner; linear/text-slider choices; density-aware knobs and fixed columns; 100/125/150/200% and narrow captures; parity inventory closure | U1.8 exit criteria in the section above; gate green; remaining rows explicitly deferred if not delivered |
 
 If the product decision is to ship the visual pass before F1/M1, U1.3–U1.5 may be released as
 an intermediate version with the F1/M1 rows explicitly still open. They must not be reported

@@ -109,3 +109,47 @@ These are behavioural differences, not missing controls; the measured numbers ar
 4. **Exact Helm-window panel split** as described in section 1, if that is preferred over the
    supplied mockup.
 5. Engine-law deltas listed in section 3 (deliberate records, not UI defects).
+
+## 6. Where this sits in the development plan
+
+- **2026-12-17:** U1.1a–U1.7 are delivered on `dev`; the 0.5.6 release candidate is held on
+  `dev` without a PR or tag at the user's request. The mockup panel structure, info buttons,
+  `LevelBar` and pointer cursors are in the tree.
+- **Next:** U1.8 — Helm widget parity and responsive density, planned in
+  [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md). It covers the items in section 5 and the scaling work
+  in section 7. It is not started, and this document must not mark those items done until their
+  tests and captures exist.
+- The engine's measured Helm deltas (section 3) are a separate record: they are not waiting on
+  this UI slice.
+
+## 7. Scaling and tight-width plan (U1.8)
+
+- **Scale before hiding.** The Synth page runs at 100/125/150% today; the real-window capture
+  uses the host's 150%. U1.8 adds a 200% headless check and a tight-width geometry assertion.
+  Controls must stay readable and reachable; a card tightens its own padding and gaps before it
+  wraps or stacks.
+- **Knob margins.** The current `Knob` reserves an 8 px top pad and a 46 px label/value depth
+  and allocates at least 60 px of width regardless of available space. Under U1.8 the knob will
+  take less margin when the card is tight — smaller top/side padding, tighter label/value rows,
+  then a smaller dial if needed — before deciding to wrap. The hit target stays at least 24 px,
+  the dial remains legible, and the descriptor label, value and accessible metadata stay intact.
+  The compact projection is a layout choice, not a new parameter model.
+- **Fixed columns.** The 138 px oscillator controls column, the four mixer bars and the three
+  LFO sub-cards should clamp their widths at narrow content widths: preserve the mockup shape at
+  the reference width and shrink gaps/margins before stacking. The same rule applies to
+  `LevelBar`, selectors, envelope/step editors, the XY pad and the keyboard.
+- **Tests and captures.** Every scale and width keeps the headless gesture, keyboard, cursor
+  and accessibility tests green; a new screenshot pair records the tight layout before it is
+  called finished. The existing draw-time baseline (1.317 ms/frame at 1360 × 4600 and
+  1.188 ms/frame at 700 × 7600) remains the comparison point.
+
+## 8. Pure safe Rust scope for the remaining work
+
+All of the missing widgets and density work are control-side `vn-ui`/`vn-core-demo` changes.
+`unsafe_code = "forbid"` stays; no JUCE, C++, Helm source, skin, font or other GPL asset is
+introduced. `vn-ui` paints with egui and does not touch the engine, device, network or
+filesystem. The engine's `vn-audio` render path keeps its no-allocation/no-lock/no-log contract;
+the modulation highlight and manager, if delivered, remain UI projections over the existing
+engine route model rather than new audio-path behaviour. Each new widget needs a pure-Rust
+implementation, a headless interaction test, an accessible role/label where applicable and a
+documented non-finite/bounds policy before it is called part of the port.

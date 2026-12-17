@@ -154,7 +154,14 @@ spectrum's claim limits.
   [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
 - **DPI guard.** `vn_ui_test::draw_scaled` runs the Synth page at 100%, 125% and 150% pixels
   per point and checks the primary cards still paint; the real-window capture uses the host's
-  150% scale. A physical 100%/125% monitor pass is not automated.
+  150% scale. A physical 100%/125% monitor pass is not automated. U1.8 adds a 200% headless
+  check and a tight-width geometry assertion.
+- **Density is not yet adaptive (U1.8).** The `Knob` currently reserves an 8 px top pad and a
+  46 px label/value depth and allocates at least 60 px of width; at tight widths it wraps early
+  rather than shrinking its margins. The oscillator controls column, mixer bars and LFO
+  sub-cards also use fixed reference-width shapes. The plan is to tighten margins and gaps
+  first, then wrap or stack, while keeping the descriptor binding, value text, accessible label
+  and a hit target of at least 24 px. Nothing in this bullet is delivered yet.
 - **Performance.** The ignored test
   `pages::audio::tests::measure_the_synth_draw_loop` reuses one headless context and window
   and measured **1.317 ms/frame at 1360 × 4600** and **1.188 ms/frame at 700 × 7600** on the

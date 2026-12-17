@@ -24,6 +24,15 @@ The suite follows a single workspace version: every crate is released together.
   `docs/screenshots/audio-synth-narrow.png`, compared with the mockup in
   `docs/AUDIO-UI.md`.
 
+### Documentation
+
+- **Final document review for the hold** — the release state now reads 0.5.5 released and
+  0.5.6 held on `dev` without a tag; the UI plan records U1.8 (Helm widget parity and
+  responsive density) as planned and not started. The parity inventory now carries the
+  development-plan position, the scaling/tight-width plan (including tighter knob margins
+  before wrapping) and the pure-safe-Rust scope for the missing widgets. Stale release and
+  control-margin statements in `PLAN.md`, `UI.md` and `AUDIO-UI.md` were corrected.
+
 ### Added
 
 - **Panel info buttons and Helm-shaped panel structure** — every Synth panel keeps its controls

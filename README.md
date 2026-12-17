@@ -71,7 +71,8 @@ is the launch sequence to copy.
 
 ## Using it downstream
 
-Depend on an exact tag, never a branch:
+Depend on an exact tag, never a branch. The snippet below is the 0.5.6 release-candidate
+wiring; until `v0.5.6` is published, use the latest released tag `v0.5.5`:
 
 ```toml
 [workspace.dependencies]
