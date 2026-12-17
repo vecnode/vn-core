@@ -1,6 +1,6 @@
 # Audio UI and widget plan — U1
 
-**Status: in progress — U1.2 complete (2026-12-17); U1.3 next.** This is the execution plan
+**Status: in progress — U1.3 complete (2026-12-17); U1.4 next.** This is the execution plan
 for the Synth-page mockup-parity pass (U1) and the widget hardening around it. It builds on
 [`AUDIO-UI.md`](AUDIO-UI.md), the checklist in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) section 8
 and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
@@ -35,6 +35,14 @@ and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
   `synth_card` frames, and moves Voice · Analysis to a collapsible strip below the grid. The
   Audio page keeps its tab/header chrome; the device actions stay below the bar. Headless tests
   cover the four-column order, the reference/narrow/small widths and the patch-browser popover.
+- **U1.3 — instrument cards (2026-12-17):** the oscillator stack is split into separate
+  Oscillators, Sub · Mixer and Feedback cards; the filter card now exposes the 1-pole/biquad
+  form alongside the response and response curve; the five effects are a compact rail with
+  bypass switches and an inspector for the selected node; the arpeggiator card sits below the
+  keyboard row; three envelope editors, the three LFOs, the 32-step editor, voice dynamics and
+  the keyboard row remain in the surface. Every moved control remains descriptor-bound and
+  reachable. Tests cover the split cards, the filter form, the effects inspector selection and
+  the four-column grouping.
 
 ## 1. Outcome
 

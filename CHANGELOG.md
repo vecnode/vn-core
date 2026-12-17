@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — Audio UI widget foundation and Synth shell (U1.1–U1.2)
+## Unreleased — Audio UI widget foundation, Synth shell and instrument cards (U1.1–U1.3)
 
 ### Added
 
@@ -35,6 +35,13 @@ The suite follows a single workspace version: every crate is released together.
   collapsible strip below the grid; the Audio page's tabs and header remain, and device
   actions stay below the bar. Headless tests cover the column order, reference/narrow/small
   widths and the patch-browser popover.
+- **Instrument cards (U1.3)** — the oscillator stack is split into Oscillators, Sub · Mixer and
+  Feedback cards; the filter card exposes the 1-pole/biquad form with the response curve; and
+  the five effects are a compact rail with bypass switches plus an inspector for the selected
+  node. The arpeggiator card moved below the keyboard row, and the fixed four-column order now
+  follows the mockup (oscillators/sub/mixer/amplitude envelope; feedback/filter/envelopes; LFOs/
+  step/matrix; effects). Tests cover the split cards, filter form and effects inspector
+  selection.
 
 ## 0.5.4 — modulation routing R3/R4: shared targets, amplitude-envelope source and Helm reference (2026-12-17)
 

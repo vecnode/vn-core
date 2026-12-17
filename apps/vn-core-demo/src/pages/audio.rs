@@ -487,6 +487,8 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     ui.add_space(7.0);
     synth_bottom_row(ui, audio, &mut changed, actions);
     ui.add_space(7.0);
+    synth_arp_card(ui, audio, &mut changed);
+    ui.add_space(7.0);
     synth_voice_analysis_strip(ui, &mut audio.synth);
     if changed {
         audio.push_parameters();
@@ -504,12 +506,16 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
 }
 
 fn synth_column_one(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
-    synth_oscillator_card(ui, &mut audio.synth, changed);
+    synth_oscillators_card(ui, &mut audio.synth, changed);
+    ui.add_space(7.0);
+    synth_sub_mixer_card(ui, &mut audio.synth, changed);
     ui.add_space(7.0);
     synth_envelope_card(ui, &mut audio.synth, changed);
 }
 
 fn synth_column_two(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed: &mut bool) {
+    synth_feedback_card(ui, &mut audio.synth, changed);
+    ui.add_space(7.0);
     synth_filter_card(ui, audio, sample_rate, changed);
     ui.add_space(7.0);
     synth_filter_envelope_card(ui, &mut audio.synth, changed);
@@ -526,8 +532,6 @@ fn synth_column_three(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
 }
 
 fn synth_column_four(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
-    synth_arp_card(ui, audio, changed);
-    ui.add_space(7.0);
     synth_effects_card(ui, &mut audio.synth, changed);
 }
 
@@ -757,15 +761,17 @@ fn patch_initials(name: &str) -> String {
     initials
 }
 
-fn synth_oscillator_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+fn synth_oscillators_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     synth_card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header(ui, "Oscillator", "one stack · every voice");
-        let waveform = OscWaveform::from_code(synth.osc.waveform).unwrap_or(OscWaveform::Sine);
-        WaveView::from_oscillator(waveform, synth.osc.pulse_width)
-            .height(58.0)
+        card_header(ui, "Oscillators", "2 osc · unison · cross mod");
+        let palette = theme::palette(ui.ctx());
+        micro_label(ui, "OSC 1", palette.text_3);
+        let primary = OscWaveform::from_code(synth.osc.waveform).unwrap_or(OscWaveform::Sine);
+        WaveView::from_oscillator(primary, synth.osc.pulse_width)
+            .height(50.0)
             .show(ui);
-        ui.add_space(3.0);
+        ui.add_space(2.0);
         *changed |= parameter_choice(
             ui,
             OSC_PARAMETERS,
@@ -773,57 +779,97 @@ fn synth_oscillator_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
             &mut synth.osc.waveform,
             "synth-osc-wave",
         );
-        ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TRANSPOSE, &mut synth.osc.a_transpose);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TUNE, &mut synth.osc.a_tune);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_UNISON, &mut synth.osc.unison);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_DETUNE, &mut synth.osc.detune);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SPREAD, &mut synth.osc.spread);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_LEVEL, &mut synth.osc.level);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TRANSPOSE, &mut synth.osc.a_transpose);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TUNE, &mut synth.osc.a_tune);
             *changed |= parameter_switch(ui, OSC_PARAMETERS, OSC_HARMONIZE, &mut synth.osc.a_harmonize);
         });
+        ui.add_space(4.0);
+        micro_label(ui, "OSC 2", palette.text_3);
+        let secondary = OscWaveform::from_code(synth.osc.b_waveform).unwrap_or(OscWaveform::Sine);
+        WaveView::from_oscillator(secondary, synth.osc.pulse_width)
+            .height(50.0)
+            .show(ui);
         ui.add_space(2.0);
-        ui.columns(3, |columns| {
+        *changed |= parameter_choice(
+            ui,
+            OSC_PARAMETERS,
+            OSC_B_WAVEFORM,
+            &mut synth.osc.b_waveform,
+            "synth-b-wave",
+        );
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_TRANSPOSE, &mut synth.osc.b_transpose);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_TUNE, &mut synth.osc.b_tune);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_RATIO, &mut synth.osc.b_ratio);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_UNISON, &mut synth.osc.b_unison);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_DETUNE, &mut synth.osc.b_detune);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_SPREAD, &mut synth.osc.b_spread);
+            *changed |= parameter_switch(ui, OSC_PARAMETERS, OSC_B_HARMONIZE, &mut synth.osc.b_harmonize);
+        });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_FM_AMOUNT, &mut synth.osc.fm_amount);
+            *changed |= parameter_switch(ui, OSC_PARAMETERS, OSC_SYNC, &mut synth.osc.sync);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_PULSE_WIDTH, &mut synth.osc.pulse_width);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SATURATION, &mut synth.osc.saturation);
+        });
+        caption(
+            ui,
+            "Cross mod phase-modulates both directions; sync, pulse width and saturation are \
+             shared by both oscillators. Levels and the sub/noise mix live in Sub · Mixer; \
+             feedback has its own card.",
+        );
+    });
+}
+
+fn synth_sub_mixer_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+    synth_card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "Sub · Mixer", "sub oscillator · mixer levels");
+        let palette = theme::palette(ui.ctx());
+        micro_label(ui, "SUB", palette.text_3);
+        ui.horizontal_wrapped(|ui| {
             *changed |= parameter_choice(
-                &mut columns[0],
+                ui,
                 OSC_PARAMETERS,
                 OSC_SUB_WAVEFORM,
                 &mut synth.osc.sub_waveform,
                 "synth-sub-wave",
             );
             *changed |= parameter_choice(
-                &mut columns[1],
-                OSC_PARAMETERS,
-                OSC_B_WAVEFORM,
-                &mut synth.osc.b_waveform,
-                "synth-b-wave",
-            );
-            *changed |= parameter_choice(
-                &mut columns[2],
+                ui,
                 OSC_PARAMETERS,
                 OSC_SUB_OCTAVE,
                 &mut synth.osc.sub_octave,
                 "synth-sub-octave",
             );
-        });
-        ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SUB_LEVEL, &mut synth.osc.sub_level);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SUB_SHUFFLE, &mut synth.osc.sub_shuffle);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_NOISE_LEVEL, &mut synth.osc.noise_level);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_LEVEL, &mut synth.osc.b_level);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_RATIO, &mut synth.osc.b_ratio);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_UNISON, &mut synth.osc.b_unison);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_DETUNE, &mut synth.osc.b_detune);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_SPREAD, &mut synth.osc.b_spread);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_TRANSPOSE, &mut synth.osc.b_transpose);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_TUNE, &mut synth.osc.b_tune);
-            *changed |= parameter_switch(ui, OSC_PARAMETERS, OSC_B_HARMONIZE, &mut synth.osc.b_harmonize);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_FM_AMOUNT, &mut synth.osc.fm_amount);
         });
+        ui.add_space(2.0);
+        micro_label(ui, "MIXER", palette.text_4);
         ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_switch(ui, OSC_PARAMETERS, OSC_SYNC, &mut synth.osc.sync);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_PULSE_WIDTH, &mut synth.osc.pulse_width);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_LEVEL, &mut synth.osc.level);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_LEVEL, &mut synth.osc.b_level);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SUB_LEVEL, &mut synth.osc.sub_level);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_NOISE_LEVEL, &mut synth.osc.noise_level);
+        });
+        caption(
+            ui,
+            "Sub waveform, octave and shuffle shape the sub oscillator; the four mixer levels \
+             are the oscillator stack's OSC 1, OSC 2, SUB and NOISE levels.",
+        );
+    });
+}
+
+fn synth_feedback_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+    synth_card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "Feedback", "oscillator feedback");
+        ui.horizontal_wrapped(|ui| {
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_FEEDBACK, &mut synth.osc.feedback);
             *changed |= parameter_knob(
                 ui,
@@ -837,15 +883,11 @@ fn synth_oscillator_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
                 OSC_FEEDBACK_TUNE,
                 &mut synth.osc.feedback_tune,
             );
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SATURATION, &mut synth.osc.saturation);
         });
         caption(
             ui,
-            "Pitch comes from the allocator's note events; each oscillator has its own \
-             waveform, transpose, tune, unison/detune/spread, harmonize and level, the cross-mod \
-             control phase-modulates both directions, and the sub, noise, sync and feedback \
-             targets reach every voice's stack. Feedback is the Helm-style one-period loop; \
-             transpose and tune move the loop's delay pitch around the played note.",
+            "Feedback is the Helm-style one-period loop; transpose and tune move the loop's \
+             delay pitch around the played note.",
         );
     });
 }
@@ -1014,13 +1056,22 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
         .height(84.0)
         .show(ui);
         ui.add_space(2.0);
-        *changed |= parameter_choice(
-            ui,
-            Filter::PARAMETERS,
-            FILTER_TYPE,
-            &mut audio.filter_type,
-            "synth-filter-type",
-        );
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_choice(
+                ui,
+                Filter::PARAMETERS,
+                FILTER_TYPE,
+                &mut audio.filter_type,
+                "synth-filter-type",
+            );
+            *changed |= parameter_choice(
+                ui,
+                Filter::PARAMETERS,
+                FILTER_FORM,
+                &mut audio.filter_form,
+                "synth-filter-form",
+            );
+        });
         ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
             *changed |= parameter_knob(ui, Filter::PARAMETERS, CUTOFF, &mut audio.filter_cutoff_hz);
@@ -1050,11 +1101,10 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
         *changed |= parameter_switch(ui, DcBlocker::PARAMETERS, ENABLED, &mut audio.dc_enabled);
         caption(
             ui,
-            "The Synth graph has a filter in every voice. Choose 12/24 dB low, high, band, \
-             notch or shelf responses; the blend moves between low, band and high, Shelf gain \
-             sets the shelf amount and Keytrack may invert. Env depth is the dedicated filter \
-             envelope amount in semitones. The prepared node swap belongs to Signal & mixer's \
-             master filter.",
+            "The Synth graph has a filter in every voice. Choose the response and whether it is \
+             a 1-pole or biquad form, then set cutoff, Q, drive, keytrack, blend and shelf gain. \
+             Env depth is the dedicated filter envelope amount in semitones. The prepared node \
+             swap belongs to Signal & mixer's master filter.",
         );
     });
 }
@@ -1943,154 +1993,196 @@ fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         let palette = theme::palette(ui.ctx());
         let sync_options = tempo_sync_options();
         let divisions = division_options();
+        let mut selected = synth.selected_effect.min(4);
+        {
+            let effects = &mut synth.effects;
+            ui.horizontal(|ui| {
+                *changed |= parameter_switch(
+                    ui,
+                    DISTORTION_PARAMETERS,
+                    DISTORTION_ENABLED,
+                    &mut effects.distortion_enabled,
+                );
+                if ui.selectable_label(selected == 0, "Edit").clicked() {
+                    selected = 0;
+                }
+            });
+            ui.horizontal(|ui| {
+                *changed |= parameter_switch(ui, DELAY_PARAMETERS, DELAY_ENABLED, &mut effects.delay_enabled);
+                if ui.selectable_label(selected == 1, "Edit").clicked() {
+                    selected = 1;
+                }
+            });
+            ui.horizontal(|ui| {
+                *changed |=
+                    parameter_switch(ui, REVERB_PARAMETERS, REVERB_ENABLED, &mut effects.reverb_enabled);
+                if ui.selectable_label(selected == 2, "Edit").clicked() {
+                    selected = 2;
+                }
+            });
+            ui.horizontal(|ui| {
+                *changed |= parameter_switch(
+                    ui,
+                    FORMANT_PARAMETERS,
+                    FORMANT_ENABLED,
+                    &mut effects.formant_enabled,
+                );
+                if ui.selectable_label(selected == 3, "Edit").clicked() {
+                    selected = 3;
+                }
+            });
+            ui.horizontal(|ui| {
+                *changed |= parameter_switch(
+                    ui,
+                    STUTTER_PARAMETERS,
+                    STUTTER_ENABLED,
+                    &mut effects.stutter_enabled,
+                );
+                if ui.selectable_label(selected == 4, "Edit").clicked() {
+                    selected = 4;
+                }
+            });
+        }
+        synth.selected_effect = selected;
+        ui.add_space(3.0);
+        ui.separator();
+        ui.add_space(3.0);
         let controls = &mut synth.effects;
-        *changed |= parameter_switch(
-            ui,
-            DISTORTION_PARAMETERS,
-            DISTORTION_ENABLED,
-            &mut controls.distortion_enabled,
-        );
-        ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_choice(
-                ui,
-                DISTORTION_PARAMETERS,
-                DISTORTION_TYPE,
-                &mut controls.distortion_type,
-                "synth-distortion-type",
-            );
-            *changed |= parameter_knob(
-                ui,
-                DISTORTION_PARAMETERS,
-                DISTORTION_DRIVE,
-                &mut controls.distortion_drive,
-            );
-            *changed |= parameter_knob(
-                ui,
-                DISTORTION_PARAMETERS,
-                DISTORTION_MIX,
-                &mut controls.distortion_mix,
-            );
-        });
+        if selected == 0 {
+            ui.horizontal_wrapped(|ui| {
+                *changed |= parameter_choice(
+                    ui,
+                    DISTORTION_PARAMETERS,
+                    DISTORTION_TYPE,
+                    &mut controls.distortion_type,
+                    "synth-distortion-type",
+                );
+                *changed |= parameter_knob(
+                    ui,
+                    DISTORTION_PARAMETERS,
+                    DISTORTION_DRIVE,
+                    &mut controls.distortion_drive,
+                );
+                *changed |= parameter_knob(
+                    ui,
+                    DISTORTION_PARAMETERS,
+                    DISTORTION_MIX,
+                    &mut controls.distortion_mix,
+                );
+            });
+        }
         ui.add_space(3.0);
-        *changed |= parameter_switch(ui, DELAY_PARAMETERS, DELAY_ENABLED, &mut controls.delay_enabled);
-        ui.horizontal_wrapped(|ui| {
-            micro_label(ui, "delay sync", palette.text_4);
-            *changed |= compact_dropdown(
-                ui,
-                "synth-delay-sync",
-                &mut controls.delay_sync,
-                &sync_options,
-                86.0,
-            );
-            let sync = TempoSync::from_code(controls.delay_sync).unwrap_or(TempoSync::Seconds);
-            if sync.is_synced() {
+        if selected == 1 {
+            ui.horizontal_wrapped(|ui| {
+                micro_label(ui, "delay sync", palette.text_4);
                 *changed |= compact_dropdown(
                     ui,
-                    "synth-delay-division",
-                    &mut controls.delay_tempo,
-                    &divisions,
-                    72.0,
+                    "synth-delay-sync",
+                    &mut controls.delay_sync,
+                    &sync_options,
+                    86.0,
                 );
-            } else {
-                *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_TIME_MS, &mut controls.delay_time_ms);
-            }
-            *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_FEEDBACK, &mut controls.delay_feedback);
-            *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_MIX, &mut controls.delay_mix);
-        });
+                let sync = TempoSync::from_code(controls.delay_sync).unwrap_or(TempoSync::Seconds);
+                if sync.is_synced() {
+                    *changed |= compact_dropdown(
+                        ui,
+                        "synth-delay-division",
+                        &mut controls.delay_tempo,
+                        &divisions,
+                        72.0,
+                    );
+                } else {
+                    *changed |=
+                        parameter_knob(ui, DELAY_PARAMETERS, DELAY_TIME_MS, &mut controls.delay_time_ms);
+                }
+                *changed |=
+                    parameter_knob(ui, DELAY_PARAMETERS, DELAY_FEEDBACK, &mut controls.delay_feedback);
+                *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_MIX, &mut controls.delay_mix);
+            });
+        }
         ui.add_space(3.0);
-        *changed |= parameter_switch(
-            ui,
-            REVERB_PARAMETERS,
-            REVERB_ENABLED,
-            &mut controls.reverb_enabled,
-        );
-        ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_knob(
-                ui,
-                REVERB_PARAMETERS,
-                REVERB_DAMPING,
-                &mut controls.reverb_damping,
-            );
-            *changed |= parameter_knob(
-                ui,
-                REVERB_PARAMETERS,
-                REVERB_FEEDBACK,
-                &mut controls.reverb_feedback,
-            );
-            *changed |= parameter_knob(ui, REVERB_PARAMETERS, REVERB_MIX, &mut controls.reverb_mix);
-        });
+        if selected == 2 {
+            ui.horizontal_wrapped(|ui| {
+                *changed |= parameter_knob(
+                    ui,
+                    REVERB_PARAMETERS,
+                    REVERB_DAMPING,
+                    &mut controls.reverb_damping,
+                );
+                *changed |= parameter_knob(
+                    ui,
+                    REVERB_PARAMETERS,
+                    REVERB_FEEDBACK,
+                    &mut controls.reverb_feedback,
+                );
+                *changed |= parameter_knob(ui, REVERB_PARAMETERS, REVERB_MIX, &mut controls.reverb_mix);
+            });
+        }
         ui.add_space(3.0);
-        *changed |= parameter_switch(
-            ui,
-            FORMANT_PARAMETERS,
-            FORMANT_ENABLED,
-            &mut controls.formant_enabled,
-        );
-        ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_knob(ui, FORMANT_PARAMETERS, FORMANT_X, &mut controls.formant_x);
-            *changed |= parameter_knob(ui, FORMANT_PARAMETERS, FORMANT_Y, &mut controls.formant_y);
-        });
+        if selected == 3 {
+            ui.horizontal_wrapped(|ui| {
+                *changed |= parameter_knob(ui, FORMANT_PARAMETERS, FORMANT_X, &mut controls.formant_x);
+                *changed |= parameter_knob(ui, FORMANT_PARAMETERS, FORMANT_Y, &mut controls.formant_y);
+            });
+        }
         ui.add_space(3.0);
-        *changed |= parameter_switch(
-            ui,
-            STUTTER_PARAMETERS,
-            STUTTER_ENABLED,
-            &mut controls.stutter_enabled,
-        );
-        ui.horizontal_wrapped(|ui| {
-            micro_label(ui, "repeat sync", palette.text_4);
-            *changed |= compact_dropdown(
-                ui,
-                "synth-stutter-sync",
-                &mut controls.stutter_sync,
-                &sync_options,
-                86.0,
-            );
-            let sync = TempoSync::from_code(controls.stutter_sync).unwrap_or(TempoSync::Seconds);
-            if sync.is_synced() {
+        if selected == 4 {
+            ui.horizontal_wrapped(|ui| {
+                micro_label(ui, "repeat sync", palette.text_4);
                 *changed |= compact_dropdown(
                     ui,
-                    "synth-stutter-division",
-                    &mut controls.stutter_tempo,
-                    &divisions,
-                    72.0,
+                    "synth-stutter-sync",
+                    &mut controls.stutter_sync,
+                    &sync_options,
+                    86.0,
                 );
-            } else {
-                *changed |= parameter_knob(ui, STUTTER_PARAMETERS, STUTTER_RATE, &mut controls.stutter_rate);
-            }
-            micro_label(ui, "resample sync", palette.text_4);
-            *changed |= compact_dropdown(
-                ui,
-                "synth-stutter-resample-sync",
-                &mut controls.stutter_resample_sync,
-                &sync_options,
-                86.0,
-            );
-            let resample_sync =
-                TempoSync::from_code(controls.stutter_resample_sync).unwrap_or(TempoSync::Seconds);
-            if resample_sync.is_synced() {
+                let sync = TempoSync::from_code(controls.stutter_sync).unwrap_or(TempoSync::Seconds);
+                if sync.is_synced() {
+                    *changed |= compact_dropdown(
+                        ui,
+                        "synth-stutter-division",
+                        &mut controls.stutter_tempo,
+                        &divisions,
+                        72.0,
+                    );
+                } else {
+                    *changed |=
+                        parameter_knob(ui, STUTTER_PARAMETERS, STUTTER_RATE, &mut controls.stutter_rate);
+                }
+                micro_label(ui, "resample sync", palette.text_4);
                 *changed |= compact_dropdown(
                     ui,
-                    "synth-stutter-resample-division",
-                    &mut controls.stutter_resample_tempo,
-                    &divisions,
-                    72.0,
+                    "synth-stutter-resample-sync",
+                    &mut controls.stutter_resample_sync,
+                    &sync_options,
+                    86.0,
                 );
-            } else {
+                let resample_sync =
+                    TempoSync::from_code(controls.stutter_resample_sync).unwrap_or(TempoSync::Seconds);
+                if resample_sync.is_synced() {
+                    *changed |= compact_dropdown(
+                        ui,
+                        "synth-stutter-resample-division",
+                        &mut controls.stutter_resample_tempo,
+                        &divisions,
+                        72.0,
+                    );
+                } else {
+                    *changed |= parameter_knob(
+                        ui,
+                        STUTTER_PARAMETERS,
+                        STUTTER_RESAMPLE_RATE,
+                        &mut controls.stutter_resample_rate,
+                    );
+                }
                 *changed |= parameter_knob(
                     ui,
                     STUTTER_PARAMETERS,
-                    STUTTER_RESAMPLE_RATE,
-                    &mut controls.stutter_resample_rate,
+                    STUTTER_SOFTNESS,
+                    &mut controls.stutter_softness,
                 );
-            }
-            *changed |= parameter_knob(
-                ui,
-                STUTTER_PARAMETERS,
-                STUTTER_SOFTNESS,
-                &mut controls.stutter_softness,
-            );
-        });
+            });
+        }
         ui.add_space(4.0);
         caption(
             ui,
@@ -3844,6 +3936,8 @@ mod tests {
             "Voices",
             "ARP",
             "OSCILLATOR",
+            "SUB · MIXER",
+            "FEEDBACK",
             "AMPLITUDE ENVELOPE",
             "FILTER ENVELOPE",
             "MODULATION ENVELOPE",
@@ -3881,6 +3975,7 @@ mod tests {
             "Add route",
             "Shelf gain",
             "Env depth",
+            "Biquad",
             "Sustain",
             "Hold",
             "Transpose",
@@ -3917,9 +4012,9 @@ mod tests {
         });
         let columns = [
             drawn.rect_of("OSCILLATOR").expect("oscillator card"),
-            drawn.rect_of("FILTER").expect("filter card"),
+            drawn.rect_of("FEEDBACK").expect("feedback card"),
             drawn.rect_of("LFOS").expect("LFO card"),
-            drawn.rect_of("ARPEGGIATOR").expect("arpeggiator card"),
+            drawn.rect_of("EFFECTS").expect("effects card"),
         ];
         for pair in columns.windows(2) {
             assert!(
@@ -3952,6 +4047,38 @@ mod tests {
                 "missing patch browser text {expected:?}: {}",
                 drawn.transcript()
             );
+        }
+    }
+
+    #[test]
+    fn the_effects_rail_selects_the_inspector_panel() {
+        for (index, expected) in [
+            (0, None),
+            (1, Some("DELAY SYNC")),
+            (2, Some("Damping")),
+            (3, Some("Vowel X")),
+            (4, Some("REPEAT SYNC")),
+        ] {
+            let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+                let world = World::default();
+                let mut window = Window::new(ui.ctx(), &world);
+                window.audio.synth.selected_effect = index;
+                let _ = show(&mut window, ui, &world);
+            });
+            if let Some(expected) = expected {
+                assert!(
+                    drawn.contains(expected),
+                    "missing {expected:?} for selected effect {index}: {}",
+                    drawn.transcript()
+                );
+            } else {
+                for hidden in ["DELAY SYNC", "Damping", "Vowel X", "REPEAT SYNC"] {
+                    assert!(
+                        !drawn.contains(hidden),
+                        "{hidden:?} should not be painted for the distortion inspector"
+                    );
+                }
+            }
         }
     }
 

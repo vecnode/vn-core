@@ -19,24 +19,29 @@ and label come from the same place as its target.
   a popover listing the factory and local bank names; selecting one loads it through the host
   action. Save writes the current `SynthPatch`; the patch document stores controls, not graph
   keys or audio state. "Panic · all notes off" in Voice · Dynamics is the panic path.
-- **Four-column grid** — at the reference width the cards sit in four columns: oscillators and
-  amplitude envelope; filter and its two sibling envelopes; LFOs, step sequencer and modulation
-  matrix; arpeggiator and effects. At 1,180 px and below the grid is two columns and at 760 px
-  and below one column. The cards use the compact `synth_card` primitive; the mockup's separate
-  Sub · Mixer and Feedback cards and the compact effects rail are U1.3/U1.5 work. Every
-  existing control remains reachable in the grid, the bottom row or the Voice · Analysis strip.
-- **Oscillator card** — two oscillators with waveform, transpose, tune, unison, detune,
-  spread, harmonize and level; sub oscillator waveform/octave/shuffle/level; noise level;
-  cross-modulation, sync, feedback (amount, transpose, tune), saturation, pulse width and
-  portamento. The mixer levels are integrated in the oscillator stack.
+- **Four-column grid** — at the reference width the cards sit in four columns: oscillators,
+  sub/mixer and amplitude envelope; feedback, filter, filter envelope and modulation envelope;
+  LFOs, step sequencer and modulation matrix; effects. At 1,180 px and below the grid is two
+  columns and at 760 px and below one column. The cards use the compact `synth_card` primitive.
+  The arpeggiator card sits below the bottom keyboard row, and every existing control remains
+  reachable in the grid, the bottom row, the Voice · Analysis strip or the arpeggiator card.
+- **Oscillators card** — two oscillators with waveform, transpose, tune, unison, detune,
+  spread and harmonize, plus cross-modulation, sync, pulse width and saturation.
+- **Sub · Mixer card** — sub waveform, octave and shuffle, with the four mixer levels for
+  OSC 1, OSC 2, SUB and NOISE.
+- **Feedback card** — the Helm-style one-period feedback loop with amount, transpose and tune.
+- **Arpeggiator** — the full card sits below the keyboard row; its switch is also in the top
+  instrument bar. It owns held keyboard notes while enabled and schedules them through the
+  allocator.
 - **Envelopes** — amplitude, filter and modulation envelopes, each with a draggable ADSR
   editor and delay, hold and curve controls.
 - **Filter** — response type, 1-pole/biquad form, cutoff, Q, drive, keytrack, pass blend,
   shelf gain and filter-envelope depth. The filter-response view is drawn from the same
   parameters.
-- **Effects** — the five-node master tail: Distortion, Delay, Reverb, Formant and Stutter,
-  each with its switch and controls. Delay time, stutter repeat and stutter resample can run
-  free or follow the tempo with a synced division.
+- **Effects** — the five-node master tail: Distortion, Delay, Reverb, Formant and Stutter. A
+  compact rail carries each node's bypass switch and an Edit control; the inspector below the
+  rail shows the selected node's full parameters. Delay time, stutter repeat and stutter
+  resample can run free or follow the tempo with a synced division.
 - **LFOs** — two shared mono LFOs and one per-voice LFO with waveform, rate, depth, phase,
   sync/division and the shared LFOs' free/retrigger/playhead choice.
 - **Modulation matrix** — the route editor: each row is a source dropdown, a target dropdown,
@@ -50,16 +55,13 @@ and label come from the same place as its target.
   amplitude-envelope chip is a live route source at its control level.
 - **Step sequencer** — a signed 32-step pattern, active-step count, tempo/division, smoothing
   and retrigger; its value is a route source (add Step seq → Cutoff to use it).
-- **Arpeggiator** — on/off, pattern (up, down, up-down, as played, random), octaves, gate,
-  sync/division and retrigger. It owns held keyboard notes while enabled and schedules them
-  through the allocator.
-- **Voice · Analysis** — a collapsible strip below the grid. Select one of the 32 voices and
-  draw its amplitude, filter and modulation envelope histories from the lock-free readback,
-  once per UI frame.
+- **Voice · Analysis** — a collapsible strip below the grid and arpeggiator card. Select one of
+  the 32 voices and draw its amplitude, filter and modulation envelope histories from the
+  lock-free readback, once per UI frame.
 - **Voice · Dynamics and keyboard** — the bottom row splits 50/50. Voice · Dynamics has the
   voice mode (poly/mono/legato), portamento, polyphony (1–32), velocity track, velocity,
   aftertouch, mod wheel, pitch bend and bend range, aftertouch/bend controls, the sustain pedal
-  and all-notes-off. The keyboard card has a Hold latch that shares the sustain state, a
+  and Panic · all notes off. The keyboard card has a Hold latch that shares the sustain state, a
   playable four-octave keyboard (C3–B6), the MIDI input selector and the MIDI/MPE byte field.
   Both the keyboard and the raw MIDI bytes go through the same channel-preserving parser and
   router.
@@ -131,12 +133,13 @@ spectrum's claim limits.
   matrix, modulation meter, voice meter and playable keyboard. Preview helpers are pure and
   deterministic.
 - **Reference application** — the three tabs draw without a device; the Synth tab's instrument
-  bar, four-column grid, effect card, feedback, aftertouch, two shared LFOs plus the per-voice
-  LFO, route editor with source chips/meters and the R1/R2 target catalogue, three envelope
-  editors, allocator policy, Hold latch, MIDI/MPE byte parser, step editor, patch browser,
-  patch round-trip, route migration, factory bank, selected-voice envelope history and
-  reference/narrow/small-width layouts are covered headlessly. The patch bank has its own host
-  tests with a temporary data folder.
+  bar, four-column grid, split oscillator/sub-mixer/feedback cards, filter form, effects rail
+  and inspector, aftertouch, two shared LFOs plus the per-voice LFO, route editor with
+  source chips/meters and the R1/R2 target catalogue, three envelope editors, allocator policy,
+  Hold latch, MIDI/MPE byte parser, step editor, patch browser, patch round-trip, route
+  migration, factory bank, selected-voice envelope history and reference/narrow/small-width
+  layouts are covered headlessly. The patch bank has its own host tests with a temporary data
+  folder.
 - **Spectrum** — `vn-audio-analysis` tests sine/two-tone/DC calibration, streaming parity,
   window sizes, smoothing, reset, allocation-free `push`, malformed configuration and
   non-finite input; the chart and tap have their own tests.

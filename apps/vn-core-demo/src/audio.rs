@@ -820,6 +820,9 @@ pub struct SynthUi {
     pub selected_mod_source: Option<&'static str>,
     /// Controls for the five master effects.
     pub effects: EffectsControls,
+    /// The effect shown in the Synth page's effects inspector: distortion, delay, reverb,
+    /// formant or stutter.
+    pub selected_effect: usize,
     /// The shared transport tempo in beats per minute.
     pub tempo_bpm: f64,
     /// The tempo-synced step-sequencer controls.
@@ -879,6 +882,7 @@ impl Default for SynthUi {
             routes: default_synth_routes(),
             selected_mod_source: None,
             effects: EffectsControls::default(),
+            selected_effect: 0,
             tempo_bpm: default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM),
             step: StepControls::default(),
             step_position: None,
