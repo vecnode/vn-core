@@ -241,9 +241,10 @@ impl Envelope {
         }
     }
 
-    /// Publish this envelope's latest block value into `readback` at `voice` and `source`.
+    /// Publish this envelope's latest block level into `readback` at `voice` and `source`.
     ///
-    /// The source is a matrix-source slot such as
+    /// The published value is the shaped `0..=1` envelope level, before it multiplies the audio
+    /// input. The source is a matrix-source slot such as
     /// [`MODULATION_SOURCE_FILTER_ENVELOPE`](crate::MODULATION_SOURCE_FILTER_ENVELOPE). A bad
     /// index disables the write. The write is an atomic store and allocates nothing.
     #[must_use]
@@ -469,7 +470,7 @@ impl Processor for Envelope {
             let mut last_delay_ms = starting_delay_ms;
             let mut last_hold_ms = starting_hold_ms;
             let mut last_curve = starting_curve;
-            let mut last_value = 0.0;
+            let mut last_level = 0.0;
             let mut event_index = 0_usize;
             for (frame, slot) in output.iter_mut().enumerate() {
                 while let Some(event) = events.get(event_index) {
@@ -574,13 +575,13 @@ impl Processor for Envelope {
                     delta_ms,
                 );
                 let sample = input.get(frame).copied().unwrap_or(0.0);
-                last_value = sample * shape_level(level, rates.gamma);
-                *slot = last_value;
+                last_level = shape_level(level, rates.gamma);
+                *slot = sample * last_level;
             }
             if channel == 0
                 && let Some(readback) = &self.readback
             {
-                readback.write(last_value);
+                readback.write(last_level);
             }
             self.attack_ms = attack_ms;
             self.decay_ms = decay_ms;
@@ -853,6 +854,37 @@ mod tests {
             output[frames - 1]
         );
         assert!(output.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
+    fn the_readback_is_the_control_level_not_the_audio_output() {
+        let readback = ModulationReadback::new(1);
+        let mut envelope = prepared(
+            Envelope::new(1)
+                .with_attack_ms(0.0)
+                .with_decay_ms(0.0)
+                .with_sustain_percent(100.0)
+                .with_release_ms(0.0)
+                .with_readback(readback.clone(), 0, crate::MODULATION_SOURCE_AMPLITUDE_ENVELOPE),
+        );
+        let frames = 16;
+        let input = vec![0.25; frames];
+        let mut output = vec![0.0; frames];
+        envelope.process(
+            &ProcessContext {
+                sample_rate: 48_000.0,
+                frame: 0,
+                block_frames: frames,
+            },
+            InputBlock::new(&input, 1, frames, frames),
+            OutputBlock::new(&mut output, 1, frames, frames),
+            &[Event::parameter(NodeId::new(0), GATE, 0, 1.0)],
+        );
+        assert!(output.iter().all(|sample| (*sample - 0.25).abs() < 1e-12));
+        assert!(
+            (readback.value(crate::MODULATION_SOURCE_AMPLITUDE_ENVELOPE) - 1.0).abs() < 1e-12,
+            "the readback must publish the level, not the audio-scaled output"
+        );
     }
 
     #[test]

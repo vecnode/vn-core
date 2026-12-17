@@ -2,9 +2,25 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — modulation routing R3: shared targets, shared matrix and effect modulation
+## Unreleased — modulation routing R3 and R4a: shared targets and the amplitude-envelope source
 
 ### Added
+
+- **Amplitude-envelope source (R4a)** — `ModulationSource::AmplitudeEnvelope` is the fifteenth
+  source, key `amp_envelope`, kind poly. The routed template builds the amplitude envelope as a
+  control-level `Envelope::new(1)` generator fed a DC signal before the matrix, and applies its
+  `0..=1` level to the voice audio through a linear `Gain` after the oscillator. The envelope
+  can therefore drive oscillator and filter targets without closing a cycle against the
+  oscillator. The fixed `build()` template keeps its audio-multiplying envelope, and the routed
+  legacy route set still matches it sample for sample.
+- **Control-level envelope readback** — `Envelope` now publishes the shaped envelope level
+  instead of the audio sample multiplied by the level. For the filter and modulation envelopes
+  (fed DC) the value is unchanged; the amplitude-envelope meter and per-voice analysis trace now
+  read the `0..=1` control value.
+- **Amplitude-envelope cycle rule** — amplitude-envelope time targets now own the amplitude
+  envelope as their source, so a route list that uses `amp_envelope` as a source and also
+  targets `amp_attack/decay/sustain/release/delay/hold/curve` is refused with `EnvelopeCycle`.
+  The Synth page's existing Amp env chip is a live route source and its help text says so.
 
 - **Shared modulation matrix** — a `ModulationMatrix` for shared targets, bounded at
   `MAX_SHARED_MODULATION_ROWS = 16` rows and wired only to the mono sources its route list
@@ -30,6 +46,22 @@ The suite follows a single workspace version: every crate is released together.
   builder's effect input counts, the editor's mono-source filtering and an allocation-free
   routed render that includes the effect targets. The routing contract and work order are
   updated in [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md).
+
+### Upgrading
+
+- `ModulationTarget` gained thirteen effect variants (`DistortionDrive` through
+  `StutterSoftness`) and `ModulationTarget::ALL` and `SHARED_TARGETS` changed length; a
+  downstream exhaustive match needs the new arms. `RouteFeatures` gained the public `effects`
+  field, so a struct literal must name it.
+- `ModulationSource` gained `AmplitudeEnvelope`; a downstream exhaustive match needs the new
+  arm. The key is `amp_envelope`, the kind is poly and the source is available in every voice
+  template.
+- `VoiceNodes::envelope` in a routed voice now names the amplitude-envelope level generator
+  (the same key, gate and parameter events, and its readback is the level). A custom caller
+  that connected voice audio through that node should use the routed builder instead.
+- `Envelope::with_readback` publishes the shaped control level; a caller that read the audio
+  output through the readback sees the level now. The amplitude-envelope `EnvelopeCycle` now
+  names `ModulationSource::AmplitudeEnvelope` for amplitude-envelope time targets.
 
 ## 0.5.3 — Audio revision, original presets and modulation routing R1/R2 (2026-12-16)
 

@@ -1432,8 +1432,8 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
              source and one of its own time targets, and a shared LFO that is a shared-matrix \
              source cannot also be a shared target. The row-one Amp gain route is the amplitude law, so removing it \
              silences the patch unless another route drives Amp gain. Source chips highlight \
-             rows and show the live meters; the amplitude envelope is analysis-only in this \
-             version.",
+             rows and show the live meters. The amplitude envelope is a route source at its \
+             control level, and it cannot drive its own time targets.",
         );
     });
     if let Some(routes) = structural {
@@ -4120,6 +4120,11 @@ mod tests {
                 .any(|(key, label)| key == "pitch_bend" && label == "Pitch bend")
         );
         assert!(sources.iter().any(|(key, _)| key == "pitch_wheel"));
+        assert!(
+            sources
+                .iter()
+                .any(|(key, label)| key == "amp_envelope" && label == "Amp env")
+        );
         let targets = route_target_options(None);
         assert_eq!(targets.len(), ModulationTarget::ALL.len());
         assert!(

@@ -30,10 +30,10 @@ pub const MODULATION_SOURCE_FILTER_ENVELOPE: usize = 8;
 pub const MODULATION_SOURCE_MODULATION_ENVELOPE: usize = 9;
 /// The shared step sequencer's smoothed value.
 pub const MODULATION_SOURCE_STEP_SEQUENCER: usize = 10;
-/// The per-voice amplitude envelope's current level.
+/// The per-voice amplitude envelope's current control level, `0..=1`.
 ///
-/// This is an analysis-only slot: the amplitude envelope is not a matrix source in the default
-/// acyclic template, but the per-voice envelope view reads it through the same lock-free table.
+/// This is both a matrix source and the value the per-voice envelope view reads through the
+/// same lock-free table. It is the shaped envelope level before the audio multiplication.
 pub const MODULATION_SOURCE_AMPLITUDE_ENVELOPE: usize = 11;
 /// The raw pitch wheel, normalized to `-1..=1`.
 ///

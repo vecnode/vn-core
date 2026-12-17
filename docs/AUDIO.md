@@ -135,8 +135,9 @@ recorded device run per [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
   changing a route shape installs a new plan. R2 targets cover oscillator pitch/levels/shape/
   feedback, filter resonance/blend/drive/keytrack/envelope depth and per-voice LFO rate/depth.
   R3 adds the shared matrix, the shared performance source and the shared LFO, effect and
-  master gain targets (mono sources only). The amplitude envelope as a route source remains a
-  later slice; the current contract and work order are in
+  master gain targets (mono sources only). R4a adds the amplitude envelope as a poly route
+  source at its control level, with its own time targets refused while it is a source. The Helm
+  reference evidence (R4b) remains open; the current contract and work order are in
   [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **Per-voice analysis is envelope-only.** The Voice · Analysis card traces amplitude, filter
   and modulation envelopes at UI-frame rate from the readback. It is not a per-voice waveform

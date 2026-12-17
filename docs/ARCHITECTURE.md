@@ -314,11 +314,11 @@ phase, reset and deterministic random state), `OscStack` (primary and second uni
 detune/spread, harmonize and transpose/tune controls, bidirectional cross modulation, hard
 sync, a seeded noise source and feedback with transpose/tune, plus a sub oscillator with a
 one/two-octave switch and phase-shuffle, saturation, pulse width and twelve band-limited
-periodic waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 19 live
+periodic waveforms), `ModulationMatrix`/`VoiceSignal` (bounded audio-rate routing with 32 live
 signed row depths and per-voice velocity/key/aftertouch/gate/pitch-bend/mod-wheel/raw-pitch-wheel/
 random), `ModulationReadback`
-(fixed atomic slots that publish the latest source value per voice, including an analysis-only
-amplitude-envelope slot), `Envelope` (delay, hold,
+(fixed atomic slots that publish the latest source value per voice, including the amplitude
+envelope's control level), `Envelope` (delay, hold,
 ADSR, curve and seven audio-rate time inputs), `Filter` (one-pole/biquad, 12/24 dB
 low/high/band, blended pass and low/band/high shelf answers, drive, invertible keytrack,
 envelope depth and optional modulation inputs), the master-tail `Distortion`, `Delay`,
@@ -329,9 +329,10 @@ value, reset and position readback), `Arpeggiator` (held-note order and octave p
 `VoiceBuilder`/`VoiceAtlas` (templated voice chains with stable keys, up to three shared LFOs,
 an optional per-voice LFO, optional filter and modulation envelopes, an optional master filter,
 an optional effects chain, optional step sequencer, optional modulation-source readback,
-amplitude envelope-time targets, R2 oscillator/filter/per-voice-LFO modulation targets, route
-catalogues and validation, a route-aware voice matrix (up to 32 routes) and the legacy fixed
-template plus allocation-free note-event mapping). The
+amplitude envelope-time targets, R2 oscillator/filter/per-voice-LFO modulation targets, R3
+shared targets and the R4a amplitude-envelope source, route catalogues and validation, a
+route-aware voice matrix (up to 32 routes) and the legacy fixed template plus allocation-free
+note-event mapping). The
 allocation test also
 runs a complete modulated voice graph. The ABI-shaped guarantees are checked by
 the `assert_no_alloc` test binary, including the full two-voice chain, the target path and the

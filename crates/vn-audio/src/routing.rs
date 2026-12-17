@@ -111,11 +111,13 @@ pub enum ModulationSource {
     ModWheel,
     /// Raw pitch-wheel value, `-1..=1`.
     PitchWheel,
+    /// The amplitude-envelope level, before the voice audio is multiplied by it.
+    AmplitudeEnvelope,
 }
 
 impl ModulationSource {
     /// Every source, in the catalogue's stable order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Velocity,
         Self::Note,
         Self::Aftertouch,
@@ -130,6 +132,7 @@ impl ModulationSource {
         Self::StepSequencer,
         Self::ModWheel,
         Self::PitchWheel,
+        Self::AmplitudeEnvelope,
     ];
 
     /// The stable patch key.
@@ -150,6 +153,7 @@ impl ModulationSource {
             Self::StepSequencer => "step_sequencer",
             Self::ModWheel => "mod_wheel",
             Self::PitchWheel => "pitch_wheel",
+            Self::AmplitudeEnvelope => "amp_envelope",
         }
     }
 
@@ -171,6 +175,7 @@ impl ModulationSource {
             Self::StepSequencer => "Step seq",
             Self::ModWheel => "Mod wheel",
             Self::PitchWheel => "Pitch wheel",
+            Self::AmplitudeEnvelope => "Amp env",
         }
     }
 
@@ -205,6 +210,7 @@ impl ModulationSource {
             Self::MonoLfo2 => features.shared_lfos >= 2,
             Self::FilterEnvelope => features.filter_envelope,
             Self::ModEnvelope => features.mod_envelope,
+            Self::AmplitudeEnvelope => true,
             Self::PolyLfo => features.poly_lfo,
             Self::StepSequencer => features.step_sequencer,
             _ => true,
@@ -937,7 +943,7 @@ impl ModulationTarget {
             | Self::AmpRelease
             | Self::AmpDelay
             | Self::AmpHold
-            | Self::AmpCurve => None,
+            | Self::AmpCurve => Some(ModulationSource::AmplitudeEnvelope),
             Self::FilterAttack
             | Self::FilterDecay
             | Self::FilterSustain
@@ -1491,6 +1497,56 @@ mod tests {
     }
 
     #[test]
+    fn the_amplitude_envelope_is_a_poly_source_and_refuses_its_own_time_targets() {
+        assert_eq!(
+            ModulationSource::AmplitudeEnvelope.kind(),
+            ModulationSourceKind::Poly
+        );
+        assert!(ModulationSource::AmplitudeEnvelope.is_available(RouteFeatures::default()));
+        assert_eq!(
+            validate_voice_routes(
+                &[route(
+                    ModulationSource::AmplitudeEnvelope,
+                    ModulationTarget::AmpAttack,
+                    1.0
+                )],
+                features_all()
+            ),
+            Err(ModulationRouteError::EnvelopeCycle {
+                envelope: ModulationSource::AmplitudeEnvelope,
+                target: ModulationTarget::AmpAttack,
+            })
+        );
+        assert_eq!(
+            validate_voice_routes(
+                &[
+                    route(ModulationSource::AmplitudeEnvelope, ModulationTarget::Cutoff, 1.0),
+                    route(ModulationSource::Velocity, ModulationTarget::AmpDecay, 1.0),
+                ],
+                features_all()
+            ),
+            Err(ModulationRouteError::EnvelopeCycle {
+                envelope: ModulationSource::AmplitudeEnvelope,
+                target: ModulationTarget::AmpDecay,
+            })
+        );
+        assert_eq!(
+            validate_voice_routes(
+                &[route(
+                    ModulationSource::AmplitudeEnvelope,
+                    ModulationTarget::MasterGain,
+                    1.0
+                )],
+                features_all()
+            ),
+            Err(ModulationRouteError::KindMismatch {
+                source: ModulationSource::AmplitudeEnvelope,
+                target: ModulationTarget::MasterGain,
+            })
+        );
+    }
+
+    #[test]
     fn unavailable_sources_and_targets_are_refused() {
         let features = RouteFeatures {
             shared_lfos: 1,
@@ -1797,11 +1853,18 @@ mod tests {
 
     #[test]
     fn a_full_route_list_is_valid() {
+        // The full list uses every source and a non-envelope target set: an amplitude-origin
+        // source cannot coexist with any amplitude-envelope time target (tested separately).
+        let targets = [
+            ModulationTarget::AmpGain,
+            ModulationTarget::Cutoff,
+            ModulationTarget::Osc1Tune,
+        ];
         let routes: Vec<_> = (0..MAX_MODULATION_ROWS)
             .map(|index| {
                 route(
                     ModulationSource::ALL[index % ModulationSource::ALL.len()],
-                    ModulationTarget::ALL[index / ModulationSource::ALL.len()],
+                    targets[index / ModulationSource::ALL.len()],
                     0.0,
                 )
             })

@@ -1,11 +1,12 @@
 # Live modulation routing — plan
 
-**Status: R1–R3 implemented; R4, F1, M1 and U1 proposed.** This is the contract for the
-synthesizer work: a source can be routed to any supported destination. R1 delivered the route
-contract, the route-aware voice matrix, version-3 patches and the route editor; R2 delivered
-the oscillator, filter and per-voice LFO targets; R3 delivered the shared matrix, the shared
-performance source and the shared LFO, effect and master targets. The later slices remain
-listed in section 7.
+**Status: R1–R3 and R4a implemented; R4b, F1, M1 and U1 proposed.** This is the contract for
+the synthesizer work: a source can be routed to any supported destination. R1 delivered the
+route contract, the route-aware voice matrix, version-3 patches and the route editor; R2
+delivered the oscillator, filter and per-voice LFO targets; R3 delivered the shared matrix, the
+shared performance source and the shared LFO, effect and master targets; R4a delivered the
+amplitude-envelope source and its control-level readback. The later slices remain listed in
+section 7.
 
 Agreed boundaries:
 
@@ -21,11 +22,11 @@ Agreed boundaries:
 
 ## 1. What R1 delivered
 
-The route catalogue lives in `crates/vn-audio/src/routing.rs`: 14 source descriptors and the
-23 voice target descriptors that existed before R1 (R2 adds 24 more, below), with stable keys,
-source and target kinds, units and full-scale values. Validation covers unknown keys,
-unavailable sources and targets, duplicate pairs, the 32-row voice capacity, non-finite depth,
-source/target kind and the envelope cycle. `MAX_SHARED_MODULATION_ROWS = 16` is the
+The route catalogue lives in `crates/vn-audio/src/routing.rs`: 14 source descriptors at R1
+(R4a adds the fifteenth, below) and the 23 voice target descriptors that existed before R1 (R2
+adds 24 more, below), with stable keys, source and target kinds, units and full-scale values.
+Validation covers unknown keys, unavailable sources and targets, duplicate pairs, the 32-row
+voice capacity, non-finite depth, source/target kind and the envelope cycle. `MAX_SHARED_MODULATION_ROWS = 16` is the
 shared-matrix bound carried into R3.
 
 `VoiceBuilder::build_routed` builds a route-aware voice template; the existing fixed
@@ -56,15 +57,15 @@ migration table, not the current patch format:
 | 19 | step sequencer → cutoff |
 
 At the end of R1 the target set was amplitude gain, cutoff and envelope-time inputs. R2 adds
-the oscillator, filter and per-voice LFO targets; shared targets arrive in R3. The amplitude envelope
-still has an analysis-only readback slot and is not a route source; that is R4.
+the oscillator, filter and per-voice LFO targets; shared targets arrive in R3, and the
+amplitude envelope becomes a source in R4a.
 
 ### R2 delivered
 
 The voice target catalogue now has 47 targets: the R1 set plus 17 oscillator targets (pitch,
 levels, shape, feedback and unison detune), five filter targets (resonance, blend, drive,
 keytrack amount and envelope depth) and two per-voice LFO targets (rate and depth). The source
-catalogue is still 14 sources; the amplitude envelope remains R4.
+catalogue is still 14 sources; the amplitude envelope arrives in R4a.
 
 Each node has flag-selected modulation inputs with a stable order, and the routed template
 enables only the inputs its route list names:
@@ -89,8 +90,8 @@ shared matrix; those arrive in R3.
 ### R3 delivered
 
 The target catalogue now has **65 targets**: the 47 R1/R2 voice targets, four shared LFO
-targets, the master gain target and thirteen effect targets. The source catalogue is still 14
-sources; the amplitude envelope remains R4.
+targets, the master gain target and thirteen effect targets. At the end of R3 the source
+catalogue had 14 sources; R4a adds the amplitude envelope below.
 
 - **Shared matrix.** When at least one shared target is routed, the builder adds one
   `ModulationMatrix` for the shared targets, bounded by `MAX_SHARED_MODULATION_ROWS = 16`.
@@ -124,6 +125,37 @@ sources; the amplitude envelope remains R4.
   builder's input counts, route validation (effect availability, shared capacity, shared-LFO
   cycles), the editor's mono-source filter and a routed allocation guard that includes the
   effect targets.
+
+### R4a delivered
+
+The source catalogue now has **15 sources**. The amplitude envelope is the fifteenth, key
+`amp_envelope`, kind `poly`; it is available in every voice template and therefore cannot feed
+a shared target.
+
+- **Control level, not audio output.** In the routed template the amplitude envelope is a
+  control-level `Envelope::new(1)` generator fed a DC signal: its output is the shaped
+  `0..=1` envelope level. It is created before the voice matrix when the route list uses it as
+  a source, and after the matrix when it is only an envelope-time target (the two cases cannot
+  be combined). The audio is multiplied by that level through a linear `Gain` after the
+  oscillator and before the filter. The fixed `build()` template keeps its audio-multiplying
+  `Envelope`; the routed legacy route set still matches it sample for sample, bit for bit.
+- **Readback.** `Envelope` now publishes the shaped envelope level rather than the audio
+  sample multiplied by the level. For the filter and modulation envelopes, whose input is
+  DC, the value is unchanged; for the amplitude envelope the per-voice analysis trace and the
+  matrix source now agree and stay in `0..=1`.
+- **Cycle rule.** Amplitude-envelope time targets now own `ModulationSource::AmplitudeEnvelope`.
+  Any route list that uses the amplitude envelope as a source and also targets an amplitude
+  envelope time parameter is refused with `EnvelopeCycle`, including the direct
+  `amp_envelope → amp_attack/...` case. The rule is the same one the filter and modulation
+  envelopes already follow.
+- **No patch change.** `SynthPatch` stays version 3. The new source key is additive, the
+  factory bank and the default new patch are unchanged, and existing patches keep their sound.
+- **Editor and tests.** The Synth page's existing “Amp env” chip is now a live route source;
+  the help text no longer calls it analysis-only, and the shared-target filter already excludes
+  it because it is polyphonic. Tests cover source availability and kind, the refused
+  amplitude-envelope cycle, routed wiring into oscillator and filter targets, an audible
+  response at a non-zero depth, the control-level readback, sample-for-sample parity with the
+  fixed legacy template and an allocation-free routed render with the new source.
 
 ## 2. Route model
 
@@ -194,18 +226,19 @@ before the graph engine has a reviewed cycle-breaking contract.
 | `random` | poly | deterministic per-voice random, `-1..=1` |
 | `filter_envelope` | poly | filter-envelope level |
 | `mod_envelope` | poly | modulation-envelope level |
-| `amp_envelope` | poly | amplitude-envelope level (today analysis-only; added as a source) |
+| `amp_envelope` | poly | amplitude-envelope control level, `0..=1` |
 | `poly_lfo` | poly | per-voice LFO output |
 | `mono_lfo_1`, `mono_lfo_2` | mono | shared LFO outputs |
 | `step_sequencer` | mono | smoothed step value |
 | `mod_wheel` | mono | CC 1 value, `0..=1` |
 | `pitch_wheel` | mono | raw pitch wheel, `-1..=1` |
 
-The catalogue implements every source in this table except `amp_envelope`; that readback
-stays analysis-only until R4. Mono `mod_wheel` and `pitch_wheel` arrive as per-voice
-`VoiceSignal` channels for voice targets and through the R3 `SharedPerformance` node for the
-shared matrix. Adding `amp_envelope` is part of the R4 source work, not a silent behaviour
-change: the legacy route set does not use it until a patch asks for it.
+The catalogue implements every source in this table. Mono `mod_wheel` and `pitch_wheel` arrive
+as per-voice `VoiceSignal` channels for voice targets and through the R3 `SharedPerformance`
+node for the shared matrix. `amp_envelope` is the R4a source: the routed template exposes its
+control level through a generator before the matrix and applies the audio level through a
+linear gain after the oscillator. The legacy route set does not use the source, so its sound
+is unchanged.
 
 ### 3.3 Target inventory
 
@@ -255,7 +288,10 @@ fixed-row audio-rate node. The work is on the nodes and the builder:
   needed by blend, drive, keytrack amount and envelope depth are appended. Cutoff, the
   keytrack-note input and the existing envelope input stay compatible.
 - `Envelope`: existing time inputs cover the envelope targets; cycle validation decides which
-  combinations are valid for a plan.
+  combinations are valid for a plan. Its readback publishes the shaped control level. The
+  routed amplitude envelope is split into a control-level generator before the matrix and a
+  linear `Gain` after the oscillator (R4a, done), so the envelope can feed the matrix without
+  closing a cycle against the oscillator.
 - `Lfo` (R2, done for the per-voice LFO; R3, done for the shared LFO targets): rate and depth
   modulation inputs.
 - `Distortion`, `Delay`, `Reverb`, `Formant`, `Stutter` (R3, done): optional modulation inputs
@@ -278,7 +314,8 @@ valid routes must still produce a DAG. Examples of routes that would close a cyc
 - `mono_lfo_1 → mono_lfo_1_frequency` (an LFO driving its own rate);
 - `filter_envelope → filter_attack/decay/sustain/release` (an envelope driving its own time);
 - `poly_lfo → poly_lfo_frequency`;
-- `amp_envelope → amp_attack/...` once the amplitude envelope is a source.
+- `amp_envelope → amp_attack/...` (R4a refuses the amplitude envelope as both a source and one
+  of its own time targets).
 
 A route-aware build can see the complete list and reject these explicitly. The plan does not
 add an implicit delay to make them legal; the UI tells the user why a combination is
@@ -328,7 +365,7 @@ The matrix card is now a route editor:
   source kind; a shared target is offered only for the five mono sources. Effect targets
   require a builder with the effect chain.
 - Source chips and live modulation meters stay; selecting a source highlights every route
-  using it. The amplitude-envelope chip remains analysis-only.
+  using it. The amplitude-envelope chip is now a live route source at its control level.
 - A structural edit (source, target, add or remove) prepares and installs a new plan at the
   next block boundary; a running Synth graph is cut, so sounding voices stop, and the patch
   notice reports that they were released. An invalid edit shows the builder's message and
@@ -352,7 +389,9 @@ the route contract.
   pairs, capacity, cycles and the exact error sentence.
 - Builder: a route reaches the intended node input; an unused target is not wired; the
   prepared graph keeps its stable key layout; a route-free, a 32-route voice plan, a full
-  shared plan and a plan covering every effect target all build.
+  shared plan, a plan covering every effect target and a plan using the amplitude envelope
+  as a source all build. The routed legacy route set still matches the fixed template sample
+  for sample.
 - Audio: each new target has a known-source test that proves the audible response at a known
   depth; depth changes stay sample-accurate; route-set changes install at a block boundary.
 - Allocation guard: plan build is off the audio thread; the prepared plan and install remain
@@ -396,8 +435,9 @@ GPL asset is committed, and no CI job requires Helm.
 3. **R3 — shared targets. Done.** Shared matrix, shared performance source, shared LFO and
    master gain targets, and the thirteen effect target inputs. The UI routes shared targets
    only from mono sources.
-4. **R4 — remaining sources and evidence. Next.** Add `amp_envelope` as a source with cycle
-   rules, finish the Helm reference fixture set and record the measured deltas.
+4. **R4 — remaining sources and evidence.** **R4a done:** `amp_envelope` as a source with
+   cycle rules and control-level readback. **R4b next:** finish the Helm reference fixture set
+   and record the measured deltas.
 5. **F1 — instrument features.** Formant per-band tuning and X/Y pad; per-voice waveform and
    LFO traces; destination overlays once the route editor is stable.
 6. **M1 — MIDI.** MPE zone/timbre (CC 74), RPN bend-range parsing and a hardware capture row;
