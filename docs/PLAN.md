@@ -1,6 +1,6 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.5.5 is released. The Audio page has three tabs; the Synth tab runs a 32-voice
+**Status:** 0.5.6 is released. The Audio page exposes one tab for now, the Synth instrument; the older Signal and Analysis views remain in code. The Synth tab runs a 32-voice
 prepared graph with two shared LFOs, a per-voice LFO, three envelopes, a route-based matrix
 with a source/target/depth editor and the R1–R4 targets, a five-node effects chain, a tempo-synced step
 sequencer, a held-note arpeggiator, MIDI/MPE input and an embedded factory bank of original
@@ -543,7 +543,7 @@ release adds or removes tests, so the badge never claims a count the tree does n
 A tag publishes the tagged repository as one zip:
 
 ```
-vn-core-0.5.5.zip
+vn-core-0.5.6.zip
 ```
 
 The release job runs on Ubuntu, checks the version, changelog section, README pin and that
@@ -624,7 +624,7 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M5 | Documents | **P1 in 0.1.2, P2–P3 in 0.1.3, P4 in 0.1.4**: `vn-pdf`, the bounded text reader and its fuzz proof |
 | M6 | Tools | **shipped in 0.1.3**: `vn-docker` — validated identifiers, one argv per operation, total parsers; the executor in `vn-platform::docker` |
 | M7 | Desktop | **autostart, detect, watch, elevation and battery in 0.1.4**; `tray` is ahead, and it needs a real desktop session to verify (`tray-icon` on Windows/macOS, `ksni` on Linux) |
-| M8 | The release line | **running**: `v0.1.0` … `v0.5.5` released; one source zip per tag, with only the newest release keeping its zip |
+| M8 | The release line | **running**: `v0.1.0` … `v0.5.6` released; one source zip per tag, with only the newest release keeping its zip |
 | M9 | The real-time-safe core | **delivered in 0.1.5**: `text`, `search`, `color`, `time`, `window`, `diff`, `csv` — the seven modules of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) wave two |
 | M10 | The honest parser | **delivered in 0.1.6**: `report`, `time::parse_iso`, `glob`, `vn-signature`, `vn-binary` — wave three, and the parser door it established |
 | M11 | The rule language | **delivered in 0.1.7**: `compare`, `lines`, `hex` and `vn-binary::import_hash` — one comparison for the two rule languages, one log reader, one name a digest makes |

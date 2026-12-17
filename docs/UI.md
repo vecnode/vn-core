@@ -220,11 +220,11 @@ values for the page's allocator. Generic cards, buttons, dropdowns and sliders s
 
 ## The Audio page
 
-The reference application's Audio page has three tabs in 0.5.5:
-**Synth** (the instrument surface over a 32-voice prepared voice graph with a live 1–32
-polyphony limit), **Signal & mixer** (the
-existing engine page) and **Analysis** (spectrum, device, latency and diagnostics). The Synth
-tab's keyboard, allocator, two shared LFOs plus one per-voice LFO, three envelopes, route-based
+The reference application's Audio page exposes one tab in 0.5.6, **Synth** (the
+instrument surface over a 32-voice prepared voice graph with a live 1–32 polyphony limit).
+The older **Signal & mixer** (engine test page) and **Analysis** (spectrum, device, latency
+and diagnostics) views remain in the code and their tests but are not currently offered as
+tabs. The Synth tab's keyboard, allocator, two shared LFOs plus one per-voice LFO, three envelopes, route-based
 modulation matrix with a source/target/depth editor, source chips and live source meters,
 oscillator (with noise, sub octave
 and feedback amount/transpose/tune), envelopes (with delay/hold/curve and draggable ADSR),

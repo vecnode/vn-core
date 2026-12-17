@@ -333,28 +333,14 @@ fn audio_tabs(ui: &mut Ui, audio: &mut AudioUi) {
     let palette = theme::palette(ui.ctx());
     let row = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
+        // For now the Audio page offers only the Synth instrument. The Signal & mixer and
+        // Analysis views stay in the code (and their tests) for a later tab; they are not
+        // reachable from this strip.
         let synth = audio_tab_button(ui, audio.tab == AudioTab::Synth, "01 · instrument", "Synth");
         if synth.clicked() {
             audio.select_tab(AudioTab::Synth);
         }
-        let signal = audio_tab_button(
-            ui,
-            audio.tab == AudioTab::Signal,
-            "02 · what we have",
-            "Signal & mixer",
-        );
-        if signal.clicked() {
-            audio.select_tab(AudioTab::Signal);
-        }
-        let analysis = audio_tab_button(ui, audio.tab == AudioTab::Analysis, "03 · essentials", "Analysis");
-        if analysis.clicked() {
-            audio.select_tab(AudioTab::Analysis);
-        }
-        match audio.tab {
-            AudioTab::Synth => synth.rect,
-            AudioTab::Signal => signal.rect,
-            AudioTab::Analysis => analysis.rect,
-        }
+        synth.rect
     });
     let row_rect = row.response.rect;
     let active_rect = row.inner;
@@ -501,8 +487,8 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
          route-based modulation matrix, live modulation-source meters, the tempo-synced step \
          sequencer, the held-note arpeggiator and the five-node effects chain are live in this \
          graph. Polyphony, velocity track, portamento type and the LFO/pattern/effect sync \
-         selectors are live; the step sequencer is a route source. Signal and analysis detail \
-         stays in the other two tabs.",
+         selectors are live; the step sequencer is a route source. The older Signal and \
+         Analysis views are kept in the code for a later tab and are not offered here for now.",
     );
 }
 
@@ -1129,8 +1115,8 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
             ui,
             "The Synth graph has a filter in every voice. Choose the response and whether it is \
              a 1-pole or biquad form, then set cutoff, Q, drive, keytrack, blend and shelf gain. \
-             Env depth is the dedicated filter envelope amount in semitones. The prepared node \
-             swap belongs to Signal & mixer's master filter.",
+             Env depth is the dedicated filter envelope amount in semitones. The prepared-node \
+             swap controls belong to the older Signal view, which is not offered here for now.",
         );
     });
 }
@@ -4199,6 +4185,24 @@ mod tests {
     }
 
     #[test]
+    fn the_audio_page_offers_only_the_synth_tab() {
+        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            let _ = show(&mut window, ui, &world);
+        });
+        assert!(drawn.contains("01 · instrument"));
+        assert!(drawn.contains("Synth"));
+        for hidden in ["02 · what we have", "03 · essentials", "Signal & mixer"] {
+            assert!(
+                !drawn.contains(hidden),
+                "{hidden:?} should not be offered by the Audio page: {}",
+                drawn.transcript()
+            );
+        }
+    }
+
+    #[test]
     fn the_synth_grid_uses_the_four_mockup_columns() {
         let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
             let world = World::default();
@@ -4416,7 +4420,48 @@ mod tests {
     }
 
     #[test]
-    fn the_audio_page_has_the_synth_engine_and_analysis_tabs() {
+    fn the_synth_page_holds_its_layout_at_100_125_and_150_percent_scale() {
+        for scale in [1.0_f32, 1.25, 1.5] {
+            let drawn = vn_ui_test::draw_scaled(1360.0, 4200.0, scale, |ui| {
+                let world = World::default();
+                let mut window = Window::new(ui.ctx(), &world);
+                let _ = show(&mut window, ui, &world);
+            });
+            for expected in [
+                "vn-core bank",
+                "OSCILLATOR",
+                "FILTER",
+                "LFOS",
+                "KEYBOARD",
+                "VOICE · ANALYSIS",
+            ] {
+                assert!(
+                    drawn.contains(expected),
+                    "missing {expected:?} at {:.0}% scale",
+                    scale * 100.0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_synth_page_exposes_its_primary_controls_to_accessibility() {
+        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in ["Volume", "BPM", "Voices", "Cutoff", "Sustain", "Hold"] {
+            assert!(
+                drawn.accessible.iter().any(|(_, label)| label.contains(expected)),
+                "missing accessible control containing {expected:?}: {:?}",
+                drawn.accessible
+            );
+        }
+    }
+
+    #[test]
+    fn the_analysis_view_renders_its_controls_when_selected_programmatically() {
         let drawn = vn_ui_test::draw(1400.0, 1800.0, |ui| {
             let world = World::default();
             let mut window = Window::new(ui.ctx(), &world);
@@ -4424,9 +4469,6 @@ mod tests {
             let _ = show(&mut window, ui, &world);
         });
         for expected in [
-            "Synth",
-            "Signal & mixer",
-            "Analysis",
             "SPECTRUM",
             "SpectrumAnalyzer · vn-audio-analysis",
             "channel",
@@ -4700,5 +4742,30 @@ mod tests {
         assert_eq!(candidate.depth, 0.0);
         assert!(candidate.source_enum().is_some());
         assert!(candidate.target_enum().is_some());
+    }
+
+    #[test]
+    #[ignore = "manual draw-loop measurement; run with --ignored --nocapture"]
+    fn measure_the_synth_draw_loop() {
+        use std::time::Instant;
+        let context = egui::Context::default();
+        let world = World::default();
+        let mut window = Window::new(&context, &world);
+        for (width, height) in [(1360.0_f32, 4_600.0_f32), (700.0, 7_600.0)] {
+            for _ in 0..5 {
+                let _ = vn_ui_test::step(&context, width, height, |ui| {
+                    let _ = show(&mut window, ui, &world);
+                });
+            }
+            let frames = 50_u32;
+            let start = Instant::now();
+            for _ in 0..frames {
+                let _ = vn_ui_test::step(&context, width, height, |ui| {
+                    let _ = show(&mut window, ui, &world);
+                });
+            }
+            let milliseconds = start.elapsed().as_secs_f64() * 1_000.0 / f64::from(frames);
+            println!("synth draw loop at {width:.0} x {height:.0}: {milliseconds:.3} ms/frame");
+        }
     }
 }

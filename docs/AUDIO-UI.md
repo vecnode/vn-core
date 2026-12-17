@@ -1,8 +1,9 @@
-# Audio page — Synth, Signal & mixer and Analysis
+# Audio page — Synth, with the older Signal & mixer and Analysis views kept in code
 
-The Audio page has three tabs: the **Synth** instrument, the **Signal & mixer** test page and
-a compact **Analysis** page with a live spectrum. This note describes what the page actually
-does. The engine contract is in [`AUDIO.md`](AUDIO.md) and [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md);
+The Audio page currently exposes **one tab, the Synth instrument** (the Helm-shaped surface).
+The older **Signal & mixer** test page and the **Analysis** spectrum page remain in the code
+and their tests, but they are not reachable from the page for now. This note describes what
+the page actually does. The engine contract is in [`AUDIO.md`](AUDIO.md) and [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md);
 the current Synth design reference is [`mockups/audio-helm.html`](mockups/audio-helm.html)
 (values are illustrative) with [`mockups/audio-helm.png`](mockups/audio-helm.png) beside it.
 The execution plan for the mockup-parity pass and the widget hardening is
@@ -81,10 +82,10 @@ and label come from the same place as its target.
   counts on the lower master (channel 1) and upper master (channel 16); CC 74 is a separate
   timbre source, with a channel-wide Timbre control in Voice · Dynamics.
 
-Selecting Synth or Signal & mixer installs that tab's prepared plan at the next block
-boundary. Analysis keeps whichever graph is already running.
+The Synth tab installs its prepared plan at the next block boundary. The older Signal & mixer
+and Analysis views still exist in code for a later tab; they are not part of the current page.
 
-## 2. Signal & mixer tab
+## 2. Signal & mixer (kept in code, not currently offered)
 
 The older two-voice test page: each voice has a source, an ADSR envelope, gain and pan; a
 mixer, master gain, DC blocker and one-pole/biquad filter follow. A source's waveform can be
@@ -97,7 +98,7 @@ with the apply/discard controls and a transition label.
 The page's stereo meter shows per-channel peaks, a decaying peak hold and latched clip count.
 The hold and latch stay on the control side.
 
-## 3. Analysis tab
+## 3. Analysis (kept in code, not currently offered)
 
 The analysis tab reads the bounded output tap: the worker opens the output with the tap,
 `AudioUi` drains at most `SPECTRUM_DRAIN_FRAMES` per UI frame, and one `SpectrumAnalyzer` per
@@ -107,7 +108,38 @@ a dBFS grid, optional peak marker and a no-data state. The tab also states the s
 block size, engine state, latency/clock facts, the session path that actually runs and the
 spectrum's claim limits.
 
-## 4. Limits and honest statements
+## 4. Visual verification, DPI and performance (U1.7)
+
+- **Real-window captures.** The Synth page was captured from the running `vn-core-demo` window
+  on 2026-12-17 (Windows, host scale 150%) at the reference content width and at a narrow
+  content width: [`screenshots/audio-synth-reference.png`](screenshots/audio-synth-reference.png)
+  and [`screenshots/audio-synth-narrow.png`](screenshots/audio-synth-narrow.png). The reference
+  window is 1684 px wide (about 1360 px of content after the shell rail); the narrow window is
+  1440 px (about 1100 px of content) and uses the two-column fallback. The captures are the
+  window's own painted output, not a composited mockup.
+- **Mockup comparison.** Against [`mockups/audio-helm.png`](mockups/audio-helm.png), the
+  instrument bar, the four-column card order (oscillators/feedback/LFOs/extra modulation
+  starting the columns), the compact effects rail with an inspector, the modulation matrix
+  and the bottom Voice · Dynamics/keyboard row are present. Recorded deltas: the mockup has no
+  app host header or shell rail; the app keeps the host frame and the device action strip; the
+  Synth page has extra engine cards and a Voice · Analysis strip the mockup does not show; the
+  route editor is a live list beside the matrix table rather than the mockup's read-only
+  rows; the effects inspector expands under the rail; and egui's font metrics differ from the
+  mockup's web typography. The older Signal & mixer and Analysis views are kept in code but
+  are not offered as tabs for now.
+- **DPI guard.** `vn_ui_test::draw_scaled` runs the Synth page at 100%, 125% and 150% pixels
+  per point and checks the primary cards still paint; the real-window capture uses the host's
+  150% scale. A physical 100%/125% monitor pass is not automated.
+- **Performance.** The ignored test
+  `pages::audio::tests::measure_the_synth_draw_loop` reuses one headless context and window
+  and measured **1.317 ms/frame at 1360 × 4600** and **1.188 ms/frame at 700 × 7600** on the
+  2026-12-17 host in a debug build (`cargo test -p vn-core-demo measure_the_synth_draw_loop --
+  --ignored --nocapture`). The page's own live state is bounded: the two voice histories are
+  96 fixed samples, the waveform trace is 128 fixed slots per voice, and the readback tables
+  are fixed atomics. egui still allocates its per-frame layout and paint scratch; that is not
+  claimed as allocation-free. No page state grows per frame.
+
+## 5. Limits and honest statements
 
 - **Analysis sides and windows.** L or R is selectable; Mid/Side and dual-trace are not.
   Windows are 512, 1024, 2048 or 4096 frames with a periodic Hann window; there is no
@@ -150,21 +182,22 @@ spectrum's claim limits.
   plus names saved under the application data folder. Saving under a new name is the Save As
   path; the factory bank is read-only and its names are refused by Delete.
 
-## 5. Tests
+## 6. Tests
 
 - **UI kit (`vn-ui`)** — the pure audio widgets: parameter-bound knob, selector, slider and
   switch, waveform, filter response, envelope editor, LFO, scope, step sequencer, modulation
   matrix, modulation meter, voice meter and playable keyboard. Preview helpers are pure and
   deterministic.
-- **Reference application** — the three tabs draw without a device; the Synth tab's instrument
+- **Reference application** — the Synth tab and the code-only Signal/Analysis views draw without a device; the Synth tab's instrument
   bar, four-column grid, split oscillator/sub-mixer/feedback cards, filter form, effects rail
   and inspector, aftertouch, two shared LFOs plus the per-voice LFO, route editor and
   extra-modulation source buttons/meters with the R1/R2 target catalogue, three envelope editors,
   allocator policy, Hold latch, MIDI/MPE byte parser, RPN bend range and MPE zone routing, the
   formant XY pad/four-band tuner/response, the destination overlay, the per-voice waveform and
   LFO traces, step editor, patch browser, patch search and delete, patch round-trip, route
-  migration, factory bank, selected-voice envelope history and reference/narrow/small-width
-  layouts are covered headlessly. The patch bank has its own host tests with a temporary data
+  migration, factory bank, selected-voice envelope history, reference/narrow/small-width
+  layouts, the 100/125/150% scale guard, the single-tab Audio page and accessible primary
+  controls are covered headlessly. The patch bank has its own host tests with a temporary data
   folder, including the factory-delete refusal.
 - **Spectrum** — `vn-audio-analysis` tests sine/two-tone/DC calibration, streaming parity,
   window sizes, smoothing, reset, allocation-free `push`, malformed configuration and

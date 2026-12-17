@@ -481,8 +481,9 @@ starts, treat these as the delta list:
 - the matrix presentation (table, depth bars, row highlights) joined to the new route editor;
 - the Voice · Analysis card, which the mockup does not show: decide whether it moves into an
   analysis strip or the mockup gains a card;
-- page chrome: the mockup has no page header/tabs/footnote, while the app has three tabs and
-  the Audio page frame; decide what "exactly like the mockup" means for the frame itself;
+- page chrome: the mockup has no page header/tabs/footnote, while the app has its host frame
+  and now offers only the Synth tab; the older Signal and Analysis views remain in code for a
+  later tab, and the host header stays outside the mockup's panel;
 - the bottom 50/50 Voice · Dynamics / keyboard row (already shared), the four-octave keyboard
   C3–B6, the Hold latch and the MIDI/MPE controls in the keyboard card;
 - palette, typography, spacing, card radii and minimum widths, plus a running-window capture

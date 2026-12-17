@@ -2,6 +2,27 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.5.6 — Audio page hardening and single-tab Synth view (2026-12-17)
+
+### Changed
+
+- **One Audio tab for now** — the Audio page offers only the Synth instrument. The older
+  Signal & mixer and Analysis views remain in the code and their tests for a later tab, but
+  they are not reachable from the page.
+- **Real-window evidence** — the Synth page now has reference-width and narrow-width captures
+  from the running application in `docs/screenshots/audio-synth-reference.png` and
+  `docs/screenshots/audio-synth-narrow.png`, compared with the mockup in
+  `docs/AUDIO-UI.md`.
+
+### Added
+
+- **U1.7 hardening** — a headless 100/125/150% scale guard (`vn_ui_test::draw_scaled`), an
+  accessible-primary-controls test for the Synth page and a manual ignored headless draw-loop
+  measurement test. The measured draw loop (2026-12-17 debug host) is 1.317 ms/frame at
+  1360 × 4600 and 1.188 ms/frame at 700 × 7600; the page histories remain bounded at 96
+  envelope/LFO samples and 128 waveform trace slots per voice. The mockup delta list and
+  current limits are recorded in `AUDIO-UI.md`; the U1 acceptance checklist is complete.
+
 ## 0.5.5 — Audio UI widget foundation and Synth parity slices (U1.1–U1.6) (2026-12-17)
 
 ### Added

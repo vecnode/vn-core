@@ -7,7 +7,7 @@ the adapters do, and what is deliberately out of scope.
 - The synthesizer nodes and the 32-voice voice graph are described in
   [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the proposed live modulation-routing contract is in
   [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
-- The Audio page, its three tabs and its mockup are described in [`AUDIO-UI.md`](AUDIO-UI.md).
+- The Audio page, its current single Synth tab (with the older Signal/Analysis views kept in code) and its mockup are described in [`AUDIO-UI.md`](AUDIO-UI.md).
 - Timing, targets and the offline driver are specified in
   [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md).
 - The conformance harness and measurement baseline are in
@@ -62,7 +62,8 @@ threads.
 
 ## 3. Signal path in the reference application
 
-The Audio page has three tabs.
+The Audio page currently exposes one tab, **Synth**. The Signal & mixer and Analysis views
+remain in the code for a later tab.
 
 - **Synth** is the 32-voice polyphonic instrument. The keyboard and MIDI input drive a
   `VoiceAllocator`; two shared mono LFOs, one per-voice LFO, three envelopes and a route-based
@@ -75,18 +76,18 @@ The Audio page has three tabs.
   routing and a selected-voice envelope trace. The full inventory is in
   [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) and
   [`AUDIO-UI.md`](AUDIO-UI.md).
-- **Signal & mixer** is the older two-voice test signal: each voice has a source, an ADSR
+- **Signal & mixer** (code-only for now) is the older two-voice test signal: each voice has a source, an ADSR
   envelope, gain and pan; a mixer, master gain, DC blocker and filter follow. A source can change
   between ten shapes — including filtered white, pink and brown noise, DC, impulses and a
   logarithmic sweep — while sounding, through a short crossfade. Its stereo meter shows
   per-channel peaks, a decaying peak hold and a latched clip count; the hold and the latch stay
   on the control side.
-- **Analysis** reads the bounded output tap and draws a spectrum with selectable L/R channel,
+- **Analysis** (code-only for now) reads the bounded output tap and draws a spectrum with selectable L/R channel,
   window length and smoothing. A missing output reads as closed instead of showing zero. The
   page also states the sample rate, block size and engine state.
 
-Switching tabs installs that tab's prepared plan at a block boundary. Analysis keeps whichever
-graph is already running.
+The Synth tab installs its prepared plan at a block boundary. If the older Signal or Analysis
+view is selected programmatically (for its tests), it keeps its existing plan-selection rule.
 
 ## 4. Files, rates and devices
 

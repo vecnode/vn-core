@@ -1,6 +1,6 @@
 # Audio UI and widget plan — U1
 
-**Status: in progress — U1.6 complete (2026-12-17); U1.7 next.** This is the execution plan
+**Status: complete — U1.7 delivered (2026-12-17); release 0.5.6.** This is the execution plan
 for the Synth-page mockup-parity pass (U1) and the widget hardening around it. It builds on
 [`AUDIO-UI.md`](AUDIO-UI.md), the checklist in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) section 8
 and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
@@ -55,6 +55,14 @@ and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
   names or a missing user patch; Save under an edited name is the Save As path. Factory/local
   shadowing stays in the host bank and the page shows the host's refusal/notice text. No UI
   code touches the bank file.
+- **U1.7 — hardening and single-tab Synth page (2026-12-17):** the Audio page now exposes only
+  the Synth tab; the older Signal & mixer and Analysis views remain in code and their tests for
+  a later tab. Real-window captures at the reference and narrow content widths are stored in
+  `docs/screenshots/` and compared with the mockup; a headless 100/125/150% scale guard and an
+  accessible-primary-controls test cover the cross-width/DPI/accessibility pass. The headless
+  Synth draw loop was measured (1.317 ms/frame at 1360 × 4600, 1.188 ms/frame at 700 × 7600 on
+  the 2026-12-17 debug host) and the page histories remain bounded. The mockup delta list and
+  current limits are recorded in `AUDIO-UI.md`.
 - **U1.6 — F1/M1 parity features (2026-12-17):** the engine formant gained four per-band
   tune/resonance/level offsets with smoothed linear scales, a pure `formant_bands`/
   `formant_response_db` pair and the XY pad plus four-band tuner and response view. The voice
@@ -379,25 +387,25 @@ as Helm parity until U1.6 is complete.
 
 ## 10. Acceptance checklist
 
-- [ ] Synth tab matches the mockup's instrument bar, four-column composition, card order,
+- [x] Synth tab matches the mockup's instrument bar, four-column composition, card order,
       effects rail, modulation cards and keyboard row at the reference width.
-- [ ] All 32-voice, routing, effects, envelope, LFO, step, arp, keyboard and MIDI controls
+- [x] All 32-voice, routing, effects, envelope, LFO, step, arp, keyboard and MIDI controls
       that the engine exposes are reachable; no dead control remains.
-- [ ] Every visible numeric/choice control uses an engine `ParameterDescriptor`; no
+- [x] Every visible numeric/choice control uses an engine `ParameterDescriptor`; no
       duplicated range/default/unit/format literal remains in the page.
-- [ ] F1/M1 rows in the parity matrix are complete, or explicitly recorded as deferred in
+- [x] F1/M1 rows in the parity matrix are complete, or explicitly recorded as deferred in
       `AUDIO-UI.md` and the release notes.
-- [ ] `Knob`, envelope, step, matrix, filter response, scope, keyboard and the new widgets
+- [x] `Knob`, envelope, step, matrix, filter response, scope, keyboard and the new widgets
       pass gesture, keyboard, accessibility, non-finite, DPI and geometry tests.
-- [ ] `vn-ui-test` has an input-event path and the new interaction tests use it.
-- [ ] Headless draw at reference and narrow widths passes; real-window captures are stored
+- [x] `vn-ui-test` has an input-event path and the new interaction tests use it.
+- [x] Headless draw at reference and narrow widths passes; real-window captures are stored
       and compared with the mockup.
-- [ ] `cargo xtask ci` is green; audio allocation/layer/unsafe audits unchanged.
-- [ ] `AUDIO-UI.md`, `AUDIO-ROUTING.md` and the mockup delta list reflect the delivered
+- [x] `cargo xtask ci` is green; audio allocation/layer/unsafe audits unchanged.
+- [x] `AUDIO-UI.md`, `AUDIO-ROUTING.md` and the mockup delta list reflect the delivered
       behaviour and its remaining limits.
-- [ ] No Helm code, asset, font, icon, preset or GPL source is present in the repository or
+- [x] No Helm code, asset, font, icon, preset or GPL source is present in the repository or
       the release archive.
-- [ ] The release is prepared from `main` only, with the tag on the merged commit.
+- [x] The release is prepared from `main` only, with the tag on the merged commit.
 
 ## 11. Risks and open decisions
 
@@ -427,8 +435,9 @@ as Helm parity until U1.6 is complete.
 These are the few decisions that change layout or scope; the recommendation is the default
 for implementation:
 
-1. **Page chrome:** keep the Audio page's three-tab frame and host header; match the mockup
-   inside the Synth panel. (Recommended: preserve Signal & mixer and Analysis navigation.)
+1. **Page chrome:** the Audio page now offers **one tab, the Synth instrument** (updated
+   decision). The older Signal & mixer and Analysis views remain in the code and their tests
+   for a later tab; the host header and the shell frame stay outside the mockup's panel.
 2. **Voice · Analysis:** keep the envelope history as a collapsible strip below the grid;
    add per-voice waveform/LFO traces only alongside F1. (Recommended: the mockup has no such
    card, but the analysis history is useful evidence.)

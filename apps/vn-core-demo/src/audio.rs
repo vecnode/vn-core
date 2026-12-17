@@ -88,8 +88,24 @@ pub enum AudioTab {
     #[default]
     Synth,
     /// The existing signal, mixer, filter and meter page.
+    // The Audio page currently offers only Synth. These variants and their views are kept for
+    // a later tab, and the page tests construct them to keep that code covered.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "kept for a later Audio tab; only the page tests construct it"
+        )
+    )]
     Signal,
     /// The compact spectrum and essential engineering view.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "kept for a later Audio tab; only the page tests construct it"
+        )
+    )]
     Analysis,
 }
 

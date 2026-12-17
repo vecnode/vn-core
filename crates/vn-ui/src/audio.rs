@@ -41,6 +41,21 @@ pub struct Knob<'a> {
     size: f32,
     default_value: Option<f64>,
     enabled: bool,
+    tone: KnobTone,
+}
+
+/// The colour family of a knob's value ring.
+///
+/// The mockup uses the accent ring for ordinary parameters and an amber ring for modulation
+/// amounts and expression controls (cross modulation, feedback, resonance, envelope depth,
+/// velocity). The tone changes only the ring; the dark dial, pointer and text stay shared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum KnobTone {
+    /// The kit accent: the ordinary parameter ring.
+    #[default]
+    Accent,
+    /// The warning/amber family used for modulation amounts and expression.
+    Amber,
 }
 
 impl<'a> Knob<'a> {
@@ -57,6 +72,7 @@ impl<'a> Knob<'a> {
             size: 34.0,
             default_value: None,
             enabled: true,
+            tone: KnobTone::Accent,
         }
     }
 
@@ -108,6 +124,26 @@ impl<'a> Knob<'a> {
     pub fn size(mut self, size: f32) -> Self {
         self.size = size.clamp(24.0, 96.0);
         self
+    }
+
+    /// The mockup's compact 25 px dial, for the top bar, LFO rows and step/arp controls.
+    #[must_use]
+    pub fn small(mut self) -> Self {
+        self.size = 25.0;
+        self
+    }
+
+    /// The colour family of the ring: accent for ordinary controls, amber for amounts.
+    #[must_use]
+    pub fn tone(mut self, tone: KnobTone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /// An amber-ringed knob, the mockup's second knob type for modulation amounts.
+    #[must_use]
+    pub fn amber(mut self) -> Self {
+        self.tone(KnobTone::Amber)
     }
 
     /// The value a double click restores.
@@ -198,37 +234,42 @@ impl<'a> Knob<'a> {
         let center = pos2(rect.center().x, rect.top() + top_pad + self.size * 0.5);
         let radius = self.size * 0.5;
         let painter = ui.painter().with_clip_rect(rect);
-        painter.circle_filled(center, radius, palette.surface_2);
-        painter.circle_stroke(center, radius, Stroke::new(1.0, palette.border_2));
+        let ring_colour = match self.tone {
+            KnobTone::Accent => palette.accent,
+            KnobTone::Amber => palette.warn,
+        };
+        let inset = if self.size <= 27.0 { 3.0 } else { 4.0 };
         let start_angle = 135.0_f64.to_radians();
         let sweep = 270.0_f64.to_radians();
+        let ring_radius = radius - inset * 0.5;
         draw_arc(
             &painter,
             center,
-            radius - 3.0,
+            ring_radius,
             start_angle,
             start_angle + sweep,
-            Stroke::new(1.5, palette.border),
+            Stroke::new(inset, palette.surface_3),
         );
         draw_arc(
             &painter,
             center,
-            radius - 3.0,
+            ring_radius,
             start_angle,
             start_angle + sweep * fraction,
-            Stroke::new(2.0, palette.accent),
+            Stroke::new(inset, ring_colour),
         );
-        painter.circle_filled(center, radius * 0.64, palette.surface_3);
-        painter.circle_stroke(center, radius * 0.64, Stroke::new(1.0, palette.border));
+        let dial_radius = (radius - inset).max(1.0);
+        painter.circle_filled(center, dial_radius, palette.surface_2);
+        painter.circle_stroke(center, dial_radius, Stroke::new(1.0, palette.border));
         let angle = start_angle + sweep * fraction;
         let tip = pos2(
-            center.x + radius * 0.52 * angle.cos() as f32,
-            center.y + radius * 0.52 * angle.sin() as f32,
+            center.x + radius * 0.62 * angle.cos() as f32,
+            center.y + radius * 0.62 * angle.sin() as f32,
         );
-        painter.line_segment([center, tip], Stroke::new(2.0, palette.accent_2));
+        painter.line_segment([center, tip], Stroke::new(2.0, palette.text));
 
-        let label_font = FontId::proportional(9.5);
-        let value_font = FontId::new(9.5, egui::FontFamily::Monospace);
+        let label_font = FontId::new(8.5, egui::FontFamily::Monospace);
+        let value_font = FontId::new(9.0, egui::FontFamily::Monospace);
         ui.painter().text(
             pos2(rect.center().x, rect.top() + top_pad + self.size + 4.0),
             Align2::CENTER_TOP,
@@ -3312,6 +3353,14 @@ mod tests {
                 .iter()
                 .any(|(role, label)| *role == egui::Role::Image && label == "Formant response preview"),
             "the response view is accessible: {:?}",
+            drawn.accessible
+        );
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .any(|(role, label)| *role == egui::Role::Image && label == "Destination overlay for Cutoff"),
+            "the destination overlay is accessible: {:?}",
             drawn.accessible
         );
         assert!(
