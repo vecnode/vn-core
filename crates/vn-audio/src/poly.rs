@@ -33,8 +33,39 @@ pub enum VoiceMode {
     Poly,
     /// Use voice zero and retrigger it on each new note.
     Mono,
-    /// Use voice zero and let overlapping notes change pitch without retriggering the envelope.
+    /// Allocate voices from the table like [`VoiceMode::Poly`], but a voice that is already
+    /// sounding changes pitch without retriggering its envelopes or per-voice LFOs. This is
+    /// Helm's Legato setting: with one voice of polyphony it is mono legato, and with more it
+    /// is polyphonic steal-legato.
     Legato,
+}
+
+impl VoiceMode {
+    /// Every mode, in parameter-code order.
+    pub const ALL: [Self; 3] = [Self::Poly, Self::Mono, Self::Legato];
+
+    /// The parameter code.
+    #[must_use]
+    pub const fn code(self) -> f64 {
+        match self {
+            Self::Poly => 0.0,
+            Self::Mono => 1.0,
+            Self::Legato => 2.0,
+        }
+    }
+
+    /// Decode a parameter code; fractions round to the nearest mode.
+    #[must_use]
+    pub fn from_code(value: f64) -> Option<Self> {
+        if !value.is_finite() {
+            return None;
+        }
+        let index = value.round();
+        if !(0.0..=2.0).contains(&index) {
+            return None;
+        }
+        Self::ALL.get(index as usize).copied()
+    }
 }
 
 /// How a new note reaches its pitch when portamento is configured.
@@ -155,6 +186,11 @@ pub struct VoiceAssignment {
     pub stolen: Option<u8>,
     /// Whether the voice was already sounding and the caller should retrigger its envelope.
     pub retrigger: bool,
+    /// Whether this assignment reused a still-sounding voice in [`VoiceMode::Legato`].
+    ///
+    /// A legato assignment changes only the note (and velocity) on that voice: the caller
+    /// sends no envelope gate-off and must not restart the per-voice LFO.
+    pub legato: bool,
 }
 
 /// What [`VoiceAllocator::note_off`] released.
@@ -170,11 +206,13 @@ pub struct VoiceRelease {
 
 /// A bounded table of voices and the notes they hold.
 ///
-/// In [`VoiceMode::Poly`], allocation prefers, in order: the voice already holding this note
-/// (retrigger), a free voice, the oldest released voice, then the oldest held voice. The last
-/// two steal the voice; `stolen` names the note that was cut short. [`VoiceMode::Mono`] and
-/// [`VoiceMode::Legato`] use voice zero; mono retriggers it, legato leaves the envelope to the
-/// caller. Velocity is clamped to `0..=1`, non-finite velocity becomes zero and note numbers
+/// [`VoiceMode::Poly`] and [`VoiceMode::Legato`] prefer, in order: the voice already holding
+/// this note (retrigger), a free voice, the oldest released voice, then the oldest held voice.
+/// The last two steal the voice; `stolen` names the note that was cut short. In
+/// [`VoiceMode::Legato`], reusing or stealing a still-held voice sets `retrigger` false and
+/// `legato` true so only the pitch and velocity change; taking a free voice or a released one
+/// still starts the envelopes. [`VoiceMode::Mono`] uses voice zero and retriggers it on every
+/// new note. Velocity is clamped to `0..=1`, non-finite velocity becomes zero and note numbers
 /// are clamped to `0..=127`.
 ///
 /// The sustain pedal follows the MIDI meaning: a note-off while it is down is remembered on the
@@ -318,10 +356,12 @@ impl VoiceAllocator {
 
     /// Allocate a voice for `note` and `velocity`.
     ///
-    /// In poly mode, the same note retriggers its existing voice instead of consuming a second
-    /// slot. When no voice is free, a released voice is stolen before a held one; the oldest of
-    /// each class is chosen first. Mono retriggers voice zero on every new note; legato reuses
-    /// voice zero with `retrigger` false so the envelope stays in its current stage.
+    /// In poly and legato modes, the same note reuses its existing voice instead of consuming
+    /// a second slot. When no voice is free, a released voice is stolen before a held one; the
+    /// oldest of each class is chosen first. In legato mode a still-held voice whose note is
+    /// replaced keeps its envelopes and per-voice LFO (`retrigger` false, `legato` true); a
+    /// free or already-released voice still starts them. Mono retriggers voice zero on every
+    /// new note.
     pub fn note_on(&mut self, note: u8, velocity: f64) -> VoiceAssignment {
         let note = note.min(MAX_NOTE);
         let velocity = if velocity.is_finite() {
@@ -330,19 +370,22 @@ impl VoiceAllocator {
             0.0
         };
         match self.mode {
-            VoiceMode::Poly => self.poly_note_on(note, velocity),
-            VoiceMode::Mono | VoiceMode::Legato => self.mono_note_on(note, velocity),
+            VoiceMode::Poly | VoiceMode::Legato => self.poly_note_on(note, velocity),
+            VoiceMode::Mono => self.mono_note_on(note, velocity),
         }
     }
 
     fn poly_note_on(&mut self, note: u8, velocity: f64) -> VoiceAssignment {
+        let legato = self.mode == VoiceMode::Legato;
         if let Some(index) = self
             .voices
             .iter()
             .take(self.polyphony)
             .position(|voice| voice.phase != VoicePhase::Idle && voice.note == Some(note))
         {
-            return self.assign(index, note, velocity, None, true);
+            let held = self.voices[index].phase == VoicePhase::Held;
+            let sustain = legato && held;
+            return self.assign(index, note, velocity, None, !sustain, sustain);
         }
         if let Some(index) = self
             .voices
@@ -350,11 +393,13 @@ impl VoiceAllocator {
             .take(self.polyphony)
             .position(|voice| voice.phase == VoicePhase::Idle)
         {
-            return self.assign(index, note, velocity, None, false);
+            return self.assign(index, note, velocity, None, false, false);
         }
         if let Some(index) = self.oldest(VoicePhase::Released) {
             let stolen = self.voices[index].note;
-            return self.assign(index, note, velocity, stolen, true);
+            // The released voice's last trigger was a gate-off, so it restarts normally even
+            // in legato mode.
+            return self.assign(index, note, velocity, stolen, true, false);
         }
         let Some(index) = self.oldest(VoicePhase::Held) else {
             // The table is never empty: `new` clamps the count to at least one.
@@ -364,22 +409,23 @@ impl VoiceAllocator {
                 velocity,
                 stolen: None,
                 retrigger: false,
+                legato: false,
             };
         };
         let stolen = self.voices[index].note;
-        self.assign(index, note, velocity, stolen, true)
+        self.assign(index, note, velocity, stolen, !legato, legato)
     }
 
     fn mono_note_on(&mut self, note: u8, velocity: f64) -> VoiceAssignment {
         let old = self.voices[0];
         let active = old.phase != VoicePhase::Idle;
-        let retrigger = self.mode == VoiceMode::Mono && active;
+        let retrigger = active;
         let stolen = if active && old.note != Some(note) {
             old.note
         } else {
             None
         };
-        self.assign(0, note, velocity, stolen, retrigger)
+        self.assign(0, note, velocity, stolen, retrigger, false)
     }
 
     /// Release the held voice for `note`, if one is sounding.
@@ -389,7 +435,7 @@ impl VoiceAllocator {
     /// its gate yet; [`Self::set_sustain`] releases it when the pedal comes up.
     pub fn note_off(&mut self, note: u8) -> Option<VoiceRelease> {
         let note = note.min(MAX_NOTE);
-        let index = if self.mode == VoiceMode::Poly {
+        let index = if self.mode != VoiceMode::Mono {
             self.voices
                 .iter()
                 .take(self.polyphony)
@@ -445,6 +491,7 @@ impl VoiceAllocator {
         velocity: f64,
         stolen: Option<u8>,
         retrigger: bool,
+        legato: bool,
     ) -> VoiceAssignment {
         let age = self.next_age;
         self.next_age = self.next_age.wrapping_add(1);
@@ -461,6 +508,7 @@ impl VoiceAllocator {
             velocity,
             stolen,
             retrigger,
+            legato,
         }
     }
 
@@ -724,15 +772,48 @@ mod tests {
         assert!(second.retrigger);
         assert_eq!(mono.held_voices(), 1);
 
+        // With one voice of polyphony, legato is Helm's mono legato: the same voice changes
+        // pitch and only the pitch changes.
         let mut legato = VoiceAllocator::new(4).with_mode(VoiceMode::Legato);
+        legato.set_polyphony(1);
         let _ = legato.note_on(60, 0.5);
         let change = legato.note_on(64, 0.5);
         assert_eq!(change.voice, 0);
         assert_eq!(change.stolen, Some(60));
         assert!(!change.retrigger);
+        assert!(change.legato);
         assert_eq!(legato.held_voices(), 1);
         assert!(legato.note_off(64).is_some());
         assert!(legato.note_off(60).is_none());
+    }
+
+    #[test]
+    fn legato_in_polyphony_steals_a_held_voice_without_retriggering() {
+        let mut allocator = VoiceAllocator::new(2).with_mode(VoiceMode::Legato);
+        let first = allocator.note_on(60, 0.5);
+        let second = allocator.note_on(64, 0.5);
+        assert_eq!(first.voice, 0);
+        assert_eq!(second.voice, 1);
+        assert!(!second.legato, "a free voice still starts its envelopes");
+        // All voices are held; the oldest is stolen and only its pitch changes.
+        let third = allocator.note_on(67, 0.7);
+        assert_eq!(third.voice, 0);
+        assert_eq!(third.stolen, Some(60));
+        assert!(!third.retrigger);
+        assert!(third.legato);
+        // A held same-note trigger is a legato remain as well.
+        let same = allocator.note_on(67, 0.8);
+        assert_eq!(same.voice, 0);
+        assert!(!same.retrigger);
+        assert!(same.legato);
+        // A released voice was last triggered off, so it retriggers normally.
+        let release = allocator.note_off(64).expect("the held note");
+        assert_eq!(release.voice, 1);
+        let reused = allocator.note_on(72, 0.5);
+        assert_eq!(reused.voice, 1);
+        assert!(reused.retrigger);
+        assert!(!reused.legato);
+        assert_eq!(allocator.held_voices(), 2);
     }
 
     #[test]

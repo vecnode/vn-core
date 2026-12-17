@@ -2,6 +2,65 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased — Helm engine/DSP parity (E1–E10)
+
+### Changed
+
+- **E1 envelope law** — `Envelope` decay and release are exponential with Helm's
+  `1/256` per stated time (`(1/256)^(1/samples)`); attack remains linear. A 200 ms decay /
+  150 ms release now matches the Helm fixture (decay-to-+1 dB 71.0 ms, release-to-−40 dB
+  125.0 ms).
+- **E2 filter response** — the 24 dB low/high/band responses use Helm's square-root-resonance
+  two-stage state-variable chain with the inter-stage soft clip; the LP24/HP24 fixture now
+  matches Helm within 0.1 dB through H10.
+- **E3 reverb** — wet input uses Helm's `0.015` gain (`REVERB_INPUT_GAIN`) and the dry/wet
+  control is an equal-power crossfade.
+- **E4 formant** — Helm's MIDI/decibel vowel tables, gained band-pass bands and total vowel
+  output gain replace the earlier linear-gain table; the fixture matches Helm's peak, RMS
+  and partial shape.
+- **E5 unison and master clip** — unison uses Helm's `1 / sqrt(floor(voices / 2) + 1)` gain
+  table, and the voice graph ends in a `HardClip` at Helm's ±2.1 ceiling (`MASTER_CLIP_LIMIT`).
+  `VoiceBuilder` enables the clip by default; `with_output_clip(false)` disables it. The
+  oscillator stack keeps only a wide finite safety clamp.
+- **E6 decision** — single-voice band-limited peak normalisation stays vn-core's own; Helm's
+  fixed-point Gibbs peaks (1.17–1.19) are not copied. RMS and partials remain the guard.
+- **E7 stutter** — the stutter follows Helm's capture/loop clock and cosine window, including
+  the capture pass.
+- **E9 polyphonic steal-legato** — `VoiceMode::Legato` now uses the polyphonic allocator and
+  keeps envelopes and the per-voice LFO when a held voice is reused or stolen. `VoiceAssignment`
+  carries the new `legato: bool` field; `VoiceAtlas::note_on` skips the per-voice LFO reset
+  for a legato assignment.
+- **E10 aftertouch fallback** — a note-on starts the voice signal's aftertouch at the pressed
+  velocity (Helm's fallback); a later aftertouch event overrides it.
+
+### Added
+
+- **E8 audio-rate arpeggiator** — `ArpeggiatorNode` owns the sample-rate step clock, its own
+  voice allocator and the note/expression events it generates for the standard voice nodes;
+  `Processor::drain_generated_events` / `GeneratedEvents` deliver those events to later nodes
+  in the same block. `ArpeggiatorNode` parameters are exported as `ARP_*`; `ArpReadback`
+  publishes the active count and current note. The reference application builds the node
+  (`VoiceBuilder::with_arpeggiator`), sends held-note changes and control targets only, and no
+  longer clocks arpeggiator notes on the page.
+- **Helm fixture guards** — `crates/vn-audio/tests/helm.rs` measures the E1–E7 engine fixtures
+  against the recorded Helm values; the no-allocation test drives the arpeggiator node in a
+  block.
+- **Docs** — `AUDIO-HELM-GAPS.md` marks E1–E10 resolved and records the E6 decision;
+  `AUDIO-HELM.md` carries the new vn-core measurements; `AUDIO-SYNTH.md`, `AUDIO.md`,
+  `AUDIO-ROUTING.md`, `ARCHITECTURE.md` and `PLAN.md` describe the audio-rate arpeggiator,
+  the engine-generated events and the remaining control-side LFO/step sync conversion.
+
+### Upgrading
+
+- A `VoiceAssignment` literal or pattern outside `vn-audio` must add `legato: bool` (or use
+  `..`). `VoiceMode::Legato` is no longer a mono-only mode: with one voice of polyphony it is
+  mono legato; with more it is polyphonic steal-legato.
+- `VoiceGraph` has an `arpeggiator: Option<ArpReadback>` field and `VoiceAtlas` has
+  `arpeggiator()`/`output_clip()` addresses. A graph built with the default `VoiceBuilder`
+  now ends in the ±2.1 `HardClip`; disable it with `with_output_clip(false)`.
+- Formant, reverb, envelope, stutter and unison no longer sound like the 0.5.6 build: they
+  follow the Helm measurements recorded in `AUDIO-HELM.md`.
+
 ## 0.5.6 — Audio page hardening and single-tab Synth view (2026-12-17)
 
 ### Changed

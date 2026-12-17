@@ -430,20 +430,20 @@ For each target slice, render a matched fixture once through Helm and once throu
 - effect impulse/noise responses where the targets overlap.
 
 The comparison records peak/RMS, fundamental and harmonic power, onset/decay timing and
-measured filter curves. It is expected to show differences because the Rust oscillators use
-floating-point band-limiting, the filters/effects are this crate's own algorithms and the
-unison normalisation is deliberately different. The purpose is to find bugs, set documented
-tolerances and keep changes honest—not to claim bit identity. No Helm source, patch, skin or
-GPL asset is committed, and no CI job requires Helm.
+measured filter curves. The Rust oscillators use floating-point band-limiting and the
+single-voice peak shape remains vn-core's own; the E1–E10 engine gaps were then closed against
+the same fixtures. The purpose is to find bugs, set documented tolerances and keep changes
+honest—not to claim bit identity. No Helm source, patch, skin or GPL asset is committed, and
+no CI job requires Helm.
 
 **R4b result.** The fixture set, parameters, measured tables and tolerances are in
 [`AUDIO-HELM.md`](AUDIO-HELM.md). Eighteen fixtures cover single-voice waveforms, unison, sub
-and noise levels, 24 dB low-pass and high-pass filter curves, the ADSR envelope, LFO and step modulation,
-the amplitude-envelope source, and the five effects. The measurements record the expected
-oscillator/envelope-law differences, the unison normalisation difference, the filter's
-high-frequency divergence, the reverb input-gain difference (`0.25` versus Helm's `0.015`) and
-the formant gain/partial differences. The arpeggiator is out of this engine-level set because
-it is clocked on the control side.
+and noise levels, 24 dB low-pass and high-pass filter curves, the ADSR envelope, LFO and step
+modulation, the amplitude-envelope source, and the five effects. The E1–E10 follow-up closes
+the measured envelope-law, filter, reverb, formant, unison, stutter, aftertouch and legato
+differences; `crates/vn-audio/tests/helm.rs` guards the engine fixtures. The arpeggiator node
+has engine-level timing tests and a no-allocation guard; its Helm fixture remains V3 in
+[`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md).
 
 ## 7. Work order
 

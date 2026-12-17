@@ -1,6 +1,7 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.5.6 is released. The Synth page follows
+**Status:** 0.5.6 is released; the Helm engine/DSP parity gaps E1–E10 are implemented on
+`dev` after that tag and are guarded by `crates/vn-audio/tests/helm.rs`. The Synth page follows
 the actual Helm six-column board; the remaining Helm interface work is the short plan in
 [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md) with the open UI difference table in
 [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md) and the full port gap register for next versions
@@ -8,7 +9,7 @@ in [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). The Audio page exposes the Synth 
 without a page heading or tab strip; the older Signal and Analysis views remain in code. The Synth tab runs a 32-voice
 prepared graph with two shared LFOs, a per-voice LFO, three envelopes, a route-based matrix
 with a source/target/depth editor and the R1–R4 targets, a five-node effects chain, a tempo-synced step
-sequencer, a held-note arpeggiator, MIDI/MPE input and an embedded factory bank of original
+sequencer, an audio-rate arpeggiator node, MIDI/MPE input and an embedded factory bank of original
 presets. The audio foundation, synthesizer core, page, timing contract, conformance baseline
 and device protocol are described in [`AUDIO.md`](AUDIO.md),
 [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md), [`AUDIO-UI.md`](AUDIO-UI.md),
@@ -17,8 +18,8 @@ and device protocol are described in [`AUDIO.md`](AUDIO.md),
 reference is in [`AUDIO-HELM.md`](AUDIO-HELM.md), the panel/widget inventory is in
 [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md), and the later routing/UI slices are in
 [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md). The recorded hardware rows, the real
-input-callback guard and the 24-hour soak remain open; the audio-rate transport is not
-implemented, a hardware MIDI capture remains open, and plugin hosting is deferred.
+input-callback guard and the 24-hour soak remain open; the arpeggiator runs at audio rate in
+the graph, a hardware MIDI capture remains open, and plugin hosting is deferred.
 The release keeps the capability work of this line: Processar previews the file it is
 converting and reads as four steps, the assistant owns the page while its Ollama panel docks
 beside it, keeps its conversations in `data/sessions`, trims the prompt to the model's window

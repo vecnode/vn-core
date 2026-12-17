@@ -1,6 +1,8 @@
 # Helm port gap register
 
-**Status (2026-12-17):** the Helm reference remains a measurement and behaviour target, not a
+**Status (2026-12-17):** E1–E10 are implemented on `dev` after the 0.5.6 release and are
+guarded by `crates/vn-audio/tests/helm.rs`; the remaining register starts at the control,
+patch, UI and host rows. The Helm reference remains a measurement and behaviour target, not a
 dependency. This file is the complete register of what Helm has or does that the pure safe
 real-time Rust port does not yet implement or does not yet match. The UI-only remaining list is
 [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md); the execution order for those UI rows is
@@ -27,23 +29,24 @@ portamento Off/Auto/On; a clickable four-octave keyboard; output peak/scope mete
 `Init` state. The factory-bank test checks every preset for a velocity-to-amplitude route and a
 buildable Synth graph.
 
-## E — engine and DSP parity gaps
+## E — engine and DSP parity gaps (resolved)
 
-These are measured or recorded behaviour differences, not missing UI controls. They are the
-next sound-parity work.
+E1–E10 were the next sound-parity work after 0.5.6 and are now implemented. The fixture
+measurements below are in `crates/vn-audio/tests/helm.rs`; the recorded Helm values are in
+[`AUDIO-HELM.md`](AUDIO-HELM.md).
 
-| ID | Gap | Current vn-core | Helm target / evidence | Priority |
+| ID | Gap | Resolved behaviour (vn-core now) | Evidence | Priority |
 | --- | --- | --- | --- | --- |
-| E1 | Envelope decay and release law | Decay and release are linear toward their targets. With the same 200 ms decay / 150 ms release, decay-to-sustain is 170 ms vs Helm 71 ms and release-to-−40 dB is 77 ms vs Helm 125 ms. | Helm uses exponential decay/release; onset and sustain already agree within about 2.3 ms and 0.0 dB. Measured in [`AUDIO-HELM.md`](AUDIO-HELM.md) §3.3. | High |
-| E2 | Filter response above cutoff | Pass-band and first roll-off agree within 1.13 dB through H3, but the 24 dB low-pass keeps up to about 15 dB more energy at H9–H10; high-pass differs up to 5.5 dB at H10. | Helm's filter continues to fall; the difference is recorded as a filter-algorithm difference. [`AUDIO-HELM.md`](AUDIO-HELM.md) §3.2. | High |
-| E3 | Reverb wet gain | The input is scaled by `0.25`; the wet reverb is about 24.4 dB louder than Helm's `FIXED_GAIN = 0.015`. The relative decay shape is already close (0.6 dB apart). | Match Helm's input gain or add a documented Helm-compatible wet-gain mode. [`AUDIO-HELM.md`](AUDIO-HELM.md) §3.5. | High |
-| E4 | Formant absolute gain and partials | Peak is 0.42 where Helm reaches its 2.1 hard clamp; RMS is 0.253 vs Helm 1.855; H5/H1 is −46.3 dB vs Helm −26.7 dB, while H2/H1 and H3/H1 are within about 3 dB. | Reproduce the Helm formant gain/partial shape or provide a measured compatibility mode. [`AUDIO-HELM.md`](AUDIO-HELM.md) §3.5. | High |
-| E5 | Unison normalisation | Applies `1/unison`; the five-voice saw fixture is 0.269 RMS and 0.993 peak where Helm clamps to 2.1 peak and 0.758 RMS (+9 dB RMS, +6.5 dB peak). | Helm's unison gain/clamp behaviour. Kept visible rather than hidden by a tolerance. [`AUDIO-HELM.md`](AUDIO-HELM.md) §3.1. | Medium |
-| E6 | Oscillator peak normalisation | Band-limited single voices peak near 1.0 where Helm's fixed-point square/saw peak at 1.19/1.17; RMS and H2–H5 agree within 0.1 dB. | Decide whether Helm's peak shape is part of the target or keep the current band-limited normalisation. [`AUDIO-HELM.md`](AUDIO-HELM.md) §3.1. | Low |
-| E7 | Stutter envelope variation | Level agrees within 0.16 dB; the 10 ms RMS-envelope variation is 18% smaller than Helm. | Match the roughness when the stutter algorithm is next touched. [`AUDIO-HELM.md`](AUDIO-HELM.md) §3.5. | Low |
-| E8 | Audio-rate arpeggiator and transport | `Arpeggiator` is a pure held-note order generator; the page clocks it on the control side and schedules notes through the allocator. An extreme rate or a stalled UI can make a note late. | An audio-rate transport/arpeggiator node; the step sequencer is already sample-rate. [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) §5. | High |
-| E9 | Helm polyphonic voice-steal legato | `VoiceMode::Legato` is a mono mode. When a polyphonic voice is stolen, the replacement retriggers its envelopes/LFOs. | Helm's Legato setting: when stealing in polyphony, only pitch changes and envelopes/LFOs remain where they are. [Manual, "Keyboard Response"](https://tytel.org/static/docs/helm_manual.pdf) p. 31. | Medium |
-| E10 | Aftertouch fallback | If no aftertouch arrives, the aftertouch source stays at zero. | Helm uses the pressed velocity as the aftertouch value on non-aftertouch keyboards. [Manual, "Keyboard"](https://tytel.org/static/docs/helm_manual.pdf) p. 24. | Medium |
+| E1 | Envelope decay and release law | Decay and release are Helm's exponential law: over the stated time the distance to sustain (or zero) shrinks to `1/256`; attack stays linear. | Fixture: onset 53.0 ms, decay-to-+1 dB 71.0 ms, release-to-−40 dB 125.0 ms, sustain 0.3538 RMS (Helm 51.7 / 71.0 / 124.9 / 0.3536). | Done |
+| E2 | Filter response above cutoff | The 24 dB low/high/band responses are Helm's square-root-resonance two-stage state-variable chain with the inter-stage soft clip; they keep falling above the cutoff. | Fixture: LP24 H1–H10 and HP24 H1–H10 match Helm within 0.1 dB (LP24 H1 −0.26 dB, H10 −71.80 dB; Helm −0.26 / −71.65). | Done |
+| E3 | Reverb wet gain | Wet input uses Helm's `0.015` gain and the dry/wet control is an equal-power crossfade. | Fixture: peak 0.6409, RMS 0.0853 (Helm 0.6281 / 0.0874). | Done |
+| E4 | Formant absolute gain and partials | Helm's vowel tables (MIDI centres, decibel band gains, total output decibels), gained band-pass biquads and total gain are in the node. | Fixture: peak 2.1000, RMS 1.8559, H5/H1 −26.75 dB, H6/H1 −27.55 dB (Helm 2.1 clamp, 1.8551, −26.7, −27.3). | Done |
+| E5 | Unison normalisation | Unison gain follows Helm's `1 / sqrt(floor(voices / 2) + 1)` table, and the voice graph ends in Helm's ±2.1 master hard clip. | Fixture: five-voice saw RMS 0.7596, peak 2.1000 (Helm 0.7578, 2.1). | Done |
+| E6 | Oscillator peak normalisation | Kept the band-limited single-voice normalisation as the deliberate target: RMS and partials match Helm; Helm's fixed-point Gibbs peak is not copied. | Fixture: saw peak 1.0048, square 1.0350 with RMS within ±0.5 dB of Helm's; Helm's peaks are 1.17/1.19. | Decision recorded |
+| E7 | Stutter envelope variation | The stutter follows Helm's capture/loop clock and cosine window, including the capture pass. | Fixture: 10 ms RMS-envelope mean 0.6456 and deviation 0.1449 (Helm 0.6449 / 0.1467); level 0.6617 vs 0.6614. | Done |
+| E8 | Audio-rate arpeggiator and transport | `ArpeggiatorNode` owns the sample-rate step clock and its own voice allocator; it emits note events through the graph's new generated-event path before the voices run. The app sends held-note changes and targets only; the page no longer clocks notes. | `ArpeggiatorNode` + `Processor::drain_generated_events` tests; the no-allocation full synth test drives the node in a block. | Done |
+| E9 | Helm polyphonic voice-steal legato | `VoiceMode::Legato` now uses the polyphonic allocator; a held voice reused or stolen in legato keeps its envelopes and per-voice LFO (the assignment carries `legato: true`). | Allocator tests cover free/released/held steals and same-note remain; the voice atlas skips the LFO reset on a legato assignment. | Done |
+| E10 | Aftertouch fallback | A note-on seeds the voice signal's aftertouch with the pressed velocity; a later pressure event overrides it. | Voice test covers the fallback and the existing aftertouch override/clamp test. | Done |
 
 ## C — control, MIDI and performance gaps
 

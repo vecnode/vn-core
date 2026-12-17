@@ -1,9 +1,11 @@
 # Helm reference measurements
 
-**Status: R4b complete (2026-12-17).** Helm is a behavioural reference for the vn-audio synth
-engine, not a dependency. This record is the fixture set, the measured deltas and the
-tolerances behind the “Helm-shaped” comparison. No Helm source, patch, skin or other GPL asset
-is committed, and no CI job requires Helm.
+**Status: R4b complete and E1–E10 parity implemented (2026-12-17).** Helm is a behavioural
+reference for the vn-audio synth engine, not a dependency. This record is the fixture set,
+the measured deltas and the tolerances behind the “Helm-shaped” comparison. The E1–E10
+engine/DSP gaps are now resolved and guarded by `crates/vn-audio/tests/helm.rs`; the 0.5.6
+measurements below are the current values. No Helm source, patch, skin or other GPL asset is
+committed, and no CI job requires Helm.
 
 The pinned reference is `mtytel/helm` commit
 `abdedd527e6e1cf86636f0f1e8a3e75b06ed166a`. It was compiled out-of-tree from `mopo/src/*.cpp`,
@@ -99,7 +101,7 @@ to the cutoff destination.
 | `osc_triangle` | 0.9927 | 0.9880 | 0.5775 | 0.5774 | 0.8107 | 0.8107 |
 | `osc_square` | 1.1904 | 1.0350 | 0.9964 | 0.9918 | 1.2735 | 1.2734 |
 | `osc_saw` | 1.1673 | 1.0048 | 0.5742 | 0.5702 | 0.6368 | 0.6367 |
-| `osc_unison` | 2.1000 (clipped) | 0.9926 | 0.7578 | 0.2687 | 0.4891 | 0.1552 |
+| `osc_unison` | 2.1000 (clipped) | 2.1000 (clipped) | 0.7578 | 0.7596 | 0.4891 | 0.4435 |
 | `osc_sub` | 0.8842 | 0.8900 | 0.5001 | 0.5000 | 0.5001 | 0.5002 |
 | `osc_noise` | 1.0238 | 1.0359 | 0.5782 | 0.5765 | — | — |
 
@@ -112,11 +114,12 @@ to the cutoff destination.
 - `osc_sub` matches closely: a 50%/50% sine plus one-octave-down sub gives RMS 0.5001/0.5000,
   primary 0.5001/0.5002 and sub 0.5000/0.4998.
 - `osc_noise` has the expected uniform-noise RMS of about 0.577 in both engines.
-- **Unison is deliberately different.** Helm's five-voice saw with 10 cents detune reaches
-  its 2.1 hard clamp and has RMS 0.7578; vn-core applies its `1/unison` normalisation and has
-  RMS 0.2687 (Helm +9.0 dB, peak +6.5 dB in this fixture). This is the documented unison
-  normalisation difference, not a routing defect; the fixture is kept so the magnitude of the
-  difference stays visible.
+- **Unison now follows Helm (E5).** The five-voice saw with 10 cents detune uses Helm's
+  `1 / sqrt(floor(voices / 2) + 1)` gain table and the voice graph ends in Helm's ±2.1 master
+  hard clip. It measures 0.7596 RMS and 2.1000 peak against Helm's 0.7578 and 2.1.
+- **Oscillator peak shape is a recorded decision (E6).** The band-limited single voices keep
+  their own normalisation: saw peaks at 1.0048 and square at 1.0350, while Helm's fixed-point
+  tables ring to 1.17/1.19. RMS and H2–H5 agree within 0.1 dB, so the peak shape is not copied.
 
 ### 3.2 Filter curves
 
@@ -124,40 +127,37 @@ Values are dB relative to the engine's own unfiltered saw, at harmonics 1–10 (
 
 | Harmonic | LP24 Helm | LP24 vn-core | HP24 Helm | HP24 vn-core |
 | ---: | ---: | ---: | ---: | ---: |
-| 1 | −0.26 | −0.49 | −24.77 | −24.60 |
-| 2 | −5.07 | −5.95 | −4.82 | −5.95 |
-| 3 | −14.66 | −15.64 | −1.68 | −1.51 |
-| 4 | −22.55 | −24.69 | −1.83 | −0.49 |
-| 5 | −30.30 | −32.23 | −2.19 | −0.19 |
-| 6 | −38.23 | −38.57 | −2.68 | −0.09 |
-| 7 | −46.46 | −44.01 | −3.38 | −0.04 |
-| 8 | −55.90 | −48.77 | −4.18 | −0.02 |
-| 9 | −68.39 | −53.02 | −4.92 | −0.01 |
-| 10 | −71.65 | −56.87 | −5.52 | −0.01 |
+| 1 | −0.26 | −0.26 | −24.77 | −24.71 |
+| 2 | −5.07 | −5.06 | −4.82 | −4.74 |
+| 3 | −14.66 | −14.67 | −1.68 | −1.58 |
+| 4 | −22.55 | −22.51 | −1.83 | −1.74 |
+| 5 | −30.30 | −30.28 | −2.19 | −2.11 |
+| 6 | −38.23 | −38.20 | −2.68 | −2.61 |
+| 7 | −46.46 | −46.43 | −3.38 | −3.33 |
+| 8 | −55.90 | −55.83 | −4.18 | −4.15 |
+| 9 | −68.39 | −67.87 | −4.92 | −4.90 |
+| 10 | −71.65 | −71.80 | −5.52 | −5.50 |
 
-The pass-band and the first roll-off points agree: through H3 the largest difference is
-1.13 dB (HP24 H2), and the LP24 curves agree within about 1 dB through H3. Above the cutoff
-the 24 dB curves diverge: Helm's response continues to fall while vn-core retains more
-high-frequency energy (up to about 15 dB at H9–H10 for the low-pass case, and up to 5.5 dB
-for the high-pass case at H10). This is the largest systematic delta in the fixture set and
-is recorded as a filter-algorithm difference rather than hidden by a loose tolerance.
+The 24 dB low-pass and high-pass responses now follow Helm's two-stage state-variable chain
+(square-rooted resonance and the inter-stage soft clip, E2). They match Helm within 0.1 dB
+at every measured harmonic; previously the low-pass retained up to about 15 dB more energy
+at H9–H10.
 
 ### 3.3 Envelope
 
 | Metric | Helm | vn-core |
 | --- | ---: | ---: |
-| peak | 0.9878 | 0.9990 |
-| RMS over the whole render | 0.2114 | 0.2384 |
-| sustain RMS (0.55–0.59 s) | 0.3536 | 0.3537 |
-| time to peak (onset) | 51.7 ms | 54.0 ms |
-| decay to +1 dB of sustain | 71.0 ms | 169.8 ms |
-| release to −40 dB of sustain | 124.9 ms | 77.3 ms |
+| peak | 0.9878 | 0.9930 |
+| RMS over the whole render | 0.2114 | 0.2123 |
+| sustain RMS (0.55–0.59 s) | 0.3536 | 0.3538 |
+| time to peak (onset) | 51.7 ms | 53.0 ms |
+| decay to +1 dB of sustain | 71.0 ms | 71.0 ms |
+| release to −40 dB of sustain | 124.9 ms | 125.0 ms |
 
-The onset and sustain level agree (onset within 2.3 ms, sustain within 0.0 dB). The decay and
-release times are not expected to match: Helm's decay and release are exponential, while the
-vn-core envelope decays and releases linearly from the current level toward the target. Both
-are fed the same 200 ms decay and 150 ms release parameters; the difference is the documented
-envelope-law difference, not a missing control.
+The vn-core envelope now uses Helm's exponential law for decay and release (E1): over the
+stated time the distance to sustain, or to zero for release, shrinks to 1/256. Attack remains
+linear. The fixture agrees on onset within 1.3 ms, sustain within 0.01 dB, and both decay and
+release within 0.1 ms.
 
 ### 3.4 Modulation
 
@@ -182,9 +182,11 @@ amplitude envelope drives the cutoff by one octave at full level).
 | centroid, 650–750 ms | 609 Hz | 275 Hz |
 
 Both engines open the filter during the attack and hold the sustain modulation near the same
-centroid. The post-note-off window differs because of the envelope release-law difference
-described above (the vn-core release is faster in this fixture). The amplitude-envelope
-*control level* and routing themselves agree in direction, timing of onset and sustain.
+centroid. The vn-core centroid in the 650–750 ms window was recorded before the E1 release-law
+change, when its release was faster than Helm's; the envelope now follows Helm's exponential
+release and the E1 fixture in `crates/vn-audio/tests/helm.rs` guards that law. The 0.6 s
+release row was not re-run in this pass; treat the post-note-off centroid as the remaining
+modulation fixture to record at the next change.
 
 ### 3.5 Effects
 
@@ -217,31 +219,29 @@ and its RMS agrees within 0.02 dB.
 
 | Metric | Helm | vn-core |
 | --- | ---: | ---: |
-| peak | 0.6281 | 10.539 |
-| RMS over the render | 0.0874 | 1.4358 |
-| RMS, 100–200 ms | 0.3166 | 5.2419 |
-| RMS, 300–400 ms | 0.0880 | 1.5730 |
-| RMS, 600–700 ms | 0.0491 | 0.8619 |
-| RMS, 1000–1100 ms | 0.0109 | 0.2140 |
+| peak | 0.6281 | 0.6409 |
+| RMS over the render | 0.0874 | 0.0853 |
+| RMS, 100–200 ms | 0.3166 | 0.3103 |
+| RMS, 300–400 ms | 0.0880 | 0.0948 |
+| RMS, 600–700 ms | 0.0491 | 0.0503 |
+| RMS, 1000–1100 ms | 0.0109 | 0.0126 |
 
-**Recorded divergence:** vn-core's reverb multiplies the input by `0.25`; the pinned Helm
-Reverb uses `FIXED_GAIN = 0.015`. That is a 24.4 dB input-gain difference and explains the
-wet-level delta seen here (the measured peak ratio is 24.5 dB). The decay shape is much closer:
-relative to the 100–200 ms window, the 300–400 ms window is −11.1 dB in Helm and −10.5 dB in
-vn-core (0.6 dB apart). This was not changed in R4b: it is a recorded effect-gain decision for
-the effects work, not a routing fault.
+The vn-core reverb now uses Helm's `REVERB_INPUT_GAIN = 0.015` and an equal-power dry/wet
+crossfade (E3). The 24.4 dB level discrepancy recorded in R4b is gone; the decay shape remains
+close (the 300–400 ms window is −10.9 dB relative to 100–200 ms in vn-core against −11.1 dB in
+Helm).
 
 **Formant (X 0.5, Y 0.5, saw input):**
 
 | Metric | Helm | vn-core |
 | --- | ---: | ---: |
-| peak | 2.1000 (hard clip) | 0.4244 |
-| RMS | 1.8551 | 0.2526 |
-| H2/H1 | −40.1 dB | −37.5 dB |
-| H3/H1 | −13.1 dB | −12.2 dB |
-| H5/H1 | −26.7 dB | −46.3 dB |
+| peak | 2.1000 (hard clip) | 2.1000 (hard clip) |
+| RMS | 1.8551 | 1.8559 |
+| H2/H1 | −40.1 dB | −42.2 dB |
+| H3/H1 | −13.1 dB | −13.0 dB |
+| H5/H1 | −26.7 dB | −26.8 dB |
 | H6/H1 | −27.3 dB | −27.6 dB |
-| H8/H1 | −27.5 dB | −29.7 dB |
+| H8/H1 | −27.5 dB | −27.7 dB |
 
 The formant has the same vowel family in its low partials (H2/H1 and H3/H1 within about 3 dB,
 H6 within 0.4 dB), but the absolute gain and H5 differ substantially; Helm reaches its hard
@@ -252,13 +252,13 @@ divergence.
 
 | Metric | Helm | vn-core |
 | --- | ---: | ---: |
-| peak | 1.0002 | 1.0205 |
-| RMS | 0.6614 | 0.6734 |
-| mean 10 ms RMS envelope | 0.6449 | 0.6623 |
-| std of 10 ms RMS envelope | 0.1467 | 0.1201 |
+| peak | 1.0002 | 1.0004 |
+| RMS | 0.6614 | 0.6617 |
+| mean 10 ms RMS envelope | 0.6449 | 0.6456 |
+| std of 10 ms RMS envelope | 0.1467 | 0.1449 |
 
-The level agrees within 0.16 dB; the envelope variation is 18% smaller in vn-core, so the
-stutter roughness is close but not identical.
+The stutter now follows Helm's capture/loop clock and cosine window, including the capture
+pass (E7), so its level and roughness agree within the fixture tolerance.
 
 ## 4. Tolerances used for future changes
 
@@ -269,17 +269,24 @@ update this document and explain the change.
 | --- | --- | --- |
 | Oscillator single-voice RMS and fundamental | ±0.5 dB | ≤0.12 dB |
 | Oscillator single-voice harmonics H2–H5 | ±0.5 dB | ≤0.08 dB |
-| Filter curve through H3 | ±1.5 dB | ≤1.13 dB |
-| Filter curve above H3 | recorded only; no parity guard | up to 15.4 dB |
-| Envelope onset | ±5 ms | 2.27 ms |
-| Envelope sustain level | ±0.1 dB | 0.00 dB |
-| Envelope decay/release | recorded only; law differs | 70–170 ms / 77–125 ms |
+| Unison RMS | ±1.5 dB | 0.02 dB |
+| Unison peak | ±0.05 | 0.00 |
+| Filter curve through H3 | ±1.5 dB | ≤0.13 dB |
+| Filter curve above H3 | ±1.5 dB | ≤0.15 dB |
+| Envelope onset | ±5 ms | 1.3 ms |
+| Envelope sustain level | ±0.1 dB | 0.01 dB |
+| Envelope decay/release | ±15 ms | 0.0 / 0.1 ms |
 | LFO and step modulation rate | ±0.05 Hz | ≤0.0016 Hz |
 | Modulation centroid mean | ±5% | ≤3.8% |
 | Amplitude-envelope-source peak | ±0.5 dB | 0.44 dB |
 | Amplitude-envelope-source RMS | ±2 dB | 1.56 dB |
 | Distortion peak/RMS/fundamental/H3 | ±0.1 dB | ≤0.01 dB |
 | Delay echo RMS | ±0.5 dB | 0.02 dB |
+| Reverb peak / RMS | ±0.15 / ±0.02 | 0.013 / 0.0021 |
+| Formant RMS | ±0.35 | 0.0008 |
+| Formant H5/H1 | ±8 dB | 0.05 dB |
+| Stutter RMS | ±0.06 | 0.0003 |
+| Stutter envelope mean / deviation | ±0.08 / ±0.05 | 0.0007 / 0.0018 |
 | Reverb absolute gain | not compared (24.4 dB input-gain divergence) | 24.5 dB |
 | Reverb relative decay (300–400 vs 100–200 ms) | ±2 dB | 0.6 dB |
 | Formant normalised H2/H1 and H3/H1 | ±3 dB | ≤2.6 dB |

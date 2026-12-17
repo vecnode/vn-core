@@ -220,7 +220,20 @@ fn adsr_attack_decay_sustain_and_release_follow_the_gate() {
     assert!((level[0] - 1.0 / 480.0).abs() < 1e-9);
     assert!((level[479] - 1.0).abs() < 1e-9);
     assert!((level[10_000] - 0.5).abs() < 1e-6);
-    assert!(level[14_700].abs() < 1e-9);
+    // Helm's exponential release reaches 1/256 of its starting level after the stated time
+    // (10 ms = 480 samples); at 300 of those samples it is 256^(-300/480) of sustain.
+    let expected = 0.5 * 256.0_f64.powf(-300.0 / 480.0);
+    assert!(
+        (level[14_700] - expected).abs() < 1e-3,
+        "release at 300 samples: {} (expected {expected})",
+        level[14_700]
+    );
+    let after_release_time = 14_400 + 480;
+    assert!(
+        (level[after_release_time] - 0.5 / 256.0).abs() < 1e-4,
+        "release after one stated time: {}",
+        level[after_release_time]
+    );
     assert!(
         level
             .iter()

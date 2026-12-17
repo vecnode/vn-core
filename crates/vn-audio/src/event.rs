@@ -253,6 +253,25 @@ impl ScheduledEvent {
     }
 }
 
+/// A parameter change one processor generated for another node in the same rendered block.
+///
+/// The audio-rate arpeggiator uses this to start and release notes at exact frames without a
+/// control-side clock. A generated event addresses a stable node key, carries a frame offset
+/// into the block being rendered and is delivered only to nodes that have not run yet; the
+/// engine counts a target that has already run, an unknown parameter and an overflow as a
+/// dropped event.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GeneratedEvent {
+    /// The stable key of the node the event addresses.
+    pub node: NodeKey,
+    /// The parameter to change.
+    pub parameter: ParameterId,
+    /// The frame offset within the block being rendered.
+    pub frame: u32,
+    /// The requested value in the parameter's own units.
+    pub value: f64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

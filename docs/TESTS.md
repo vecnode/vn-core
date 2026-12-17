@@ -44,13 +44,13 @@ The categories are assigned by test binary so a test is counted once.
 | Platform and system | 110 | Files, locks, processes, paths, jobs, hashing, autostart, watches, git, machine inventory. |
 | Shell and reference app | 191 | Shell chrome, screens, preferences, the demo's jobs and the Audio page's headless render/tab/control/transition/narrow-width tests, including the Synth surface, its allocator and graph switch, the route editor and R1–R4a target catalogue, version-2→3 patch migration, the polyphony/velocity-track/portamento controls, tempo-sync target mapping, mod-wheel CC1, pattern controls, the embedded original factory bank and local patch bank, MIDI byte router and selected-voice envelope history. |
 | UI kit and headless | 174 | Palette/contrast, widgets, charts (including the spectrum chart and peak label), the pure audio-instrument views including the playable keyboard and draggable envelope editor, document painting, node canvas and the headless egui harness. |
-| **Total** | **1,508** | |
+| **Total** | **1,528** | |
 
 Audio subcategory detail:
 
 | Subcategory | Tests | Where |
 | --- | ---: | --- |
-| Engine unit and integration | 283 | `vn-audio` (including the voice allocator with its live polyphony limit and portamento type, the velocity-track curve and tempo-sync arithmetic, LFO waveforms/reset, two oscillators with unison/transpose/tune/harmonize/cross mod, noise, sub octave, feedback amount/transpose/tune and mixer levels, measured harmonics, three envelopes and time inputs, amplitude envelope-time targets and the R4a amplitude-envelope source with control-level readback, filter blend/shelf/drive/keytrack/envelope-depth modes, the modulation matrix and its mod-wheel/raw-pitch-wheel/random channels, route catalogue/validation, R1/R2/R3 target inputs and their node tests, the route-aware voice template, readback, effects, step sequencer with reset, arpeggiator, MIDI parser, pitch bend, voice builder, preview helpers and their allocation guard) |
+| Engine unit and integration | 303 | `vn-audio` (including the voice allocator with its live polyphony limit, polyphonic steal-legato and portamento type, the velocity-track curve and tempo-sync arithmetic, LFO waveforms/reset, two oscillators with Helm unison gain, transpose/tune/harmonize/cross mod, noise, sub octave, feedback amount/transpose/tune and mixer levels, measured harmonics, Helm-law envelopes and time inputs, amplitude envelope-time targets and the R4a amplitude-envelope source with control-level readback, Helm 24 dB filter blend/shelf/drive/keytrack/envelope-depth modes, the modulation matrix and its mod-wheel/raw-pitch-wheel/random channels, route catalogue/validation, R1/R2/R3 target inputs and their node tests, the route-aware voice template, readback, Helm effects, step sequencer with reset, the audio-rate `ArpeggiatorNode` and generated events, MIDI parser, pitch bend, voice builder, preview helpers and their allocation guard, plus the six E1–E7 Helm fixture guards) |
 | Device layer | 48 | `vn-audio-io` (including the output tap and stereo order) |
 | File codec and live rings | 25 | `vn-audio-file` (including the `no_alloc_live` integration and doctest) |
 | Rate adapter | 5 | `vn-audio-rate` |
@@ -156,7 +156,10 @@ Audio subcategory detail:
    envelope history is bounded and oldest-first, and its amplitude readback slot is checked in
    the full-template test. R1/R2/R3 route editing is covered, including the shared targets,
    the shared matrix and the effect target inputs; R4a covers the amplitude-envelope source and
-   its control-level readback. The Helm evidence is recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md);
+   its control-level readback. The E1–E7 Helm fixtures are `crates/vn-audio/tests/helm.rs`; the
+   arpeggiator node, generated events, aftertouch fallback and polyphonic legato have their own
+   tests, and the full synth no-allocation test drives the arpeggiator node in a block. The
+   Helm evidence is recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md);
    the full step/pyramid alias table and a running-window Synth capture remain open; see
    [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) and [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). Plugin
    hosting is deferred.

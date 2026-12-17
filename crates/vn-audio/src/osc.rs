@@ -7,8 +7,10 @@
 //! sub oscillator adds weight; feedback and a soft-clip stage provide the wave shaping.
 //!
 //! The periodic waveforms are band-limited with the same PolyBLEP/PolyBLAMP kernels as the
-//! reference [`crate::Signal`]. The output is normalised by the unison count and soft-clipped
-//! to `-1..=1` at the end, so a bad parameter value cannot produce a non-finite sample.
+//! reference [`crate::Signal`]. Unison uses Helm's gain table (`1 / sqrt(floor(voices / 2) + 1)`),
+//! not `1 / voices`, and the stack itself only has a wide safety clamp; the synth graph's
+//! [`crate::HardClip`] supplies Helm's `±2.1` master ceiling, so a hot unison patch keeps its
+//! peak and RMS instead of being flattened per oscillator.
 
 use std::f64::consts::TAU;
 
@@ -93,6 +95,11 @@ pub const FEEDBACK_TUNE: ParameterId = ParameterId::new(30);
 
 /// The most unison voices one stack can render.
 pub const MAX_UNISON: usize = 15;
+/// The wide safety ceiling on one oscillator stack's output.
+///
+/// A single band-limited voice stays near full scale and a 15-voice bank stays below this;
+/// the Helm-style master clip is applied later by the voice graph, not per oscillator.
+const OSC_SAFETY_LIMIT: f64 = 16.0;
 const PARAM_COUNT: usize = 31;
 const DEFAULT_FREQUENCY: f64 = 440.0;
 const MAX_FREQUENCY: f64 = 20_000.0;
@@ -1251,7 +1258,7 @@ impl Processor for OscStack {
                 }
                 let cross_from_primary = (TAU * phases[0]).sin() * cross_amount;
                 let mut b_channel = 0.0;
-                let b_unison_gain = 1.0 / b_unison as f64;
+                let b_unison_gain = helm_unison_gain(b_unison);
                 for (index, phase) in b_phases.iter_mut().enumerate().take(b_unison) {
                     let factor = if b_unison > 1 {
                         2.0 * index as f64 / (b_unison - 1) as f64 - 1.0
@@ -1278,7 +1285,7 @@ impl Processor for OscStack {
                 let sub_sample = self.wave(sub_waveform, sub_shape_phase, sub_dt * sub_slope, pulse_width);
                 let noise_sample = noise_level * next_noise(&mut noise_state);
                 let cross_from_b = (TAU * b_phases[0]).sin() * cross_amount;
-                let unison_gain = 1.0 / unison as f64;
+                let unison_gain = helm_unison_gain(unison);
                 let mut channel_sum = 0.0;
                 for index in 0..unison {
                     let dt = (base_dt * detune_ratios[index]).clamp(0.0, 0.45);
@@ -1287,7 +1294,7 @@ impl Processor for OscStack {
                     channel_sum += sample * unison_gain * a_level * pan_gain(pans[index], channel, channels);
                 }
                 channel_sum += b_level * b_channel + sub_level * sub_sample + noise_sample;
-                let dry = saturate(channel_sum, saturation).clamp(-1.0, 1.0);
+                let dry = saturate(channel_sum, saturation).clamp(-OSC_SAFETY_LIMIT, OSC_SAFETY_LIMIT);
                 let delayed = if let Some(buffer) = self.feedback_buffers.get(channel) {
                     let capacity = buffer.len();
                     let write = self.feedback_write.get(channel).copied().unwrap_or(0);
@@ -1304,7 +1311,7 @@ impl Processor for OscStack {
                 } else {
                     0.0
                 };
-                let output_sample = (dry + delayed * feedback).clamp(-1.0, 1.0);
+                let output_sample = (dry + delayed * feedback).clamp(-OSC_SAFETY_LIMIT, OSC_SAFETY_LIMIT);
                 if let Some(buffer) = self.feedback_buffers.get_mut(channel) {
                     let capacity = buffer.len();
                     if capacity > 2 {
@@ -1403,6 +1410,17 @@ fn feedback_buffer_frames(sample_rate: f64) -> usize {
     } else {
         2
     }
+}
+
+/// Helm's unison output gain for a voice count.
+///
+/// Helm's table is `scales[voices] = 1 / sqrt(floor(voices / 2) + 1)`: one and two voices are
+/// unity, three and four are `1 / sqrt(2)`, five and six are `1 / sqrt(3)`, and so on. The
+/// pairs mean the five-voice saw fixture is about 9 dB louder than a `1 / voices` sum, which
+/// is the Helm unison parity target.
+fn helm_unison_gain(voices: usize) -> f64 {
+    let voices = voices.clamp(1, MAX_UNISON);
+    1.0 / (((voices / 2) + 1) as f64).sqrt()
 }
 
 /// Helm's unison frequency ratio for one voice.
@@ -1564,7 +1582,7 @@ mod tests {
         let mut output = [0.0; 4_096];
         render(&mut stack, &mut output, &[]);
         assert!(output.iter().all(|sample| sample.is_finite()));
-        assert!(output.iter().all(|sample| sample.abs() <= 1.0));
+        assert!(output.iter().all(|sample| sample.abs() <= OSC_SAFETY_LIMIT));
     }
 
     #[test]
@@ -1575,12 +1593,12 @@ mod tests {
             let mut output = [0.0; 1_024];
             render(&mut stack, &mut output, &[event]);
             assert!(output.iter().all(|sample| sample.is_finite()));
-            assert!(output.iter().all(|sample| sample.abs() <= 1.0));
+            assert!(output.iter().all(|sample| sample.abs() <= OSC_SAFETY_LIMIT));
         }
     }
 
     #[test]
-    fn unison_at_zero_detune_is_the_same_level_as_one_voice() {
+    fn unison_uses_helms_gain_table() {
         let mut single = prepared(1);
         let mut many = prepared(1);
         let event = Event::parameter(NodeId::new(0), UNISON, 0, 15.0);
@@ -1588,9 +1606,17 @@ mod tests {
         let mut b = [0.0; 512];
         render(&mut single, &mut a, &[]);
         render(&mut many, &mut b, &[event]);
+        let ratio = 15.0 * helm_unison_gain(15);
         for (left, right) in a.iter().zip(b.iter()) {
-            assert!((left - right).abs() < 1e-12, "{left} != {right}");
+            assert!(
+                (left * ratio - right).abs() < 1e-9,
+                "15 coherent voices should scale by {ratio}: {left} -> {right}"
+            );
         }
+        // Five voices are the Helm fixture's 1/sqrt(3) case, not 1/5.
+        assert!((helm_unison_gain(5) - 1.0 / 3.0_f64.sqrt()).abs() < 1e-12);
+        assert!((helm_unison_gain(1) - 1.0).abs() < 1e-12);
+        assert!((helm_unison_gain(2) - 1.0 / 2.0_f64.sqrt()).abs() < 1e-12);
     }
 
     #[test]
@@ -1648,7 +1674,7 @@ mod tests {
         let mut output = [0.0; 4_096];
         render(&mut stack, &mut output, &events);
         assert!(output.iter().all(|sample| sample.is_finite()));
-        assert!(output.iter().all(|sample| sample.abs() <= 1.0));
+        assert!(output.iter().all(|sample| sample.abs() <= OSC_SAFETY_LIMIT));
     }
 
     #[test]
@@ -1726,7 +1752,7 @@ mod tests {
         let wet = render(60.0);
         assert_ne!(dry, wet);
         assert!(wet.iter().all(|sample| sample.is_finite()));
-        assert!(wet.iter().all(|sample| sample.abs() <= 1.0));
+        assert!(wet.iter().all(|sample| sample.abs() <= OSC_SAFETY_LIMIT));
     }
 
     #[test]
@@ -1750,7 +1776,7 @@ mod tests {
         assert_ne!(first, other);
         assert_ne!(first, dry);
         assert!(first.iter().all(|sample| sample.is_finite()));
-        assert!(first.iter().all(|sample| sample.abs() <= 1.0));
+        assert!(first.iter().all(|sample| sample.abs() <= OSC_SAFETY_LIMIT));
         assert_eq!(
             prepared(1).parameter_value(NOISE_LEVEL),
             Some(0.0),
@@ -1814,8 +1840,8 @@ mod tests {
         assert_ne!(left, right, "the second bank's spread must reach the stereo pair");
         assert!(left.iter().all(|sample| sample.is_finite()));
         assert!(right.iter().all(|sample| sample.is_finite()));
-        assert!(left.iter().all(|sample| sample.abs() <= 1.0));
-        assert!(right.iter().all(|sample| sample.abs() <= 1.0));
+        assert!(left.iter().all(|sample| sample.abs() <= OSC_SAFETY_LIMIT));
+        assert!(right.iter().all(|sample| sample.abs() <= OSC_SAFETY_LIMIT));
         let (solo, _) = render(1.0, 0.0, 0.0);
         assert_ne!(solo, left, "the B unison count must change the output");
     }
@@ -1891,9 +1917,10 @@ mod tests {
         assert!(magnitude(&plain, rate, 2_000.0) < 0.01);
         for (harmonic, frequency) in [(1, 1_000.0), (2, 2_000.0), (3, 3_000.0), (4, 4_000.0)] {
             let amplitude = magnitude(&harmonized, rate, frequency);
+            let expected = helm_unison_gain(4);
             assert!(
-                (amplitude - 0.25).abs() < 0.05,
-                "harmonic {harmonic} amplitude {amplitude}"
+                (amplitude - expected).abs() < 0.05,
+                "harmonic {harmonic} amplitude {amplitude}, expected {expected}"
             );
         }
     }

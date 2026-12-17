@@ -319,7 +319,10 @@ pub const PARAMETERS: &[ParameterDescriptor] = &[
 /// The one-pole form is a topology-preserving bilinear one-pole low-pass, with its high-pass
 /// output taken as `x - low`; the one-pole form is three decibels down at the cutoff, and the
 /// biquad is when Q is `1 / sqrt(2)`. Band-pass and notch always use the biquad; the form
-/// choice is ignored for them.
+/// choice is ignored for them. The 24 dB responses follow Helm's two-stage state-variable
+/// law: each stage uses `1 / sqrt(Q)` and a soft clip joins the stages, which is what makes
+/// the response keep falling above the cutoff instead of flattening to this crate's older
+/// cascade.
 /// Cutoff, Q, form and response all move through short one-pole crossfades, and both filter
 /// structures run all the time so a form change has warm state rather than a silent reset.
 #[derive(Debug)]
@@ -357,12 +360,16 @@ pub struct Filter {
     one_pole_state: Vec<f64>,
     biquad_ic1: Vec<f64>,
     biquad_ic2: Vec<f64>,
-    biquad2_ic1: Vec<f64>,
-    biquad2_ic2: Vec<f64>,
     helm24_ic1: Vec<f64>,
     helm24_ic2: Vec<f64>,
     helm24_ic1_b: Vec<f64>,
     helm24_ic2_b: Vec<f64>,
+    helm24_lp_ic1: Vec<f64>,
+    helm24_lp_ic2: Vec<f64>,
+    helm24_hp_ic1: Vec<f64>,
+    helm24_hp_ic2: Vec<f64>,
+    helm24_bp_ic1: Vec<f64>,
+    helm24_bp_ic2: Vec<f64>,
     low_shelf_ic1: Vec<f64>,
     low_shelf_ic2: Vec<f64>,
     band_shelf_ic1: Vec<f64>,
@@ -414,12 +421,16 @@ impl Filter {
             one_pole_state: vec![0.0; channels],
             biquad_ic1: vec![0.0; channels],
             biquad_ic2: vec![0.0; channels],
-            biquad2_ic1: vec![0.0; channels],
-            biquad2_ic2: vec![0.0; channels],
             helm24_ic1: vec![0.0; channels],
             helm24_ic2: vec![0.0; channels],
             helm24_ic1_b: vec![0.0; channels],
             helm24_ic2_b: vec![0.0; channels],
+            helm24_lp_ic1: vec![0.0; channels],
+            helm24_lp_ic2: vec![0.0; channels],
+            helm24_hp_ic1: vec![0.0; channels],
+            helm24_hp_ic2: vec![0.0; channels],
+            helm24_bp_ic1: vec![0.0; channels],
+            helm24_bp_ic2: vec![0.0; channels],
             low_shelf_ic1: vec![0.0; channels],
             low_shelf_ic2: vec![0.0; channels],
             band_shelf_ic1: vec![0.0; channels],
@@ -741,10 +752,6 @@ impl Processor for Filter {
         self.biquad_ic1.fill(0.0);
         self.biquad_ic2.resize(self.channels, 0.0);
         self.biquad_ic2.fill(0.0);
-        self.biquad2_ic1.resize(self.channels, 0.0);
-        self.biquad2_ic1.fill(0.0);
-        self.biquad2_ic2.resize(self.channels, 0.0);
-        self.biquad2_ic2.fill(0.0);
         self.helm24_ic1.resize(self.channels, 0.0);
         self.helm24_ic1.fill(0.0);
         self.helm24_ic2.resize(self.channels, 0.0);
@@ -753,6 +760,17 @@ impl Processor for Filter {
         self.helm24_ic1_b.fill(0.0);
         self.helm24_ic2_b.resize(self.channels, 0.0);
         self.helm24_ic2_b.fill(0.0);
+        for state in [
+            &mut self.helm24_lp_ic1,
+            &mut self.helm24_lp_ic2,
+            &mut self.helm24_hp_ic1,
+            &mut self.helm24_hp_ic2,
+            &mut self.helm24_bp_ic1,
+            &mut self.helm24_bp_ic2,
+        ] {
+            state.resize(self.channels, 0.0);
+            state.fill(0.0);
+        }
         self.low_shelf_ic1.resize(self.channels, 0.0);
         self.low_shelf_ic1.fill(0.0);
         self.low_shelf_ic2.resize(self.channels, 0.0);
@@ -780,12 +798,16 @@ impl Processor for Filter {
         self.one_pole_state.fill(0.0);
         self.biquad_ic1.fill(0.0);
         self.biquad_ic2.fill(0.0);
-        self.biquad2_ic1.fill(0.0);
-        self.biquad2_ic2.fill(0.0);
         self.helm24_ic1.fill(0.0);
         self.helm24_ic2.fill(0.0);
         self.helm24_ic1_b.fill(0.0);
         self.helm24_ic2_b.fill(0.0);
+        self.helm24_lp_ic1.fill(0.0);
+        self.helm24_lp_ic2.fill(0.0);
+        self.helm24_hp_ic1.fill(0.0);
+        self.helm24_hp_ic2.fill(0.0);
+        self.helm24_bp_ic1.fill(0.0);
+        self.helm24_bp_ic2.fill(0.0);
         self.low_shelf_ic1.fill(0.0);
         self.low_shelf_ic2.fill(0.0);
         self.band_shelf_ic1.fill(0.0);
@@ -881,12 +903,16 @@ impl Processor for Filter {
             let mut one_pole_state = self.one_pole_state.get(channel).copied().unwrap_or(0.0);
             let mut ic1 = self.biquad_ic1.get(channel).copied().unwrap_or(0.0);
             let mut ic2 = self.biquad_ic2.get(channel).copied().unwrap_or(0.0);
-            let mut ic3 = self.biquad2_ic1.get(channel).copied().unwrap_or(0.0);
-            let mut ic4 = self.biquad2_ic2.get(channel).copied().unwrap_or(0.0);
             let mut helm24_a1 = self.helm24_ic1.get(channel).copied().unwrap_or(0.0);
             let mut helm24_a2 = self.helm24_ic2.get(channel).copied().unwrap_or(0.0);
             let mut helm24_b1 = self.helm24_ic1_b.get(channel).copied().unwrap_or(0.0);
             let mut helm24_b2 = self.helm24_ic2_b.get(channel).copied().unwrap_or(0.0);
+            let mut helm24_lp1 = self.helm24_lp_ic1.get(channel).copied().unwrap_or(0.0);
+            let mut helm24_lp2 = self.helm24_lp_ic2.get(channel).copied().unwrap_or(0.0);
+            let mut helm24_hp1 = self.helm24_hp_ic1.get(channel).copied().unwrap_or(0.0);
+            let mut helm24_hp2 = self.helm24_hp_ic2.get(channel).copied().unwrap_or(0.0);
+            let mut helm24_bp1 = self.helm24_bp_ic1.get(channel).copied().unwrap_or(0.0);
+            let mut helm24_bp2 = self.helm24_bp_ic2.get(channel).copied().unwrap_or(0.0);
             let mut low_shelf_1 = self.low_shelf_ic1.get(channel).copied().unwrap_or(0.0);
             let mut low_shelf_2 = self.low_shelf_ic2.get(channel).copied().unwrap_or(0.0);
             let mut band_shelf_1 = self.band_shelf_ic1.get(channel).copied().unwrap_or(0.0);
@@ -1032,41 +1058,79 @@ impl Processor for Filter {
                 let biquad_high = x - k * v1 - v2;
                 let biquad_band = v1;
                 let biquad_notch = x - k * v1;
-                let cascade_input =
-                    weights[5] * biquad_low + weights[6] * biquad_high + weights[7] * biquad_band;
-                let cascade_v3 = cascade_input - ic4;
-                let cascade_v1 = a1 * ic3 + a2 * cascade_v3;
-                let cascade_v2 = ic4 + a2 * ic3 + a3 * cascade_v3;
-                ic3 = 2.0 * cascade_v1 - ic3;
-                ic4 = 2.0 * cascade_v2 - ic4;
-                let cascade_low = cascade_v2;
-                let cascade_high = cascade_input - k * cascade_v1 - cascade_v2;
-                let cascade_band = cascade_v1;
-
                 let low_amount = (1.0 - blend).clamp(0.0, 1.0).sqrt();
                 let band_amount = (1.0 - (blend - 1.0).abs()).clamp(0.0, 1.0).sqrt();
                 let high_amount = (blend - 1.0).clamp(0.0, 1.0).sqrt();
                 let blend12 = low_amount * biquad_low + band_amount * biquad_band + high_amount * biquad_high;
+                // Helm's 24 dB mode is a two-stage state-variable chain: the resonance is
+                // square-rooted (halving the effective Q per stage), and a soft clip joins
+                // the stages. The 24 dB low, high, band and blend responses each keep their
+                // own second-stage state so a response crossfade stays aligned.
                 let k24 = 1.0 / q.sqrt();
                 let a1_24 = 1.0 / (1.0 + g * (g + k24));
                 let a2_24 = g * a1_24;
                 let a3_24 = g * a2_24;
-                let m0 = high_amount;
-                let m1 = band_amount - k24 * high_amount;
-                let m2 = low_amount - high_amount;
                 let helm24_v3 = x - helm24_a2;
                 let helm24_v1 = a1_24 * helm24_a1 + a2_24 * helm24_v3;
                 let helm24_v2 = helm24_a2 + a2_24 * helm24_a1 + a3_24 * helm24_v3;
                 helm24_a1 = 2.0 * helm24_v1 - helm24_a1;
                 helm24_a2 = 2.0 * helm24_v2 - helm24_a2;
-                let first_stage = m0 * x + m1 * helm24_v1 + m2 * helm24_v2;
-                let distorted = first_stage.tanh();
-                let helm24_v3_b = distorted - helm24_b2;
-                let helm24_v1_b = a1_24 * helm24_b1 + a2_24 * helm24_v3_b;
-                let helm24_v2_b = helm24_b2 + a2_24 * helm24_b1 + a3_24 * helm24_v3_b;
-                helm24_b1 = 2.0 * helm24_v1_b - helm24_b1;
-                helm24_b2 = 2.0 * helm24_v2_b - helm24_b2;
-                let helm24 = m0 * distorted + m1 * helm24_v1_b + m2 * helm24_v2_b;
+                let helm24 = helm24_stage(
+                    x,
+                    helm24_v1,
+                    helm24_v2,
+                    k24,
+                    a1_24,
+                    a2_24,
+                    a3_24,
+                    low_amount,
+                    band_amount,
+                    high_amount,
+                    &mut helm24_b1,
+                    &mut helm24_b2,
+                );
+                let helm24_lp = helm24_stage(
+                    x,
+                    helm24_v1,
+                    helm24_v2,
+                    k24,
+                    a1_24,
+                    a2_24,
+                    a3_24,
+                    1.0,
+                    0.0,
+                    0.0,
+                    &mut helm24_lp1,
+                    &mut helm24_lp2,
+                );
+                let helm24_hp = helm24_stage(
+                    x,
+                    helm24_v1,
+                    helm24_v2,
+                    k24,
+                    a1_24,
+                    a2_24,
+                    a3_24,
+                    0.0,
+                    0.0,
+                    1.0,
+                    &mut helm24_hp1,
+                    &mut helm24_hp2,
+                );
+                let helm24_bp = helm24_stage(
+                    x,
+                    helm24_v1,
+                    helm24_v2,
+                    k24,
+                    a1_24,
+                    a2_24,
+                    a3_24,
+                    0.0,
+                    1.0,
+                    0.0,
+                    &mut helm24_bp1,
+                    &mut helm24_bp2,
+                );
 
                 let low_shelf = {
                     let (a1_s, a2_s, a3_s, m0, m1, m2) =
@@ -1122,9 +1186,9 @@ impl Processor for Filter {
                 value += weights[2] * high;
                 value += weights[3] * biquad_band;
                 value += weights[4] * biquad_notch;
-                value += weights[5] * cascade_low;
-                value += weights[6] * cascade_high;
-                value += weights[7] * cascade_band;
+                value += weights[5] * helm24_lp;
+                value += weights[6] * helm24_hp;
+                value += weights[7] * helm24_bp;
                 value += weights[8] * blend12;
                 value += weights[9] * helm24;
                 value += weights[10] * low_shelf;
@@ -1142,12 +1206,6 @@ impl Processor for Filter {
             if let Some(state) = self.biquad_ic2.get_mut(channel) {
                 *state = ic2;
             }
-            if let Some(state) = self.biquad2_ic1.get_mut(channel) {
-                *state = ic3;
-            }
-            if let Some(state) = self.biquad2_ic2.get_mut(channel) {
-                *state = ic4;
-            }
             if let Some(state) = self.helm24_ic1.get_mut(channel) {
                 *state = helm24_a1;
             }
@@ -1159,6 +1217,24 @@ impl Processor for Filter {
             }
             if let Some(state) = self.helm24_ic2_b.get_mut(channel) {
                 *state = helm24_b2;
+            }
+            if let Some(state) = self.helm24_lp_ic1.get_mut(channel) {
+                *state = helm24_lp1;
+            }
+            if let Some(state) = self.helm24_lp_ic2.get_mut(channel) {
+                *state = helm24_lp2;
+            }
+            if let Some(state) = self.helm24_hp_ic1.get_mut(channel) {
+                *state = helm24_hp1;
+            }
+            if let Some(state) = self.helm24_hp_ic2.get_mut(channel) {
+                *state = helm24_hp2;
+            }
+            if let Some(state) = self.helm24_bp_ic1.get_mut(channel) {
+                *state = helm24_bp1;
+            }
+            if let Some(state) = self.helm24_bp_ic2.get_mut(channel) {
+                *state = helm24_bp2;
             }
             if let Some(state) = self.low_shelf_ic1.get_mut(channel) {
                 *state = low_shelf_1;
@@ -1227,6 +1303,42 @@ fn svf_output(
     *ic1 = 2.0 * v1 - *ic1;
     *ic2 = 2.0 * v2 - *ic2;
     m0 * x + m1 * v1 + m2 * v2
+}
+
+/// One output of Helm's two-stage 24 dB state-variable filter.
+///
+/// The first stage's state is shared by every response and already advanced; this computes
+/// the response's first-stage output, soft-clips it, runs the second stage, and returns the
+/// same response from the second stage. `ic1`/`ic2` are this response's own second-stage
+/// state. Helm uses `sqrt(resonance)` (so `k = 1 / sqrt(q)`) and `tanh` between the stages.
+// The arguments are the first stage's coefficients, its three response amounts and the
+// response's own second-stage state; a tuple would hide which value is which at the call.
+#[allow(clippy::too_many_arguments)]
+fn helm24_stage(
+    x: f64,
+    v1: f64,
+    v2: f64,
+    k24: f64,
+    a1: f64,
+    a2: f64,
+    a3: f64,
+    low_amount: f64,
+    band_amount: f64,
+    high_amount: f64,
+    ic1: &mut f64,
+    ic2: &mut f64,
+) -> f64 {
+    let m0 = high_amount;
+    let m1 = band_amount - k24 * high_amount;
+    let m2 = low_amount - high_amount;
+    let first_stage = m0 * x + m1 * v1 + m2 * v2;
+    let distorted = first_stage.tanh();
+    let v3 = distorted - *ic2;
+    let v1_b = a1 * *ic1 + a2 * v3;
+    let v2_b = *ic2 + a2 * *ic1 + a3 * v3;
+    *ic1 = 2.0 * v1_b - *ic1;
+    *ic2 = 2.0 * v2_b - *ic2;
+    m0 * distorted + m1 * v1_b + m2 * v2_b
 }
 
 /// Helm's state-variable shelf coefficients for the low, band and high shelf choices.
@@ -1315,9 +1427,11 @@ pub fn filter_response_db(
 
 /// The magnitude response with the pass blend and shelf gain included.
 ///
-/// The 24 dB blend is reported as two cascaded linear stages; the render path also applies a
-/// soft clip between them, so this is the small-signal curve. The response does not include
-/// drive, keytrack or envelope depth because those are runtime inputs.
+/// The 24 dB responses use Helm's square-root-resonance two-stage state-variable chain. The
+/// render path also applies a soft clip between the stages, so this is the small-signal curve;
+/// the rendered response rolls off a little faster above the cutoff than this linear estimate.
+/// The response does not include drive, keytrack or envelope depth because those are runtime
+/// inputs.
 #[must_use]
 pub fn filter_response_db_with(
     frequency_hz: f64,
@@ -1378,32 +1492,30 @@ pub fn filter_response_db_with(
     let low_amount = (1.0 - blend).clamp(0.0, 1.0).sqrt();
     let band_amount = (1.0 - (blend - 1.0).abs()).clamp(0.0, 1.0).sqrt();
     let high_amount = (blend - 1.0).clamp(0.0, 1.0).sqrt();
+    let k24 = 1.0 / q.sqrt();
+    let (a1_24, a2_24, a3_24) = svf_coefficients(g, k24);
+    let (v1_24, v2_24) = svf_transfer(a1_24, a2_24, a3_24, half_z);
+    let low_24 = v2_24;
+    let high_24 = Complex::new(1.0, 0.0) - Complex::new(k24, 0.0) * v1_24 - v2_24;
+    let band_24 = v1_24;
+    let stage_24 = low_24 * Complex::new(low_amount, 0.0)
+        + band_24 * Complex::new(band_amount, 0.0)
+        + high_24 * Complex::new(high_amount, 0.0);
 
     let gain = match response {
         1 => one_pole_low * Complex::new(1.0 - form, 0.0) + low * Complex::new(form, 0.0),
         2 => one_pole_high * Complex::new(1.0 - form, 0.0) + high * Complex::new(form, 0.0),
         3 => band,
         4 => notch,
-        5 => low * low,
-        6 => high * high,
-        7 => band * band,
+        5 => low_24 * low_24,
+        6 => high_24 * high_24,
+        7 => band_24 * band_24,
         8 => {
             low * Complex::new(low_amount, 0.0)
                 + band * Complex::new(band_amount, 0.0)
                 + high * Complex::new(high_amount, 0.0)
         }
-        9 => {
-            let k24 = 1.0 / q.sqrt();
-            let (a1_24, a2_24, a3_24) = svf_coefficients(g, k24);
-            let (v1_24, v2_24) = svf_transfer(a1_24, a2_24, a3_24, half_z);
-            let low_24 = v2_24;
-            let high_24 = Complex::new(1.0, 0.0) - Complex::new(k24, 0.0) * v1_24 - v2_24;
-            let band_24 = v1_24;
-            let stage = low_24 * Complex::new(low_amount, 0.0)
-                + band_24 * Complex::new(band_amount, 0.0)
-                + high_24 * Complex::new(high_amount, 0.0);
-            stage * stage
-        }
+        9 => stage_24 * stage_24,
         10..=12 => {
             let (a1_s, a2_s, a3_s, m0, m1, m2) =
                 shelf_coefficients(response - 10, cutoff, shelf_gain_db, sample_rate);

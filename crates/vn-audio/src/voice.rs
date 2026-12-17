@@ -10,7 +10,9 @@
 //! [`VoiceAssignment`] and [`VoiceRelease`] values into scheduled gate and frequency events
 //! without allocating, so a control side can keep the allocator and the graph in step.
 
+use crate::arpeggiator::{ArpReadback, ArpeggiatorNode};
 use crate::channel::ChannelStrip;
+use crate::clip::{HardClip, MASTER_CLIP_LIMIT};
 use crate::dc::DcBlocker;
 use crate::effects::{
     Delay, Distortion, EffectModulationInputs, EffectModulationTarget, EffectNode, Formant, Reverb, Stutter,
@@ -1161,6 +1163,8 @@ pub struct VoiceBuilder {
     mod_envelope: bool,
     poly_lfo: bool,
     envelope_time_modulation: bool,
+    output_clip: bool,
+    arpeggiator: bool,
 }
 
 impl VoiceBuilder {
@@ -1183,7 +1187,32 @@ impl VoiceBuilder {
             mod_envelope: false,
             poly_lfo: false,
             envelope_time_modulation: false,
+            output_clip: true,
+            arpeggiator: false,
         }
+    }
+
+    /// Add the audio-rate arpeggiator node before the voices.
+    ///
+    /// The node owns the arpeggiator's own clock and a private voice allocator; it emits the
+    /// same note events as [`VoiceAtlas::note_on`] at the exact frame of each step, through the
+    /// graph's generated-event path. It targets the standard voice keys, so enable it only
+    /// with the standard [`SimpleVoice`] or routed template. The default is off.
+    #[must_use]
+    pub const fn with_arpeggiator(mut self, enabled: bool) -> Self {
+        self.arpeggiator = enabled;
+        self
+    }
+
+    /// Set whether the graph ends with Helm's `±2.1` master hard clip.
+    ///
+    /// It is enabled by default: Helm's engine clamps the stereo master after the effects, and
+    /// the synth graph's unison and formant levels are measured with that ceiling. Disable it
+    /// for a graph that needs the unclipped signal (the master mixer gain still applies).
+    #[must_use]
+    pub const fn with_output_clip(mut self, enabled: bool) -> Self {
+        self.output_clip = enabled;
+        self
     }
 
     /// Start the stable key numbering at `base`.
@@ -1435,9 +1464,53 @@ impl VoiceBuilder {
         let lfo_base = mixer_key.get().saturating_add(2);
         let shared_matrix_key =
             NodeKey::new(lfo_base.saturating_add(MAX_SHARED_LFOS as u64).saturating_add(7));
+        let step_sequencer_key =
+            NodeKey::new(lfo_base.saturating_add(MAX_SHARED_LFOS as u64).saturating_add(6));
+        for (index, slot) in shared_lfo_keys.iter_mut().enumerate().take(shared_lfo_count) {
+            *slot = Some(NodeKey::new(lfo_base.saturating_add(index as u64)));
+        }
+        // The arpeggiator node must run before the voices so its generated voice events reach
+        // them in the same block. It is added before every other node; its reserved key sits
+        // after the master clip slot.
+        let arpeggiator = if self.arpeggiator {
+            let key = NodeKey::new(lfo_base.saturating_add(MAX_SHARED_LFOS as u64).saturating_add(10));
+            let mut targets = Vec::with_capacity(voices);
+            for voice in 0..voices {
+                let base = self.key_base.saturating_add(voice as u64 * VOICE_KEY_STRIDE);
+                targets.push(VoiceNodes {
+                    oscillator: NodeKey::new(base.saturating_add(2)),
+                    envelope: NodeKey::new(base.saturating_add(3)),
+                    filter_envelope: self
+                        .filter_envelope
+                        .then_some(NodeKey::new(base.saturating_add(8))),
+                    mod_envelope: self.mod_envelope.then_some(NodeKey::new(base.saturating_add(9))),
+                    poly_lfo: self.poly_lfo.then_some(NodeKey::new(base.saturating_add(10))),
+                    signal: Some(NodeKey::new(base)),
+                    matrix: Some(NodeKey::new(base.saturating_add(1))),
+                    filter: Some(NodeKey::new(base.saturating_add(4))),
+                    gain: Some(NodeKey::new(base.saturating_add(5))),
+                    strip: Some(NodeKey::new(base.saturating_add(6))),
+                    output: NodeId::new(0),
+                });
+            }
+            let readback = ArpReadback::new();
+            let shared_keys: Vec<NodeKey> = shared_lfo_keys[..shared_lfo_count]
+                .iter()
+                .filter_map(|key| *key)
+                .collect();
+            let mut node = ArpeggiatorNode::new(targets)
+                .with_readback(readback.clone())
+                .with_shared_lfos(&shared_keys);
+            if self.step_sequencer {
+                node = node.with_step_sequencer(step_sequencer_key);
+            }
+            builder.add(key, Box::new(node));
+            Some((key, readback))
+        } else {
+            None
+        };
         for index in 0..shared_lfo_count {
             let key = NodeKey::new(lfo_base.saturating_add(index as u64));
-            shared_lfo_keys[index] = Some(key);
             if shared.lfo_inputs[index].is_empty() {
                 let mut lfo = Lfo::new(1, LfoWaveform::Sine).with_seed(index as u64 + 1);
                 if let Some(readback) = &modulation_readback {
@@ -1637,6 +1710,7 @@ impl VoiceBuilder {
             None
         };
         let chain = effects.as_ref().map_or(dc, |(_, node)| *node);
+        let mut last = chain;
         let master_filter = if self.master_filter {
             let key = NodeKey::new(
                 mixer_key
@@ -1645,14 +1719,26 @@ impl VoiceBuilder {
                     .saturating_add(MAX_SHARED_LFOS as u64),
             );
             let filter = builder.add(key, Box::new(Filter::new(2).with_cutoff(20_000.0)));
-            builder.connect(filter, 0, Source::node(chain, 0))?;
-            builder.connect(filter, 1, Source::node(chain, 1))?;
-            builder.connect_output(0, Source::node(filter, 0))?;
-            builder.connect_output(1, Source::node(filter, 1))?;
+            builder.connect(filter, 0, Source::node(last, 0))?;
+            builder.connect(filter, 1, Source::node(last, 1))?;
+            last = filter;
             Some(key)
         } else {
-            builder.connect_output(0, Source::node(chain, 0))?;
-            builder.connect_output(1, Source::node(chain, 1))?;
+            None
+        };
+        let output_clip = if self.output_clip {
+            // The reserved key after the shared matrix (and its performance source).
+            let key = NodeKey::new(lfo_base.saturating_add(MAX_SHARED_LFOS as u64).saturating_add(9));
+            let clip = builder.add(key, Box::new(HardClip::new(2, MASTER_CLIP_LIMIT)));
+            for channel in 0..2 {
+                builder.connect(clip, channel, Source::node(last, channel))?;
+                builder.connect_output(channel, Source::node(clip, channel))?;
+            }
+            Some(key)
+        } else {
+            for channel in 0..2 {
+                builder.connect_output(channel, Source::node(last, channel))?;
+            }
             None
         };
         let plan = builder.build_plan()?;
@@ -1667,6 +1753,8 @@ impl VoiceBuilder {
                     .filter_map(|key| *key)
                     .collect(),
                 master_filter,
+                output_clip,
+                arpeggiator: arpeggiator.as_ref().map(|(key, _)| *key),
                 effects: effects.map(|(keys, _)| keys),
                 step_sequencer: step_sequencer.as_ref().map(|(key, _, _)| *key),
                 shared_matrix: shared.active().then_some(shared_matrix_key),
@@ -1677,6 +1765,7 @@ impl VoiceBuilder {
             modulation: modulation_readback,
             voice_trace,
             step_position: step_sequencer.as_ref().map(|(_, _, position)| position.clone()),
+            arpeggiator: arpeggiator.as_ref().map(|(_, readback)| readback.clone()),
         })
     }
 }
@@ -1694,6 +1783,8 @@ pub struct VoiceGraph {
     pub voice_trace: Option<VoiceTraceReadback>,
     /// The optional step-sequencer position readback when the builder added the sequencer.
     pub step_position: Option<StepPositionReadback>,
+    /// The optional audio-rate arpeggiator readback when the builder added the node.
+    pub arpeggiator: Option<ArpReadback>,
 }
 
 /// The stable keys of the five master effects nodes.
@@ -1720,6 +1811,8 @@ pub struct VoiceAtlas {
     shared_lfos: Vec<NodeKey>,
     step_sequencer: Option<NodeKey>,
     master_filter: Option<NodeKey>,
+    output_clip: Option<NodeKey>,
+    arpeggiator: Option<NodeKey>,
     effects: Option<MasterEffectsKeys>,
     shared_matrix: Option<NodeKey>,
     shared_performance: Option<NodeKey>,
@@ -1786,6 +1879,21 @@ impl VoiceAtlas {
         self.master_filter
     }
 
+    /// The optional Helm-style master hard clip's stable key.
+    ///
+    /// The builder adds it by default at the end of the shared chain; it sits after the master
+    /// filter when one is enabled.
+    #[must_use]
+    pub const fn output_clip(&self) -> Option<NodeKey> {
+        self.output_clip
+    }
+
+    /// The optional audio-rate arpeggiator node's stable key.
+    #[must_use]
+    pub const fn arpeggiator(&self) -> Option<NodeKey> {
+        self.arpeggiator
+    }
+
     /// The optional master effects chain's stable keys.
     #[must_use]
     pub const fn effects(&self) -> Option<MasterEffectsKeys> {
@@ -1802,57 +1910,16 @@ impl VoiceAtlas {
     ///
     /// A retrigger emits a gate-off and gate-on pair at the same frame; the engine preserves
     /// arrival order, so an already-open envelope restarts its attack. A legato assignment has
-    /// `retrigger` false and only sends gate-on, leaving the envelope in its current stage.
+    /// `retrigger` false and only sends gate-on, leaving the envelope in its current stage and
+    /// leaving the per-voice LFO where it is. The voice signal's aftertouch starts at the
+    /// pressed velocity (Helm's fallback for keyboard without aftertouch).
     #[must_use]
     pub fn note_on(&self, assignment: VoiceAssignment, frame: u64) -> VoiceEvents {
         let mut events = VoiceEvents::new();
         let Some(voice) = self.voices.get(assignment.voice).copied() else {
             return events;
         };
-        events.push(ScheduledEvent::new(
-            voice.oscillator,
-            OSCILLATOR_FREQUENCY,
-            frame,
-            note_to_hz(f64::from(assignment.note)),
-        ));
-        if assignment.retrigger {
-            events.push(ScheduledEvent::new(voice.envelope, ENVELOPE_GATE, frame, 0.0));
-        }
-        events.push(ScheduledEvent::new(voice.envelope, ENVELOPE_GATE, frame, 1.0));
-        if let Some(filter_envelope) = voice.filter_envelope {
-            if assignment.retrigger {
-                events.push(ScheduledEvent::new(filter_envelope, ENVELOPE_GATE, frame, 0.0));
-            }
-            events.push(ScheduledEvent::new(filter_envelope, ENVELOPE_GATE, frame, 1.0));
-        }
-        if let Some(mod_envelope) = voice.mod_envelope {
-            if assignment.retrigger {
-                events.push(ScheduledEvent::new(mod_envelope, ENVELOPE_GATE, frame, 0.0));
-            }
-            events.push(ScheduledEvent::new(mod_envelope, ENVELOPE_GATE, frame, 1.0));
-        }
-        if let Some(poly_lfo) = voice.poly_lfo {
-            events.push(ScheduledEvent::new(poly_lfo, LFO_RESET, frame, 1.0));
-        }
-        if let Some(signal) = voice.signal {
-            events.push(ScheduledEvent::new(
-                signal,
-                SIGNAL_NOTE,
-                frame,
-                f64::from(assignment.note),
-            ));
-            events.push(ScheduledEvent::new(
-                signal,
-                SIGNAL_VELOCITY,
-                frame,
-                assignment.velocity,
-            ));
-            events.push(ScheduledEvent::new(signal, SIGNAL_AFTERTOUCH, frame, 0.0));
-            if assignment.retrigger {
-                events.push(ScheduledEvent::new(signal, SIGNAL_GATE, frame, 0.0));
-            }
-            events.push(ScheduledEvent::new(signal, SIGNAL_GATE, frame, 1.0));
-        }
+        push_note_on_events(&voice, &assignment, frame, &mut events);
         events
     }
 
@@ -2040,17 +2107,88 @@ impl VoiceAtlas {
         let Some(node) = self.voices.get(voice).copied() else {
             return events;
         };
-        events.push(ScheduledEvent::new(node.envelope, ENVELOPE_GATE, frame, 0.0));
-        if let Some(filter_envelope) = node.filter_envelope {
+        push_gate_off_events(&node, frame, &mut events);
+        events
+    }
+}
+
+/// Append the scheduled events for one note-on on `voice`.
+///
+/// This is shared by [`VoiceAtlas`] and the audio-rate arpeggiator so a voice started by either
+/// path receives exactly the same frequency, gate, aftertouch, velocity and per-voice LFO
+/// events.
+pub(crate) fn push_note_on_events(
+    voice: &VoiceNodes,
+    assignment: &VoiceAssignment,
+    frame: u64,
+    events: &mut VoiceEvents,
+) {
+    events.push(ScheduledEvent::new(
+        voice.oscillator,
+        OSCILLATOR_FREQUENCY,
+        frame,
+        note_to_hz(f64::from(assignment.note)),
+    ));
+    if assignment.retrigger {
+        events.push(ScheduledEvent::new(voice.envelope, ENVELOPE_GATE, frame, 0.0));
+    }
+    events.push(ScheduledEvent::new(voice.envelope, ENVELOPE_GATE, frame, 1.0));
+    if let Some(filter_envelope) = voice.filter_envelope {
+        if assignment.retrigger {
             events.push(ScheduledEvent::new(filter_envelope, ENVELOPE_GATE, frame, 0.0));
         }
-        if let Some(mod_envelope) = node.mod_envelope {
+        events.push(ScheduledEvent::new(filter_envelope, ENVELOPE_GATE, frame, 1.0));
+    }
+    if let Some(mod_envelope) = voice.mod_envelope {
+        if assignment.retrigger {
             events.push(ScheduledEvent::new(mod_envelope, ENVELOPE_GATE, frame, 0.0));
         }
-        if let Some(signal) = node.signal {
+        events.push(ScheduledEvent::new(mod_envelope, ENVELOPE_GATE, frame, 1.0));
+    }
+    if let Some(poly_lfo) = voice.poly_lfo
+        && !assignment.legato
+    {
+        events.push(ScheduledEvent::new(poly_lfo, LFO_RESET, frame, 1.0));
+    }
+    if let Some(signal) = voice.signal {
+        events.push(ScheduledEvent::new(
+            signal,
+            SIGNAL_NOTE,
+            frame,
+            f64::from(assignment.note),
+        ));
+        events.push(ScheduledEvent::new(
+            signal,
+            SIGNAL_VELOCITY,
+            frame,
+            assignment.velocity,
+        ));
+        // Helm uses the pressed velocity as the aftertouch value until a real pressure message
+        // arrives, so keyboards without aftertouch still drive the source.
+        events.push(ScheduledEvent::new(
+            signal,
+            SIGNAL_AFTERTOUCH,
+            frame,
+            assignment.velocity,
+        ));
+        if assignment.retrigger {
             events.push(ScheduledEvent::new(signal, SIGNAL_GATE, frame, 0.0));
         }
-        events
+        events.push(ScheduledEvent::new(signal, SIGNAL_GATE, frame, 1.0));
+    }
+}
+
+/// Append the scheduled gate-off events for one voice.
+pub(crate) fn push_gate_off_events(voice: &VoiceNodes, frame: u64, events: &mut VoiceEvents) {
+    events.push(ScheduledEvent::new(voice.envelope, ENVELOPE_GATE, frame, 0.0));
+    if let Some(filter_envelope) = voice.filter_envelope {
+        events.push(ScheduledEvent::new(filter_envelope, ENVELOPE_GATE, frame, 0.0));
+    }
+    if let Some(mod_envelope) = voice.mod_envelope {
+        events.push(ScheduledEvent::new(mod_envelope, ENVELOPE_GATE, frame, 0.0));
+    }
+    if let Some(signal) = voice.signal {
+        events.push(ScheduledEvent::new(signal, SIGNAL_GATE, frame, 0.0));
     }
 }
 
@@ -2062,14 +2200,14 @@ pub struct VoiceEvents {
 }
 
 impl VoiceEvents {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             events: [ScheduledEvent::new(NodeKey::new(0), ParameterId::new(0), 0, 0.0); MAX_VOICE_EVENTS],
             len: 0,
         }
     }
 
-    fn push(&mut self, event: ScheduledEvent) {
+    pub(crate) fn push(&mut self, event: ScheduledEvent) {
         if let Some(slot) = self.events.get_mut(self.len) {
             *slot = event;
             self.len += 1;
@@ -2518,6 +2656,12 @@ mod tests {
         assert_eq!(slice[1].node(), graph.atlas.voice(0).unwrap().envelope);
         assert_eq!(slice[1].parameter(), ENVELOPE_GATE);
         assert_eq!(slice[1].value(), 1.0);
+        // The aftertouch source starts at the pressed velocity until pressure arrives.
+        let aftertouch = slice
+            .iter()
+            .find(|event| event.parameter() == SIGNAL_AFTERTOUCH)
+            .expect("the aftertouch fallback event");
+        assert!((aftertouch.value() - 0.8).abs() < 1e-12, "{aftertouch:?}");
         let release = allocator.note_off(60).expect("a release");
         let off = graph.atlas.note_off(release, 20);
         assert_eq!(off.len(), 2);
@@ -2752,7 +2896,11 @@ mod tests {
         assert_eq!(readback.value(MODULATION_SOURCE_VELOCITY), 0.75);
         assert_eq!(readback.value(MODULATION_SOURCE_GATE), 1.0);
         assert!((readback.value(MODULATION_SOURCE_KEY) - 60.0 / 127.0).abs() < 1e-12);
-        assert_eq!(readback.value(MODULATION_SOURCE_AFTERTOUCH), 0.0);
+        assert_eq!(
+            readback.value(MODULATION_SOURCE_AFTERTOUCH),
+            0.75,
+            "aftertouch falls back to the pressed velocity until pressure arrives"
+        );
         let random = readback.value(MODULATION_SOURCE_RANDOM);
         assert!(random.is_finite() && (-1.0..=1.0).contains(&random) && random != 0.0);
         assert!(readback.value(MODULATION_SOURCE_LFO_1).abs() > 1e-6);

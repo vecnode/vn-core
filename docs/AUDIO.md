@@ -40,7 +40,9 @@ threads.
 - **Absolute time.** A `ScheduledEvent` names an absolute render frame and is retained by the
   engine until its block. An immediate target write is the other control kind: it changes the
   current value without a schedule entry. A future scheduled event can still override a final
-  target at its own frame by design.
+  target at its own frame by design. A processor can also generate events for later nodes in
+  the same block (`Processor::drain_generated_events`), which the audio-rate arpeggiator uses
+  to start and release notes at sample-exact frames; the plan bounds and counts them.
 - **No allocator, lock or wait on the render path.** `Engine::process`, the target path, the
   event schedule, the device callback's queue drain and a plan install are covered by
   `assert_no_alloc` tests. A processor that can allocate or block belongs on the control side.
@@ -131,9 +133,10 @@ that are deferred rather than fixed, is [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.m
 
 - **No plugin host.** VST/AU/LV2/CLAP hosting is deferred by product decision. There is no host
   adapter, and the reference application does not promise plugin state round-trips.
-- **No sample-accurate musical transport.** The step sequencer runs at sample rate, but the
-  arpeggiator and LFO/step sync conversions are scheduled on the control side. A stalled UI can
-  make a scheduled note late. An audio-rate transport and arpeggiator node are not implemented.
+- **Arpeggiator audio-rate, LFO/step sync not yet.** The step sequencer and the new
+  `ArpeggiatorNode` run at sample rate in the prepared graph, so a stalled UI cannot delay an
+  arpeggiator note. The LFO and step-sequencer rhythm/retrigger conversions still schedule
+  resets on the control side.
 - **The modulation matrix route set is fixed for a prepared plan.** R1/R2 support up to 32 voice
   routes and R3 up to 16 shared routes from the source/target catalogue; depth is live, and
   changing a route shape installs a new plan. R2 targets cover oscillator pitch/levels/shape/

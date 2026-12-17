@@ -55,8 +55,10 @@
 #![allow(unreachable_pub)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+mod arpeggiator;
 mod block;
 mod channel;
+mod clip;
 mod dc;
 mod effects;
 mod envelope;
@@ -84,8 +86,15 @@ mod tempo;
 mod trace;
 mod voice;
 
+pub use arpeggiator::{
+    ARP_AFTERTOUCH, ARP_ALL_OFF, ARP_ENABLED, ARP_GATE_PERCENT, ARP_LFO_RETRIGGER, ARP_MOD_WHEEL, ARP_MODE,
+    ARP_NOTE_OFF, ARP_NOTE_ON, ARP_NOTE_VELOCITY, ARP_OCTAVES, ARP_PARAMETERS, ARP_PATTERN, ARP_PITCH_BEND,
+    ARP_PITCH_WHEEL, ARP_POLYPHONY, ARP_PORTAMENTO_MS, ARP_PORTAMENTO_TYPE, ARP_RATE_HZ, ARP_RETRIGGER,
+    ARP_STEP_RETRIGGER, ARP_TIMBRE, ARP_VELOCITY_TRACK, ArpReadback, ArpeggiatorNode,
+};
 pub use block::{InputBlock, OutputBlock};
 pub use channel::{ChannelStrip, GAIN_DB, PAN};
+pub use clip::{HardClip, MASTER_CLIP_LIMIT};
 pub use dc::{DcBlocker, ENABLED};
 pub use effects::{
     DELAY_ENABLED, DELAY_FEEDBACK, DELAY_FEEDBACK_MODULATION_PERCENT, DELAY_MIX, DELAY_MIX_MODULATION,
@@ -95,9 +104,9 @@ pub use effects::{
     EffectModulationTarget, EffectNode, FORMANT_BAND_COUNT, FORMANT_BAND_LEVEL, FORMANT_BAND_RESONANCE,
     FORMANT_BAND_TUNE, FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_X_MODULATION, FORMANT_Y,
     FORMANT_Y_MODULATION, Formant, FormantBand, FormantTuning, REVERB_DAMPING, REVERB_DAMPING_MODULATION,
-    REVERB_ENABLED, REVERB_FEEDBACK, REVERB_FEEDBACK_MODULATION, REVERB_MIX, REVERB_MIX_MODULATION,
-    REVERB_PARAMETERS, Reverb, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RATE_MODULATION_HZ,
-    STUTTER_RESAMPLE_MODULATION_HZ, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS,
+    REVERB_ENABLED, REVERB_FEEDBACK, REVERB_FEEDBACK_MODULATION, REVERB_INPUT_GAIN, REVERB_MIX,
+    REVERB_MIX_MODULATION, REVERB_PARAMETERS, Reverb, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE,
+    STUTTER_RATE_MODULATION_HZ, STUTTER_RESAMPLE_MODULATION_HZ, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS,
     STUTTER_SOFTNESS_MODULATION_PERCENT, Stutter, formant_bands, formant_response_db,
 };
 pub use envelope::{
@@ -106,7 +115,7 @@ pub use envelope::{
     MODULATION_PARAMETERS as ENVELOPE_MODULATION_PARAMETERS, RELEASE, SUSTAIN,
 };
 pub use error::{GraphError, InstallError, OfflineError, RenderError};
-pub use event::{Event, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledEvent};
+pub use event::{Event, GeneratedEvent, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledEvent};
 pub use filter::{
     BLEND as FILTER_BLEND, BLEND_MODULATION_RANGE, CUTOFF, CUTOFF_MODULATION_OCTAVES, DRIVE as FILTER_DRIVE,
     DRIVE_MODULATION_PERCENT, ENV_DEPTH as FILTER_ENV_DEPTH, ENV_DEPTH_MODULATION_SEMITONES, FILTER_FORM,
@@ -166,7 +175,7 @@ pub use poly::{
     A4_HZ, A4_NOTE, MAX_NOTE, MAX_VOICES, Portamento, PortamentoType, VoiceAllocator, VoiceAssignment,
     VoiceMode, VoicePhase, VoiceRelease, VoiceState, note_to_hz, tracked_velocity,
 };
-pub use processor::{PrepareContext, ProcessContext, Processor, Tail};
+pub use processor::{GeneratedEvents, PrepareContext, ProcessContext, Processor, Tail};
 pub use routing::{
     MAX_SHARED_MODULATION_ROWS, ModulationRoute, ModulationRouteError, ModulationSource,
     ModulationSourceKind, ModulationTarget, ModulationTargetKind, RouteFeatures, VoiceBuildError,

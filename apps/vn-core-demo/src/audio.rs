@@ -9,14 +9,17 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use vn_audio::{
-    ATTACK, ArpPattern, Arpeggiator, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DELAY_ENABLED,
-    DELAY_FEEDBACK, DELAY_MIX, DELAY_PARAMETERS, DELAY_TIME_MS, DISTORTION_DRIVE, DISTORTION_ENABLED,
-    DISTORTION_MIX, DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Engine, EngineBuilder,
-    Envelope, FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN,
-    FILTER_TYPE, FORMANT_BAND_COUNT, FORMANT_BAND_LEVEL, FORMANT_BAND_RESONANCE, FORMANT_BAND_TUNE,
-    FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan,
-    HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_RESET, LFO_WAVEFORM,
-    MASTER_GAIN_DB, MAX_MODULATION_ROWS, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS,
+    ARP_AFTERTOUCH, ARP_ALL_OFF, ARP_ENABLED, ARP_GATE_PERCENT, ARP_LFO_RETRIGGER, ARP_MOD_WHEEL, ARP_MODE,
+    ARP_NOTE_OFF, ARP_NOTE_ON, ARP_NOTE_VELOCITY, ARP_OCTAVES, ARP_PATTERN, ARP_PITCH_BEND, ARP_PITCH_WHEEL,
+    ARP_POLYPHONY, ARP_PORTAMENTO_MS, ARP_PORTAMENTO_TYPE, ARP_RATE_HZ, ARP_RETRIGGER, ARP_STEP_RETRIGGER,
+    ARP_TIMBRE, ARP_VELOCITY_TRACK, ATTACK, ArpPattern, ArpReadback, CURVE, CUTOFF, ChannelStrip, DECAY,
+    DELAY, DELAY_ENABLED, DELAY_FEEDBACK, DELAY_MIX, DELAY_PARAMETERS, DELAY_TIME_MS, DISTORTION_DRIVE,
+    DISTORTION_ENABLED, DISTORTION_MIX, DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Engine,
+    EngineBuilder, Envelope, FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK,
+    FILTER_SHELF_GAIN, FILTER_TYPE, FORMANT_BAND_COUNT, FORMANT_BAND_LEVEL, FORMANT_BAND_RESONANCE,
+    FORMANT_BAND_TUNE, FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB,
+    GATE, GraphPlan, HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_RESET,
+    LFO_WAVEFORM, MASTER_GAIN_DB, MAX_MODULATION_ROWS, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS,
     MAX_SHARED_MODULATION_ROWS, MAX_VOICES, MODULATION_SOURCE_AMPLITUDE_ENVELOPE,
     MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_POLY_LFO,
     MidiMessage, MidiParser, Mixer, ModulationReadback, ModulationRoute, ModulationSource, ModulationTarget,
@@ -147,12 +150,6 @@ pub const SYNTH_ROUTE_LIMIT: usize = MAX_MODULATION_ROWS + MAX_SHARED_MODULATION
 /// The event must still be in the future when the callback receives it, so the lead is larger
 /// than the engine's maximum block.
 pub const NOTE_SCHEDULE_LEAD_FRAMES: u64 = 512;
-/// Extra lookahead for the control-side arpeggiator clock.
-///
-/// The page repaints slower than one audio block, so an arpeggiator note is scheduled far
-/// enough ahead that a normal repaint interval cannot miss it. The clock is still control-side
-/// and the engine receives ordinary scheduled events.
-pub const ARP_SCHEDULE_LEAD_FRAMES: u64 = 2_048;
 /// The default keyboard velocity.
 pub const DEFAULT_NOTE_VELOCITY: f64 = 0.8;
 
@@ -509,22 +506,6 @@ impl Default for ArpControls {
             retrigger: 1.0,
         }
     }
-}
-
-/// One arpeggiator note whose gate is scheduled on the engine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ArpScheduledNote {
-    note: u8,
-    voice: usize,
-    release_frame: u64,
-    released: bool,
-}
-
-/// The control-side arpeggiator clock: the next step and the one sounding note.
-#[derive(Debug, Default)]
-struct ArpSchedule {
-    next_step_frame: Option<u64>,
-    current: Option<ArpScheduledNote>,
 }
 
 /// The version stamped on a saved Synth patch.
@@ -919,10 +900,8 @@ pub struct SynthUi {
     pub step_position: Option<StepPositionReadback>,
     /// The arpeggiator controls.
     pub arp: ArpControls,
-    /// The held-note arpeggiator state.
-    arp_state: Arpeggiator,
-    /// The control-side arpeggiator clock.
-    arp_schedule: ArpSchedule,
+    /// The audio-rate arpeggiator node's active-voice and current-note readback.
+    pub arp_readback: Option<ArpReadback>,
     /// The allocator's mode.
     pub mode: VoiceMode,
     /// The active polyphony, `1..=SYNTH_VOICES`.
@@ -984,8 +963,7 @@ impl Default for SynthUi {
             step: StepControls::default(),
             step_position: None,
             arp: ArpControls::default(),
-            arp_state: Arpeggiator::new(),
-            arp_schedule: ArpSchedule::default(),
+            arp_readback: None,
             mode: VoiceMode::Poly,
             polyphony: DEFAULT_SYNTH_POLYPHONY as f64,
             velocity_track: 1.0,
@@ -1353,6 +1331,7 @@ pub fn synth_graph_with_routes(sample_rate: u32, routes: &[ModulationRoute]) -> 
         .with_envelope_time_modulation(true)
         .with_effects(true)
         .with_step_sequencer(true)
+        .with_arpeggiator(true)
         .with_modulation_readback(true)
         .with_voice_trace(true)
         .build_routed(routes)
@@ -1674,8 +1653,7 @@ impl AudioUi {
             self.synth.modulation = None;
             self.synth.voice_trace = None;
             self.synth.step_position = None;
-            self.synth.arp_state.all_off();
-            self.synth.arp_schedule = ArpSchedule::default();
+            self.synth.arp_readback = None;
         }
         if let Some(graph) = graph {
             self.graph = graph;
@@ -1719,8 +1697,7 @@ impl AudioUi {
         self.synth.pressed.fill(false);
         self.synth.sustain = false;
         self.synth.last_note = None;
-        self.synth.arp_state.all_off();
-        self.synth.arp_schedule = ArpSchedule::default();
+        self.synth.arp_readback = None;
         self.midi_channel_notes = [None; 16];
         self.signal_on = false;
     }
@@ -1742,6 +1719,7 @@ impl AudioUi {
         let modulation = graph.modulation.clone();
         let voice_trace = graph.voice_trace.clone();
         let step_position = graph.step_position.clone();
+        let arpeggiator = graph.arpeggiator.clone();
         match handle.install_plan(graph.plan, InstallOptions::cut_fresh()) {
             Ok(()) => {
                 self.active_graph = Some(ActiveGraph::Synth);
@@ -1751,6 +1729,7 @@ impl AudioUi {
                 self.synth.voice_trace = voice_trace;
                 self.synth.step_position = step_position;
                 self.reset_synth_runtime();
+                self.synth.arp_readback = arpeggiator;
                 self.synth_error = None;
                 self.push_parameters();
                 Ok(())
@@ -1786,8 +1765,7 @@ impl AudioUi {
                 self.synth.modulation = None;
                 self.synth.voice_trace = None;
                 self.synth.step_position = None;
-                self.synth.arp_state.all_off();
-                self.synth.arp_schedule = ArpSchedule::default();
+                self.synth.arp_readback = None;
                 self.synth.allocator.reset();
                 self.synth.pressed.fill(false);
                 self.synth.sustain = false;
@@ -2093,6 +2071,13 @@ impl AudioUi {
     /// How many voices the allocator currently considers active.
     #[must_use]
     pub fn synth_active_voices(&self) -> usize {
+        if self.synth.arp.enabled {
+            return self
+                .synth
+                .arp_readback
+                .as_ref()
+                .map_or(0, ArpReadback::active_voices);
+        }
         self.synth.allocator.active_voices()
     }
 
@@ -2118,26 +2103,20 @@ impl AudioUi {
         }
         self.synth.pressed[note as usize] = true;
         if self.synth.arp.enabled {
-            let was_empty = self.synth.arp_state.held_count() == 0;
-            if self.synth.arp_state.note_on(note, velocity) && was_empty {
-                let note_frame = self.note_frame();
-                let next_step_frame = match self.synth.arp.retrigger.round() as i32 {
-                    1 => note_frame,
-                    2 => {
-                        let sample_rate = self
-                            .handle
-                            .as_ref()
-                            .map_or(48_000.0, |handle| f64::from(handle.info().sample_rate));
-                        next_grid_frame(note_frame, sample_rate, self.arp_effective_hz())
-                    }
-                    _ => self.synth.arp_schedule.next_step_frame.unwrap_or(note_frame),
-                };
-                self.synth.arp_schedule = ArpSchedule {
-                    next_step_frame: Some(next_step_frame),
-                    current: None,
-                };
-            }
             self.synth.last_note = Some(note);
+            if self.synth_active()
+                && let (Some(handle), Some(layout)) = (self.handle.as_ref(), self.synth.layout.as_ref())
+                && let Some(arp) = layout.arpeggiator()
+            {
+                let frame = self.note_frame();
+                let velocity = if velocity.is_finite() {
+                    velocity.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let _ = handle.send_event(ScheduledEvent::new(arp, ARP_NOTE_VELOCITY, frame, velocity));
+                let _ = handle.send_event(ScheduledEvent::new(arp, ARP_NOTE_ON, frame, f64::from(note)));
+            }
             return;
         }
         let frame = self.note_frame();
@@ -2216,6 +2195,7 @@ impl AudioUi {
         }
         let value = value.clamp(0.0, 1.0);
         self.synth.aftertouch = value;
+        self.send_arp_parameter(ARP_AFTERTOUCH, value);
         if !self.synth_active() {
             return;
         }
@@ -2251,6 +2231,8 @@ impl AudioUi {
         }
         let value = value.clamp(-1.0, 1.0);
         self.synth.pitch_bend = value;
+        self.send_arp_parameter(ARP_PITCH_BEND, value * self.synth.pitch_bend_range);
+        self.send_arp_parameter(ARP_PITCH_WHEEL, value);
         if !self.synth_active() {
             return;
         }
@@ -2295,6 +2277,7 @@ impl AudioUi {
         }
         let value = value.clamp(0.0, 1.0);
         self.synth.mod_wheel = value;
+        self.send_arp_parameter(ARP_MOD_WHEEL, value);
         if !self.synth_active() {
             return;
         }
@@ -2333,6 +2316,7 @@ impl AudioUi {
         }
         let value = value.clamp(0.0, 1.0);
         self.synth.timbre = value;
+        self.send_arp_parameter(ARP_TIMBRE, value);
         if !self.synth_active() {
             return;
         }
@@ -2661,7 +2645,17 @@ impl AudioUi {
         let note = note.min(127);
         self.synth.pressed[note as usize] = false;
         if self.synth.arp.enabled {
-            self.synth.arp_state.note_off(note);
+            if self.synth_active()
+                && let (Some(handle), Some(layout)) = (self.handle.as_ref(), self.synth.layout.as_ref())
+                && let Some(arp) = layout.arpeggiator()
+            {
+                let _ = handle.send_event(ScheduledEvent::new(
+                    arp,
+                    ARP_NOTE_OFF,
+                    self.note_frame(),
+                    f64::from(note),
+                ));
+            }
             return;
         }
         let Some(release) = self.synth.allocator.note_off(note) else {
@@ -2728,6 +2722,17 @@ impl AudioUi {
         self.synth_all_off();
         self.synth.mode = mode;
         self.synth.allocator.set_mode(mode);
+        self.send_arp_parameter(ARP_MODE, mode.code());
+    }
+
+    fn send_arp_parameter(&self, parameter: ParameterId, value: f64) {
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(arp) = self.synth.layout.as_ref().and_then(VoiceAtlas::arpeggiator) else {
+            return;
+        };
+        let _ = handle.set_parameter(arp, parameter, value);
     }
 
     /// Change the active polyphony, releasing sounding notes first.
@@ -2746,6 +2751,7 @@ impl AudioUi {
         self.synth_all_off();
         self.synth.allocator.set_polyphony(count);
         self.synth.polyphony = count as f64;
+        self.send_arp_parameter(ARP_POLYPHONY, count as f64);
         if self.synth.selected_voice >= count {
             self.synth.select_voice(count - 1);
         }
@@ -2808,6 +2814,7 @@ impl AudioUi {
         if rate.is_finite() && rate > 0.0 { rate } else { 0.0 }
     }
 
+    #[cfg(test)]
     fn arp_step_frames(&self, sample_rate: f64) -> f64 {
         let rate = self.arp_effective_hz();
         if sample_rate > 0.0 && rate > 0.0 {
@@ -2914,159 +2921,19 @@ impl AudioUi {
         }
         self.synth_all_off();
         self.synth.arp.enabled = enabled;
+        self.send_arp_parameter(ARP_ENABLED, if enabled { 1.0 } else { 0.0 });
     }
 
-    /// Advance the control-side pattern clock and schedule the next arpeggiator note.
+    /// Refresh the page's readback of the audio-rate arpeggiator.
     ///
-    /// The page calls this on each frame. The step sequencer itself runs inside the prepared
-    /// graph; this clock only turns held notes into scheduled arpeggiator events. Without an
-    /// open Synth stream it updates the held-note state and schedules nothing.
+    /// The note clock is inside the prepared graph; the page only mirrors the latest
+    /// arpeggiated note for its readout. A stalled page cannot move a step.
     pub fn advance_patterns(&mut self) {
-        let pattern = ArpPattern::from_code(self.synth.arp.pattern).unwrap_or_default();
-        self.synth.arp_state.set_pattern(pattern);
-        self.synth
-            .arp_state
-            .set_octaves(self.synth.arp.octaves.round().clamp(1.0, 4.0) as usize);
-        if !self.synth_active() {
-            return;
-        }
-        let Some(handle) = self.handle.clone() else {
-            return;
-        };
-        let Some(layout) = self.synth.layout.clone() else {
-            return;
-        };
-        let now = handle.status().frames();
-        let horizon = now.saturating_add(ARP_SCHEDULE_LEAD_FRAMES);
-        let sample_rate = f64::from(handle.info().sample_rate);
-        let step = self.arp_step_frames(sample_rate);
-        if !self.synth.arp.enabled {
-            self.cancel_arp_note(&layout, &handle, horizon);
-            return;
-        }
-        if self.synth.arp_state.held_count() == 0 {
-            let next_before = self.synth.arp_schedule.next_step_frame;
-            self.cancel_arp_note(&layout, &handle, horizon);
-            if self.synth.arp.retrigger.round() as i32 == 0 && step > 0.0 {
-                let mut next = next_before.unwrap_or(horizon);
-                if next <= horizon {
-                    let periods = ((horizon - next) as f64 / step).floor() as u64 + 1;
-                    next = next.saturating_add((periods as f64 * step).round().max(1.0) as u64);
-                }
-                self.synth.arp_schedule.next_step_frame = Some(next);
-            }
-            return;
-        }
-        if let Some(current) = self.synth.arp_schedule.current
-            && !current.released
-            && horizon >= current.release_frame
+        if self.synth.arp.enabled
+            && let Some(note) = self.synth.arp_readback.as_ref().and_then(ArpReadback::note)
         {
-            let _ = self.synth.allocator.note_off(current.note);
-            if let Some(slot) = self.synth.arp_schedule.current.as_mut() {
-                slot.released = true;
-            }
+            self.synth.last_note = Some(note);
         }
-        let ready = self
-            .synth
-            .arp_schedule
-            .current
-            .as_ref()
-            .is_none_or(|current| current.released);
-        if !ready {
-            return;
-        }
-        let Some(next_step_frame) = self.synth.arp_schedule.next_step_frame else {
-            self.synth.arp_schedule.next_step_frame = Some(horizon);
-            return;
-        };
-        if horizon < next_step_frame {
-            return;
-        }
-        if step <= 0.0 {
-            return;
-        }
-        let on_frame = next_step_frame.max(horizon);
-        let Some(note) = self.synth.arp_state.next_note() else {
-            return;
-        };
-        let assignment = self.synth.allocator.note_on(
-            note.note,
-            tracked_velocity(note.velocity, self.synth.velocity_track),
-        );
-        let portamento = self.portamento_time(&assignment);
-        if let Some(oscillator) = layout.voice(assignment.voice).map(|nodes| nodes.oscillator) {
-            let _ = handle.send_event(ScheduledEvent::new(
-                oscillator,
-                OSC_PORTAMENTO_MS,
-                on_frame,
-                portamento,
-            ));
-        }
-        for event in layout.note_on(assignment, on_frame).as_slice() {
-            let _ = handle.send_event(*event);
-        }
-        if self.synth.aftertouch > 0.0 {
-            for event in layout
-                .aftertouch(assignment.voice, self.synth.aftertouch, on_frame)
-                .as_slice()
-            {
-                let _ = handle.send_event(*event);
-            }
-        }
-        if self.synth.pitch_bend != 0.0 {
-            for event in layout
-                .pitch_bend(
-                    assignment.voice,
-                    self.synth.pitch_bend * self.synth.pitch_bend_range,
-                    on_frame,
-                )
-                .as_slice()
-            {
-                let _ = handle.send_event(*event);
-            }
-        }
-        for event in layout
-            .mod_wheel(assignment.voice, self.synth.mod_wheel, on_frame)
-            .as_slice()
-        {
-            let _ = handle.send_event(*event);
-        }
-        for event in layout
-            .pitch_wheel(assignment.voice, self.synth.pitch_bend, on_frame)
-            .as_slice()
-        {
-            let _ = handle.send_event(*event);
-        }
-        self.trigger_shared_retriggers(&handle, &layout, on_frame);
-        let gate_frames = (step * self.synth.arp.gate_percent / 100.0)
-            .round()
-            .clamp(1.0, step) as u64;
-        let release_frame = on_frame.saturating_add(gate_frames);
-        for event in layout.gate_off(assignment.voice, release_frame).as_slice() {
-            let _ = handle.send_event(*event);
-        }
-        self.synth.arp_schedule.current = Some(ArpScheduledNote {
-            note: note.note,
-            voice: assignment.voice,
-            release_frame,
-            released: false,
-        });
-        self.synth.arp_schedule.next_step_frame = Some(on_frame.saturating_add(step.round().max(1.0) as u64));
-        self.synth.last_note = Some(note.note);
-    }
-
-    fn cancel_arp_note(&mut self, layout: &VoiceAtlas, handle: &OutputHandle, frame: u64) {
-        let Some(current) = self.synth.arp_schedule.current.take() else {
-            self.synth.arp_schedule.next_step_frame = None;
-            return;
-        };
-        if !current.released {
-            let _ = self.synth.allocator.note_off(current.note);
-        }
-        for event in layout.gate_off(current.voice, frame).as_slice() {
-            let _ = handle.send_event(*event);
-        }
-        self.synth.arp_schedule.next_step_frame = None;
     }
 
     /// Release every Synth voice immediately and forget its notes.
@@ -3079,14 +2946,15 @@ impl AudioUi {
                         let _ = handle.send_event(*event);
                     }
                 }
+                if let Some(arp) = layout.arpeggiator() {
+                    let _ = handle.send_event(ScheduledEvent::new(arp, ARP_ALL_OFF, frame, 1.0));
+                }
             }
         }
         self.synth.allocator.reset();
         self.synth.pressed.fill(false);
         self.synth.sustain = false;
         self.synth.last_note = None;
-        self.synth.arp_state.all_off();
-        self.synth.arp_schedule = ArpSchedule::default();
         self.midi_channel_notes = [None; 16];
     }
 
@@ -3497,6 +3365,33 @@ impl AudioUi {
             );
             self.send_parameter(effects.stutter, STUTTER_SOFTNESS, controls.stutter_softness);
         }
+        if let Some(arp) = layout.arpeggiator() {
+            self.send_parameter(arp, ARP_ENABLED, if self.synth.arp.enabled { 1.0 } else { 0.0 });
+            self.send_parameter(arp, ARP_RATE_HZ, self.arp_effective_hz());
+            self.send_parameter(arp, ARP_PATTERN, self.synth.arp.pattern);
+            self.send_parameter(arp, ARP_OCTAVES, self.synth.arp.octaves);
+            self.send_parameter(arp, ARP_GATE_PERCENT, self.synth.arp.gate_percent);
+            self.send_parameter(arp, ARP_RETRIGGER, self.synth.arp.retrigger);
+            self.send_parameter(arp, ARP_MODE, self.synth.mode.code());
+            self.send_parameter(arp, ARP_POLYPHONY, self.synth.polyphony);
+            self.send_parameter(arp, ARP_VELOCITY_TRACK, self.synth.velocity_track);
+            self.send_parameter(arp, ARP_PORTAMENTO_TYPE, self.synth.portamento_type);
+            self.send_parameter(arp, ARP_PORTAMENTO_MS, self.synth.osc.portamento_ms);
+            self.send_parameter(arp, ARP_AFTERTOUCH, self.synth.aftertouch);
+            self.send_parameter(
+                arp,
+                ARP_PITCH_BEND,
+                self.synth.pitch_bend * self.synth.pitch_bend_range,
+            );
+            self.send_parameter(arp, ARP_PITCH_WHEEL, self.synth.pitch_bend);
+            self.send_parameter(arp, ARP_MOD_WHEEL, self.synth.mod_wheel);
+            self.send_parameter(arp, ARP_TIMBRE, self.synth.timbre);
+            for (index, parameter) in ARP_LFO_RETRIGGER.iter().enumerate() {
+                let value = self.synth.lfos.get(index).map_or(0.0, |lfo| lfo.retrigger);
+                self.send_parameter(arp, *parameter, value);
+            }
+            self.send_parameter(arp, ARP_STEP_RETRIGGER, self.synth.step.retrigger);
+        }
     }
 
     fn push_channel(&self, signal: NodeKey, envelope: NodeKey, strip: NodeKey, channel: &ChannelUi) {
@@ -3788,6 +3683,7 @@ mod tests {
             velocity: 0.8,
             stolen: None,
             retrigger: true,
+            legato: false,
         };
         let fresh = VoiceAssignment {
             retrigger: false,
@@ -4097,10 +3993,11 @@ mod tests {
         audio.set_synth_arp(true);
         audio.synth_note_on(60, 0.8);
         assert!(audio.synth.pressed[60]);
-        assert_eq!(audio.synth.arp_state.held_count(), 1);
+        assert!(audio.synth.arp.enabled);
         assert_eq!(audio.synth.allocator.active_voices(), 0);
         audio.set_synth_arp(false);
-        assert_eq!(audio.synth.arp_state.held_count(), 0);
+        assert!(!audio.synth.arp.enabled);
+        assert!(!audio.synth.pressed[60]);
         assert_eq!(audio.synth.allocator.active_voices(), 0);
     }
 
