@@ -1238,7 +1238,7 @@ fn synth_envelope_panel(
         ui.set_width(ui.available_width());
         card_header_info(ui, title, meta, info);
         if ui.available_width() >= 300.0 {
-            let controls_width = 120.0;
+            let controls_width = 136.0;
             let gap = 8.0;
             let graph_width = (ui.available_width() - controls_width - gap).max(120.0);
             ui.horizontal_top(|ui| {
@@ -1886,8 +1886,8 @@ fn compact_menu_button<R>(
     let text = RichText::new(label).size(9.0).color(palette.text_3);
     ui.scope(|ui| {
         ui.spacing_mut().button_padding = egui::Vec2::new(1.0, 0.0);
-        ui.spacing_mut().interact_size.y = 16.0;
-        widgets::menu_button(ui, text, add_contents)
+        ui.spacing_mut().interact_size.y = 18.0;
+        widgets::menu_button_sized(ui, text, egui::Vec2::new(24.0, 18.0), add_contents)
     })
     .inner
 }
@@ -5665,9 +5665,16 @@ mod tests {
             if text.trim().is_empty() || !rect.right().is_finite() {
                 continue;
             }
+            let nearby: Vec<&str> = drawn
+                .text
+                .iter()
+                .zip(&drawn.text_rects)
+                .filter(|(_, other)| (other.center().y - rect.center().y).abs() < 18.0)
+                .map(|(label, _)| label.as_str())
+                .collect();
             assert!(
                 rect.right() <= 700.5,
-                "{text:?} runs past the small page: {rect:?}"
+                "{text:?} runs past the small page: {rect:?}, nearby {nearby:?}"
             );
         }
     }
@@ -5709,6 +5716,32 @@ mod tests {
                 drawn.accessible.iter().any(|(_, label)| label.contains(expected)),
                 "missing accessible control containing {expected:?}: {:?}",
                 drawn.accessible
+            );
+        }
+    }
+
+    #[test]
+    fn the_synth_page_renders_in_light_theme() {
+        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            theme::apply(ui.ctx(), false);
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in [
+            "OSCILLATOR",
+            "SUB",
+            "MIXER",
+            "FILTER",
+            "AMPLITUDE ENVELOPE",
+            "LFOS",
+            "STEP SEQUENCER",
+            "KEYBOARD",
+        ] {
+            assert!(
+                drawn.contains(expected),
+                "missing {expected:?} in the light theme: {}",
+                drawn.transcript()
             );
         }
     }

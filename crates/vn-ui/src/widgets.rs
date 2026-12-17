@@ -960,6 +960,19 @@ pub fn menu_button<R>(
     label: impl Into<egui::WidgetText>,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> egui::InnerResponse<Option<R>> {
+    menu_button_sized(ui, label, Vec2::ZERO, add_contents)
+}
+
+/// The same themed menu button with an explicit minimum hit rectangle.
+///
+/// Use this for compact icon triggers such as `…` so the target can stay readable even when the
+/// glyph alone would produce a very narrow button.
+pub fn menu_button_sized<R>(
+    ui: &mut Ui,
+    label: impl Into<egui::WidgetText>,
+    min_size: Vec2,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
     let palette = palette(ui.ctx());
     ui.scope(|ui| {
         button_style(ui, false);
@@ -975,7 +988,10 @@ pub fn menu_button<R>(
         widgets.hovered.fg_stroke = Stroke::new(1.0, palette.text);
         widgets.active.fg_stroke = Stroke::new(1.0, palette.text);
         widgets.open.fg_stroke = Stroke::new(1.0, palette.text);
-        ui.menu_button(label, add_contents)
+        let (response, inner) =
+            egui::menu::MenuButton::from_button(egui::Button::new(label).min_size(min_size))
+                .ui(ui, add_contents);
+        egui::InnerResponse::new(inner.map(|inner| inner.inner), response)
     })
     .inner
 }
@@ -2650,6 +2666,34 @@ mod tests {
                 output.shapes.len() >= 8,
                 "the buttons painted {} shapes",
                 output.shapes.len()
+            );
+        }
+    }
+
+    #[test]
+    fn a_sized_menu_button_keeps_its_hit_floor_in_both_themes() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(240.0, 120.0));
+        for dark in [true, false] {
+            theme::apply(&ctx, dark);
+            let mut width = 0.0;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    let response = menu_button_sized(ui, "…", Vec2::new(24.0, 18.0), |ui| {
+                        ui.label("item");
+                    });
+                    width = response.response.rect.width();
+                },
+            );
+            output.textures_delta.clear();
+            assert!(
+                width >= 23.9,
+                "the compact trigger must keep its 24 px floor (dark={dark}, width={width})"
             );
         }
     }

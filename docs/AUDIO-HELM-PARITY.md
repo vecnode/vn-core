@@ -55,9 +55,9 @@ accessibility choices; no control is missing.
 | `TextSlider` / `TextSelector` / `WaveSelector` | `TextSlider`, `ParameterSelector`, `Knob`, compact dropdowns | done: the unison voice counts use the new compact descriptor-bound `TextSlider`; other numeric controls use the dial or linear slider where that reads best |
 | `TempoSelector`, `RetriggerSelector`, `FilterSelector` | compact dropdowns driven by engine descriptors | done |
 | `XyPad` | `XyPad` | done (formant; clamps, keyboard steps, inverted Y) |
-| `GraphicalEnvelope` | `EnvelopeEditor` + `EnvelopeView` | done (four draggable handles, per-handle resize cursors) |
+| `GraphicalEnvelope` | `EnvelopeEditor` + `EnvelopeView` | done (four draggable handles, grab/grabbing hand cursor) |
 | `GraphicalStepSequencer` | `StepSequencerEditor` + `StepSequencerView` | done (signed steps, drag, playhead, vertical resize cursor) |
-| `WaveViewer` | `WaveView` | done (waveform, LFO, trace, fill) |
+| `WaveViewer` | `WaveView` | done (waveform, LFO and trace outlines; no filled shadow) |
 | `FilterResponse` | `FilterResponseView` | done |
 | `FormantResponse` | `FormantResponseView` | done (response curve + band markers) |
 | `Oscilloscope` | `ScopeView` | done |
@@ -95,8 +95,8 @@ These are behavioural differences, not missing controls; the measured numbers ar
 - Oscillator card restructured to wave-left/controls-right; Sub · Mixer card to sub-left/bars-right;
   LFO card to three side-by-side sub-cards.
 - `LevelBar` added to `vn-ui::audio` and used for the mixer levels.
-- Mouse cursors revised: knobs and sliders use resize cursors, envelope handles show
-  horizontal/vertical resize depending on the handle, step bars show vertical resize, XY pads
+- Mouse cursors revised: knobs and sliders use resize cursors, envelope handles show a grab hand
+  and a closed hand while dragging, step bars show vertical resize, XY pads
   show crosshair while hovering and grabbing while dragging.
 - All existing controls and descriptor bindings are retained; the info button is exposed as an
   accessible button with the full explanation as its label.

@@ -97,6 +97,13 @@ The suite follows a single workspace version: every crate is released together.
   arpeggiator; the three envelopes are wide panels with graphs beside 2x2 A/D/S/R clusters; the
   LFO and step cards share the next row; and the footer is voice controls at 2/6 width beside a
   4/6 keyboard. The older responsive grid remains below that width.
+- **Audio control polish** — the four ADSR handles now show a grab hand and a closed hand while
+  dragging (with a larger hit radius), waveform/filter/LFO previews paint only their curves with
+  no filled shadow or filter cutoff guide, and the dark knob rings, slider rails, mixer bars and
+  matrix depth strips use palette borders so they stay legible in the light theme. Compact `…`
+  triggers keep a 24 px hit width; scroll bars are solid 12 px, 2 px-radius theme rectangles
+  with a 36 px minimum handle for both axes. Headless tests cover the cursor, the curve-only
+  shapes, the light-theme render, the sized menu trigger and the scrollbar style.
 
 ## 0.5.5 — Audio UI widget foundation and Synth parity slices (U1.1–U1.6) (2026-12-17)
 

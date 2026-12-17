@@ -25,9 +25,14 @@ and label come from the same place as its target.
   the instrument surface below them scrolls in its own vertical area.
 - **Themed interactions** — menu triggers (including the compact `…` buttons and Add
   destination) use the kit's mask/menu surface rather than egui's neutral grey; the closed and
-  open combo box hover/selection use the accent palette; the compact `…` button sizes itself to
-  its glyph. The waveform, response, envelope, LFO and scope views no longer paint graph grid or
-  centre lines over their curves.
+  open combo box hover/selection use the accent palette; the compact `…` button now keeps a
+  doubled 24 px hit width. The waveform, response, envelope, LFO and scope views no longer paint
+  graph grid, centre lines, filled shadows or a cutoff guide over their curves.
+- **Light theme** — the graph tracks, slider rails, mixer bars, matrix depth strips and knob
+  rings use the palette's borders so the controls keep their edges on white cards; the page is
+  covered by a light-theme render test. Scrollbars are solid 12 px theme rectangles with a 2 px
+  corner radius and a 36 px minimum handle, using the `scroll`/`scroll_hover` tokens, for both
+  vertical and horizontal scroll areas.
 - **ADSR drag panel** — the envelope editor records the handle and graph scale when a drag
   starts and applies per-frame pointer deltas (Shift makes it finer), so the graph does not
   jump or re-scale under the pointer. The four handles are the attack peak, decay endpoint,
@@ -130,11 +135,12 @@ and label come from the same place as its target.
   arpeggiator rows; a 22 × 12 toggle; compact 2 px-radius selectors; the effects-rail
   toggle/name cells; gradient step bars with an amber playhead; a Source/Destination/Amount
   matrix header; three-column modulation-source buttons with a live level line; and a light
-  white-key / dark black-key keyboard. The note and waveform views keep their fills. The mixer
-  uses the new `LevelBar` (Helm's vertical linear bar) with click/drag, arrow keys and a value
-  tooltip. Cursors now say what a control does: knobs and sliders resize, envelope handles show
-  horizontal or vertical resize by handle, step bars resize vertically, and the XY pad shows a
-  crosshair while hovering and a grab hand while dragging.
+  white-key / dark black-key keyboard. Waveform, filter-response and LFO previews are curve-only
+  (no filled shadow); the mixer uses the new `LevelBar` (Helm's vertical linear bar) with
+  click/drag, arrow keys and a value tooltip. Cursors now say what a control does: knobs and
+  sliders resize, envelope handles show a grab hand (and a closed hand while dragging), step
+  bars resize vertically, and the XY pad shows a crosshair while hovering and a grab hand while
+  dragging.
 
 The Synth tab installs its prepared plan at the next block boundary. The older Signal & mixer
 and Analysis views still exist in code for a later tab; they are not part of the current page.
@@ -167,8 +173,10 @@ spectrum's claim limits.
 - **Real-window captures.** The Synth page was captured from the running `vn-core-demo` window
   on 2026-12-17 (Windows, host scale 150%) at the reference content width and at a narrow
   content width: [`screenshots/audio-synth-reference.png`](screenshots/audio-synth-reference.png)
-  and [`screenshots/audio-synth-narrow.png`](screenshots/audio-synth-narrow.png). The reference
-  window is 1684 px wide (about 1360 px of content after the shell rail); the narrow window is
+  and [`screenshots/audio-synth-narrow.png`](screenshots/audio-synth-narrow.png); the same
+  board in the light theme is
+  [`screenshots/audio-synth-light.png`](screenshots/audio-synth-light.png). The reference window
+  is 1684 px wide (about 1360 px of content after the shell rail); the narrow window is
   1440 px (about 1100 px of content) and uses the Helm-shaped six-column board. The captures
   are the window's own painted output, not a composited mockup.
 - **Helm comparison.** The actual Helm screenshot (tytel.org) uses a six-column board: three

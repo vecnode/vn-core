@@ -919,6 +919,15 @@ pub fn apply_theme(ctx: &Context, theme: &Theme) {
     visuals.widgets.active.bg_fill = palette.scroll_hover;
     visuals.widgets.active.bg_stroke = Stroke::new(1.0, palette.accent);
     visuals.widgets.active.fg_stroke = Stroke::new(1.0, palette.accent);
+    for widget in [
+        &mut visuals.widgets.noninteractive,
+        &mut visuals.widgets.inactive,
+        &mut visuals.widgets.hovered,
+        &mut visuals.widgets.active,
+        &mut visuals.widgets.open,
+    ] {
+        widget.corner_radius = CornerRadius::same(2);
+    }
     visuals.striped = false;
     ctx.set_visuals(visuals);
 
@@ -935,9 +944,11 @@ pub fn apply_theme(ctx: &Context, theme: &Theme) {
             // `bg_fill`, not `fg_stroke`: the handle is chrome (the palette's `scroll`
             // token) rather than ink, so tinting it does not repaint every control.
             foreground_color: false,
-            bar_width: 8.0,
-            handle_min_length: 28.0,
-            bar_inner_margin: 4.0,
+            // Fat square-cornered bars that read as theme chrome rather than thin default
+            // egui controls; the same style covers vertical and horizontal scroll areas.
+            bar_width: 12.0,
+            handle_min_length: 36.0,
+            bar_inner_margin: 3.0,
             // A bar flush with a panel's edge is a border; four pixels make it a bar.
             bar_outer_margin: 4.0,
             ..Default::default()
@@ -1151,6 +1162,33 @@ mod tests {
                 );
                 assert!(contrast(palette.scroll_hover, background) >= 3.0);
             }
+        }
+    }
+
+    #[test]
+    fn the_scroll_bars_are_fat_theme_rectangles_in_both_modes() {
+        let ctx = Context::default();
+        install(&ctx, Brand::CORE);
+        for dark in [true, false] {
+            apply(&ctx, dark);
+            let style = ctx.style_of(if dark {
+                egui::Theme::Dark
+            } else {
+                egui::Theme::Light
+            });
+            let palette = palette(&ctx);
+            assert!(!style.spacing.scroll.floating, "solid bars, not transient pills");
+            assert!(
+                style.spacing.scroll.bar_width >= 12.0,
+                "the bars are deliberately fatter than the 6 px egui default"
+            );
+            assert_eq!(
+                style.visuals.widgets.inactive.corner_radius,
+                egui::CornerRadius::same(2),
+                "scroll handles are rectangles with the theme's small radius"
+            );
+            assert_eq!(style.visuals.widgets.inactive.bg_fill, palette.scroll);
+            assert_eq!(style.visuals.widgets.hovered.bg_fill, palette.scroll_hover);
         }
     }
 

@@ -81,6 +81,10 @@ hold this: one asserts the exact `SetTheme` command per frame in `vn-ui::theme`,
 draws the chrome headlessly and asserts the top bar's fill is the palette's `surface` on
 its first frame in `vn-shell::chrome`.
 
+Scroll bars are solid theme chrome: 12 px wide, 2 px corner radius, a 36 px minimum handle, and
+the `scroll`/`scroll_hover` tokens for the handle. The same style covers vertical and horizontal
+scroll areas, so a bar reads as a rectangle of the theme rather than an egui default.
+
 ## Type
 
 Two faces, embedded: **Inter** (regular and semibold) and **JetBrains Mono**, both under

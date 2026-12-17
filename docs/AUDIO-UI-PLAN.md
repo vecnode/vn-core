@@ -98,6 +98,12 @@ widget inventory is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
   three wide envelopes with 2×2 A/D/S/R clusters, LFO and step cards sharing the next row, and
   the 2/6 voice + 4/6 keyboard footer. Tests assert the Helm band order; the headless narrow
   and small-width layouts remain on the older responsive fallback.
+- **Control polish (2026-12-17):** ADSR handles use grab/grabbing hands with a 22 px hit radius;
+  wave, filter and LFO previews lose their filled shadows and the filter loses its cutoff guide;
+  light-theme knob rings, slider rails, mixer bars and depth strips use border colours; `…`
+  triggers get a 24 px hit width; and all scroll bars become solid 12 px, 2 px-radius theme
+  rectangles with a 36 px minimum handle. Light-theme, menu-size, curve-only and scrollbar
+  tests were added.
 
 
 - **U1.7 follow-up — panel structure and info buttons (2026-12-17):** each panel's explanatory

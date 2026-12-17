@@ -369,7 +369,7 @@ impl<'a> Knob<'a> {
             ring_radius,
             start_angle,
             start_angle + sweep,
-            Stroke::new(inset, palette.surface_3),
+            Stroke::new(inset, palette.border_2),
         );
         draw_arc(
             &painter,
@@ -387,7 +387,7 @@ impl<'a> Knob<'a> {
             palette.surface_3,
             palette.surface_2,
         );
-        painter.circle_stroke(center, dial_radius, Stroke::new(1.0, palette.border));
+        painter.circle_stroke(center, dial_radius, Stroke::new(1.0, palette.border_2));
         let angle = start_angle + sweep * fraction;
         let tip = pos2(
             center.x + radius * 0.62 * angle.cos() as f32,
@@ -912,7 +912,7 @@ impl<'a> TextSlider<'a> {
                 palette.text_2,
             );
         }
-        painter.rect_filled(track, egui::CornerRadius::same(3), palette.surface_3);
+        painter.rect_filled(track, egui::CornerRadius::same(3), palette.border);
         let handle_x = track.left() + track.width() * fraction as f32;
         if fraction > 0.0 {
             painter.rect_filled(
@@ -1084,7 +1084,7 @@ impl<'a> ModulationSlider<'a> {
             FontId::new(8.5, egui::FontFamily::Monospace),
             palette.text_2,
         );
-        painter.rect_filled(track, egui::CornerRadius::same(3), palette.surface_3);
+        painter.rect_filled(track, egui::CornerRadius::same(3), palette.border);
         let fraction = ((value - min) / span).clamp(0.0, 1.0) as f32;
         let zero_fraction = ((0.0 - min) / span).clamp(0.0, 1.0) as f32;
         let zero_x = track.left() + track.width() * zero_fraction;
@@ -1178,7 +1178,7 @@ fn pan_slider(ui: &mut Ui, description: &ParameterDescriptor, value: &mut f64) -
     let fraction = (((*value).clamp(min, max) - min) / span).clamp(0.0, 1.0) as f32;
     let center_x = track.left() + track.width() * 0.5;
     let knob_x = track.left() + track.width() * fraction;
-    ui.painter().rect_filled(track, 3.0, palette.surface_3);
+    ui.painter().rect_filled(track, 3.0, palette.border);
     if (knob_x - center_x).abs() > 0.5 {
         let left = center_x.min(knob_x);
         let right = center_x.max(knob_x);
@@ -1463,7 +1463,6 @@ impl FilterResponseView {
         };
         let upper = (sample_rate * 0.45).clamp(100.0, 20_000.0);
         let lower = 20.0_f64.min(upper * 0.99);
-        let log_span = (upper / lower).ln();
         let points: Vec<f64> = (0..PLOT_POINTS)
             .map(|index| {
                 let t = index as f64 / (PLOT_POINTS - 1) as f64;
@@ -1482,19 +1481,6 @@ impl FilterResponseView {
             })
             .collect();
         draw_response_points(&painter, rect, &points, palette.accent);
-        if self.filter_type.is_finite()
-            && self.filter_type.round() != 0.0
-            && self.cutoff_hz.is_finite()
-            && self.cutoff_hz > 0.0
-            && log_span > 0.0
-        {
-            let clamped = self.cutoff_hz.clamp(lower, upper);
-            let x = rect.left() + rect.width() * ((clamped.ln() - lower.ln()) / log_span) as f32;
-            painter.line_segment(
-                [pos2(x, rect.top()), pos2(x, rect.bottom())],
-                Stroke::new(1.0, palette.warn.gamma_multiply(0.65)),
-            );
-        }
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Filter response preview"));
         response
@@ -1688,7 +1674,7 @@ impl<'a> EnvelopeEditor<'a> {
         };
         if holding
             && drag.is_none()
-            && let Some(handle) = pointer.and_then(|position| nearest_handle(&shape.handles, position, 20.0))
+            && let Some(handle) = pointer.and_then(|position| nearest_handle(&shape.handles, position, 22.0))
         {
             let state = EnvelopeDragState {
                 handle,
@@ -1731,12 +1717,12 @@ impl<'a> EnvelopeEditor<'a> {
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
         painter.add(Shape::line(shape.points.to_vec(), Stroke::new(1.7, palette.warn)));
-        let hover_handle = pointer.and_then(|position| nearest_handle(&shape.handles, position, 20.0));
+        let hover_handle = pointer.and_then(|position| nearest_handle(&shape.handles, position, 22.0));
         let active_handle = drag.map(|state| state.handle);
         for (index, handle) in shape.handles.into_iter().enumerate() {
             let highlighted =
                 active_handle == Some(index) || (active_handle.is_none() && hover_handle == Some(index));
-            let radius = if highlighted { 5.0 } else { 4.0 };
+            let radius = if highlighted { 5.5 } else { 4.5 };
             painter.circle_filled(handle, radius, palette.accent);
             painter.circle_stroke(handle, radius, Stroke::new(1.0, palette.surface));
         }
@@ -1750,14 +1736,10 @@ impl<'a> EnvelopeEditor<'a> {
                 ),
             )
         });
-        let cursor = if let Some(handle) = active_handle.or(hover_handle) {
-            if handle == 2 {
-                CursorIcon::ResizeVertical
-            } else {
-                CursorIcon::ResizeHorizontal
-            }
-        } else if response.hovered() {
-            CursorIcon::PointingHand
+        let cursor = if response.dragged() {
+            CursorIcon::Grabbing
+        } else if active_handle.is_some() || hover_handle.is_some() {
+            CursorIcon::Grab
         } else {
             CursorIcon::Default
         };
@@ -2329,7 +2311,7 @@ impl<'a> LevelBar<'a> {
             *self.value = value;
         }
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(track, egui::CornerRadius::same(3), palette.surface_3);
+        painter.rect_filled(track, egui::CornerRadius::same(3), palette.border);
         if let Some(depth) = self.modulation {
             ModulationHighlight::new(depth).paint_rect(ui, rect.shrink(1.0));
         }
@@ -2453,7 +2435,7 @@ impl<'a> ModSourceButton<'a> {
             pos2(rect.left() + 6.0, rect.bottom() - 5.0),
             Vec2::new((rect.width() - 12.0).max(1.0), 2.0),
         );
-        painter.rect_filled(line, egui::CornerRadius::same(1), palette.surface_3);
+        painter.rect_filled(line, egui::CornerRadius::same(1), palette.border);
         if level > 0.0 {
             painter.rect_filled(
                 Rect::from_min_size(line.min, Vec2::new(line.width() * level, 2.0)),
@@ -2599,7 +2581,7 @@ impl VoiceMeter {
             painter.rect_filled(
                 bar,
                 egui::CornerRadius::same(1),
-                if on { palette.accent } else { palette.surface_3 },
+                if on { palette.accent } else { palette.border },
             );
         }
         let peak = if self.peak_db.is_finite() {
@@ -2608,7 +2590,7 @@ impl VoiceMeter {
             0.0
         };
         let track = Rect::from_min_size(pos2(rect.left(), rect.top() + 30.0), Vec2::new(rect.width(), 5.0));
-        painter.rect_filled(track, egui::CornerRadius::same(2), palette.surface_3);
+        painter.rect_filled(track, egui::CornerRadius::same(2), palette.border);
         let filled = Rect::from_min_size(track.min, Vec2::new(track.width() * peak, track.height()));
         painter.rect_filled(filled, egui::CornerRadius::same(2), palette.accent);
         response.widget_info(|| {
@@ -3533,15 +3515,6 @@ fn draw_wave_points(painter: &egui::Painter, rect: Rect, values: &[f64], colour:
             pos2(x, sample_y(*value, top, height))
         })
         .collect();
-    let mut fill = points.clone();
-    fill.push(pos2(rect.right(), rect.bottom()));
-    fill.push(pos2(rect.left(), rect.bottom()));
-    painter.add(Shape::Path(egui::epaint::PathShape {
-        points: fill,
-        closed: true,
-        fill: colour.gamma_multiply(0.12),
-        stroke: Stroke::NONE.into(),
-    }));
     painter.add(Shape::line(points, Stroke::new(1.5, colour)));
 }
 
@@ -3565,15 +3538,6 @@ fn draw_response_points(painter: &egui::Painter, rect: Rect, values: &[f64], col
             pos2(x, top + height * (1.0 - normalised))
         })
         .collect();
-    let mut fill = points.clone();
-    fill.push(pos2(rect.right(), rect.bottom()));
-    fill.push(pos2(rect.left(), rect.bottom()));
-    painter.add(Shape::Path(egui::epaint::PathShape {
-        points: fill,
-        closed: true,
-        fill: colour.gamma_multiply(0.08),
-        stroke: Stroke::NONE.into(),
-    }));
     painter.add(Shape::line(points, Stroke::new(1.5, colour)));
 }
 
@@ -3616,7 +3580,7 @@ fn draw_step_numbers(painter: &egui::Painter, rect: Rect, count: usize, palette:
 }
 
 fn draw_signed_depth(painter: &egui::Painter, rect: Rect, depth: f64, palette: &theme::Palette) {
-    painter.rect_filled(rect, egui::CornerRadius::same(2), palette.surface_3);
+    painter.rect_filled(rect, egui::CornerRadius::same(2), palette.border);
     let centre = rect.center().x;
     painter.line_segment(
         [pos2(centre, rect.top()), pos2(centre, rect.bottom())],
@@ -4182,11 +4146,21 @@ mod tests {
             LfoView::new(LfoWaveform::SampleAndHold).height(50.0).show(ui);
         });
         assert!(
-            output.shapes.len() > 10,
+            output.shapes.len() > 8,
             "the views painted: {}",
             output.shapes.len()
         );
         assert!(filter_response_db(100.0, 48_000.0, 1.0, 1.0, 1_000.0, 0.71) > -1.0);
+
+        // The curve is the only mark in these plots: no filled path and no cutoff guide.
+        let filled_paths = output
+            .shapes
+            .iter()
+            .filter(
+                |clipped| matches!(&clipped.shape, Shape::Path(path) if path.fill != Color32::TRANSPARENT),
+            )
+            .count();
+        assert_eq!(filled_paths, 0, "the previews must not paint filled shadows");
     }
 
     #[test]
@@ -4455,7 +4429,7 @@ mod tests {
     }
 
     #[test]
-    fn the_envelope_handles_show_their_resize_cursors() {
+    fn the_envelope_handles_show_a_grab_cursor() {
         let context = egui::Context::default();
         theme::install(&context, theme::Brand::CORE);
         theme::apply(&context, true);
@@ -4477,9 +4451,9 @@ mod tests {
         };
         let _ = frame(Vec::new());
         let horizontal = frame(vec![egui::Event::PointerMoved(pos2(74.0, 8.0))]);
-        assert_eq!(horizontal, CursorIcon::ResizeHorizontal);
+        assert_eq!(horizontal, CursorIcon::Grab);
         let vertical = frame(vec![egui::Event::PointerMoved(pos2(187.0, 40.0))]);
-        assert_eq!(vertical, CursorIcon::ResizeVertical);
+        assert_eq!(vertical, CursorIcon::Grab);
     }
 
     #[test]
