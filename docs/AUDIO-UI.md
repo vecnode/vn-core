@@ -21,10 +21,11 @@ and label come from the same place as its target.
   keys or audio state. "Panic · all notes off" in Voice · Dynamics is the panic path.
 - **Four-column grid** — at the reference width the cards sit in four columns: oscillators,
   sub/mixer and amplitude envelope; feedback, filter, filter envelope and modulation envelope;
-  LFOs, step sequencer and modulation matrix; effects. At 1,180 px and below the grid is two
-  columns and at 760 px and below one column. The cards use the compact `synth_card` primitive.
-  The arpeggiator card sits below the bottom keyboard row, and every existing control remains
-  reachable in the grid, the bottom row, the Voice · Analysis strip or the arpeggiator card.
+  LFOs, step sequencer and modulation matrix; extra modulation and effects. At 1,180 px and
+  below the grid is two columns and at 760 px and below one column. The cards use the compact
+  `synth_card` primitive. The arpeggiator card sits below the bottom keyboard row, and every
+  existing control remains reachable in the grid, the bottom row, the Voice · Analysis strip or
+  the arpeggiator card.
 - **Oscillators card** — two oscillators with waveform, transpose, tune, unison, detune,
   spread and harmonize, plus cross-modulation, sync, pulse width and saturation.
 - **Sub · Mixer card** — sub waveform, octave and shuffle, with the four mixer levels for
@@ -44,15 +45,19 @@ and label come from the same place as its target.
   resample can run free or follow the tempo with a synced division.
 - **LFOs** — two shared mono LFOs and one per-voice LFO with waveform, rate, depth, phase,
   sync/division and the shared LFOs' free/retrigger/playhead choice.
-- **Modulation matrix** — the route editor: each row is a source dropdown, a target dropdown,
-  a signed normalized depth and a remove control; the depth row also states the target's
-  full-scale value and unit. "Add route" adds a valid, non-duplicate pair with depth zero (up
-  to 32 routes). The default new patch has velocity → amplitude gain at 1.0 and step
-  sequencer → cutoff at 0.5. A depth edit is live; a changed source or target, an added row or
-  a removed row prepares and installs a new plan at a block boundary, and a running Synth
-  graph reports that sounding notes were released. Source chips select a source for row
-  highlighting, and the source meters read the lock-free block-rate readback. The
-  amplitude-envelope chip is a live route source at its control level.
+- **Modulation matrix** — the route editor: the matrix table shows the selected source's
+  highlighted rows; each editable row is a source dropdown, a target dropdown, a signed
+  normalized depth and a remove control; the depth row also states the target's full-scale
+  value and unit. "Add route" adds a valid, non-duplicate pair with depth zero (up to 32
+  routes). The default new patch has velocity → amplitude gain at 1.0 and step sequencer →
+  cutoff at 0.5. A depth edit is live; a changed source or target, an added row or a removed
+  row prepares and installs a new plan at a block boundary, and a running Synth graph reports
+  that sounding notes were released. A per-route ⋮ menu can remove every route to the same
+  destination. The amplitude-envelope source is live at its control level.
+- **Extra modulation** — the source buttons and the live block-rate source meters. Selecting a
+  source highlights its matrix rows; the buttons cover every source the engine declares,
+  including the amplitude envelope, the shared and polyphonic LFOs, the step sequencer and the
+  performance sources.
 - **Step sequencer** — a signed 32-step pattern, active-step count, tempo/division, smoothing
   and retrigger; its value is a route source (add Step seq → Cutoff to use it).
 - **Voice · Analysis** — a collapsible strip below the grid and arpeggiator card. Select one of
@@ -134,8 +139,8 @@ spectrum's claim limits.
   deterministic.
 - **Reference application** — the three tabs draw without a device; the Synth tab's instrument
   bar, four-column grid, split oscillator/sub-mixer/feedback cards, filter form, effects rail
-  and inspector, aftertouch, two shared LFOs plus the per-voice LFO, route editor with
-  source chips/meters and the R1/R2 target catalogue, three envelope editors, allocator policy,
+  and inspector, aftertouch, two shared LFOs plus the per-voice LFO, route editor and
+  extra-modulation source buttons/meters with the R1/R2 target catalogue, three envelope editors, allocator policy,
   Hold latch, MIDI/MPE byte parser, step editor, patch browser, patch round-trip, route
   migration, factory bank, selected-voice envelope history and reference/narrow/small-width
   layouts are covered headlessly. The patch bank has its own host tests with a temporary data

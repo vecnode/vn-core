@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — Audio UI widget foundation, Synth shell and instrument cards (U1.1–U1.3)
+## Unreleased — Audio UI widget foundation, Synth shell, instrument cards and modulation (U1.1–U1.4)
 
 ### Added
 
@@ -42,6 +42,11 @@ The suite follows a single workspace version: every crate is released together.
   follows the mockup (oscillators/sub/mixer/amplitude envelope; feedback/filter/envelopes; LFOs/
   step/matrix; effects). Tests cover the split cards, filter form and effects inspector
   selection.
+- **Modulation interaction (U1.4)** — the source buttons and live block-rate meters moved into
+  the mockup's Extra modulation card; selecting a source highlights its matrix rows. Every
+  route row gained a ⋮ menu that removes all routes to the same destination, alongside the
+  per-row Remove and Add route flow. Depth edits stay live and structural route edits still
+  install at the block boundary; destination overlays remain with F1.
 
 ## 0.5.4 — modulation routing R3/R4: shared targets, amplitude-envelope source and Helm reference (2026-12-17)
 

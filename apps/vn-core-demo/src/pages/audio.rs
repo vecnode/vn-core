@@ -532,6 +532,8 @@ fn synth_column_three(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
 }
 
 fn synth_column_four(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
+    synth_extra_modulation_card(ui, &mut audio.synth);
+    ui.add_space(7.0);
     synth_effects_card(ui, &mut audio.synth, changed);
 }
 
@@ -1516,32 +1518,12 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         let synth = &mut audio.synth;
         let palette = theme::palette(ui.ctx());
         let selected = synth.selected_mod_source;
-        egui::Grid::new("synth-mod-sources")
-            .num_columns(3)
-            .spacing(egui::Vec2::new(4.0, 4.0))
-            .show(ui, |ui| {
-                for (index, (label, _)) in MOD_SOURCES.iter().enumerate() {
-                    let is_selected = selected == Some(*label);
-                    if widgets::chip(ui, is_selected, label).clicked() {
-                        synth.selected_mod_source = if is_selected { None } else { Some(*label) };
-                    }
-                    if index % 3 == 2 {
-                        ui.end_row();
-                    }
-                }
-            });
+        caption(
+            ui,
+            "Select a source in Extra modulation to highlight its rows; live meters live there \
+             with the source buttons.",
+        );
         ui.add_space(4.0);
-        if let Some(readback) = &synth.modulation {
-            let meters: [ModMeterRow<'_>; MOD_SOURCES.len()] = std::array::from_fn(|index| ModMeterRow {
-                label: MOD_SOURCES[index].0,
-                value: readback.value(MOD_SOURCES[index].1),
-                highlighted: selected == Some(MOD_SOURCES[index].0),
-            });
-            ModMeterView::new(&meters).show(ui);
-        } else {
-            caption(ui, "Open the output to feed the live modulation-source meters.");
-        }
-        ui.add_space(6.0);
         let current_routes = synth.routes.clone();
         {
             let rows: Vec<ModMatrixRow<'_>> = current_routes
@@ -1563,6 +1545,7 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         let mut routes_changed = false;
         let mut routes_edited = false;
         let mut remove = None;
+        let mut remove_target: Option<String> = None;
         egui::ScrollArea::vertical()
             .max_height(220.0)
             .auto_shrink([false, false])
@@ -1608,6 +1591,14 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                         if widgets::button_with(ui, ButtonKind::Ghost, None, "Remove", true).clicked() {
                             remove = Some(index);
                         }
+                        let target_name = route_target_label(route).to_owned();
+                        let target_key = route.target.clone();
+                        ui.menu_button("⋮", |ui| {
+                            if ui.button(format!("Remove all routes to {target_name}")).clicked() {
+                                remove_target = Some(target_key.clone());
+                                ui.close();
+                            }
+                        });
                         if let Some(scale) = route_depth_scale(route) {
                             caption(ui, &scale);
                         }
@@ -1616,6 +1607,10 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
             });
         if let Some(index) = remove {
             routes.remove(index);
+            routes_changed = true;
+        }
+        if let Some(target) = remove_target {
+            routes.retain(|route| route.target != target);
             routes_changed = true;
         }
         ui.horizontal(|ui| {
@@ -1982,6 +1977,44 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
              applies bend and pressure to every voice; channels 2–16 act as MPE member channels \
              for the note each holds. The open port and the hex field use the same parser and \
              router; the port runs on the worker, not the audio callback.",
+        );
+    });
+}
+
+fn synth_extra_modulation_card(ui: &mut Ui, synth: &mut SynthUi) {
+    synth_card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header(ui, "Extra modulation", "source buttons · live readback");
+        let selected = synth.selected_mod_source;
+        egui::Grid::new("synth-extra-mod-sources")
+            .num_columns(3)
+            .spacing(egui::Vec2::new(4.0, 4.0))
+            .show(ui, |ui| {
+                for (index, (label, _)) in MOD_SOURCES.iter().enumerate() {
+                    let is_selected = selected == Some(*label);
+                    if widgets::chip(ui, is_selected, label).clicked() {
+                        synth.selected_mod_source = if is_selected { None } else { Some(*label) };
+                    }
+                    if index % 3 == 2 {
+                        ui.end_row();
+                    }
+                }
+            });
+        ui.add_space(4.0);
+        if let Some(readback) = &synth.modulation {
+            let meters: [ModMeterRow<'_>; MOD_SOURCES.len()] = std::array::from_fn(|index| ModMeterRow {
+                label: MOD_SOURCES[index].0,
+                value: readback.value(MOD_SOURCES[index].1),
+                highlighted: selected == Some(MOD_SOURCES[index].0),
+            });
+            ModMeterView::new(&meters).show(ui);
+        } else {
+            caption(ui, "Open the output to feed the live modulation-source meters.");
+        }
+        caption(
+            ui,
+            "Click a source to highlight its matrix rows; each meter bar is the latest \
+             block-rate readback.",
         );
     });
 }
@@ -4014,7 +4047,7 @@ mod tests {
             drawn.rect_of("OSCILLATOR").expect("oscillator card"),
             drawn.rect_of("FEEDBACK").expect("feedback card"),
             drawn.rect_of("LFOS").expect("LFO card"),
-            drawn.rect_of("EFFECTS").expect("effects card"),
+            drawn.rect_of("EXTRA MODULATION").expect("extra modulation card"),
         ];
         for pair in columns.windows(2) {
             assert!(

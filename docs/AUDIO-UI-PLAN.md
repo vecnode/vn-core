@@ -1,6 +1,6 @@
 # Audio UI and widget plan — U1
 
-**Status: in progress — U1.3 complete (2026-12-17); U1.4 next.** This is the execution plan
+**Status: in progress — U1.4 complete (2026-12-17); U1.5 next.** This is the execution plan
 for the Synth-page mockup-parity pass (U1) and the widget hardening around it. It builds on
 [`AUDIO-UI.md`](AUDIO-UI.md), the checklist in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) section 8
 and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
@@ -43,6 +43,12 @@ and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
   the keyboard row remain in the surface. Every moved control remains descriptor-bound and
   reachable. Tests cover the split cards, the filter form, the effects inspector selection and
   the four-column grouping.
+- **U1.4 — modulation interaction (2026-12-17):** source buttons and live meters moved from the
+  matrix card to the mockup's Extra modulation card; selecting a source still highlights its
+  matrix rows and the matrix card shows the selected-source state. Each route row gained a ⋮
+  menu that removes every route to the same destination, alongside the existing per-row Remove
+  and Add route flow. The route editor and plan rebuild semantics are unchanged; destination
+  overlays remain tied to F1.
 
 ## 1. Outcome
 
