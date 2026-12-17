@@ -17,7 +17,7 @@
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
-use egui::{Context, FullOutput, RawInput, Rect, Shape, Ui};
+use egui::{Context, Event, FullOutput, RawInput, Rect, Shape, Ui};
 
 /// The number of passes a page needs before its layout is settled.
 pub const SETTLED: usize = 4;
@@ -115,8 +115,26 @@ pub fn draw(width: f32, height: f32, mut view: impl FnMut(&mut Ui)) -> Drawn {
 /// Run one pass against a context the caller owns, so state persists between calls.
 #[must_use]
 pub fn step(context: &Context, width: f32, height: f32, mut view: impl FnMut(&mut Ui)) -> Drawn {
+    step_events(context, width, height, Vec::new(), &mut view)
+}
+
+/// Run one pass against a context the caller owns with input events.
+///
+/// The caller passes the pointer, keyboard and modifier events for this frame. The viewport
+/// is the fixed `width` by `height` rectangle used by [`step`]; the context keeps focus,
+/// drag capture and other interaction state between calls. This is the headless path for
+/// testing gestures such as a drag, a double click and a right-click menu.
+#[must_use]
+pub fn step_events(
+    context: &Context,
+    width: f32,
+    height: f32,
+    events: Vec<Event>,
+    mut view: impl FnMut(&mut Ui),
+) -> Drawn {
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
+        events,
         ..Default::default()
     };
     let mut output = context.run_ui(input, |ui| view(ui));
@@ -192,5 +210,40 @@ mod tests {
             ui.label("second");
         });
         assert!(second.contains("second"));
+    }
+
+    #[test]
+    fn input_events_reach_the_view() {
+        let context = Context::default();
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(160.0, 60.0));
+        let position = rect.center();
+        let mut clicked = false;
+        let mut frame = |events: Vec<Event>| {
+            let context = &context;
+            let mut view = |ui: &mut Ui| {
+                let response = ui.put(rect, egui::Button::new("press"));
+                if response.clicked() {
+                    clicked = true;
+                }
+            };
+            step_events(context, 160.0, 60.0, events, &mut view)
+        };
+        let _ = frame(Vec::new());
+        let _ = frame(vec![Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(vec![Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(
+            clicked,
+            "the button saw the pointer click through the event input"
+        );
     }
 }

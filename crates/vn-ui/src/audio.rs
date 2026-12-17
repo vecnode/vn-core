@@ -11,7 +11,9 @@
 //! equations a second time.
 
 use egui::{Align2, Color32, CursorIcon, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2};
-use vn_audio::{LfoWaveform, OscWaveform, Waveform, filter_response_db_with};
+use vn_audio::{
+    LfoWaveform, OscWaveform, ParameterDescriptor, ParameterScale, Waveform, filter_response_db_with,
+};
 
 use crate::theme::{self, TextRole};
 
@@ -51,6 +53,21 @@ impl<'a> Knob<'a> {
             size: 34.0,
             default_value: None,
         }
+    }
+
+    /// Bind a numeric parameter to its engine descriptor.
+    ///
+    /// The label, range, unit, decimal places, logarithmic scale and double-click default
+    /// all come from the descriptor, so the page cannot drift from the engine's declared
+    /// range. Use this for numeric descriptors; choice and switch parameters have their own
+    /// controls.
+    #[must_use]
+    pub fn from_descriptor(descriptor: &'a ParameterDescriptor, value: &'a mut f64) -> Self {
+        Self::new(descriptor.name, value, descriptor.min, descriptor.max)
+            .unit(descriptor.unit)
+            .decimals(usize::from(descriptor.precision))
+            .logarithmic(descriptor.scale == ParameterScale::Logarithmic)
+            .default_value(descriptor.default)
     }
 
     /// The unit appended to the value text, separated by a space.
@@ -205,7 +222,22 @@ impl<'a> Knob<'a> {
         if response.clicked() {
             response.request_focus();
         }
+        let reset = self.default_value.is_some_and(|default| {
+            let mut reset = false;
+            response.context_menu(|ui| {
+                if ui.button("Reset to default").clicked() {
+                    reset = true;
+                    ui.close();
+                }
+            });
+            reset && default.is_finite()
+        });
+        if reset && let Some(default) = self.default_value {
+            *self.value = default.clamp(self.min, self.max);
+            changed = true;
+        }
         response.widget_info(|| egui::WidgetInfo::slider(true, value, format!("{}: {text}", self.label)));
+        response.on_hover_text(format!("{}: {text}", self.label));
         changed
     }
 }
@@ -1643,6 +1675,74 @@ mod tests {
         assert!((value_fraction(middle, 20.0, 20_000.0, true) - 0.5).abs() < 1e-12);
         assert!((value_from_fraction(0.0, 20.0, 20_000.0, true) - 20.0).abs() < 1e-9);
         assert!((value_from_fraction(1.0, 20.0, 20_000.0, true) - 20_000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_knob_binds_every_field_from_its_parameter_descriptor() {
+        let descriptor = vn_audio::Envelope::PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::ATTACK)
+            .expect("the attack descriptor");
+        let mut value = 100.0;
+        let knob = Knob::from_descriptor(descriptor, &mut value);
+        assert_eq!(knob.label, descriptor.name);
+        assert_eq!(knob.min, descriptor.min);
+        assert_eq!(knob.max, descriptor.max);
+        assert_eq!(knob.unit, descriptor.unit);
+        assert_eq!(knob.decimals, usize::from(descriptor.precision));
+        assert_eq!(
+            knob.logarithmic,
+            descriptor.scale == vn_audio::ParameterScale::Logarithmic
+        );
+        assert_eq!(knob.default_value, Some(descriptor.default));
+    }
+
+    #[test]
+    fn a_knob_right_click_menu_resets_the_default() {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let mut value = 500.0_f64;
+        let mut frame = |events: Vec<egui::Event>| {
+            vn_ui_test::step_events(&context, 160.0, 120.0, events, |ui| {
+                let _ = Knob::new("Cutoff", &mut value, 20.0, 20_000.0)
+                    .default_value(800.0)
+                    .show(ui);
+            })
+        };
+        let _ = frame(Vec::new());
+        let position = pos2(30.0, 25.0);
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Secondary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Secondary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let drawn = frame(Vec::new());
+        let item = drawn
+            .rect_of("Reset to default")
+            .expect("the context menu paints the reset item");
+        let position = item.center();
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(Vec::new());
+        assert_eq!(value, 800.0);
     }
 
     #[test]

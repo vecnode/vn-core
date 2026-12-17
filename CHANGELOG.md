@@ -2,6 +2,20 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased — Audio UI widget foundation (U1.1)
+
+### Added
+
+- **Parameter-bound knob** — `vn_ui::audio::Knob::from_descriptor` takes its label, range,
+  unit, decimal places, logarithmic scale and double-click default from a
+  `ParameterDescriptor`, so a page cannot drift from the engine's declared parameter. The
+  reference application's parameter-knob helper now uses it. The knob also shows a hover
+  tooltip and offers a right-click "Reset to default" item.
+- **Headless input events** — `vn_ui_test::step_events` runs one frame with caller-supplied
+  pointer, keyboard and modifier events against a persistent context. The new knob descriptor
+  and right-click tests use it, making drag, click and menu interaction testable without a
+  window.
+
 ## 0.5.4 — modulation routing R3/R4: shared targets, amplitude-envelope source and Helm reference (2026-12-17)
 
 ### Added

@@ -3242,12 +3242,7 @@ fn parameter_knob(
     if description.kind != ParameterKind::Number {
         return false;
     }
-    Knob::new(description.name, value, description.min, description.max)
-        .unit(description.unit)
-        .decimals(usize::from(description.precision))
-        .logarithmic(description.scale == ParameterScale::Logarithmic)
-        .default_value(description.default)
-        .show(ui)
+    Knob::from_descriptor(description, value).show(ui)
 }
 
 fn parameter_slider(

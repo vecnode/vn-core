@@ -1,9 +1,18 @@
 # Audio UI and widget plan — U1
 
-**Status: proposed after 0.5.4.** This is the execution plan for the Synth-page mockup-parity
-pass (U1) and the widget hardening around it. It builds on
+**Status: in progress (U1.1 started 2026-12-17).** This is the execution plan for the
+Synth-page mockup-parity pass (U1) and the widget hardening around it. It builds on
 [`AUDIO-UI.md`](AUDIO-UI.md), the checklist in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) section 8
 and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
+
+## Progress
+
+- **U1.1a — parameter-bound knob and headless input (2026-12-17):** `Knob::from_descriptor`
+  binds label, range, unit, precision, logarithmic scale and default from the engine
+  descriptor; the reference application's knob helper uses it. The knob now has a hover
+  tooltip and a right-click "Reset to default" item. `vn_ui_test::step_events` supplies
+  pointer/keyboard/modifier events to the headless harness; the knob descriptor and
+  right-click tests use it.
 
 ## 1. Outcome
 
