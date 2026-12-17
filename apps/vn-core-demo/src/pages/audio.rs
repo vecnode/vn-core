@@ -6,13 +6,14 @@ use vn_audio::{
     ATTACK, ArpPattern, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DELAY_ENABLED, DELAY_FEEDBACK, DELAY_MIX,
     DELAY_PARAMETERS, DELAY_TIME_MS, DISTORTION_DRIVE, DISTORTION_ENABLED, DISTORTION_MIX,
     DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Envelope, FILTER_BLEND, FILTER_DRIVE,
-    FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN, FILTER_TYPE, FORMANT_ENABLED,
-    FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB, HOLD, LFO_DEPTH, LFO_PARAMETERS,
-    LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform, MASTER_GAIN_DB, MODULATION_PARAMETERS,
-    MODULATION_SOURCE_AFTERTOUCH, MODULATION_SOURCE_AMPLITUDE_ENVELOPE, MODULATION_SOURCE_FILTER_ENVELOPE,
-    MODULATION_SOURCE_GATE, MODULATION_SOURCE_KEY, MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_LFO_2,
-    MODULATION_SOURCE_MOD_WHEEL, MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_PITCH_WHEEL,
-    MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_RANDOM, MODULATION_SOURCE_STEP_SEQUENCER,
+    FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN, FILTER_TYPE, FORMANT_BAND_COUNT,
+    FORMANT_BAND_LEVEL, FORMANT_BAND_RESONANCE, FORMANT_BAND_TUNE, FORMANT_ENABLED, FORMANT_PARAMETERS,
+    FREQUENCY, Filter, FormantTuning, GAIN_DB, HOLD, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE,
+    LFO_WAVEFORM, LfoWaveform, MASTER_GAIN_DB, MODULATION_PARAMETERS, MODULATION_SOURCE_AFTERTOUCH,
+    MODULATION_SOURCE_AMPLITUDE_ENVELOPE, MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_GATE,
+    MODULATION_SOURCE_KEY, MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_LFO_2, MODULATION_SOURCE_MOD_WHEEL,
+    MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_PITCH_WHEEL, MODULATION_SOURCE_POLY_LFO,
+    MODULATION_SOURCE_RANDOM, MODULATION_SOURCE_STEP_SEQUENCER, MODULATION_SOURCE_TIMBRE,
     MODULATION_SOURCE_VELOCITY, Mixer, ModulationRoute, ModulationSource, ModulationSourceKind,
     ModulationTarget, ModulationTargetKind, NUM_STEPS as STEP_NUM_STEPS, NodeKey, OSC_B_DETUNE,
     OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON,
@@ -39,9 +40,9 @@ use crate::widgets::{self, ButtonKind, Tone};
 use crate::window::Window;
 use crate::world::World;
 use vn_ui::audio::{
-    EnvelopeEditor, FilterResponseView, KeyboardEvent, KeyboardView, Knob, LfoView, ModMatrixRow,
-    ModMatrixView, ModMeterRow, ModMeterView, ParameterSelector, ParameterSlider, ParameterSwitch, ScopeView,
-    StepSequencerEditor, WaveView,
+    EnvelopeEditor, FilterResponseView, FormantResponseView, KeyboardEvent, KeyboardView, Knob, LfoView,
+    ModMatrixRow, ModMatrixView, ModMeterRow, ModMeterView, ModulationOverlay, ModulationOverlayRow,
+    ParameterSelector, ParameterSlider, ParameterSwitch, ScopeView, StepSequencerEditor, WaveView, XyPad,
 };
 use vn_ui::chart::{ChartStyle, SpectrumChart};
 
@@ -532,9 +533,10 @@ fn synth_column_three(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
 }
 
 fn synth_column_four(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
+    let sample_rate = f64::from(audio.sample_rate);
     synth_extra_modulation_card(ui, &mut audio.synth);
     ui.add_space(7.0);
-    synth_effects_card(ui, &mut audio.synth, changed);
+    synth_effects_card(ui, &mut audio.synth, changed, sample_rate);
 }
 
 fn synth_voice_analysis_strip(ui: &mut Ui, synth: &mut SynthUi) {
@@ -1434,7 +1436,7 @@ fn portamento_options() -> Vec<(f64, String)> {
 }
 
 /// The mod buttons and source meters: a display name and its readback slot.
-const MOD_SOURCES: [(&str, usize); 14] = [
+const MOD_SOURCES: [(&str, usize); 15] = [
     ("Velocity", MODULATION_SOURCE_VELOCITY),
     ("LFO 1", MODULATION_SOURCE_LFO_1),
     ("LFO 2", MODULATION_SOURCE_LFO_2),
@@ -1449,6 +1451,7 @@ const MOD_SOURCES: [(&str, usize); 14] = [
     ("Mod wheel", MODULATION_SOURCE_MOD_WHEEL),
     ("Random", MODULATION_SOURCE_RANDOM),
     ("Step seq", MODULATION_SOURCE_STEP_SEQUENCER),
+    ("Timbre", MODULATION_SOURCE_TIMBRE),
 ];
 
 fn route_source_label(route: &SynthRoute) -> &str {
@@ -1568,6 +1571,7 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         let mut routes_edited = false;
         let mut remove = None;
         let mut remove_target: Option<String> = None;
+        let mut overlay_target: Option<String> = None;
         egui::ScrollArea::vertical()
             .max_height(220.0)
             .auto_shrink([false, false])
@@ -1600,6 +1604,16 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                             route.target = target;
                             routes_changed = true;
                         }
+                        if ui
+                            .selectable_label(
+                                synth.selected_mod_target.as_deref() == Some(route.target.as_str()),
+                                "Overlay",
+                            )
+                            .on_hover_text("Show every route to this destination")
+                            .clicked()
+                        {
+                            overlay_target = Some(route.target.clone());
+                        }
                     });
                     ui.horizontal(|ui| {
                         if parameter_knob(
@@ -1627,6 +1641,9 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                     });
                 }
             });
+        if let Some(target) = overlay_target {
+            synth.selected_mod_target = Some(target);
+        }
         if let Some(index) = remove {
             routes.remove(index);
             routes_changed = true;
@@ -1727,11 +1744,33 @@ fn synth_voice_analysis_content(ui: &mut Ui, synth: &mut SynthUi) {
         ui.label(RichText::new(*label).size(9.5).color(*colour));
         WaveView::from_samples(&traces[index]).height(30.0).show(ui);
     }
+    ui.label(
+        RichText::new("Voice waveform (every 8th sample)")
+            .size(9.5)
+            .color(palette.accent_2),
+    );
+    match synth
+        .voice_trace
+        .as_ref()
+        .and_then(|trace| trace.latest(synth.selected_voice))
+    {
+        Some(samples) => {
+            WaveView::from_samples(&samples).height(34.0).show(ui);
+        }
+        None => caption(
+            ui,
+            "Open the Synth output to read the bounded per-voice waveform trace.",
+        ),
+    }
+    let lfo = synth.voice_lfo.trace();
+    ui.label(RichText::new("Poly LFO").size(9.5).color(palette.tool));
+    WaveView::from_samples(&lfo).height(30.0).show(ui);
     caption(
         ui,
-        "Each trace samples the selected voice's lock-free readback once per UI frame; it is \
-             a block-rate history, not a per-sample waveform. The amplitude slot is an analysis \
-             source, not a matrix row.",
+        "The envelope and poly-LFO traces sample the selected voice's lock-free readback once \
+             per UI frame (block rate); the waveform trace is the engine's own decimated, bounded \
+             per-voice ring, so it is a short recent window rather than a full note capture. The \
+             amplitude slot is an analysis source, not a matrix row.",
     );
 }
 
@@ -1832,6 +1871,14 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
                 .show(ui);
             if (audio.synth.aftertouch - aftertouch_before).abs() > 1e-9 {
                 audio.set_synth_aftertouch(audio.synth.aftertouch);
+            }
+            let timbre_before = audio.synth.timbre;
+            *changed |= Knob::new("Timbre", &mut audio.synth.timbre, 0.0, 1.0)
+                .decimals(2)
+                .size(30.0)
+                .show(ui);
+            if (audio.synth.timbre - timbre_before).abs() > 1e-9 {
+                audio.set_synth_timbre(audio.synth.timbre);
             }
             let mod_before = audio.synth.mod_wheel;
             *changed |= Knob::new("Mod wheel", &mut audio.synth.mod_wheel, 0.0, 1.0)
@@ -1979,6 +2026,36 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
                 caption(ui, &format!("Connected to {name}."));
             }
         });
+        ui.horizontal_wrapped(|ui| {
+            micro_label(ui, "MPE zones", palette.text_4);
+            caption(
+                ui,
+                &format!(
+                    "lower {} member(s), upper {} member(s); {} MIDI message(s) routed",
+                    audio.mpe_lower_members, audio.mpe_upper_members, audio.midi_messages
+                ),
+            );
+        });
+        ui.horizontal_wrapped(|ui| {
+            micro_label(ui, "RPN bend range", palette.text_4);
+            caption(
+                ui,
+                &format!(
+                    "{:.2} st; RPN 0 data entry and the RPN 6 MPE Configuration Message are both decoded.",
+                    audio.synth.pitch_bend_range
+                ),
+            );
+        });
+        ui.horizontal_wrapped(|ui| {
+            micro_label(ui, "Hardware capture", palette.text_4);
+            match &audio.midi_connected {
+                Some(name) => caption(
+                    ui,
+                    &format!("connected to {name}; the port runs on the worker and shares the parser."),
+                ),
+                None => caption(ui, "no port connected; the hex field exercises the same parser."),
+            }
+        });
         ui.horizontal(|ui| {
             micro_label(ui, "MIDI / MPE hex", palette.text_4);
             ui.add(
@@ -1995,10 +2072,13 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
         });
         caption(
             ui,
-            "The parser accepts raw MIDI 1.0 bytes, running status and SysEx skipping. Channel 1 \
-             applies bend and pressure to every voice; channels 2–16 act as MPE member channels \
-             for the note each holds. The open port and the hex field use the same parser and \
-             router; the port runs on the worker, not the audio callback.",
+            "The parser accepts raw MIDI 1.0 bytes, running status, SysEx skipping, RPN selection \
+             and data entry. Channel 1 applies bend, pressure, mod wheel and timbre to every \
+             voice; without a configured zone channels 2–16 act as member channels for the note \
+             each holds. RPN 6 configures the lower and upper member counts, a configured zone \
+             owns only its declared members, and RPN 0 sets the global bend range. The open port \
+             and the hex field use the same parser and router; the port runs on the worker, not \
+             the audio callback.",
         );
     });
 }
@@ -2033,15 +2113,30 @@ fn synth_extra_modulation_card(ui: &mut Ui, synth: &mut SynthUi) {
         } else {
             caption(ui, "Open the output to feed the live modulation-source meters.");
         }
+        if let Some(target) = synth.selected_mod_target.clone() {
+            let label = ModulationTarget::from_key(&target).map_or(target.as_str(), |target| target.label());
+            let rows: Vec<ModulationOverlayRow<'_>> = synth
+                .routes
+                .iter()
+                .filter(|route| route.target == target)
+                .map(|route| ModulationOverlayRow {
+                    source: route_source_label(route),
+                    depth: route.depth,
+                })
+                .collect();
+            ui.add_space(4.0);
+            ModulationOverlay::new(label, &rows).show(ui);
+        }
         caption(
             ui,
             "Click a source to highlight its matrix rows; each meter bar is the latest \
-             block-rate readback.",
+             block-rate readback. Selecting a route's Overlay shows every route that reaches \
+             that destination, with a signed bar for each contributing source.",
         );
     });
 }
 
-fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool, sample_rate: f64) {
     synth_card(ui, |ui| {
         ui.set_width(ui.available_width());
         card_header(ui, "Effects", "master tail · five nodes");
@@ -2175,10 +2270,50 @@ fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         }
         ui.add_space(3.0);
         if selected == 3 {
-            ui.horizontal_wrapped(|ui| {
-                *changed |= parameter_knob(ui, FORMANT_PARAMETERS, FORMANT_X, &mut controls.formant_x);
-                *changed |= parameter_knob(ui, FORMANT_PARAMETERS, FORMANT_Y, &mut controls.formant_y);
+            let tuning = FormantTuning {
+                tune_semitones: controls.formant_band_tune,
+                resonance_percent: controls.formant_band_resonance,
+                level_db: controls.formant_band_level,
+            };
+            ui.horizontal_top(|ui| {
+                *changed |= XyPad::new("Vowel XY", &mut controls.formant_x, &mut controls.formant_y)
+                    .size(104.0)
+                    .show(ui);
+                ui.vertical(|ui| {
+                    for band in 0..FORMANT_BAND_COUNT {
+                        ui.horizontal(|ui| {
+                            *changed |= parameter_knob(
+                                ui,
+                                FORMANT_PARAMETERS,
+                                FORMANT_BAND_TUNE[band],
+                                &mut controls.formant_band_tune[band],
+                            );
+                            *changed |= parameter_knob(
+                                ui,
+                                FORMANT_PARAMETERS,
+                                FORMANT_BAND_RESONANCE[band],
+                                &mut controls.formant_band_resonance[band],
+                            );
+                            *changed |= parameter_knob(
+                                ui,
+                                FORMANT_PARAMETERS,
+                                FORMANT_BAND_LEVEL[band],
+                                &mut controls.formant_band_level[band],
+                            );
+                        });
+                    }
+                });
             });
+            FormantResponseView::new(controls.formant_x, controls.formant_y, tuning, sample_rate)
+                .height(70.0)
+                .show(ui);
+            caption(
+                ui,
+                "The pad moves the four vowel bands (A top-left, O top-right, I bottom-left, \
+                 E bottom-right); each band's tune, resonance and level then offsets its own \
+                 morphed value. The response is the same parallel-band equation the render path \
+                 runs.",
+            );
         }
         ui.add_space(3.0);
         if selected == 4 {
@@ -4044,6 +4179,11 @@ mod tests {
             "Formant",
             "Stutter",
             "Resample",
+            "MPE ZONES",
+            "RPN BEND RANGE",
+            "HARDWARE CAPTURE",
+            "Voice waveform (every 8th sample)",
+            "Timbre",
         ] {
             assert!(
                 drawn.contains(expected),
@@ -4155,6 +4295,59 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_formant_inspector_shows_the_xy_pad_four_band_tuner_and_response() {
+        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.synth.selected_effect = 3;
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in [
+            "Vowel XY",
+            "Band 1 tune",
+            "Band 1 resonance",
+            "Band 1 level",
+            "Band 4 tune",
+            "Band 4 resonance",
+            "Band 4 level",
+        ] {
+            assert!(
+                drawn.contains(expected),
+                "missing formant control {expected:?}: {}",
+                drawn.transcript()
+            );
+        }
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .any(|(role, label)| *role == egui::Role::Slider && label.starts_with("Vowel XY")),
+            "the XY pad is an accessible control: {:?}",
+            drawn.accessible
+        );
+    }
+
+    #[test]
+    fn the_destination_overlay_shows_every_route_to_the_selected_target() {
+        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.synth.selected_mod_target = Some("cutoff".to_owned());
+            let _ = show(&mut window, ui, &world);
+        });
+        assert!(
+            drawn.contains("Destination overlay · Cutoff"),
+            "the overlay names the destination: {}",
+            drawn.transcript()
+        );
+        assert!(
+            drawn.contains("Step seq"),
+            "the overlay lists the contributing source: {}",
+            drawn.transcript()
+        );
     }
 
     #[test]

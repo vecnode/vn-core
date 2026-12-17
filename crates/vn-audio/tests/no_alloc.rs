@@ -467,6 +467,7 @@ fn a_full_synth_graph_with_effects_and_readback_allocates_nothing() {
         .with_effects(true)
         .with_step_sequencer(true)
         .with_modulation_readback(true)
+        .with_voice_trace(true)
         .build()
         .expect("the full synth graph");
     let atlas = graph.atlas.clone();

@@ -1,6 +1,6 @@
 # Audio UI and widget plan — U1
 
-**Status: in progress — U1.5 complete (2026-12-17); U1.6 next.** This is the execution plan
+**Status: in progress — U1.6 complete (2026-12-17); U1.7 next.** This is the execution plan
 for the Synth-page mockup-parity pass (U1) and the widget hardening around it. It builds on
 [`AUDIO-UI.md`](AUDIO-UI.md), the checklist in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) section 8
 and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
@@ -55,6 +55,17 @@ and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
   names or a missing user patch; Save under an edited name is the Save As path. Factory/local
   shadowing stays in the host bank and the page shows the host's refusal/notice text. No UI
   code touches the bank file.
+- **U1.6 — F1/M1 parity features (2026-12-17):** the engine formant gained four per-band
+  tune/resonance/level offsets with smoothed linear scales, a pure `formant_bands`/
+  `formant_response_db` pair and the XY pad plus four-band tuner and response view. The voice
+  builder publishes a bounded lock-free waveform trace (every 8th sample, 128 slots) per
+  voice; the page draws that trace and the selected voice's poly-LFO history. The matrix
+  gained an Overlay selection that shows every route to one destination with a signed bar per
+  source. MIDI gained typed RPN data entry (RPN 0 pitch-bend sensitivity and RPN 6 MPE
+  Configuration), per-channel MPE zones, a separate timbre source (CC 74) and the Voice ·
+  Dynamics page gained a Timbre control; the keyboard card states the zone, RPN bend range
+  and hardware-capture state. The fixture limits remain explicit in AUDIO-SYNTH/AUDIO-UI:
+  RPN bend range is global, zones are session state, and hardware capture is not automated.
 
 ## 1. Outcome
 
@@ -147,7 +158,9 @@ Gaps this plan closes:
 - The modulation manager interaction (source buttons, live meters, destination highlighting
   and per-destination editing) is not yet presented in the Helm/mockup form.
 - F1/M1 engine features needed for the full Helm surface (formant tuner/XY pad, per-voice
-  traces, destination overlays, MPE timbre/RPN rows) are not implemented yet.
+  traces, destination overlays, MPE timbre/RPN rows) were not implemented before U1.6; the
+  engine slices and the page rows are now delivered, with the remaining limits recorded in
+  `AUDIO-SYNTH.md` and `AUDIO-UI.md`.
 - The `vn-ui-test` harness draws frames but has no input-event helper for verifying drag,
   double-click, wheel, right-click and keyboard gestures headlessly.
 

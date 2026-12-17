@@ -1212,7 +1212,55 @@ pub const FORMANT_X: ParameterId = ParameterId::new(1);
 /// The vertical vowel position in `0..=1`.
 pub const FORMANT_Y: ParameterId = ParameterId::new(2);
 
+/// How many parallel formant bands the node carries.
+pub const FORMANT_BAND_COUNT: usize = 4;
+
+/// The four-band tuner: each band's semitone offset from the X/Y vowel target.
+///
+/// The offset is applied to the vowel frequency after the morph, so the default `0` keeps the
+/// Helm vowel family unchanged. Bands are addressed by index in the same order as
+/// [`FORMANT_BAND_COUNT`].
+pub const FORMANT_BAND_TUNE: [ParameterId; FORMANT_BAND_COUNT] = [
+    ParameterId::new(3),
+    ParameterId::new(6),
+    ParameterId::new(9),
+    ParameterId::new(12),
+];
+
+/// The four-band tuner: each band's resonance as a percentage of the vowel target.
+///
+/// `100` keeps the vowel's own Q; lower values widen the band and higher values narrow it.
+pub const FORMANT_BAND_RESONANCE: [ParameterId; FORMANT_BAND_COUNT] = [
+    ParameterId::new(4),
+    ParameterId::new(7),
+    ParameterId::new(10),
+    ParameterId::new(13),
+];
+
+/// The four-band tuner: each band's level offset in decibels from the vowel target.
+///
+/// `0` keeps the vowel's own band gain; negative values attenuate and positive values lift it.
+pub const FORMANT_BAND_LEVEL: [ParameterId; FORMANT_BAND_COUNT] = [
+    ParameterId::new(5),
+    ParameterId::new(8),
+    ParameterId::new(11),
+    ParameterId::new(14),
+];
+
+const FORMANT_BAND_TUNE_DEFAULT: [f64; FORMANT_BAND_COUNT] = [0.0; FORMANT_BAND_COUNT];
+const FORMANT_BAND_RESONANCE_DEFAULT: [f64; FORMANT_BAND_COUNT] = [100.0; FORMANT_BAND_COUNT];
+const FORMANT_BAND_LEVEL_DEFAULT: [f64; FORMANT_BAND_COUNT] = [0.0; FORMANT_BAND_COUNT];
+const FORMANT_BAND_TUNE_MIN: f64 = -24.0;
+const FORMANT_BAND_TUNE_MAX: f64 = 24.0;
+const FORMANT_BAND_RESONANCE_MIN: f64 = 25.0;
+const FORMANT_BAND_RESONANCE_MAX: f64 = 400.0;
+const FORMANT_BAND_LEVEL_MIN: f64 = -48.0;
+const FORMANT_BAND_LEVEL_MAX: f64 = 12.0;
+
 /// The parameters [`Formant`] declares.
+///
+/// The X/Y vowel pair is followed by the four-band tuner in band order, each band carrying a
+/// tune, resonance and level descriptor.
 pub const FORMANT_PARAMETERS: &[ParameterDescriptor] = &[
     ParameterDescriptor {
         id: FORMANT_ENABLED,
@@ -1253,15 +1301,169 @@ pub const FORMANT_PARAMETERS: &[ParameterDescriptor] = &[
         format: ParameterFormat::Plain,
         choices: &[],
     },
+    ParameterDescriptor {
+        id: FORMANT_BAND_TUNE[0],
+        name: "Band 1 tune",
+        unit: "st",
+        default: 0.0,
+        min: FORMANT_BAND_TUNE_MIN,
+        max: FORMANT_BAND_TUNE_MAX,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 1,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FORMANT_BAND_TUNE[1],
+        name: "Band 2 tune",
+        unit: "st",
+        default: 0.0,
+        min: FORMANT_BAND_TUNE_MIN,
+        max: FORMANT_BAND_TUNE_MAX,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 1,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FORMANT_BAND_TUNE[2],
+        name: "Band 3 tune",
+        unit: "st",
+        default: 0.0,
+        min: FORMANT_BAND_TUNE_MIN,
+        max: FORMANT_BAND_TUNE_MAX,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 1,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FORMANT_BAND_TUNE[3],
+        name: "Band 4 tune",
+        unit: "st",
+        default: 0.0,
+        min: FORMANT_BAND_TUNE_MIN,
+        max: FORMANT_BAND_TUNE_MAX,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 1,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FORMANT_BAND_RESONANCE[0],
+        name: "Band 1 resonance",
+        unit: "%",
+        default: 100.0,
+        min: FORMANT_BAND_RESONANCE_MIN,
+        max: FORMANT_BAND_RESONANCE_MAX,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FORMANT_BAND_RESONANCE[1],
+        name: "Band 2 resonance",
+        unit: "%",
+        default: 100.0,
+        min: FORMANT_BAND_RESONANCE_MIN,
+        max: FORMANT_BAND_RESONANCE_MAX,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FORMANT_BAND_RESONANCE[2],
+        name: "Band 3 resonance",
+        unit: "%",
+        default: 100.0,
+        min: FORMANT_BAND_RESONANCE_MIN,
+        max: FORMANT_BAND_RESONANCE_MAX,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FORMANT_BAND_RESONANCE[3],
+        name: "Band 4 resonance",
+        unit: "%",
+        default: 100.0,
+        min: FORMANT_BAND_RESONANCE_MIN,
+        max: FORMANT_BAND_RESONANCE_MAX,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 0,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FORMANT_BAND_LEVEL[0],
+        name: "Band 1 level",
+        unit: "dB",
+        default: 0.0,
+        min: FORMANT_BAND_LEVEL_MIN,
+        max: FORMANT_BAND_LEVEL_MAX,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 1,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FORMANT_BAND_LEVEL[1],
+        name: "Band 2 level",
+        unit: "dB",
+        default: 0.0,
+        min: FORMANT_BAND_LEVEL_MIN,
+        max: FORMANT_BAND_LEVEL_MAX,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 1,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FORMANT_BAND_LEVEL[2],
+        name: "Band 3 level",
+        unit: "dB",
+        default: 0.0,
+        min: FORMANT_BAND_LEVEL_MIN,
+        max: FORMANT_BAND_LEVEL_MAX,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 1,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
+    ParameterDescriptor {
+        id: FORMANT_BAND_LEVEL[3],
+        name: "Band 4 level",
+        unit: "dB",
+        default: 0.0,
+        min: FORMANT_BAND_LEVEL_MIN,
+        max: FORMANT_BAND_LEVEL_MAX,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 1,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
 ];
-
-const FORMANT_BANDS: usize = 4;
 
 #[derive(Debug, Clone, Copy)]
 struct Vowel {
-    frequencies: [f64; FORMANT_BANDS],
-    q: [f64; FORMANT_BANDS],
-    gain: [f64; FORMANT_BANDS],
+    frequencies: [f64; FORMANT_BAND_COUNT],
+    q: [f64; FORMANT_BAND_COUNT],
+    gain: [f64; FORMANT_BAND_COUNT],
 }
 
 const VOWEL_A: Vowel = Vowel {
@@ -1320,13 +1522,13 @@ impl BiquadState {
 
 #[derive(Debug, Clone, Copy)]
 struct FormantChannel {
-    bands: [BiquadState; FORMANT_BANDS],
+    bands: [BiquadState; FORMANT_BAND_COUNT],
 }
 
 impl FormantChannel {
     const fn new() -> Self {
         Self {
-            bands: [BiquadState { z1: 0.0, z2: 0.0 }; FORMANT_BANDS],
+            bands: [BiquadState { z1: 0.0, z2: 0.0 }; FORMANT_BAND_COUNT],
         }
     }
 
@@ -1343,11 +1545,11 @@ fn blend_row(left: f64, right: f64, x: f64) -> f64 {
 
 fn blend_vowels(left: Vowel, right: Vowel, x: f64) -> Vowel {
     let mut vowel = Vowel {
-        frequencies: [0.0; FORMANT_BANDS],
-        q: [0.0; FORMANT_BANDS],
-        gain: [0.0; FORMANT_BANDS],
+        frequencies: [0.0; FORMANT_BAND_COUNT],
+        q: [0.0; FORMANT_BAND_COUNT],
+        gain: [0.0; FORMANT_BAND_COUNT],
     };
-    for index in 0..FORMANT_BANDS {
+    for index in 0..FORMANT_BAND_COUNT {
         vowel.frequencies[index] =
             blend_row(left.frequencies[index].ln(), right.frequencies[index].ln(), x).exp();
         vowel.q[index] = blend_row(left.q[index], right.q[index], x);
@@ -1363,7 +1565,145 @@ fn formant_vowel(x: f64, y: f64) -> Vowel {
     blend_vowels(bottom, top, y)
 }
 
-/// A four-band parallel formant filter with a two-axis vowel morph and a smoothed bypass.
+/// One formant band after the vowel morph and the per-band tuner are applied.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FormantBand {
+    /// The band-pass centre frequency in hertz.
+    pub frequency_hz: f64,
+    /// The band-pass quality factor.
+    pub q: f64,
+    /// The linear band gain summed into the wet signal.
+    pub gain: f64,
+}
+
+/// The per-band tuner offsets applied on top of the X/Y vowel morph.
+///
+/// A neutral tuning (all zero decibels and semitones, all resonance at 100%) reproduces the
+/// original vowel morph exactly. The offsets are clamped to the descriptor ranges so a
+/// control-side response drawing and the audio node agree on the same band values.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FormantTuning {
+    /// Each band's semitone offset from the morphed vowel frequency.
+    pub tune_semitones: [f64; FORMANT_BAND_COUNT],
+    /// Each band's resonance as a percentage of the morphed vowel Q.
+    pub resonance_percent: [f64; FORMANT_BAND_COUNT],
+    /// Each band's decibel offset from the morphed vowel gain.
+    pub level_db: [f64; FORMANT_BAND_COUNT],
+}
+
+impl Default for FormantTuning {
+    fn default() -> Self {
+        Self {
+            tune_semitones: FORMANT_BAND_TUNE_DEFAULT,
+            resonance_percent: FORMANT_BAND_RESONANCE_DEFAULT,
+            level_db: FORMANT_BAND_LEVEL_DEFAULT,
+        }
+    }
+}
+
+fn tuner_band(
+    frequencies: [f64; FORMANT_BAND_COUNT],
+    q: [f64; FORMANT_BAND_COUNT],
+    gain: [f64; FORMANT_BAND_COUNT],
+    tuning: &FormantTuning,
+) -> [FormantBand; FORMANT_BAND_COUNT] {
+    let mut bands = [FormantBand {
+        frequency_hz: 1.0,
+        q: 0.1,
+        gain: 0.0,
+    }; FORMANT_BAND_COUNT];
+    for (index, band) in bands.iter_mut().enumerate() {
+        let tune =
+            finite_or(tuning.tune_semitones[index], 0.0).clamp(FORMANT_BAND_TUNE_MIN, FORMANT_BAND_TUNE_MAX);
+        let resonance = finite_or(tuning.resonance_percent[index], 100.0)
+            .clamp(FORMANT_BAND_RESONANCE_MIN, FORMANT_BAND_RESONANCE_MAX);
+        let level =
+            finite_or(tuning.level_db[index], 0.0).clamp(FORMANT_BAND_LEVEL_MIN, FORMANT_BAND_LEVEL_MAX);
+        band.frequency_hz = frequencies[index] * 2.0_f64.powf(tune / 12.0);
+        band.q = (q[index] * resonance / 100.0).clamp(0.1, 64.0);
+        band.gain = gain[index] * 10.0_f64.powf(level / 20.0);
+    }
+    bands
+}
+
+/// The four effective formant bands for an X/Y position and a per-band tuner.
+///
+/// This is the same equation the audio node runs per sample, so a response view or a band
+/// readout cannot drift from the rendered filter. Non-finite positions fall back to the
+/// centre of the vowel plane; out-of-range positions and tuning offsets are clamped.
+#[must_use]
+pub fn formant_bands(x: f64, y: f64, tuning: &FormantTuning) -> [FormantBand; FORMANT_BAND_COUNT] {
+    let x = finite_or(x, 0.5).clamp(0.0, 1.0);
+    let y = finite_or(y, 0.5).clamp(0.0, 1.0);
+    let vowel = formant_vowel(x, y);
+    tuner_band(vowel.frequencies, vowel.q, vowel.gain, tuning)
+}
+
+/// The magnitude of the parallel formant response at one frequency, in decibels.
+///
+/// The sum is complex, exactly like the parallel biquads the node renders, so two bands whose
+/// tails overlap can cancel instead of merely adding magnitudes. A non-positive sample rate
+/// or a zero magnitude returns `-inf`, matching [`filter_response_db`](crate::filter_response_db).
+#[must_use]
+pub fn formant_response_db(
+    x: f64,
+    y: f64,
+    tuning: &FormantTuning,
+    frequency_hz: f64,
+    sample_rate: f64,
+) -> f64 {
+    if !sample_rate.is_finite() || sample_rate <= 0.0 {
+        return f64::NEG_INFINITY;
+    }
+    let nyquist = sample_rate * 0.5;
+    let frequency = if frequency_hz.is_finite() {
+        frequency_hz.clamp(0.0, nyquist)
+    } else {
+        0.0
+    };
+    let omega = std::f64::consts::TAU * frequency / sample_rate;
+    let z1_re = omega.cos();
+    let z1_im = -omega.sin();
+    let z2_re = (2.0 * omega).cos();
+    let z2_im = -(2.0 * omega).sin();
+    let mut wet_re = 0.0;
+    let mut wet_im = 0.0;
+    for band in formant_bands(x, y, tuning) {
+        let frequency = band.frequency_hz.clamp(1.0, nyquist * 0.95);
+        if nyquist <= 0.0 {
+            continue;
+        }
+        let omega = std::f64::consts::TAU * frequency / sample_rate;
+        let alpha = omega.sin() / (2.0 * band.q.max(0.1));
+        let a0 = 1.0 + alpha;
+        let b0 = alpha / a0;
+        let b2 = -alpha / a0;
+        let a1 = -2.0 * omega.cos() / a0;
+        let a2 = (1.0 - alpha) / a0;
+        // H(z) = (b0 + b2 z^-2) / (1 + a1 z^-1 + a2 z^-2), z^-1 = e^(-j omega).
+        let numerator_re = b0 + b2 * z2_re;
+        let numerator_im = b2 * z2_im;
+        let denominator_re = 1.0 + a1 * z1_re + a2 * z2_re;
+        let denominator_im = a1 * z1_im + a2 * z2_im;
+        let denominator = denominator_re * denominator_re + denominator_im * denominator_im;
+        if denominator <= 0.0 {
+            continue;
+        }
+        let response_re = (numerator_re * denominator_re + numerator_im * denominator_im) / denominator;
+        let response_im = (numerator_im * denominator_re - numerator_re * denominator_im) / denominator;
+        wet_re += band.gain * response_re;
+        wet_im += band.gain * response_im;
+    }
+    let magnitude = (wet_re * wet_re + wet_im * wet_im).sqrt();
+    if magnitude > 0.0 {
+        20.0 * magnitude.log10()
+    } else {
+        f64::NEG_INFINITY
+    }
+}
+
+/// A four-band parallel formant filter with a two-axis vowel morph, a per-band tuner and a
+/// smoothed bypass.
 #[derive(Debug)]
 pub struct Formant {
     channels: usize,
@@ -1373,6 +1713,15 @@ pub struct Formant {
     x_current: f64,
     y_target: f64,
     y_current: f64,
+    band_tune_target: [f64; FORMANT_BAND_COUNT],
+    band_resonance_target: [f64; FORMANT_BAND_COUNT],
+    band_level_target: [f64; FORMANT_BAND_COUNT],
+    band_frequency_scale_target: [f64; FORMANT_BAND_COUNT],
+    band_frequency_scale_current: [f64; FORMANT_BAND_COUNT],
+    band_q_scale_target: [f64; FORMANT_BAND_COUNT],
+    band_q_scale_current: [f64; FORMANT_BAND_COUNT],
+    band_gain_scale_target: [f64; FORMANT_BAND_COUNT],
+    band_gain_scale_current: [f64; FORMANT_BAND_COUNT],
     sample_rate: f64,
     smoothing_seconds: f64,
     coefficient: f64,
@@ -1395,6 +1744,15 @@ impl Formant {
             x_current: 0.5,
             y_target: 0.5,
             y_current: 0.5,
+            band_tune_target: FORMANT_BAND_TUNE_DEFAULT,
+            band_resonance_target: FORMANT_BAND_RESONANCE_DEFAULT,
+            band_level_target: FORMANT_BAND_LEVEL_DEFAULT,
+            band_frequency_scale_target: [1.0; FORMANT_BAND_COUNT],
+            band_frequency_scale_current: [1.0; FORMANT_BAND_COUNT],
+            band_q_scale_target: [1.0; FORMANT_BAND_COUNT],
+            band_q_scale_current: [1.0; FORMANT_BAND_COUNT],
+            band_gain_scale_target: [1.0; FORMANT_BAND_COUNT],
+            band_gain_scale_current: [1.0; FORMANT_BAND_COUNT],
             sample_rate: 0.0,
             smoothing_seconds: 0.01,
             coefficient: 1.0,
@@ -1440,7 +1798,20 @@ impl Processor for Formant {
             FORMANT_ENABLED => Some(enabled_goal(self.enabled_target)),
             FORMANT_X => Some(self.x_target),
             FORMANT_Y => Some(self.y_target),
-            _ => None,
+            _ => {
+                for index in 0..FORMANT_BAND_COUNT {
+                    if parameter == FORMANT_BAND_TUNE[index] {
+                        return Some(self.band_tune_target[index]);
+                    }
+                    if parameter == FORMANT_BAND_RESONANCE[index] {
+                        return Some(self.band_resonance_target[index]);
+                    }
+                    if parameter == FORMANT_BAND_LEVEL[index] {
+                        return Some(self.band_level_target[index]);
+                    }
+                }
+                None
+            }
         }
     }
 
@@ -1454,6 +1825,9 @@ impl Processor for Formant {
         self.enabled_mix = enabled_goal(self.enabled_target);
         self.x_current = self.x_target;
         self.y_current = self.y_target;
+        self.band_frequency_scale_current = self.band_frequency_scale_target;
+        self.band_q_scale_current = self.band_q_scale_target;
+        self.band_gain_scale_current = self.band_gain_scale_target;
         self.states = vec![FormantChannel::new(); self.channels];
     }
 
@@ -1464,6 +1838,9 @@ impl Processor for Formant {
         self.enabled_mix = enabled_goal(self.enabled_target);
         self.x_current = self.x_target;
         self.y_current = self.y_target;
+        self.band_frequency_scale_current = self.band_frequency_scale_target;
+        self.band_q_scale_current = self.band_q_scale_target;
+        self.band_gain_scale_current = self.band_gain_scale_target;
     }
 
     fn process(
@@ -1488,6 +1865,15 @@ impl Processor for Formant {
         let starting_x = self.x_current;
         let starting_y_target = self.y_target;
         let starting_y = self.y_current;
+        let starting_tune_target = self.band_tune_target;
+        let starting_resonance_target = self.band_resonance_target;
+        let starting_level_target = self.band_level_target;
+        let starting_frequency_scale_target = self.band_frequency_scale_target;
+        let starting_frequency_scale = self.band_frequency_scale_current;
+        let starting_q_scale_target = self.band_q_scale_target;
+        let starting_q_scale = self.band_q_scale_current;
+        let starting_gain_scale_target = self.band_gain_scale_target;
+        let starting_gain_scale = self.band_gain_scale_current;
         for channel in 0..channels {
             let Some(output) = outputs.channel_mut(channel) else {
                 continue;
@@ -1502,6 +1888,15 @@ impl Processor for Formant {
             let mut x = starting_x;
             let mut y_target = starting_y_target;
             let mut y = starting_y;
+            let mut tune_target = starting_tune_target;
+            let mut resonance_target = starting_resonance_target;
+            let mut level_target = starting_level_target;
+            let mut frequency_scale_target = starting_frequency_scale_target;
+            let mut frequency_scale = starting_frequency_scale;
+            let mut q_scale_target = starting_q_scale_target;
+            let mut q_scale = starting_q_scale;
+            let mut gain_scale_target = starting_gain_scale_target;
+            let mut gain_scale = starting_gain_scale;
             let mut event_index = 0_usize;
             for (frame, slot) in output.iter_mut().enumerate() {
                 while let Some(event) = events.get(event_index) {
@@ -1515,7 +1910,26 @@ impl Processor for Formant {
                             FORMANT_ENABLED => enabled = switch_value(value),
                             FORMANT_X => x_target = value.clamp(0.0, 1.0),
                             FORMANT_Y => y_target = value.clamp(0.0, 1.0),
-                            _ => {}
+                            _ => {
+                                for index in 0..FORMANT_BAND_COUNT {
+                                    if parameter == FORMANT_BAND_TUNE[index] {
+                                        let semitones =
+                                            value.clamp(FORMANT_BAND_TUNE_MIN, FORMANT_BAND_TUNE_MAX);
+                                        tune_target[index] = semitones;
+                                        frequency_scale_target[index] = 2.0_f64.powf(semitones / 12.0);
+                                    } else if parameter == FORMANT_BAND_RESONANCE[index] {
+                                        let percent = value
+                                            .clamp(FORMANT_BAND_RESONANCE_MIN, FORMANT_BAND_RESONANCE_MAX);
+                                        resonance_target[index] = percent;
+                                        q_scale_target[index] = percent / 100.0;
+                                    } else if parameter == FORMANT_BAND_LEVEL[index] {
+                                        let decibels =
+                                            value.clamp(FORMANT_BAND_LEVEL_MIN, FORMANT_BAND_LEVEL_MAX);
+                                        level_target[index] = decibels;
+                                        gain_scale_target[index] = 10.0_f64.powf(decibels / 20.0);
+                                    }
+                                }
+                            }
                         }
                     }
                     event_index += 1;
@@ -1523,6 +1937,12 @@ impl Processor for Formant {
                 enabled_mix += (enabled_goal(enabled) - enabled_mix) * self.coefficient;
                 x += (x_target - x) * self.coefficient;
                 y += (y_target - y) * self.coefficient;
+                for index in 0..FORMANT_BAND_COUNT {
+                    frequency_scale[index] +=
+                        (frequency_scale_target[index] - frequency_scale[index]) * self.coefficient;
+                    q_scale[index] += (q_scale_target[index] - q_scale[index]) * self.coefficient;
+                    gain_scale[index] += (gain_scale_target[index] - gain_scale[index]) * self.coefficient;
+                }
                 let effective_x =
                     (x + modulation_sample(x_modulation, frame) * FORMANT_X_MODULATION).clamp(0.0, 1.0);
                 let effective_y =
@@ -1531,8 +1951,10 @@ impl Processor for Formant {
                 let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
                 let mut wet = 0.0;
                 for (index, band) in state.bands.iter_mut().enumerate() {
-                    wet += band.bandpass(dry, vowel.frequencies[index], vowel.q[index], self.sample_rate)
-                        * vowel.gain[index];
+                    let frequency = vowel.frequencies[index] * frequency_scale[index];
+                    let q = (vowel.q[index] * q_scale[index]).clamp(0.1, 64.0);
+                    let gain = vowel.gain[index] * gain_scale[index];
+                    wet += band.bandpass(dry, frequency, q, self.sample_rate) * gain;
                 }
                 *slot = dry + (wet - dry) * enabled_mix;
             }
@@ -1542,6 +1964,15 @@ impl Processor for Formant {
             self.x_current = x;
             self.y_target = y_target;
             self.y_current = y;
+            self.band_tune_target = tune_target;
+            self.band_resonance_target = resonance_target;
+            self.band_level_target = level_target;
+            self.band_frequency_scale_target = frequency_scale_target;
+            self.band_frequency_scale_current = frequency_scale;
+            self.band_q_scale_target = q_scale_target;
+            self.band_q_scale_current = q_scale;
+            self.band_gain_scale_target = gain_scale_target;
+            self.band_gain_scale_current = gain_scale;
         }
     }
 }
@@ -2028,6 +2459,115 @@ mod tests {
         let a = render(0.0, 1.0);
         assert_ne!(i, e);
         assert_ne!(i, a);
+    }
+
+    #[test]
+    fn the_formant_tuner_moves_each_band_and_reads_back_its_target() {
+        let neutral = formant_bands(0.5, 0.5, &FormantTuning::default());
+        let mut tuning = FormantTuning::default();
+        tuning.tune_semitones[0] = 12.0;
+        tuning.resonance_percent[1] = 200.0;
+        tuning.level_db[2] = 6.0;
+        let tuned = formant_bands(0.5, 0.5, &tuning);
+        assert!((tuned[0].frequency_hz - neutral[0].frequency_hz * 2.0).abs() < 1e-9);
+        assert!((tuned[1].q - neutral[1].q * 2.0).abs() < 1e-9);
+        assert!((tuned[2].gain - neutral[2].gain * 10.0_f64.powf(6.0 / 20.0)).abs() < 1e-12);
+        assert!(tuned.iter().all(|band| band.frequency_hz.is_finite()));
+        assert!(
+            tuned
+                .iter()
+                .all(|band| band.q.is_finite() && band.gain.is_finite())
+        );
+
+        let mut poisoned = FormantTuning::default();
+        poisoned.tune_semitones[0] = f64::NAN;
+        poisoned.resonance_percent[1] = f64::INFINITY;
+        poisoned.level_db[2] = f64::NEG_INFINITY;
+        let fallback = formant_bands(f64::NAN, 4.0, &poisoned);
+        assert!(fallback.iter().all(|band| band.frequency_hz.is_finite()));
+        assert!(
+            fallback
+                .iter()
+                .all(|band| band.q.is_finite() && band.gain.is_finite())
+        );
+        assert_eq!(fallback, formant_bands(0.5, 1.0, &FormantTuning::default()));
+
+        let sample_rate = 48_000.0;
+        let mut formant = prepared(Formant::new(1).with_smoothing_seconds(0.0), sample_rate, 64);
+        let events = [
+            Event::parameter(NodeId::new(0), FORMANT_X, 0, 0.5),
+            Event::parameter(NodeId::new(0), FORMANT_Y, 0, 0.5),
+            Event::parameter(NodeId::new(0), FORMANT_BAND_TUNE[0], 0, -7.0),
+            Event::parameter(NodeId::new(0), FORMANT_BAND_RESONANCE[1], 0, 250.0),
+            Event::parameter(NodeId::new(0), FORMANT_BAND_LEVEL[2], 0, -9.0),
+        ];
+        let input = [0.0; 64];
+        let mut output = [0.0; 64];
+        formant.process(
+            &ProcessContext {
+                sample_rate,
+                frame: 0,
+                block_frames: 64,
+            },
+            InputBlock::new(&input, 1, 64, 64),
+            OutputBlock::new(&mut output, 1, 64, 64),
+            &events,
+        );
+        assert_eq!(formant.parameter_value(FORMANT_BAND_TUNE[0]), Some(-7.0));
+        assert_eq!(formant.parameter_value(FORMANT_BAND_RESONANCE[1]), Some(250.0));
+        assert_eq!(formant.parameter_value(FORMANT_BAND_LEVEL[2]), Some(-9.0));
+        let mut tuned_node = prepared(Formant::new(1).with_smoothing_seconds(0.0), sample_rate, 64);
+        let tuned_events = [
+            Event::parameter(NodeId::new(0), FORMANT_ENABLED, 0, 1.0),
+            Event::parameter(NodeId::new(0), FORMANT_X, 0, 0.5),
+            Event::parameter(NodeId::new(0), FORMANT_Y, 0, 0.5),
+            Event::parameter(NodeId::new(0), FORMANT_BAND_TUNE[0], 0, 12.0),
+            Event::parameter(NodeId::new(0), FORMANT_BAND_LEVEL[1], 0, 12.0),
+        ];
+        let mut plain_node = prepared(Formant::new(1).with_smoothing_seconds(0.0), sample_rate, 64);
+        let plain_events = [
+            Event::parameter(NodeId::new(0), FORMANT_ENABLED, 0, 1.0),
+            Event::parameter(NodeId::new(0), FORMANT_X, 0, 0.5),
+            Event::parameter(NodeId::new(0), FORMANT_Y, 0, 0.5),
+        ];
+        let source = [0.5; 64];
+        let mut tuned_output = [0.0; 64];
+        let mut plain_output = [0.0; 64];
+        render(
+            &mut tuned_node,
+            &source,
+            &mut tuned_output,
+            &tuned_events,
+            sample_rate,
+        );
+        render(
+            &mut plain_node,
+            &source,
+            &mut plain_output,
+            &plain_events,
+            sample_rate,
+        );
+        assert_ne!(tuned_output, plain_output);
+    }
+
+    #[test]
+    fn the_formant_response_peaks_by_the_morphed_band_frequency() {
+        let sample_rate = 48_000.0;
+        let tuning = FormantTuning::default();
+        let bands = formant_bands(0.0, 1.0, &tuning);
+        let peak = formant_response_db(0.0, 1.0, &tuning, bands[0].frequency_hz, sample_rate);
+        let far = formant_response_db(0.0, 1.0, &tuning, bands[0].frequency_hz * 4.0, sample_rate);
+        assert!(peak.is_finite(), "the peak response was not finite: {peak}");
+        assert!(far.is_finite(), "the far response was not finite: {far}");
+        assert!(peak > far + 6.0, "peak {peak} dB was not above far {far} dB");
+        assert_eq!(
+            formant_response_db(0.5, 0.5, &tuning, 1_000.0, 0.0),
+            f64::NEG_INFINITY
+        );
+        assert_eq!(
+            formant_response_db(0.5, 0.5, &tuning, f64::NAN, sample_rate),
+            f64::NEG_INFINITY
+        );
     }
 
     #[test]

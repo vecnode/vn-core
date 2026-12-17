@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — Audio UI widget foundation and Synth parity slices (U1.1–U1.5)
+## Unreleased — Audio UI widget foundation and Synth parity slices (U1.1–U1.6)
 
 ### Added
 
@@ -52,6 +52,24 @@ The suite follows a single workspace version: every crate is released together.
   rewrites the user bank atomically, refuses factory names and leaves a missing user patch
   reported in the page notice; saving under an edited name remains the Save As path. No UI
   code touches the patch-bank file.
+- **F1/M1 parity features (U1.6)** — the Formant effect gained four per-band tune/resonance/
+  level offsets with smoothed linear scales, a pure `formant_bands`/`formant_response_db`
+  pair, an X/Y pad, a four-band tuner and a response view. `VoiceTraceReadback` publishes a
+  bounded lock-free waveform ring per voice (128 points, every 8th sample); the Synth page
+  draws it and the selected voice's poly-LFO history. The modulation matrix gained a
+  destination Overlay showing every route to one target with signed bars. `MidiParser` now
+  decodes typed RPN data entry (RPN 0 pitch-bend sensitivity, RPN 6 MPE Configuration) and
+  the application applies one global bend range, per-zone MPE member counts and a separate
+  timbre source (CC 74), with rows for the zone state, RPN range and hardware-capture state.
+  The MIDI/MPE, formant and per-voice analysis limits are recorded in `AUDIO-SYNTH.md` and
+  `AUDIO-UI.md`; no unsafe code, render-path allocation or Helm asset was added.
+
+### Fixed
+
+- **Voice-signal random state** — the timbre output channel added after the random channel
+  no longer overwrites the retriggered random value with the stale starting value. The
+  random source now holds its value across later output channels as the gate-rise contract
+  requires.
 
 ## 0.5.4 — modulation routing R3/R4: shared targets, amplitude-envelope source and Helm reference (2026-12-17)
 

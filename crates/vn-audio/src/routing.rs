@@ -113,11 +113,13 @@ pub enum ModulationSource {
     PitchWheel,
     /// The amplitude-envelope level, before the voice audio is multiplied by it.
     AmplitudeEnvelope,
+    /// MPE timbre (CC 74), `0..=1`, per voice on a member channel.
+    Timbre,
 }
 
 impl ModulationSource {
     /// Every source, in the catalogue's stable order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Velocity,
         Self::Note,
         Self::Aftertouch,
@@ -133,6 +135,7 @@ impl ModulationSource {
         Self::ModWheel,
         Self::PitchWheel,
         Self::AmplitudeEnvelope,
+        Self::Timbre,
     ];
 
     /// The stable patch key.
@@ -154,6 +157,7 @@ impl ModulationSource {
             Self::ModWheel => "mod_wheel",
             Self::PitchWheel => "pitch_wheel",
             Self::AmplitudeEnvelope => "amp_envelope",
+            Self::Timbre => "timbre",
         }
     }
 
@@ -176,6 +180,7 @@ impl ModulationSource {
             Self::ModWheel => "Mod wheel",
             Self::PitchWheel => "Pitch wheel",
             Self::AmplitudeEnvelope => "Amp env",
+            Self::Timbre => "Timbre",
         }
     }
 

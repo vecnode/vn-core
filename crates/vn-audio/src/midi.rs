@@ -2,7 +2,16 @@
 //!
 //! The parser is pure control-side code: it consumes bytes and returns the channel messages a
 //! synthesizer routes, preserving the channel number so an MPE member channel can address one
-//! voice. It does not open a device, decode a Standard MIDI File or apply MPE's zone policy.
+//! voice. It does not open a device, decode a Standard MIDI File or apply MPE's zone policy;
+//! it decodes the RPN register selection (CC 101/100) and data entry (CC 6/38) into a typed
+//! [`MidiMessage::Rpn`] so the caller can apply a bend range or an MPE Configuration Message.
+
+/// The Registered Parameter Number for pitch-bend sensitivity.
+pub const RPN_PITCH_BEND_SENSITIVITY: u16 = 0;
+/// The Registered Parameter Number for the MPE Configuration Message.
+pub const RPN_MPE_CONFIGURATION: u16 = 6;
+/// The RPN null selection (CC 101 = 127, CC 100 = 127).
+pub const RPN_NULL: u16 = 0x3FFF;
 
 /// One MIDI channel message, with its channel kept as `0..=15`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -55,6 +64,21 @@ pub enum MidiMessage {
         /// The normalized bend; the centre value is `0`.
         value: f64,
     },
+    /// A completed Registered Parameter Number data entry.
+    ///
+    /// The parser emits one of these instead of a raw [`ControlChange`](Self::ControlChange) for
+    /// CC 6 (data entry MSB) and CC 38 (data entry LSB) while an RPN other than
+    /// [`RPN_NULL`] is selected. `parameter` is the 14-bit RPN number and `value` is the
+    /// assembled 14-bit data entry (MSB in the high seven bits, LSB in the low seven bits).
+    /// The RPN selection bytes themselves still arrive as `ControlChange` messages.
+    Rpn {
+        /// The MIDI channel.
+        channel: u8,
+        /// The 14-bit Registered Parameter Number, e.g. [`RPN_PITCH_BEND_SENSITIVITY`].
+        parameter: u16,
+        /// The 14-bit data entry value.
+        value: u16,
+    },
 }
 
 impl MidiMessage {
@@ -67,12 +91,35 @@ impl MidiMessage {
             | Self::PolyAftertouch { channel, .. }
             | Self::ChannelAftertouch { channel, .. }
             | Self::ControlChange { channel, .. }
-            | Self::PitchBend { channel, .. } => channel,
+            | Self::PitchBend { channel, .. }
+            | Self::Rpn { channel, .. } => channel,
         }
     }
 }
 
-/// An incremental MIDI 1.0 parser with running status and SysEx skipping.
+/// The per-channel Registered Parameter Number selection and data entry registers.
+#[derive(Debug, Clone, Copy)]
+struct RpnRegister {
+    parameter: u16,
+    data_msb: u8,
+    data_lsb: u8,
+    selected: bool,
+}
+
+impl RpnRegister {
+    const EMPTY: Self = Self {
+        parameter: RPN_NULL,
+        data_msb: 0,
+        data_lsb: 0,
+        selected: false,
+    };
+
+    fn clear(&mut self) {
+        *self = Self::EMPTY;
+    }
+}
+
+/// An incremental MIDI 1.0 parser with running status, SysEx skipping and RPN decoding.
 #[derive(Debug, Clone)]
 pub struct MidiParser {
     status: u8,
@@ -80,6 +127,7 @@ pub struct MidiParser {
     used: usize,
     needed: usize,
     sysex: bool,
+    rpn: [RpnRegister; 16],
 }
 
 impl MidiParser {
@@ -92,16 +140,20 @@ impl MidiParser {
             used: 0,
             needed: 0,
             sysex: false,
+            rpn: [RpnRegister::EMPTY; 16],
         }
     }
 
-    /// Forget running status, a partial message and any SysEx state.
+    /// Forget running status, a partial message, any SysEx state and every RPN register.
     pub fn reset(&mut self) {
         self.status = 0;
         self.data = [0; 2];
         self.used = 0;
         self.needed = 0;
         self.sysex = false;
+        for register in &mut self.rpn {
+            register.clear();
+        }
     }
 
     /// Feed one byte and return the message it completes, if any.
@@ -171,11 +223,47 @@ impl MidiParser {
                 note: data[0],
                 pressure: f64::from(data[1]) / 127.0,
             }),
-            0xB0 => Some(MidiMessage::ControlChange {
-                channel: status & 0x0F,
-                controller: data[0],
-                value: data[1],
-            }),
+            0xB0 => {
+                let channel = status & 0x0F;
+                let register = &mut self.rpn[usize::from(channel)];
+                match data[0] {
+                    101 => {
+                        register.parameter = (register.parameter & 0x007F) | (u16::from(data[1]) << 7);
+                        register.selected = register.parameter != RPN_NULL;
+                    }
+                    100 => {
+                        register.parameter = (register.parameter & 0x3F80) | u16::from(data[1]);
+                        register.selected = register.parameter != RPN_NULL;
+                    }
+                    98 | 99 => {
+                        // An NRPN selection replaces the RPN selection address space.
+                        register.selected = false;
+                    }
+                    6 if register.selected => {
+                        register.data_msb = data[1];
+                        register.data_lsb = 0;
+                        return Some(MidiMessage::Rpn {
+                            channel,
+                            parameter: register.parameter,
+                            value: u16::from(register.data_msb) << 7,
+                        });
+                    }
+                    38 if register.selected => {
+                        register.data_lsb = data[1];
+                        return Some(MidiMessage::Rpn {
+                            channel,
+                            parameter: register.parameter,
+                            value: (u16::from(register.data_msb) << 7) | u16::from(register.data_lsb),
+                        });
+                    }
+                    _ => {}
+                }
+                Some(MidiMessage::ControlChange {
+                    channel,
+                    controller: data[0],
+                    value: data[1],
+                })
+            }
             0xD0 => Some(MidiMessage::ChannelAftertouch {
                 channel: status & 0x0F,
                 pressure: f64::from(data[0]) / 127.0,
@@ -267,6 +355,88 @@ mod tests {
             panic!("the parser returned the wrong message");
         };
         assert!(value > 0.99 && value < 1.0);
+    }
+
+    #[test]
+    fn rpn_bend_range_and_mpe_configuration_decode_after_selection() {
+        let parsed = messages(&[
+            0xB0, 101, 0, 0xB0, 100, 0, 0xB0, 6, 7, 0xB0, 38, 100, 0xB1, 101, 0, 0xB1, 100, 6, 0xB1, 6, 15,
+        ]);
+        assert_eq!(
+            parsed,
+            [
+                MidiMessage::ControlChange {
+                    channel: 0,
+                    controller: 101,
+                    value: 0
+                },
+                MidiMessage::ControlChange {
+                    channel: 0,
+                    controller: 100,
+                    value: 0
+                },
+                MidiMessage::Rpn {
+                    channel: 0,
+                    parameter: RPN_PITCH_BEND_SENSITIVITY,
+                    value: 7 << 7
+                },
+                MidiMessage::Rpn {
+                    channel: 0,
+                    parameter: RPN_PITCH_BEND_SENSITIVITY,
+                    value: (7 << 7) | 100
+                },
+                MidiMessage::ControlChange {
+                    channel: 1,
+                    controller: 101,
+                    value: 0
+                },
+                MidiMessage::ControlChange {
+                    channel: 1,
+                    controller: 100,
+                    value: 6
+                },
+                MidiMessage::Rpn {
+                    channel: 1,
+                    parameter: RPN_MPE_CONFIGURATION,
+                    value: 15 << 7
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn rpn_null_and_nrpn_selection_do_not_emit_data_entry() {
+        let parsed = messages(&[
+            0xB0, 101, 0, 0xB0, 100, 0, 0xB0, 101, 127, 0xB0, 100, 127, 0xB0, 6, 7,
+        ]);
+        assert!(matches!(
+            parsed.last(),
+            Some(MidiMessage::ControlChange {
+                controller: 6,
+                value: 7,
+                ..
+            })
+        ));
+        assert!(
+            !parsed
+                .iter()
+                .any(|message| matches!(message, MidiMessage::Rpn { .. }))
+        );
+
+        let parsed = messages(&[0xB2, 101, 0, 0xB2, 100, 0, 0xB2, 99, 1, 0xB2, 6, 9]);
+        assert!(
+            !parsed
+                .iter()
+                .any(|message| matches!(message, MidiMessage::Rpn { .. }))
+        );
+        assert!(matches!(
+            parsed.last(),
+            Some(MidiMessage::ControlChange {
+                controller: 6,
+                value: 9,
+                ..
+            })
+        ));
     }
 
     #[test]

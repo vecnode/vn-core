@@ -44,8 +44,13 @@ pub const MODULATION_SOURCE_PITCH_WHEEL: usize = 12;
 pub const MODULATION_SOURCE_MOD_WHEEL: usize = 13;
 /// The per-voice signed random source, retriggered on each voice gate-on.
 pub const MODULATION_SOURCE_RANDOM: usize = 14;
+/// The per-voice MPE timbre (CC 74) value, `0..=1`.
+///
+/// On an MPE member channel this is the note's timbre expression; on the channel-wide path it
+/// is the master channel's CC 74 value. It is a separate source from aftertouch.
+pub const MODULATION_SOURCE_TIMBRE: usize = 15;
 /// How many source slots one voice carries.
-pub const MODULATION_SOURCE_COUNT: usize = 15;
+pub const MODULATION_SOURCE_COUNT: usize = 16;
 
 /// A lock-free, allocation-free readback of the latest modulation source values.
 ///
