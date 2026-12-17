@@ -139,17 +139,20 @@ recorded device run per [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
   source at its control level, with its own time targets refused while it is a source. The Helm
   reference evidence is recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md); the current contract and
   work order are in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
-- **Per-voice analysis is envelope-only.** The Voice · Analysis card traces amplitude, filter
-  and modulation envelopes at UI-frame rate from the readback. It is not a per-voice waveform
-  or a per-voice LFO oscilloscope.
-- **Formant is a macro effect.** It has four bands and an X/Y vowel morph. A per-band tuner and
-  an X/Y pad are not implemented.
+- **Per-voice analysis is bounded.** The Voice · Analysis card traces amplitude, filter and
+  modulation envelopes and the poly-LFO at UI-frame rate from the readback, and draws a
+  decimated waveform ring (128 points, every 8th sample) per voice. It is a short recent
+  window, not a per-sample capture.
+- **Formant has a four-band tuner and an X/Y pad.** Per-band tune, resonance and level offsets
+  are applied on top of the morphed vowel; the tuner offsets have no matrix targets of their
+  own (X/Y remain the routed pair).
 - **Effects are a master tail.** The chain sits after the voice sum and the DC blocker; it is
   not a per-voice formant/stutter placement. The algorithms are this crate's own, not
   byte-identical copies of another synthesizer.
-- **MIDI covers MIDI 1.0 notes, pressure, controllers and pitch bend.** RPN parsing, MPE zone
-  configuration, MPE timbre (CC 74) and pitch-bend sensitivity messages are not parsed. MPE
-  member routing is channel preservation plus per-note routing on channels 2–16.
+- **MIDI covers MIDI 1.0 notes, pressure, controllers, pitch bend, typed RPN data entry and
+  MPE zones/timbre in the application.** RPN 0 sets one global bend range, RPN 6 sets session
+  zone member counts and CC 74 is a separate timbre source; per-member bend ranges and
+  patch-persisted zone configuration are not implemented.
 - **No network in the audio path.** None of the audio crates opens a socket; `vn-net` is a
   separate crate for the parts of the suite that need HTTP.
 

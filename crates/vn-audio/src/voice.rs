@@ -33,7 +33,8 @@ use crate::mixer::Mixer;
 use crate::modulation::{
     AFTERTOUCH as SIGNAL_AFTERTOUCH, GATE as SIGNAL_GATE, MOD_WHEEL as SIGNAL_MOD_WHEEL, ModulationMatrix,
     NOTE as SIGNAL_NOTE, PERFORMANCE_MOD_WHEEL, PERFORMANCE_PITCH_WHEEL, PITCH_BEND as SIGNAL_PITCH_BEND,
-    PITCH_WHEEL as SIGNAL_PITCH_WHEEL, SharedPerformance, VELOCITY as SIGNAL_VELOCITY, VoiceSignal,
+    PITCH_WHEEL as SIGNAL_PITCH_WHEEL, SharedPerformance, TIMBRE as SIGNAL_TIMBRE,
+    VELOCITY as SIGNAL_VELOCITY, VoiceSignal,
 };
 use crate::osc::{FREQUENCY as OSCILLATOR_FREQUENCY, OscModulationInputs, OscModulationTarget, OscStack};
 use crate::pattern::{StepPositionReadback, StepSequencer};
@@ -43,6 +44,7 @@ use crate::routing::{
     VoiceBuildError, validate_voice_routes,
 };
 use crate::signal::{Signal, Waveform};
+use crate::trace::VoiceTraceReadback;
 
 /// The number of stable keys reserved for one voice.
 ///
@@ -183,6 +185,7 @@ pub struct VoiceKeySpace {
     poly_lfo: bool,
     envelope_time_modulation: bool,
     modulation_readback: Option<ModulationReadback>,
+    voice_trace: Option<VoiceTraceReadback>,
 }
 
 impl VoiceKeySpace {
@@ -275,6 +278,15 @@ impl VoiceKeySpace {
         self.modulation_readback.as_ref()
     }
 
+    /// The optional per-voice waveform trace for a custom voice template.
+    ///
+    /// The default templates attach it to their channel strip when the builder enabled it. A
+    /// custom template can do the same with [`ChannelStrip::with_trace`](crate::ChannelStrip::with_trace).
+    #[must_use]
+    pub fn voice_trace_readback(&self) -> Option<&VoiceTraceReadback> {
+        self.voice_trace.as_ref()
+    }
+
     /// The shared step sequencer's compiled node, when the builder added one.
     #[must_use]
     pub const fn step_sequencer_node(&self) -> Option<NodeId> {
@@ -341,6 +353,15 @@ where
     ) -> Result<VoiceNodes, GraphError> {
         self(voice, keys, builder)
     }
+}
+
+/// The channel strip both default templates use, with the optional waveform trace attached.
+fn voice_strip(keys: &VoiceKeySpace, voice: usize) -> ChannelStrip {
+    let mut strip = ChannelStrip::new(-12.0, 0.0);
+    if let Some(trace) = keys.voice_trace_readback() {
+        strip = strip.with_trace(trace.clone(), voice);
+    }
+    strip
 }
 
 /// The default voice chain: voice signal, velocity matrix, oscillator stack, envelope, filter,
@@ -522,7 +543,7 @@ impl VoiceTemplate for SimpleVoice {
                     .with_linear_modulation(),
             ),
         );
-        let strip = builder.add(keys.key(6), Box::new(ChannelStrip::new(-12.0, 0.0)));
+        let strip = builder.add(keys.key(6), Box::new(voice_strip(&keys, keys.voice())));
 
         // Matrix sources: voice signal, shared LFOs, per-voice LFO, filter and mod envelopes.
         builder.connect(matrix, 0, Source::node(signal, 0))?;
@@ -826,6 +847,7 @@ impl VoiceTemplate for RoutedVoice {
                 ModulationSource::ModWheel => Some(Source::node(signal, 5)),
                 ModulationSource::PitchWheel => Some(Source::node(signal, 6)),
                 ModulationSource::AmplitudeEnvelope => amp_envelope.map(|node| Source::node(node, 0)),
+                ModulationSource::Timbre => Some(Source::node(signal, 8)),
             };
             let Some(connection) = connection else {
                 return Err(GraphError::UnconnectedInput {
@@ -974,7 +996,7 @@ impl VoiceTemplate for RoutedVoice {
                     .with_linear_modulation(),
             ),
         );
-        let strip = builder.add(keys.key(6), Box::new(ChannelStrip::new(-12.0, 0.0)));
+        let strip = builder.add(keys.key(6), Box::new(voice_strip(&keys, keys.voice())));
 
         builder.connect(oscillator, 0, Source::node(signal, 4))?;
         for channel in 0..2 {
@@ -1134,6 +1156,7 @@ pub struct VoiceBuilder {
     effects: bool,
     step_sequencer: bool,
     modulation_readback: bool,
+    voice_trace: bool,
     filter_envelope: bool,
     mod_envelope: bool,
     poly_lfo: bool,
@@ -1155,6 +1178,7 @@ impl VoiceBuilder {
             effects: false,
             step_sequencer: false,
             modulation_readback: false,
+            voice_trace: false,
             filter_envelope: false,
             mod_envelope: false,
             poly_lfo: false,
@@ -1256,6 +1280,18 @@ impl VoiceBuilder {
     #[must_use]
     pub const fn with_modulation_readback(mut self, enabled: bool) -> Self {
         self.modulation_readback = enabled;
+        self
+    }
+
+    /// Publish each voice's left output into a bounded waveform trace.
+    ///
+    /// The handle is returned on the built [`VoiceGraph`]. The default templates attach it to
+    /// their channel strip, so the render path performs one atomic store per decimated sample
+    /// per voice and no allocation or lock. A custom template receives the handle through
+    /// [`VoiceKeySpace::voice_trace_readback`]. The trace is off by default.
+    #[must_use]
+    pub const fn with_voice_trace(mut self, enabled: bool) -> Self {
+        self.voice_trace = enabled;
         self
     }
 
@@ -1386,6 +1422,11 @@ impl VoiceBuilder {
         } else {
             None
         };
+        let voice_trace = if self.voice_trace {
+            Some(VoiceTraceReadback::new(voices))
+        } else {
+            None
+        };
         let mut builder = EngineBuilder::new(self.sample_rate, self.max_block_frames, 0, 2)?;
         let mut shared_lfo_nodes = [None; MAX_SHARED_LFOS];
         let mut shared_lfo_keys = [None; MAX_SHARED_LFOS];
@@ -1501,6 +1542,7 @@ impl VoiceBuilder {
                 poly_lfo: self.poly_lfo,
                 envelope_time_modulation: self.envelope_time_modulation,
                 modulation_readback: modulation_readback.clone(),
+                voice_trace: voice_trace.clone(),
             };
             nodes.push(template.add(voice, keys, &mut builder)?);
         }
@@ -1633,6 +1675,7 @@ impl VoiceBuilder {
                     .then_some(NodeKey::new(shared_matrix_key.get().saturating_add(1))),
             },
             modulation: modulation_readback,
+            voice_trace,
             step_position: step_sequencer.as_ref().map(|(_, _, position)| position.clone()),
         })
     }
@@ -1647,6 +1690,8 @@ pub struct VoiceGraph {
     pub atlas: VoiceAtlas,
     /// The optional live modulation-source readback when the builder enabled it.
     pub modulation: Option<ModulationReadback>,
+    /// The optional per-voice waveform trace when the builder enabled it.
+    pub voice_trace: Option<VoiceTraceReadback>,
     /// The optional step-sequencer position readback when the builder added the sequencer.
     pub step_position: Option<StepPositionReadback>,
 }
@@ -1886,6 +1931,31 @@ impl VoiceAtlas {
             events.push(ScheduledEvent::new(
                 signal,
                 SIGNAL_MOD_WHEEL,
+                frame,
+                value.clamp(0.0, 1.0),
+            ));
+        }
+        events
+    }
+
+    /// Set one voice's MPE timbre (CC 74), when the template carries a `VoiceSignal`.
+    ///
+    /// The value is clamped to `0..=1`; a non-finite value is ignored. It reaches the voice's
+    /// separate timbre source channel, so a route from `timbre` follows the note it belongs to
+    /// instead of conflating timbre with aftertouch.
+    #[must_use]
+    pub fn timbre(&self, voice: usize, value: f64, frame: u64) -> VoiceEvents {
+        let mut events = VoiceEvents::new();
+        if !value.is_finite() {
+            return events;
+        }
+        let Some(node) = self.voices.get(voice).copied() else {
+            return events;
+        };
+        if let Some(signal) = node.signal {
+            events.push(ScheduledEvent::new(
+                signal,
+                SIGNAL_TIMBRE,
                 frame,
                 value.clamp(0.0, 1.0),
             ));
@@ -2710,6 +2780,39 @@ mod tests {
         process(&mut engine, 256, events.as_slice());
         assert!((readback.value(MODULATION_SOURCE_MOD_WHEEL) - 0.6).abs() < 1e-12);
         assert!((readback.value(MODULATION_SOURCE_PITCH_WHEEL) + 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_voice_waveform_trace_publishes_only_the_sounding_voice() {
+        let graph = VoiceBuilder::new(2, 48_000.0, 256)
+            .with_voice_trace(true)
+            .with_modulation_readback(true)
+            .build()
+            .expect("the traced graph");
+        let atlas = graph.atlas.clone();
+        let trace = graph.voice_trace.clone().expect("the trace handle");
+        let readback = graph.modulation.clone().expect("the readback handle");
+        let mut engine = engine_of(graph);
+        let mut allocator = VoiceAllocator::new(2);
+        let assignment = allocator.note_on(60, 0.75);
+        let events = atlas.note_on(assignment, 0);
+        process(&mut engine, 256, events.as_slice());
+        for _ in 0..4 {
+            process(&mut engine, 256, &[]);
+        }
+        let voice = trace.latest(assignment.voice).expect("the traced voice");
+        assert!(voice.iter().all(|sample| sample.is_finite()));
+        assert!(
+            voice.iter().any(|sample| sample.abs() > 1e-6),
+            "the traced voice stayed silent: {voice:?}"
+        );
+        let silent = trace.latest(1 - assignment.voice).expect("the idle voice");
+        assert!(silent.iter().all(|sample| *sample == 0.0));
+        assert!(trace.latest(9).is_none());
+        assert_eq!(
+            readback.voice_value(assignment.voice, MODULATION_SOURCE_VELOCITY),
+            Some(0.75)
+        );
     }
 
     #[test]

@@ -1,12 +1,14 @@
 # Live modulation routing — plan
 
-**Status: R1–R4 implemented; F1, M1 and U1 proposed.** This is the contract for the
+**Status: R1–R4 and F1/M1 implemented; U1 in progress (U1.6 complete).** This is the contract for the
 synthesizer work: a source can be routed to any supported destination. R1 delivered the route
 contract, the route-aware voice matrix, version-3 patches and the route editor; R2 delivered
 the oscillator, filter and per-voice LFO targets; R3 delivered the shared matrix, the shared
 performance source and the shared LFO, effect and master targets; R4a delivered the
 amplitude-envelope source and its control-level readback; R4b recorded the Helm reference
-fixtures and measured deltas. The later slices remain listed in section 7.
+fixtures and measured deltas. F1 delivered formant per-band tuning and the X/Y pad, per-voice
+waveform tracing and the destination-overlay view; M1 delivered typed RPN data entry, MPE
+zone/timbre handling and the hardware-capture row. The later slices remain listed in section 7.
 
 Agreed boundaries:
 
@@ -128,9 +130,10 @@ catalogue had 14 sources; R4a adds the amplitude envelope below.
 
 ### R4a delivered
 
-The source catalogue now has **15 sources**. The amplitude envelope is the fifteenth, key
+The source catalogue now has **16 sources**. The amplitude envelope is the fifteenth, key
 `amp_envelope`, kind `poly`; it is available in every voice template and therefore cannot feed
-a shared target.
+a shared target. The M1 timbre source (CC 74) is the sixteenth, key `timbre`, kind `poly`, and
+reaches the matrix through its own `VoiceSignal` channel rather than through aftertouch.
 
 - **Control level, not audio output.** In the routed template the amplitude envelope is a
   control-level `Envelope::new(1)` generator fed a DC signal: its output is the shaped
@@ -232,13 +235,15 @@ before the graph engine has a reviewed cycle-breaking contract.
 | `step_sequencer` | mono | smoothed step value |
 | `mod_wheel` | mono | CC 1 value, `0..=1` |
 | `pitch_wheel` | mono | raw pitch wheel, `-1..=1` |
+| `timbre` | poly | MPE timbre (CC 74), `0..=1` |
 
 The catalogue implements every source in this table. Mono `mod_wheel` and `pitch_wheel` arrive
 as per-voice `VoiceSignal` channels for voice targets and through the R3 `SharedPerformance`
 node for the shared matrix. `amp_envelope` is the R4a source: the routed template exposes its
 control level through a generator before the matrix and applies the audio level through a
-linear gain after the oscillator. The legacy route set does not use the source, so its sound
-is unchanged.
+linear gain after the oscillator. `timbre` is the M1 source and has its own `VoiceSignal`
+channel, so it is independent of aftertouch. The legacy route set does not use either new
+source, so its sound is unchanged.
 
 ### 3.3 Target inventory
 
@@ -447,12 +452,16 @@ it is clocked on the control side.
 4. **R4 — remaining sources and evidence. Done.** R4a added `amp_envelope` as a source with
    cycle rules and control-level readback. R4b recorded the Helm reference fixture set and the
    measured deltas in [`AUDIO-HELM.md`](AUDIO-HELM.md).
-5. **F1 — instrument features.** Formant per-band tuning and X/Y pad; per-voice waveform and
-   LFO traces; destination overlays once the route editor is stable.
-6. **M1 — MIDI.** MPE zone/timbre (CC 74), RPN bend-range parsing and a hardware capture row;
-   the keyboard remains clickable and the plugin host stays out of scope.
+5. **F1 — instrument features. Done.** Formant per-band tuning and X/Y pad; per-voice waveform
+   trace with block-rate poly-LFO history; destination overlays via the selected-destination
+   panel. The formant tuner offsets are not new matrix targets (X/Y remain the routed pair).
+6. **M1 — MIDI. Done.** MPE zones, a separate timbre source (CC 74), typed RPN bend-range and
+   zone-configuration data entry and the hardware-capture row; the keyboard remains clickable
+   and the plugin host stays out of scope. Limits: one global bend range and session-only zone
+   configuration.
 7. **U1 — mockup-parity pass.** Only after the routing/target and instrument slices. The
-   starting checklist is in section 8.
+   starting checklist is in section 8; the execution plan is in
+   [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
 
 Each slice keeps the gate green, adds tests and a benchmark where the render path changes, and
 records the current limits rather than hidden behaviour.

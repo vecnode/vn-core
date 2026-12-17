@@ -344,11 +344,11 @@ shared LFOs and one per-voice LFO, three envelopes, the route-based matrix with 
 editor and the R1/R2 target catalogue, aftertouch, pitch bend, the five-node effects chain,
 the tempo-synced step sequencer and live modulation-source meters are wired, the arpeggiator
 schedules held notes, a Voice ·
-Analysis card traces the selected voice's envelope readback, and a version-3 `SynthPatch`
-document saves and loads the Synth controls and route list through the application's data
-folder while an embedded bank of original factory patches sits beside it. Its MIDI/MPE byte
-parser and channel router are
-in-process; the app lists MIDI inputs and opens the selected port through `midir` on its worker,
+Analysis card traces the selected voice's envelope, poly-LFO and bounded waveform readback, and
+a version-3 `SynthPatch` document saves and loads the Synth controls (including the formant
+per-band tuner) and route list through the application's data folder while an embedded bank of
+original factory patches sits beside it. Its MIDI/MPE byte parser decodes RPN data entry and
+the channel router applies the MPE zones and timbre; it is in-process; the app lists MIDI inputs and opens the selected port through `midir` on its worker,
 forwarding raw bytes to that parser rather than into the audio callback. Plugin hosting is
 deferred. The Synth and Signal & mixer tabs install their matching prepared plan at a block
 boundary.
@@ -637,7 +637,8 @@ is useful to one application belongs in that application.
   `Stutter` effects, a lock-free `ModulationReadback`, and `VoiceBuilder`/`VoiceAtlas` for
   stable-key voice chains. The Synth tab runs a 32-voice prepared graph with two shared LFOs,
   one per-voice LFO, three envelopes, the route-based matrix, the five-node effects chain, the
-  tempo-synced step sequencer, the held-note arpeggiator, MIDI/MPE input and an embedded
+  tempo-synced step sequencer, the held-note arpeggiator, MIDI/MPE input with RPN bend-range
+  and zone handling, the formant tuner/XY pad, per-voice waveform/LFO traces and an embedded
   factory bank of 24 original presets. The bottom row splits 50/50 between Voice · Dynamics
   and the keyboard, whose Hold latch shares the sustain state. The sample-accurate transport
   and plugin hosting remain out of scope.

@@ -14,7 +14,8 @@ use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
 use crate::meter::{
     MODULATION_SOURCE_AFTERTOUCH, MODULATION_SOURCE_GATE, MODULATION_SOURCE_KEY, MODULATION_SOURCE_MOD_WHEEL,
-    MODULATION_SOURCE_PITCH_WHEEL, MODULATION_SOURCE_RANDOM, MODULATION_SOURCE_VELOCITY, ModulationReadback,
+    MODULATION_SOURCE_PITCH_WHEEL, MODULATION_SOURCE_RANDOM, MODULATION_SOURCE_TIMBRE,
+    MODULATION_SOURCE_VELOCITY, ModulationReadback,
 };
 use crate::parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale,
@@ -41,6 +42,11 @@ pub const MOD_WHEEL: ParameterId = ParameterId::new(5);
 pub const PITCH_WHEEL: ParameterId = ParameterId::new(6);
 /// The per-voice random parameter, normalized to `-1..=1`.
 pub const RANDOM: ParameterId = ParameterId::new(7);
+/// The per-voice MPE timbre (CC 74) parameter, normalized to `0..=1`.
+///
+/// It is a separate expression channel from aftertouch: a member channel's CC 74 addresses the
+/// voice holding that channel's note, while the master channel's CC 74 reaches every voice.
+pub const TIMBRE: ParameterId = ParameterId::new(8);
 
 const VELOCITY_INDEX: usize = 0;
 const NOTE_INDEX: usize = 1;
@@ -50,7 +56,8 @@ const PITCH_BEND_INDEX: usize = 4;
 const MOD_WHEEL_INDEX: usize = 5;
 const PITCH_WHEEL_INDEX: usize = 6;
 const RANDOM_INDEX: usize = 7;
-const SIGNAL_PARAMETERS: usize = 8;
+const TIMBRE_INDEX: usize = 8;
+const SIGNAL_PARAMETERS: usize = 9;
 const PITCH_BEND_SEMITONES: f64 = 48.0;
 
 const GATE_CHOICES: &[ParameterChoice] = &[
@@ -170,9 +177,22 @@ pub const VOICE_SIGNAL_PARAMETERS: &[ParameterDescriptor] = &[
         format: ParameterFormat::Plain,
         choices: &[],
     },
+    ParameterDescriptor {
+        id: TIMBRE,
+        name: "Timbre",
+        unit: "",
+        default: 0.0,
+        min: 0.0,
+        max: 1.0,
+        kind: ParameterKind::Number,
+        scale: ParameterScale::Linear,
+        precision: 2,
+        format: ParameterFormat::Plain,
+        choices: &[],
+    },
 ];
 
-const DEFAULT_SIGNAL: [f64; SIGNAL_PARAMETERS] = [0.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const DEFAULT_SIGNAL: [f64; SIGNAL_PARAMETERS] = [0.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
 
 /// The per-voice control source: velocity, key, aftertouch, gate, pitch bend, mod wheel, raw
 /// pitch wheel and random as eight audio-rate channels.
@@ -180,8 +200,9 @@ const DEFAULT_SIGNAL: [f64; SIGNAL_PARAMETERS] = [0.0, 60.0, 0.0, 0.0, 0.0, 0.0,
 /// Channel `0` is velocity (`0..=1`), channel `1` is the key (`note / 127`), channel `2` is
 /// aftertouch (`0..=1`), channel `3` is gate (`0` or `1`), channel `4` is the performance pitch
 /// bend normalized to the oscillator's four-octave modulation input, channel `5` is the mod
-/// wheel (`0..=1`), channel `6` is the raw pitch wheel (`-1..=1`) and channel `7` is the
-/// per-voice random source (`-1..=1`), which retriggers on a gate-on.
+/// wheel (`0..=1`), channel `6` is the raw pitch wheel (`-1..=1`), channel `7` is the
+/// per-voice random source (`-1..=1`), which retriggers on a gate-on, and channel `8` is the
+/// MPE timbre (CC 74) expression (`0..=1`).
 #[derive(Debug)]
 pub struct VoiceSignal {
     targets: [f64; SIGNAL_PARAMETERS],
@@ -290,6 +311,7 @@ impl Processor for VoiceSignal {
         let channels = outputs.channels().min(SIGNAL_PARAMETERS);
         let starting = self.targets;
         let mut rng_state = self.rng_state;
+        let mut remembered_random = starting[RANDOM_INDEX];
         for channel in 0..channels {
             let Some(output) = outputs.channel_mut(channel) else {
                 continue;
@@ -330,7 +352,13 @@ impl Processor for VoiceSignal {
             {
                 readback.write(*voice, source, signal_value(channel, &targets));
             }
+            if channel == RANDOM_INDEX {
+                remembered_random = targets[RANDOM_INDEX];
+            }
             self.targets = targets;
+            // The random channel is computed once; later output channels must not overwrite
+            // the retriggered value with their own stale copy of the starting targets.
+            self.targets[RANDOM_INDEX] = remembered_random;
         }
     }
 }
@@ -354,6 +382,7 @@ fn signal_source(channel: usize) -> Option<usize> {
         5 => Some(MODULATION_SOURCE_MOD_WHEEL),
         6 => Some(MODULATION_SOURCE_PITCH_WHEEL),
         7 => Some(MODULATION_SOURCE_RANDOM),
+        8 => Some(MODULATION_SOURCE_TIMBRE),
         _ => None,
     }
 }
@@ -380,6 +409,7 @@ fn signal_value(channel: usize, targets: &[f64; SIGNAL_PARAMETERS]) -> f64 {
         MOD_WHEEL_INDEX => targets[MOD_WHEEL_INDEX],
         PITCH_WHEEL_INDEX => targets[PITCH_WHEEL_INDEX],
         RANDOM_INDEX => targets[RANDOM_INDEX],
+        TIMBRE_INDEX => targets[TIMBRE_INDEX],
         _ => 0.0,
     }
 }

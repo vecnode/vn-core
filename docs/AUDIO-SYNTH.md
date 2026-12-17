@@ -58,21 +58,30 @@ range. The fixed nodes are:
   is in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **Effects** — `Distortion` (soft clip, hard clip, linear fold, sine fold; drive and mix),
   `Delay` (time, feedback, mix, fractional read), `Reverb` (damping, feedback, mix; comb and
-  all-pass network), `Formant` (four parallel bands with an X/Y vowel morph) and `Stutter`
-  (repeat rate, resample rate, softness). They are a master tail after the voice sum and the
-  DC blocker, bypassed by default, with smoothed bypass and parameters.
+  all-pass network), `Formant` (four parallel bands with an X/Y vowel morph plus per-band
+  tune/resonance/level offsets) and `Stutter` (repeat rate, resample rate, softness). The
+  tuner offsets are converted to linear frequency/Q/gain scales on the event and smoothed as
+  scales, so the render path does not call a transcendental per sample. They are a master tail
+  after the voice sum and the DC blocker, bypassed by default, with smoothed bypass and
+  parameters.
 - **Patterns** — `StepSequencer` is a shared generator with 32 signed steps, active-step count,
   tempo, steps/beat, smoothing, reset and value/position readback. `Arpeggiator` is a pure
   held-note order generator with five orders, up to four octaves, gate and deterministic
   random; the reference application clocks it on the control side.
 - **Input** — `MidiParser` turns MIDI 1.0 bytes into messages with channels preserved: notes,
-  pressure, controllers, 14-bit pitch bend, running status and SysEx skipping. The reference
+  pressure, controllers, 14-bit pitch bend, running status, SysEx skipping and typed RPN data
+  entry (`Rpn`, with the RPN selection bytes still decoded as controllers). The reference
   application opens one operating-system MIDI port through `midir` on its worker and routes
-  channels to the allocator (channel 1 broadly, channels 2–16 as MPE member channels).
-- **Readback** — `ModulationReadback` publishes 15 per-voice source slots through atomics:
+  channels to the allocator. It applies RPN 0 (global bend range) and RPN 6 (lower/upper MPE
+  member counts), keeps a per-channel timbre (CC 74) value that reaches the voice as a separate
+  `timbre` source, and with no zone configured keeps the legacy channel-per-note member
+  mapping.
+- **Readback** — `ModulationReadback` publishes 16 per-voice source slots through atomics:
   velocity, key, aftertouch, gate, three LFOs, poly LFO, filter/modulation/amplitude envelopes,
-  step sequencer, pitch wheel, mod wheel and random. The render path writes once per block and
-  never waits for the UI.
+  step sequencer, pitch wheel, mod wheel, random and timbre. `VoiceTraceReadback` publishes a
+  bounded decimated waveform ring per voice (`VOICE_TRACE_CAPACITY` = 128 points, one every
+  `VOICE_TRACE_DECIMATION` = 8 output samples) through atomics. The render path writes once per
+  block (or once per decimated sample for the trace) and never waits for the UI.
 
 The preview helpers (`OscWaveform::preview`, `LfoWaveform::preview`, `filter_response_db` and
 the related functions) are pure control-side drawings; they do not touch the render path.
@@ -133,7 +142,10 @@ oscillator/filter/per-voice-LFO targets with a direct node test for each, the ma
 and depths, the readback, the five effects, the step sequencer with its reset trigger, the
 arpeggiator, MIDI parsing and pitch bend, the voice builder, pure preview helpers and
 allocation-free render paths. The allocation guard also runs a routed graph with R2 oscillator,
-filter and LFO targets. The reference application's tests cover the version-2→3 route
+filter and LFO targets. F1/M1 tests cover the formant band offsets and control-side response,
+the per-voice waveform trace (also in the allocation guard for the full synth graph), the
+timbre source, RPN data-entry decoding, RPN null/NRPN cancellation and the application's
+bend-range and zone policy. The reference application's tests cover the version-2→3 route
 migration, route-options validation, the R1/R2 target catalogue and the route editor. The
 harmonic/alias profile covers the sine, saw, square and triangle at 44.1, 48 and 96 kHz; a
 complete step/pyramid alias table is not recorded, and no hardware MIDI capture is part of the
@@ -154,11 +166,19 @@ automated suite.
   arpeggiator and LFO/step sync conversions use scheduled control-side events. An extreme rate
   or a stalled UI can make a note late. An audio-rate transport and arpeggiator node are not
   implemented.
-- **Per-voice analysis is envelope-only.** The readback's amplitude-envelope slot now publishes
-  the control level; per-voice waveform and per-voice LFO traces are not published.
-- **Formant is a four-band macro.** A per-band tuner and an X/Y pad are not implemented.
+- **Per-voice analysis is a bounded trace, not a capture.** The readback publishes the
+  amplitude, filter/modulation envelope and poly-LFO levels once per block, and the waveform
+  trace keeps the last 128 decimated samples per voice (one every 8th output sample). A reader
+  can see one previous-pass sample while the writer wraps; there is no per-sample or longer
+  history.
+- **Formant is a four-band macro with a tuner.** Per-band tune (semitones relative to the
+  morphed vowel), resonance (percent of the morphed Q) and level (decibels) are implemented
+  and smoothed; the tuner offsets have no modulation-matrix targets of their own (X/Y do).
 - **Effects are a master tail.** Formant and stutter are not placed per voice.
-- **MIDI/MPE.** RPN parsing, MPE zone configuration and MPE timbre (CC 74) are not
-  implemented. MPE member routing is channel preservation plus per-note routing on channels
-  2–16.
+- **MIDI/MPE.** RPN data entry is typed and the application applies RPN 0 and RPN 6; the
+  bend range is global rather than per member channel, zone configuration is session state and
+  is not stored in a patch, and MPE timbre (CC 74) is a separate source but master-channel
+  timbre is shared across voices. MPE member routing is channel preservation plus per-note
+  routing on member channels and falls back to the legacy channel-per-note mapping when no
+  zone is configured.
 - **Hosting.** VST/AU/LV2/CLAP hosting is deferred by product decision.

@@ -291,5 +291,8 @@ update this document and explain the change.
   arpeggiator on the control side; step-sequencer timing is covered above and the arpeggiator
   has its own ordering and octave tests.
 - Helm's **formant per-band tuning**, **per-voice waveform/LFO traces** and the later
-  **mockup-parity UI pass** are outside the routing slice.
+  **mockup-parity UI pass** were outside the routing slice. F1 and M1 added the first two and
+  the Synth page's formant tuner/XY pad, waveform/LFO traces, destination overlay and MIDI
+  zone/RPN rows; this fixture document remains the measured reference and does not claim new
+  Helm parity numbers for those additions.
 - No Helm patch import is implied. The factory bank remains vn-core's original 24 patches.

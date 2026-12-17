@@ -5,6 +5,7 @@ use crate::event::{Event, ParameterId};
 use crate::parameter::{ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale};
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 use crate::smooth;
+use crate::trace::{VoiceTraceReadback, VoiceTraceTap};
 
 /// The channel gain parameter, in decibels.
 pub const GAIN_DB: ParameterId = ParameterId::new(0);
@@ -57,6 +58,7 @@ pub struct ChannelStrip {
     current_pan: f64,
     smoothing_seconds: f64,
     coefficient: f64,
+    trace: Option<VoiceTraceTap>,
 }
 
 impl ChannelStrip {
@@ -90,7 +92,19 @@ impl ChannelStrip {
             current_pan: pan,
             smoothing_seconds: 0.010,
             coefficient: 1.0,
+            trace: None,
         }
+    }
+
+    /// Publish this strip's left output into one voice's bounded waveform trace.
+    ///
+    /// The tap stores every [`crate::VOICE_TRACE_DECIMATION`]th output sample with atomics and
+    /// allocates nothing in [`Processor::process`]. Replacing an existing tap is harmless; the
+    /// last one wins.
+    #[must_use]
+    pub fn with_trace(mut self, readback: VoiceTraceReadback, voice: usize) -> Self {
+        self.trace = readback.tap(voice);
+        self
     }
 
     /// Set the smoother's time constant in seconds. Zero makes a change immediate.
@@ -175,6 +189,7 @@ impl Processor for ChannelStrip {
         let starting_target_gain_db = self.target_gain_db;
         let starting_target_gain = self.target_gain;
         let starting_target_pan = self.target_pan;
+        let mut trace = self.trace.take();
 
         for channel in 0..channels {
             let Some(output) = outputs.channel_mut(channel) else {
@@ -227,6 +242,11 @@ impl Processor for ChannelStrip {
                     .and_then(|channel| channel.get(frame).copied())
                     .unwrap_or(0.0);
                 *slot = sample * current_gain * balance;
+                if channel == 0
+                    && let Some(trace) = trace.as_mut()
+                {
+                    trace.push(*slot);
+                }
             }
             self.current_gain = current_gain;
             self.current_pan = current_pan;
@@ -234,6 +254,7 @@ impl Processor for ChannelStrip {
             self.target_gain = target_gain;
             self.target_pan = target_pan;
         }
+        self.trace = trace;
     }
 }
 

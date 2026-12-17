@@ -1095,6 +1095,33 @@ pub fn slider_f64(
     suffix: &str,
     decimals: usize,
 ) -> bool {
+    slider_f64_impl(ui, label, value, min, max, suffix, decimals, None)
+}
+
+#[cfg(feature = "audio")]
+pub(crate) fn slider_f64_with_default(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f64,
+    min: f64,
+    max: f64,
+    suffix: &str,
+    decimals: usize,
+    default_value: f64,
+) -> bool {
+    slider_f64_impl(ui, label, value, min, max, suffix, decimals, Some(default_value))
+}
+
+fn slider_f64_impl(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f64,
+    min: f64,
+    max: f64,
+    suffix: &str,
+    decimals: usize,
+    default_value: Option<f64>,
+) -> bool {
     let palette = palette(ui.ctx());
     let decimals = decimals.min(6);
     if !value.is_finite() {
@@ -1226,6 +1253,22 @@ pub fn slider_f64(
             egui::StrokeKind::Inside,
         );
     }
+    if let Some(default_value) = default_value.filter(|default| default.is_finite()) {
+        let mut reset = false;
+        response.context_menu(|ui| {
+            if ui.button("Reset to default").clicked() {
+                reset = true;
+                ui.close();
+            }
+        });
+        if reset {
+            let next = default_value.clamp(min, max);
+            if (next - *value).abs() > 1e-12 {
+                *value = next;
+                changed = true;
+            }
+        }
+    }
     response.widget_info(|| egui::WidgetInfo::slider(true, *value, format!("{label}: {value_text}")));
     if hot || response.has_focus() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1249,6 +1292,33 @@ pub fn slider_log_f64(
     max: f64,
     suffix: &str,
     decimals: usize,
+) -> bool {
+    slider_log_f64_impl(ui, label, value, min, max, suffix, decimals, None)
+}
+
+#[cfg(feature = "audio")]
+pub(crate) fn slider_log_f64_with_default(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f64,
+    min: f64,
+    max: f64,
+    suffix: &str,
+    decimals: usize,
+    default_value: f64,
+) -> bool {
+    slider_log_f64_impl(ui, label, value, min, max, suffix, decimals, Some(default_value))
+}
+
+fn slider_log_f64_impl(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f64,
+    min: f64,
+    max: f64,
+    suffix: &str,
+    decimals: usize,
+    default_value: Option<f64>,
 ) -> bool {
     if !min.is_finite() || !max.is_finite() || min <= 0.0 || max <= min {
         return false;
@@ -1408,6 +1478,22 @@ pub fn slider_log_f64(
             Stroke::new(1.0, palette.accent),
             egui::StrokeKind::Inside,
         );
+    }
+    if let Some(default_value) = default_value.filter(|default| default.is_finite()) {
+        let mut reset = false;
+        response.context_menu(|ui| {
+            if ui.button("Reset to default").clicked() {
+                reset = true;
+                ui.close();
+            }
+        });
+        if reset {
+            let next = default_value.clamp(min, max);
+            if (next - *value).abs() > 1e-12 {
+                *value = next;
+                changed = true;
+            }
+        }
     }
     response.widget_info(|| egui::WidgetInfo::slider(true, *value, format!("{label}: {value_text}")));
     if hot || response.has_focus() {

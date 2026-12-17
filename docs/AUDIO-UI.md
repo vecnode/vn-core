@@ -5,6 +5,8 @@ a compact **Analysis** page with a live spectrum. This note describes what the p
 does. The engine contract is in [`AUDIO.md`](AUDIO.md) and [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md);
 the current Synth design reference is [`mockups/audio-helm.html`](mockups/audio-helm.html)
 (values are illustrative) with [`mockups/audio-helm.png`](mockups/audio-helm.png) beside it.
+The execution plan for the mockup-parity pass and the widget hardening is
+[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
 
 ## 1. Synth tab
 
@@ -12,48 +14,72 @@ The Synth tab runs its own prepared 32-voice graph, separate from the Signal & m
 The page is built from the parameter descriptors the engine publishes, so a control's range
 and label come from the same place as its target.
 
-- **Patch strip** — a name field, Save, and the patch bank: the embedded 24-patch original
-  factory bank plus the user's local JSON bank. A name chip loads that patch. A user patch
-  with the same name shadows the factory entry. The document is the versioned `SynthPatch`
-  control document; it stores controls, not graph keys or audio state.
-- **Master row** — the master gain, a Panic control and the live voice count.
-- **Oscillator card** — two oscillators with waveform, transpose, tune, unison, detune,
-  spread, harmonize and level; sub oscillator waveform/octave/shuffle/level; noise level;
-  cross-modulation, sync, feedback (amount, transpose, tune), saturation, pulse width and
-  portamento. The mixer levels are integrated in the oscillator stack.
+- **Instrument bar** — patch mark, editable patch name and bank meta, Browse and Save; an
+  output scope with the current dBFS peak; Volume, BPM, Voices and ARP controls. Browse opens
+  a searchable popover listing the factory and local bank names; selecting one loads it and
+  each row offers Delete for user patches. Save writes the current `SynthPatch`; the patch
+  document stores controls, not graph keys or audio state. "Panic · all notes off" in
+  Voice · Dynamics is the panic path.
+- **Four-column grid** — at the reference width the cards sit in four columns: oscillators,
+  sub/mixer and amplitude envelope; feedback, filter, filter envelope and modulation envelope;
+  LFOs, step sequencer and modulation matrix; extra modulation and effects. At 1,180 px and
+  below the grid is two columns and at 760 px and below one column. The cards use the compact
+  `synth_card` primitive. The arpeggiator card sits below the bottom keyboard row, and every
+  existing control remains reachable in the grid, the bottom row, the Voice · Analysis strip or
+  the arpeggiator card.
+- **Oscillators card** — two oscillators with waveform, transpose, tune, unison, detune,
+  spread and harmonize, plus cross-modulation, sync, pulse width and saturation.
+- **Sub · Mixer card** — sub waveform, octave and shuffle, with the four mixer levels for
+  OSC 1, OSC 2, SUB and NOISE.
+- **Feedback card** — the Helm-style one-period feedback loop with amount, transpose and tune.
+- **Arpeggiator** — the full card sits below the keyboard row; its switch is also in the top
+  instrument bar. It owns held keyboard notes while enabled and schedules them through the
+  allocator.
 - **Envelopes** — amplitude, filter and modulation envelopes, each with a draggable ADSR
   editor and delay, hold and curve controls.
 - **Filter** — response type, 1-pole/biquad form, cutoff, Q, drive, keytrack, pass blend,
   shelf gain and filter-envelope depth. The filter-response view is drawn from the same
   parameters.
-- **Effects** — the five-node master tail: Distortion, Delay, Reverb, Formant and Stutter,
-  each with its switch and controls. Delay time, stutter repeat and stutter resample can run
-  free or follow the tempo with a synced division.
+- **Effects** — the five-node master tail: Distortion, Delay, Reverb, Formant and Stutter. A
+  compact rail carries each node's bypass switch and an Edit control; the inspector below the
+  rail shows the selected node's full parameters. Delay time, stutter repeat and stutter
+  resample can run free or follow the tempo with a synced division. The Formant inspector has
+  the X/Y vowel pad, four bands of tune (semitones), resonance (percent of the morphed Q) and
+  level (decibels), and a four-band response view drawn from the node's own equations.
 - **LFOs** — two shared mono LFOs and one per-voice LFO with waveform, rate, depth, phase,
   sync/division and the shared LFOs' free/retrigger/playhead choice.
-- **Modulation matrix** — the route editor: each row is a source dropdown, a target dropdown,
-  a signed normalized depth and a remove control; the depth row also states the target's
-  full-scale value and unit. "Add route" adds a valid, non-duplicate pair with depth zero (up
-  to 32 routes). The default new patch has velocity → amplitude gain at 1.0 and step
-  sequencer → cutoff at 0.5. A depth edit is live; a changed source or target, an added row or
-  a removed row prepares and installs a new plan at a block boundary, and a running Synth
-  graph reports that sounding notes were released. Source chips select a source for row
-  highlighting, and the source meters read the lock-free block-rate readback. The
-  amplitude-envelope chip is a live route source at its control level.
+- **Modulation matrix** — the route editor: the matrix table shows the selected source's
+  highlighted rows; each editable row is a source dropdown, a target dropdown, a signed
+  normalized depth and a remove control; the depth row also states the target's full-scale
+  value and unit. "Add route" adds a valid, non-duplicate pair with depth zero (up to 32
+  routes). The default new patch has velocity → amplitude gain at 1.0 and step sequencer →
+  cutoff at 0.5. A depth edit is live; a changed source or target, an added row or a removed
+  row prepares and installs a new plan at a block boundary, and a running Synth graph reports
+  that sounding notes were released. A per-route ⋮ menu can remove every route to the same
+  destination. The amplitude-envelope source is live at its control level.
+- **Extra modulation** — the source buttons and the live block-rate source meters. Selecting a
+  source highlights its matrix rows; the buttons cover every source the engine declares,
+  including the amplitude envelope, the shared and polyphonic LFOs, the step sequencer, the
+  performance sources and MPE timbre. Selecting a route's Overlay shows the destination
+  overlay: every route that reaches that destination, with a signed bar per source. The vn-core
+  overlay is a destination panel, not a ring painted over each control.
 - **Step sequencer** — a signed 32-step pattern, active-step count, tempo/division, smoothing
   and retrigger; its value is a route source (add Step seq → Cutoff to use it).
-- **Arpeggiator** — on/off, pattern (up, down, up-down, as played, random), octaves, gate,
-  sync/division and retrigger. It owns held keyboard notes while enabled and schedules them
-  through the allocator.
-- **Voice · Analysis** — select one of the 32 voices and draw its amplitude, filter and
-  modulation envelope histories from the lock-free readback, once per UI frame.
+- **Voice · Analysis** — a collapsible strip below the grid and arpeggiator card. Select one of
+  the 32 voices and draw its amplitude, filter and modulation envelope histories, its
+  poly-LFO history and its bounded waveform trace. The envelope and LFO histories are sampled
+  from the lock-free readback once per UI frame; the waveform is the engine's decimated
+  per-voice ring (every 8th output sample, 128 slots).
 - **Voice · Dynamics and keyboard** — the bottom row splits 50/50. Voice · Dynamics has the
   voice mode (poly/mono/legato), portamento, polyphony (1–32), velocity track, velocity,
   aftertouch, mod wheel, pitch bend and bend range, aftertouch/bend controls, the sustain pedal
-  and all-notes-off. The keyboard card has a Hold latch that shares the sustain state, a
-  playable four-octave keyboard (C3–B6), the MIDI input selector and the MIDI/MPE byte field.
-  Both the keyboard and the raw MIDI bytes go through the same channel-preserving parser and
-  router.
+  and Panic · all notes off. The keyboard card has a Hold latch that shares the sustain state, a
+  playable four-octave keyboard (C3–B6), the MIDI input selector, the MIDI/MPE byte field and
+  rows for the MPE zone state, the RPN bend range and the hardware-capture status. Both the
+  keyboard and the raw MIDI bytes go through the same channel-preserving parser and router.
+  RPN 0 data entry sets the global bend range; RPN 6 configures the lower and upper member
+  counts on the lower master (channel 1) and upper master (channel 16); CC 74 is a separate
+  timbre source, with a channel-wide Timbre control in Voice · Dynamics.
 
 Selecting Synth or Signal & mixer installs that tab's prepared plan at the next block
 boundary. Analysis keeps whichever graph is already running.
@@ -92,9 +118,18 @@ spectrum's claim limits.
   analyzer does not run in the audio callback.
 - **The spectrum is not a calibrated measurement.** The chart's 20 Hz–20 kHz axis and
   −120..0 dBFS range are reference axes; no hardware claim is made.
-- **The Synth page does not draw a per-voice waveform or per-voice LFO trace.** Voice ·
-  Analysis traces envelopes at block rate; the amplitude-envelope slot is the control level and
-  is also a matrix source.
+- **The per-voice waveform trace is a short decimated window.** It keeps the latest 128 points,
+  one every 8th output sample, in a lock-free atomic ring; it is not a per-sample capture and a
+  reader can see one sample from the previous pass while the writer wraps. The poly-LFO trace
+  is block-rate, from the same readback as the mod meters; the amplitude-envelope slot is the
+  control level and is also a matrix source.
+- **MPE and RPN are parsed, not a full MPE implementation.** RPN 0 sets one global bend range
+  (per-member bend ranges are not stored); RPN 6 sets session-only lower/upper member counts,
+  and an unconfigured page keeps the legacy channel-per-note member mapping. MPE timbre (CC 74)
+  is a separate per-voice source, but master-channel timbre is shared across voices and neither
+  the zone configuration nor the timbre source has a patch-document field yet. Hardware capture
+  is shown by the connected port and a routed-message count; no hardware run is part of the
+  automated suite.
 - **Matrix routes are fixed for a prepared plan.** The route editor changes sources, targets
   and rows, but that requires a new plan; a running Synth graph is cut and its sounding notes
   stop. Depth is live. R1/R2 targets are gain, cutoff, the envelope times, oscillator
@@ -111,20 +146,26 @@ spectrum's claim limits.
   through the worker, and the byte field uses the same parser; hardware runs are evidence
   outside the tests.
 - **No plugin hosting.** VST/AU/LV2/CLAP hosting is deferred by product decision.
-- **No patch search, delete, Save As or external patch import.** The bank is the factory list
-  plus names saved under the application data folder; the strip loads and saves by name.
+- **No external patch import and no editing of factory patches.** The bank is the factory list
+  plus names saved under the application data folder. Saving under a new name is the Save As
+  path; the factory bank is read-only and its names are refused by Delete.
 
 ## 5. Tests
 
-- **UI kit (`vn-ui`)** — the pure audio widgets: knob, waveform, filter response, envelope
-  editor, LFO, scope, step sequencer, modulation matrix, modulation meter, voice meter and
-  playable keyboard. Preview helpers are pure and deterministic.
-- **Reference application** — the three tabs draw without a device; the Synth tab's controls,
-  effects card, feedback, aftertouch, two shared LFOs plus the per-voice LFO, route editor
-  with source chips/meters and the R1/R2 target catalogue, three envelope editors, allocator
-  policy, Hold latch, MIDI/MPE byte parser, step editor, patch round-trip, route migration,
-  factory bank, selected-voice envelope history and narrow-width layouts are covered
-  headlessly. The patch bank has its own host tests with a temporary data folder.
+- **UI kit (`vn-ui`)** — the pure audio widgets: parameter-bound knob, selector, slider and
+  switch, waveform, filter response, envelope editor, LFO, scope, step sequencer, modulation
+  matrix, modulation meter, voice meter and playable keyboard. Preview helpers are pure and
+  deterministic.
+- **Reference application** — the three tabs draw without a device; the Synth tab's instrument
+  bar, four-column grid, split oscillator/sub-mixer/feedback cards, filter form, effects rail
+  and inspector, aftertouch, two shared LFOs plus the per-voice LFO, route editor and
+  extra-modulation source buttons/meters with the R1/R2 target catalogue, three envelope editors,
+  allocator policy, Hold latch, MIDI/MPE byte parser, RPN bend range and MPE zone routing, the
+  formant XY pad/four-band tuner/response, the destination overlay, the per-voice waveform and
+  LFO traces, step editor, patch browser, patch search and delete, patch round-trip, route
+  migration, factory bank, selected-voice envelope history and reference/narrow/small-width
+  layouts are covered headlessly. The patch bank has its own host tests with a temporary data
+  folder, including the factory-delete refusal.
 - **Spectrum** — `vn-audio-analysis` tests sine/two-tone/DC calibration, streaming parity,
   window sizes, smoothing, reset, allocation-free `push`, malformed configuration and
   non-finite input; the chart and tap have their own tests.

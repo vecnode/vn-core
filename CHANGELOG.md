@@ -2,6 +2,75 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.5.5 — Audio UI widget foundation and Synth parity slices (U1.1–U1.6) (2026-12-17)
+
+### Added
+
+- **Parameter-bound knob** — `vn_ui::audio::Knob::from_descriptor` takes its label, range,
+  unit, decimal places, logarithmic scale and double-click default from a
+  `ParameterDescriptor`, so a page cannot drift from the engine's declared parameter. The
+  reference application's parameter-knob helper now uses it. The knob also shows a hover
+  tooltip and offers a right-click "Reset to default" item.
+- **Headless input events** — `vn_ui_test::step_events` runs one frame with caller-supplied
+  pointer, keyboard and modifier events against a persistent context. The new knob descriptor
+  and right-click tests use it, making drag, click and menu interaction testable without a
+  window.
+- **Parameter-bound selector, slider and switch** — `ParameterSelector`, `ParameterSlider`
+  and `ParameterSwitch` take their label, choices, range, unit, precision, scale and pan
+  presentation from `ParameterDescriptor`. The reference application's parameter helpers
+  use them, and its pan slider now lives in `vn-ui` rather than the page.
+- **Accessible audio views** — the wave, filter-response, envelope, LFO, scope, step,
+  voice-meter and keyboard views, the envelope and step editors and the parameter selector
+  report an accessible role and label. `vn_ui_test` enables AccessKit and exposes the
+  captured role/label pairs as `Drawn::accessible`; a headless test covers the audio set.
+- **Interaction hardening** — Shift-fine drag, right-click default reset on sliders,
+  selector keyboard cycling, explicit enabled/disabled states and shared descriptor-driven
+  value text are covered by headless tests. `vn_ui_test::step_events_with_modifiers` carries
+  a held Shift state for the fine-drag test.
+- **Synth shell and top bar (U1.2)** — the Synth tab opens with the mockup's instrument bar:
+  patch mark, name and bank meta, Browse and Save, output scope and peak, Volume/BPM/Voices
+  knobs and the ARP switch. Browse opens a patch-browser popover. The instrument cards sit in
+  the mockup's four-column grouping at the reference width, collapse to two columns at 1,180
+  px and one at 760 px, and use compact `synth_card` frames. Voice · Analysis moved to a
+  collapsible strip below the grid; the Audio page's tabs and header remain, and device
+  actions stay below the bar. Headless tests cover the column order, reference/narrow/small
+  widths and the patch-browser popover.
+- **Instrument cards (U1.3)** — the oscillator stack is split into Oscillators, Sub · Mixer and
+  Feedback cards; the filter card exposes the 1-pole/biquad form with the response curve; and
+  the five effects are a compact rail with bypass switches plus an inspector for the selected
+  node. The arpeggiator card moved below the keyboard row, and the fixed four-column order now
+  follows the mockup (oscillators/sub/mixer/amplitude envelope; feedback/filter/envelopes; LFOs/
+  step/matrix; effects). Tests cover the split cards, filter form and effects inspector
+  selection.
+- **Modulation interaction (U1.4)** — the source buttons and live block-rate meters moved into
+  the mockup's Extra modulation card; selecting a source highlights its matrix rows. Every
+  route row gained a ⋮ menu that removes all routes to the same destination, alongside the
+  per-row Remove and Add route flow. Depth edits stay live and structural route edits still
+  install at the block boundary; destination overlays remain with F1.
+- **Effects and patch workflow (U1.5)** — the effects inspector covers every node parameter and
+  the patch browser gained a search field plus per-row Delete. Delete is a host action that
+  rewrites the user bank atomically, refuses factory names and leaves a missing user patch
+  reported in the page notice; saving under an edited name remains the Save As path. No UI
+  code touches the patch-bank file.
+- **F1/M1 parity features (U1.6)** — the Formant effect gained four per-band tune/resonance/
+  level offsets with smoothed linear scales, a pure `formant_bands`/`formant_response_db`
+  pair, an X/Y pad, a four-band tuner and a response view. `VoiceTraceReadback` publishes a
+  bounded lock-free waveform ring per voice (128 points, every 8th sample); the Synth page
+  draws it and the selected voice's poly-LFO history. The modulation matrix gained a
+  destination Overlay showing every route to one target with signed bars. `MidiParser` now
+  decodes typed RPN data entry (RPN 0 pitch-bend sensitivity, RPN 6 MPE Configuration) and
+  the application applies one global bend range, per-zone MPE member counts and a separate
+  timbre source (CC 74), with rows for the zone state, RPN range and hardware-capture state.
+  The MIDI/MPE, formant and per-voice analysis limits are recorded in `AUDIO-SYNTH.md` and
+  `AUDIO-UI.md`; no unsafe code, render-path allocation or Helm asset was added.
+
+### Fixed
+
+- **Voice-signal random state** — the timbre output channel added after the random channel
+  no longer overwrites the retriggered random value with the stale starting value. The
+  random source now holds its value across later output channels as the gate-rise contract
+  requires.
+
 ## 0.5.4 — modulation routing R3/R4: shared targets, amplitude-envelope source and Helm reference (2026-12-17)
 
 ### Added

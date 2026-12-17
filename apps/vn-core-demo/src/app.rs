@@ -254,6 +254,25 @@ impl App {
 
     /// Load one named Synth patch over the page's controls.
     #[cfg(feature = "audio")]
+    fn delete_synth_patch(&mut self, requested: &str) {
+        let name = requested.trim();
+        if name.is_empty() {
+            self.pages.audio.patch_notice = Some("Give the patch a name before deleting.".to_owned());
+            return;
+        }
+        match patches::delete(&self.paths, name) {
+            Ok(()) => {
+                let names = patches::list(&self.paths);
+                self.pages.audio.set_patch_names(names);
+                self.pages.audio.patch_notice = Some(format!("Deleted {name:?}."));
+            }
+            Err(error) => {
+                self.pages.audio.patch_notice = Some(error);
+            }
+        }
+    }
+
+    #[cfg(feature = "audio")]
     fn load_synth_patch(&mut self, name: &str) {
         match patches::load(&self.paths, name) {
             Ok(patch) => match self.pages.audio.apply_synth_patch(&patch) {
@@ -635,6 +654,8 @@ impl App {
             Action::AudioPatchSave { name } => self.save_synth_patch(&name),
             #[cfg(feature = "audio")]
             Action::AudioPatchLoad { name } => self.load_synth_patch(&name),
+            #[cfg(feature = "audio")]
+            Action::AudioPatchDelete { name } => self.delete_synth_patch(&name),
             Action::SetPage(screen) => {
                 self.pages.set_page(screen);
                 self.chrome.set_screen(screen);

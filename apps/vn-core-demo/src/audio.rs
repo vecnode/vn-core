@@ -13,24 +13,26 @@ use vn_audio::{
     DELAY_FEEDBACK, DELAY_MIX, DELAY_PARAMETERS, DELAY_TIME_MS, DISTORTION_DRIVE, DISTORTION_ENABLED,
     DISTORTION_MIX, DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Engine, EngineBuilder,
     Envelope, FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN,
-    FILTER_TYPE, FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB, GATE,
-    GraphPlan, HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_RESET, LFO_WAVEFORM,
+    FILTER_TYPE, FORMANT_BAND_COUNT, FORMANT_BAND_LEVEL, FORMANT_BAND_RESONANCE, FORMANT_BAND_TUNE,
+    FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan,
+    HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_RESET, LFO_WAVEFORM,
     MASTER_GAIN_DB, MAX_MODULATION_ROWS, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS,
     MAX_SHARED_MODULATION_ROWS, MAX_VOICES, MODULATION_SOURCE_AMPLITUDE_ENVELOPE,
-    MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_MODULATION_ENVELOPE, MidiMessage, MidiParser, Mixer,
-    ModulationReadback, ModulationRoute, ModulationSource, ModulationTarget, ModulationTargetKind,
-    NUM_STEPS as STEP_NUM_STEPS, NodeId, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO,
-    OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK,
-    OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL,
-    OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL,
-    OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON,
-    OSC_WAVEFORM, PAN, PATTERN_BPM, PERFORMANCE_MOD_WHEEL, PERFORMANCE_PITCH_WHEEL, ParameterDescriptor,
-    ParameterId, PortamentoType, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX,
-    REVERB_PARAMETERS, STEP_PARAMETERS, STEP_RESET, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS,
-    STEPS_PER_BEAT, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE,
-    STUTTER_SOFTNESS, SUSTAIN, ScheduledEvent, Signal, Source, StepPositionReadback, Tail, TempoSync,
-    VoiceAllocator, VoiceAssignment, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, WAVEFORM,
-    Waveform, step_timing, synced_hz, synced_ms, tracked_velocity,
+    MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_POLY_LFO,
+    MidiMessage, MidiParser, Mixer, ModulationReadback, ModulationRoute, ModulationSource, ModulationTarget,
+    ModulationTargetKind, NUM_STEPS as STEP_NUM_STEPS, NodeId, NodeKey, OSC_B_DETUNE, OSC_B_HARMONIZE,
+    OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM,
+    OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_HARMONIZE,
+    OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION,
+    OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE,
+    OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN, PATTERN_BPM, PERFORMANCE_MOD_WHEEL, PERFORMANCE_PITCH_WHEEL,
+    ParameterDescriptor, ParameterId, PortamentoType, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED,
+    REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, RPN_MPE_CONFIGURATION, RPN_PITCH_BEND_SENSITIVITY,
+    STEP_PARAMETERS, STEP_RESET, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS, STEPS_PER_BEAT,
+    STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN,
+    ScheduledEvent, Signal, Source, StepPositionReadback, Tail, TempoSync, VoiceAllocator, VoiceAssignment,
+    VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, VoiceTraceReadback, WAVEFORM, Waveform,
+    step_timing, synced_hz, synced_ms, tracked_velocity,
 };
 use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
 use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
@@ -357,6 +359,12 @@ pub struct EffectsControls {
     pub formant_x: f64,
     /// Formant vowel Y.
     pub formant_y: f64,
+    /// Formant per-band semitone offsets from the X/Y vowel target.
+    pub formant_band_tune: [f64; FORMANT_BAND_COUNT],
+    /// Formant per-band resonance percentages of the X/Y vowel target.
+    pub formant_band_resonance: [f64; FORMANT_BAND_COUNT],
+    /// Formant per-band level offsets in decibels from the X/Y vowel target.
+    pub formant_band_level: [f64; FORMANT_BAND_COUNT],
     /// Stutter bypass switch.
     pub stutter_enabled: bool,
     /// Stutter repeat rate in hertz.
@@ -395,6 +403,15 @@ impl Default for EffectsControls {
             formant_enabled: default_of(FORMANT_PARAMETERS, FORMANT_ENABLED) >= 0.5,
             formant_x: default_of(FORMANT_PARAMETERS, FORMANT_X),
             formant_y: default_of(FORMANT_PARAMETERS, FORMANT_Y),
+            formant_band_tune: std::array::from_fn(|band| {
+                default_of(FORMANT_PARAMETERS, FORMANT_BAND_TUNE[band])
+            }),
+            formant_band_resonance: std::array::from_fn(|band| {
+                default_of(FORMANT_PARAMETERS, FORMANT_BAND_RESONANCE[band])
+            }),
+            formant_band_level: std::array::from_fn(|band| {
+                default_of(FORMANT_PARAMETERS, FORMANT_BAND_LEVEL[band])
+            }),
             stutter_enabled: default_of(STUTTER_PARAMETERS, STUTTER_ENABLED) >= 0.5,
             stutter_rate: default_of(STUTTER_PARAMETERS, STUTTER_RATE),
             stutter_resample_rate: default_of(STUTTER_PARAMETERS, STUTTER_RESAMPLE_RATE),
@@ -789,6 +806,54 @@ impl VoiceEnvelopeHistory {
     }
 }
 
+/// A bounded, control-side history of one voice's per-voice LFO output.
+///
+/// Like [`VoiceEnvelopeHistory`], this is sampled from the lock-free
+/// [`ModulationReadback`] once per UI frame; the render path never touches the buffer.
+#[derive(Debug, Clone)]
+pub struct VoiceLfoHistory {
+    trace: [f64; VOICE_TRACE_FRAMES],
+    head: usize,
+}
+
+impl Default for VoiceLfoHistory {
+    fn default() -> Self {
+        Self {
+            trace: [0.0; VOICE_TRACE_FRAMES],
+            head: 0,
+        }
+    }
+}
+
+impl VoiceLfoHistory {
+    /// Push one per-voice LFO sample in `-1..=1`.
+    pub fn push(&mut self, value: f64) {
+        self.head = (self.head + 1) % VOICE_TRACE_FRAMES;
+        self.trace[self.head] = if value.is_finite() {
+            value.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+    }
+
+    /// Forget every sample.
+    pub fn reset(&mut self) {
+        self.trace = [0.0; VOICE_TRACE_FRAMES];
+        self.head = 0;
+    }
+
+    /// The trace, oldest first.
+    #[must_use]
+    pub fn trace(&self) -> [f64; VOICE_TRACE_FRAMES] {
+        let mut out = [0.0; VOICE_TRACE_FRAMES];
+        let start = (self.head + 1) % VOICE_TRACE_FRAMES;
+        for (offset, sample) in out.iter_mut().enumerate() {
+            *sample = self.trace[(start + offset) % VOICE_TRACE_FRAMES];
+        }
+        out
+    }
+}
+
 fn finite_level(value: f64) -> f64 {
     if value.is_finite() {
         value.clamp(0.0, 1.0)
@@ -818,8 +883,13 @@ pub struct SynthUi {
     pub routes: Vec<SynthRoute>,
     /// The modulation source whose matrix rows and meter are highlighted.
     pub selected_mod_source: Option<&'static str>,
+    /// The target key whose destination overlay is shown, when one is selected.
+    pub selected_mod_target: Option<String>,
     /// Controls for the five master effects.
     pub effects: EffectsControls,
+    /// The effect shown in the Synth page's effects inspector: distortion, delay, reverb,
+    /// formant or stutter.
+    pub selected_effect: usize,
     /// The shared transport tempo in beats per minute.
     pub tempo_bpm: f64,
     /// The tempo-synced step-sequencer controls.
@@ -844,6 +914,8 @@ pub struct SynthUi {
     pub velocity: f64,
     /// The channel aftertouch the page sends to sounding voices.
     pub aftertouch: f64,
+    /// The channel-wide MPE timbre (CC 74) the page sends to sounding voices, `0..=1`.
+    pub timbre: f64,
     /// The pitch-wheel value, `-1..=1`, for the keyboard and channel 1 MIDI.
     pub pitch_bend: f64,
     /// The mod wheel, `0..=1`, for channel 1/CC1.
@@ -860,12 +932,16 @@ pub struct SynthUi {
     pub layout: Option<VoiceAtlas>,
     /// The live modulation-source readback for the active Synth plan.
     pub modulation: Option<ModulationReadback>,
+    /// The bounded per-voice waveform trace for the active Synth plan.
+    pub voice_trace: Option<VoiceTraceReadback>,
     /// The last note the page started, for the voice readout.
     pub last_note: Option<u8>,
     /// The voice whose envelope levels the analysis card shows.
     pub selected_voice: usize,
     /// The selected voice's control-side envelope history.
     pub voice_envelopes: VoiceEnvelopeHistory,
+    /// The selected voice's control-side poly-LFO history.
+    pub voice_lfo: VoiceLfoHistory,
 }
 
 impl Default for SynthUi {
@@ -878,7 +954,9 @@ impl Default for SynthUi {
             lfos: [LfoControls::default(); SYNTH_LFOS],
             routes: default_synth_routes(),
             selected_mod_source: None,
+            selected_mod_target: None,
             effects: EffectsControls::default(),
+            selected_effect: 0,
             tempo_bpm: default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM),
             step: StepControls::default(),
             step_position: None,
@@ -891,6 +969,7 @@ impl Default for SynthUi {
             portamento_type: PortamentoType::Off.code(),
             velocity: DEFAULT_NOTE_VELOCITY,
             aftertouch: 0.0,
+            timbre: 0.0,
             pitch_bend: 0.0,
             mod_wheel: 0.0,
             pitch_bend_range: 2.0,
@@ -903,9 +982,11 @@ impl Default for SynthUi {
             },
             layout: None,
             modulation: None,
+            voice_trace: None,
             last_note: None,
             selected_voice: 0,
             voice_envelopes: VoiceEnvelopeHistory::default(),
+            voice_lfo: VoiceLfoHistory::default(),
         }
     }
 }
@@ -919,6 +1000,7 @@ impl SynthUi {
         if self.selected_voice != voice {
             self.selected_voice = voice;
             self.voice_envelopes.reset();
+            self.voice_lfo.reset();
         }
     }
 }
@@ -1249,6 +1331,7 @@ pub fn synth_graph_with_routes(sample_rate: u32, routes: &[ModulationRoute]) -> 
         .with_effects(true)
         .with_step_sequencer(true)
         .with_modulation_readback(true)
+        .with_voice_trace(true)
         .build_routed(routes)
         .map_err(|error| error.to_string())
 }
@@ -1393,8 +1476,12 @@ pub struct AudioUi {
     pub patch_name: String,
     /// The patch names found in the bank.
     pub patch_names: Vec<String>,
+    /// The text filtering the patch-browser list.
+    pub patch_search: String,
     /// The last patch save/load message.
     pub patch_notice: Option<String>,
+    /// Whether the Synth page's patch browser popup is open.
+    pub patch_browser_open: bool,
     /// Raw bytes typed into the page's MIDI/MPE field.
     pub midi_hex: String,
     /// The last MIDI/MPE message.
@@ -1417,6 +1504,14 @@ pub struct AudioUi {
     midi_channel_mod_wheel: [f64; 16],
     /// The latest channel pressure on each MIDI channel.
     midi_channel_pressure: [f64; 16],
+    /// The latest MPE timbre (CC 74) on each MIDI channel.
+    midi_channel_timbre: [f64; 16],
+    /// How many member channels the lower MPE zone owns; zero disables the zone.
+    pub mpe_lower_members: u8,
+    /// How many member channels the upper MPE zone owns; zero disables the zone.
+    pub mpe_upper_members: u8,
+    /// Every complete MIDI message routed since the page opened, including the hex field.
+    pub midi_messages: u64,
     /// The selected Audio-page tab.
     pub tab: AudioTab,
     /// The displayed analysis channel.
@@ -1479,7 +1574,9 @@ impl Default for AudioUi {
             synth_error: None,
             patch_name: "Init".to_owned(),
             patch_names: Vec::new(),
+            patch_search: String::new(),
             patch_notice: None,
+            patch_browser_open: false,
             midi_hex: String::new(),
             midi_notice: None,
             midi_devices: Vec::new(),
@@ -1491,6 +1588,10 @@ impl Default for AudioUi {
             midi_channel_bend: [0.0; 16],
             midi_channel_mod_wheel: [0.0; 16],
             midi_channel_pressure: [0.0; 16],
+            midi_channel_timbre: [0.0; 16],
+            mpe_lower_members: 0,
+            mpe_upper_members: 0,
+            midi_messages: 0,
             tab: AudioTab::Synth,
             spectrum_channel: SpectrumChannel::Left,
             spectrum_window_frames: DEFAULT_WINDOW_FRAMES,
@@ -1548,6 +1649,7 @@ impl AudioUi {
             self.synth.pressed.fill(false);
             self.synth.sustain = false;
             self.synth.modulation = None;
+            self.synth.voice_trace = None;
             self.synth.step_position = None;
             self.synth.arp_state.all_off();
             self.synth.arp_schedule = ArpSchedule::default();
@@ -1628,6 +1730,7 @@ impl AudioUi {
         let summary = GraphSummary::of_plan(&graph.plan);
         let layout = graph.atlas.clone();
         let modulation = graph.modulation.clone();
+        let voice_trace = graph.voice_trace.clone();
         let step_position = graph.step_position.clone();
         match handle.install_plan(graph.plan, InstallOptions::cut_fresh()) {
             Ok(()) => {
@@ -1635,6 +1738,7 @@ impl AudioUi {
                 self.graph = summary;
                 self.synth.layout = Some(layout);
                 self.synth.modulation = modulation;
+                self.synth.voice_trace = voice_trace;
                 self.synth.step_position = step_position;
                 self.reset_synth_runtime();
                 self.synth_error = None;
@@ -1670,6 +1774,7 @@ impl AudioUi {
                 self.graph = summary;
                 self.synth.layout = None;
                 self.synth.modulation = None;
+                self.synth.voice_trace = None;
                 self.synth.step_position = None;
                 self.synth.arp_state.all_off();
                 self.synth.arp_schedule = ArpSchedule::default();
@@ -2071,6 +2176,12 @@ impl AudioUi {
             let _ = handle.send_event(*event);
         }
         for event in layout
+            .timbre(assignment.voice, self.synth.timbre, frame)
+            .as_slice()
+        {
+            let _ = handle.send_event(*event);
+        }
+        for event in layout
             .pitch_wheel(assignment.voice, self.synth.pitch_bend, frame)
             .as_slice()
         {
@@ -2196,6 +2307,41 @@ impl AudioUi {
         }
     }
 
+    /// Set the channel-wide MPE timbre (CC 74) sent to every sounding Synth voice.
+    ///
+    /// The value is clamped to `0..=1` and also becomes the value applied to the next note-on.
+    /// A non-finite value is ignored.
+    pub fn set_synth_timbre(&mut self, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+        let value = value.clamp(0.0, 1.0);
+        self.synth.timbre = value;
+        if !self.synth_active() {
+            return;
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(layout) = self.synth.layout.as_ref() else {
+            return;
+        };
+        let frame = self.note_frame();
+        for voice in 0..layout.voice_count() {
+            let sounding = self
+                .synth
+                .allocator
+                .voice_state(voice)
+                .is_some_and(|state| state.phase != VoicePhase::Idle);
+            if !sounding {
+                continue;
+            }
+            for event in layout.timbre(voice, value, frame).as_slice() {
+                let _ = handle.send_event(*event);
+            }
+        }
+    }
+
     /// Route one MIDI/MPE message through the Synth allocator.
     ///
     /// Channel 1 (zero-based channel 0) is the channel-wide expression path: pitch bend and
@@ -2211,7 +2357,7 @@ impl AudioUi {
                 let channel = usize::from(channel.min(15));
                 self.midi_channel_notes[channel] = Some(note);
                 self.synth_note_on(note, velocity);
-                if channel != 0 {
+                if self.channel_is_member(channel) {
                     self.apply_channel_expression(channel);
                 }
             }
@@ -2225,9 +2371,9 @@ impl AudioUi {
             MidiMessage::ChannelAftertouch { channel, pressure } => {
                 let channel = usize::from(channel.min(15));
                 self.midi_channel_pressure[channel] = pressure.clamp(0.0, 1.0);
-                if channel == 0 {
+                if channel == 0 || self.channel_is_master(channel) {
                     self.set_synth_aftertouch(pressure);
-                } else {
+                } else if self.channel_is_member(channel) {
                     self.apply_channel_expression(channel);
                 }
             }
@@ -2242,9 +2388,9 @@ impl AudioUi {
             MidiMessage::PitchBend { channel, value } => {
                 let channel = usize::from(channel.min(15));
                 self.midi_channel_bend[channel] = value.clamp(-1.0, 1.0);
-                if channel == 0 {
+                if channel == 0 || self.channel_is_master(channel) {
                     self.set_synth_pitch_bend(value);
-                } else {
+                } else if self.channel_is_member(channel) {
                     self.apply_channel_expression(channel);
                 }
             }
@@ -2258,16 +2404,113 @@ impl AudioUi {
                     1 => {
                         let mod_wheel = f64::from(value) / 127.0;
                         self.midi_channel_mod_wheel[channel] = mod_wheel;
-                        if channel == 0 {
+                        if channel == 0 || self.channel_is_master(channel) {
                             self.set_synth_mod_wheel(mod_wheel);
-                        } else {
+                        } else if self.channel_is_member(channel) {
                             self.apply_channel_expression(channel);
                         }
                     }
                     64 => self.set_synth_sustain(value >= 64),
+                    74 => {
+                        let timbre = f64::from(value) / 127.0;
+                        self.midi_channel_timbre[channel] = timbre;
+                        if channel == 0 || self.channel_is_master(channel) {
+                            self.set_synth_timbre(timbre);
+                        } else if self.channel_is_member(channel) {
+                            self.apply_channel_expression(channel);
+                        }
+                    }
                     120 | 123 => self.synth_all_off(),
                     _ => {}
                 }
+            }
+            MidiMessage::Rpn {
+                channel,
+                parameter,
+                value,
+            } => self.apply_rpn(channel, parameter, value),
+        }
+    }
+
+    /// Whether `channel` is a member channel of a configured MPE zone.
+    ///
+    /// A configured zone owns its declared member channels; channels outside both zones are
+    /// independent MIDI channels and their expression does not reach a voice. With no zone
+    /// configured, the legacy channel-per-note mapping keeps channels 1–15 as members so an
+    /// existing patch behaves as it did before MPE zone configuration.
+    fn channel_is_member(&self, channel: usize) -> bool {
+        if channel == 0 || channel >= 16 {
+            return false;
+        }
+        if self.mpe_lower_members == 0 && self.mpe_upper_members == 0 {
+            return true;
+        }
+        let lower = usize::from(self.mpe_lower_members);
+        let upper = usize::from(self.mpe_upper_members);
+        (1..=lower).contains(&channel) || (upper > 0 && (15 - upper..=14).contains(&channel))
+    }
+
+    /// Whether `channel` is a master channel: channel 1 always, channel 16 while its upper zone
+    /// is configured.
+    fn channel_is_master(&self, channel: usize) -> bool {
+        channel == 15 && self.mpe_upper_members > 0
+    }
+
+    /// Apply a completed RPN data entry.
+    ///
+    /// RPN 0 is pitch-bend sensitivity (semitones in the data-entry MSB, cents in the LSB) and
+    /// updates the global Synth bend range, clamped to the page's `0..=48` semitone range. RPN 6
+    /// is the MPE Configuration Message: its data-entry MSB is the member-channel count, accepted
+    /// on the lower master (channel 1) or upper master (channel 16). Other RPNs are reported and
+    /// ignored.
+    fn apply_rpn(&mut self, channel: u8, parameter: u16, value: u16) {
+        let channel = usize::from(channel.min(15));
+        match parameter {
+            RPN_PITCH_BEND_SENSITIVITY => {
+                let semitones = f64::from(value >> 7);
+                let cents = f64::from(value & 0x7F) / 100.0;
+                let range = (semitones + cents).clamp(0.0, 48.0);
+                self.synth.pitch_bend_range = range;
+                self.set_synth_pitch_bend(self.synth.pitch_bend);
+                self.midi_notice = Some(format!(
+                    "RPN bend range: {semitones:.0} st + {cents:.0} cents; the Synth range is {range:.2} st."
+                ));
+            }
+            RPN_MPE_CONFIGURATION => {
+                let members = (value >> 7).min(15) as u8;
+                let lower = channel == 0;
+                let upper = channel == 15;
+                if !lower && !upper {
+                    self.midi_notice = Some(format!(
+                        "MPE configuration ignored on channel {}: use the lower master (1) or upper master (16).",
+                        channel + 1
+                    ));
+                    return;
+                }
+                if lower {
+                    let limit = if self.mpe_upper_members > 0 {
+                        14_u8.saturating_sub(self.mpe_upper_members)
+                    } else {
+                        15
+                    };
+                    self.mpe_lower_members = members.min(limit);
+                } else {
+                    let limit = if self.mpe_lower_members > 0 {
+                        14_u8.saturating_sub(self.mpe_lower_members)
+                    } else {
+                        14
+                    };
+                    self.mpe_upper_members = members.min(limit);
+                }
+                self.midi_notice = Some(format!(
+                    "MPE zones: lower {} member(s), upper {} member(s).",
+                    self.mpe_lower_members, self.mpe_upper_members
+                ));
+            }
+            _ => {
+                self.midi_notice = Some(format!(
+                    "RPN {parameter}: value {value} is not applied by the Synth page."
+                ));
             }
         }
     }
@@ -2289,6 +2532,7 @@ impl AudioUi {
         let bend = self.midi_channel_bend.get(channel).copied().unwrap_or(0.0);
         let pressure = self.midi_channel_pressure.get(channel).copied().unwrap_or(0.0);
         let mod_wheel = self.midi_channel_mod_wheel.get(channel).copied().unwrap_or(0.0);
+        let timbre = self.midi_channel_timbre.get(channel).copied().unwrap_or(0.0);
         for event in layout
             .pitch_bend(voice, bend * self.synth.pitch_bend_range, frame)
             .as_slice()
@@ -2302,6 +2546,9 @@ impl AudioUi {
             let _ = handle.send_event(*event);
         }
         for event in layout.mod_wheel(voice, mod_wheel, frame).as_slice() {
+            let _ = handle.send_event(*event);
+        }
+        for event in layout.timbre(voice, timbre, frame).as_slice() {
             let _ = handle.send_event(*event);
         }
     }
@@ -2368,6 +2615,7 @@ impl AudioUi {
                 messages += 1;
             }
         }
+        self.midi_messages = self.midi_messages.saturating_add(messages as u64);
         messages
     }
 
@@ -2849,6 +3097,7 @@ impl AudioUi {
         let summary = GraphSummary::of_plan(&graph.plan);
         let layout = graph.atlas.clone();
         let modulation = graph.modulation.clone();
+        let voice_trace = graph.voice_trace.clone();
         let step_position = graph.step_position.clone();
         let installing = self.active_graph == Some(ActiveGraph::Synth) && self.handle.is_some();
         if installing {
@@ -2872,6 +3121,7 @@ impl AudioUi {
         self.synth.routes = routes;
         self.synth.layout = Some(layout);
         self.synth.modulation = modulation;
+        self.synth.voice_trace = voice_trace;
         self.synth.step_position = step_position;
         self.synth_error = None;
         self.push_parameters();
@@ -3004,6 +3254,16 @@ impl AudioUi {
             (0.0, 0.0, 0.0)
         };
         self.synth.voice_envelopes.push(amplitude, filter, modulation);
+        let lfo = if self.synth_active() {
+            self.synth
+                .modulation
+                .as_ref()
+                .and_then(|readback| readback.voice_value(voice, MODULATION_SOURCE_POLY_LFO))
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        self.synth.voice_lfo.push(lfo);
     }
 
     /// Send the current control values if a stream is running.
@@ -3191,6 +3451,23 @@ impl AudioUi {
             );
             self.send_parameter(effects.formant, FORMANT_X, controls.formant_x);
             self.send_parameter(effects.formant, FORMANT_Y, controls.formant_y);
+            for band in 0..FORMANT_BAND_COUNT {
+                self.send_parameter(
+                    effects.formant,
+                    FORMANT_BAND_TUNE[band],
+                    controls.formant_band_tune[band],
+                );
+                self.send_parameter(
+                    effects.formant,
+                    FORMANT_BAND_RESONANCE[band],
+                    controls.formant_band_resonance[band],
+                );
+                self.send_parameter(
+                    effects.formant,
+                    FORMANT_BAND_LEVEL[band],
+                    controls.formant_band_level[band],
+                );
+            }
             self.send_parameter(
                 effects.stutter,
                 STUTTER_ENABLED,
@@ -3681,6 +3958,51 @@ mod tests {
     }
 
     #[test]
+    fn rpn_sets_the_bend_range_and_configures_the_mpe_zones() {
+        let mut audio = AudioUi::default();
+        assert!(
+            audio.channel_is_member(7),
+            "no zone keeps the legacy member mapping"
+        );
+        let messages = audio.handle_midi_bytes(&[0xB0, 101, 0, 0xB0, 100, 0, 0xB0, 6, 12, 0xB0, 38, 50]);
+        assert_eq!(messages, 4, "two selections and two data entries");
+        assert!((audio.synth.pitch_bend_range - 12.5).abs() < 1e-12);
+
+        let messages = audio.handle_midi_bytes(&[0xB0, 101, 0, 0xB0, 100, 6, 0xB0, 6, 4]);
+        assert_eq!(messages, 3);
+        assert_eq!(audio.mpe_lower_members, 4);
+        assert!(audio.channel_is_member(1));
+        assert!(audio.channel_is_member(4));
+        assert!(!audio.channel_is_member(5));
+        assert!(!audio.channel_is_member(0));
+        let ignored = audio.handle_midi_bytes(&[0xB2, 101, 0, 0xB2, 100, 6, 0xB2, 6, 2]);
+        assert_eq!(ignored, 3);
+        assert_eq!(
+            audio.mpe_lower_members, 4,
+            "a member channel cannot configure a zone"
+        );
+
+        let _ = audio.handle_midi_bytes(&[0xBF, 101, 0, 0xBF, 100, 6, 0xBF, 6, 3]);
+        assert_eq!(audio.mpe_upper_members, 3);
+        assert!(audio.channel_is_member(12));
+        assert!(audio.channel_is_member(14));
+        assert!(!audio.channel_is_member(15));
+        assert!(audio.channel_is_master(15));
+
+        let _ = audio.handle_midi_bytes(&[0xB0, 101, 0, 0xB0, 100, 6, 0xB0, 6, 15]);
+        assert_eq!(
+            audio.mpe_lower_members, 11,
+            "the upper zone's members are not taken"
+        );
+
+        let _ = audio.handle_midi_bytes(&[0xB0, 101, 0, 0xB0, 100, 0, 0xB0, 6, 127]);
+        assert_eq!(audio.synth.pitch_bend_range, 48.0, "the page's range caps an RPN");
+        audio.handle_midi_bytes(&[0xB0, 74, 64]);
+        assert!((audio.synth.timbre - 64.0 / 127.0).abs() < 1e-12);
+        assert!((audio.midi_channel_timbre[0] - 64.0 / 127.0).abs() < 1e-12);
+    }
+
+    #[test]
     fn the_mod_wheel_is_clamped_and_keeps_the_last_valid_value() {
         let mut audio = AudioUi::default();
         audio.set_synth_mod_wheel(2.0);
@@ -3698,6 +4020,9 @@ mod tests {
         original.synth.osc.waveform = 4.0;
         original.synth.step.pattern[0] = 0.5;
         original.synth.effects.delay_enabled = true;
+        original.synth.effects.formant_band_tune[0] = 5.0;
+        original.synth.effects.formant_band_resonance[1] = 220.0;
+        original.synth.effects.formant_band_level[2] = -6.0;
         original.synth.pitch_bend_range = 7.0;
         original.synth.velocity_track = 0.25;
         original.synth.portamento_type = PortamentoType::Auto.code();
@@ -3713,6 +4038,9 @@ mod tests {
         assert_eq!(target.synth.osc.waveform, 4.0);
         assert_eq!(target.synth.step.pattern[0], 0.5);
         assert!(target.synth.effects.delay_enabled);
+        assert_eq!(target.synth.effects.formant_band_tune[0], 5.0);
+        assert_eq!(target.synth.effects.formant_band_resonance[1], 220.0);
+        assert_eq!(target.synth.effects.formant_band_level[2], -6.0);
         assert_eq!(target.synth.pitch_bend_range, 7.0);
         assert_eq!(target.synth.velocity_track, 0.25);
         assert_eq!(target.synth.portamento_type, PortamentoType::Auto.code());

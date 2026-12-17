@@ -17,7 +17,7 @@
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
-use egui::{Context, FullOutput, RawInput, Rect, Shape, Ui};
+use egui::{Context, Event, FullOutput, Modifiers, RawInput, Rect, Shape, Ui};
 
 /// The number of passes a page needs before its layout is settled.
 pub const SETTLED: usize = 4;
@@ -35,6 +35,8 @@ pub struct Drawn {
     /// excludes it — so "this string is in `text`" is not the same claim as "a person sees
     /// it". The clip is what tells the two apart, and a test that cares uses [`Drawn::visible`].
     pub text_clips: Vec<Rect>,
+    /// The role and label of every accessible node that has a label.
+    pub accessible: Vec<(egui::Role, String)>,
     /// How many meshes were painted.
     pub meshes: usize,
     /// The full output, for a test that needs more than the summary.
@@ -94,10 +96,12 @@ impl Drawn {
 #[must_use]
 pub fn draw(width: f32, height: f32, mut view: impl FnMut(&mut Ui)) -> Drawn {
     let context = Context::default();
+    context.enable_accesskit();
     let mut drawn = Drawn::default();
     for _ in 0..SETTLED {
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
+            focused: true,
             ..Default::default()
         };
         let mut output = context.run_ui(input, |ui| view(ui));
@@ -115,10 +119,50 @@ pub fn draw(width: f32, height: f32, mut view: impl FnMut(&mut Ui)) -> Drawn {
 /// Run one pass against a context the caller owns, so state persists between calls.
 #[must_use]
 pub fn step(context: &Context, width: f32, height: f32, mut view: impl FnMut(&mut Ui)) -> Drawn {
+    step_events(context, width, height, Vec::new(), &mut view)
+}
+
+/// Run one pass against a context the caller owns with input events.
+///
+/// The caller passes the pointer, keyboard and modifier events for this frame. The viewport
+/// is the fixed `width` by `height` rectangle used by [`step`]; the context keeps focus,
+/// drag capture and other interaction state between calls. This is the headless path for
+/// testing gestures such as a drag, a double click and a right-click menu.
+#[must_use]
+pub fn step_events(
+    context: &Context,
+    width: f32,
+    height: f32,
+    events: Vec<Event>,
+    view: impl FnMut(&mut Ui),
+) -> Drawn {
+    step_events_with_modifiers(context, width, height, Modifiers::NONE, events, view)
+}
+
+/// Run one pass with input events and a held modifier state.
+///
+/// The modifier state is sent as an [`Event::ModifiersChanged`] ahead of the caller's events,
+/// which is what a widget reads through `ui.input(|input| input.modifiers)` while a drag is in
+/// progress. A caller testing a Shift-fine gesture sends the moved pointer event in the same
+/// frame as `SHIFT`.
+#[must_use]
+pub fn step_events_with_modifiers(
+    context: &Context,
+    width: f32,
+    height: f32,
+    modifiers: Modifiers,
+    events: Vec<Event>,
+    mut view: impl FnMut(&mut Ui),
+) -> Drawn {
+    let mut events = events;
+    events.insert(0, Event::ModifiersChanged(modifiers));
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
+        focused: true,
+        events,
         ..Default::default()
     };
+    context.enable_accesskit();
     let mut output = context.run_ui(input, |ui| view(ui));
     let mut drawn = summarise(&output);
     output.textures_delta.clear();
@@ -132,6 +176,13 @@ pub fn summarise(output: &FullOutput) -> Drawn {
     let mut drawn = Drawn::default();
     for clipped in &output.shapes {
         collect(&clipped.shape, clipped.clip_rect, &mut drawn);
+    }
+    if let Some(update) = &output.platform_output.accesskit_update {
+        for (_, node) in &update.nodes {
+            if let Some(label) = node.label() {
+                drawn.accessible.push((node.role(), label.to_owned()));
+            }
+        }
     }
     drawn
 }
@@ -192,5 +243,54 @@ mod tests {
             ui.label("second");
         });
         assert!(second.contains("second"));
+    }
+
+    #[test]
+    fn accessible_labels_are_captured() {
+        let drawn = draw(300.0, 80.0, |ui| {
+            let _ = ui.button("press");
+        });
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .any(|(role, label)| *role == egui::Role::Button && label.contains("press")),
+            "the button's accessible label was captured"
+        );
+    }
+
+    #[test]
+    fn input_events_reach_the_view() {
+        let context = Context::default();
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(160.0, 60.0));
+        let position = rect.center();
+        let mut clicked = false;
+        let mut frame = |events: Vec<Event>| {
+            let context = &context;
+            let mut view = |ui: &mut Ui| {
+                let response = ui.put(rect, egui::Button::new("press"));
+                if response.clicked() {
+                    clicked = true;
+                }
+            };
+            step_events(context, 160.0, 60.0, events, &mut view)
+        };
+        let _ = frame(Vec::new());
+        let _ = frame(vec![Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(vec![Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(
+            clicked,
+            "the button saw the pointer click through the event input"
+        );
     }
 }
