@@ -53,26 +53,32 @@ and label come from the same place as its target.
   compact rail carries each node as a bypass toggle and an uppercase name cell; the inspector
   below the rail shows the selected node's full parameters. Delay time, stutter repeat and stutter
   resample can run free or follow the tempo with a synced division. The Formant inspector has
-  the X/Y vowel pad, four bands of tune (semitones), resonance (percent of the morphed Q) and
-  level (decibels), and a four-band response view drawn from the node's own equations.
+  the X/Y vowel pad, a dedicated four-band `FormantTuner` board for tune (semitones), resonance
+  (percent of the morphed Q) and level (decibels), and a four-band response view drawn from the
+  node's own equations.
 - **LFOs** — two shared mono LFOs and one per-voice LFO with waveform, rate, depth, phase,
   sync/division and the shared LFOs' free/retrigger/playhead choice. The three LFOs sit in
   side-by-side sub-cards like the mockup instead of stacking vertically.
 - **Modulation matrix** — the route editor: the matrix table shows the selected source's
-  highlighted rows; each editable row is a source dropdown, a target dropdown, a signed
-  normalized depth and a remove control; the depth row also states the target's full-scale
-  value and unit. "Add route" adds a valid, non-duplicate pair with depth zero (up to 32
-  routes). The default new patch has velocity → amplitude gain at 1.0 and step sequencer →
-  cutoff at 0.5. A depth edit is live; a changed source or target, an added row or a removed
-  row prepares and installs a new plan at a block boundary, and a running Synth graph reports
-  that sounding notes were released. A per-route ⋮ menu can remove every route to the same
-  destination. The amplitude-envelope source is live at its control level.
+  highlighted rows. With no source selected, each editable row is a source dropdown, a target
+  dropdown, a signed `ModulationSlider` depth strip and a remove control; the depth row also
+  states the target's full-scale value and unit. Selecting a source turns the card into that
+  source's page-based modulation manager with one destination row per route, its depth strip,
+  remove, Overlay and an **Add destination** menu that offers only valid free targets. "Add
+  route" adds a valid, non-duplicate pair with depth zero. The default new patch has velocity →
+  amplitude gain at 1.0 and step sequencer → cutoff at 0.5. A depth edit is live; a changed
+  source or target, an added row or a removed row prepares and installs a new plan at a block
+  boundary, and a running Synth graph reports that sounding notes were released. A per-route ⋮
+  menu can remove every route to the same destination. The amplitude-envelope source is live at
+  its control level.
 - **Extra modulation** — the source buttons and the live block-rate source meters. Selecting a
-  source highlights its matrix rows; the buttons cover every source the engine declares,
-  including the amplitude envelope, the shared and polyphonic LFOs, the step sequencer, the
-  performance sources and MPE timbre. Selecting a route's Overlay shows the destination
-  overlay: every route that reaches that destination, with a signed bar per source. The vn-core
-  overlay is a destination panel, not a ring painted over each control.
+  source highlights its matrix rows and every descriptor-bound destination control elsewhere on
+  the page (`ModulationHighlight`, with the signed depth in the accessible label). The buttons
+  cover every source the engine declares, including the amplitude envelope, the shared and
+  polyphonic LFOs, the step sequencer, the performance sources and MPE timbre. Selecting a
+  route's Overlay shows the destination overlay: every route that reaches that destination,
+  with a signed bar per source. The overlay remains a second view beside the per-control
+  highlight.
 - **Step sequencer** — a signed 32-step pattern, active-step count, tempo/division, smoothing
   and retrigger; its value is a route source (add Step seq → Cutoff to use it).
 - **Voice · Analysis** — a collapsible strip below the grid and arpeggiator card. Select one of
@@ -149,19 +155,19 @@ spectrum's claim limits.
   route editor is a live list beside the matrix table rather than the mockup's read-only
   rows; the effects inspector expands under the rail; and egui's font metrics differ from the
   mockup's web typography. The older Signal & mixer and Analysis views are kept in code but
-  are not offered as tabs for now. The full widget/panel inventory, including the missing
-  per-control modulation highlight, is in
+  are not offered as tabs for now. The full widget/panel inventory, including the U1.8
+  modulation highlight and manager, is in
   [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
-- **DPI guard.** `vn_ui_test::draw_scaled` runs the Synth page at 100%, 125% and 150% pixels
-  per point and checks the primary cards still paint; the real-window capture uses the host's
-  150% scale. A physical 100%/125% monitor pass is not automated. U1.8 adds a 200% headless
-  check and a tight-width geometry assertion.
-- **Density is not yet adaptive (U1.8).** The `Knob` currently reserves an 8 px top pad and a
-  46 px label/value depth and allocates at least 60 px of width; at tight widths it wraps early
-  rather than shrinking its margins. The oscillator controls column, mixer bars and LFO
-  sub-cards also use fixed reference-width shapes. The plan is to tighten margins and gaps
-  first, then wrap or stack, while keeping the descriptor binding, value text, accessible label
-  and a hit target of at least 24 px. Nothing in this bullet is delivered yet.
+- **DPI guard.** `vn_ui_test::draw_scaled` runs the Synth page at 100%, 125%, 150% and 200%
+  pixels per point and checks the primary cards still paint; a tight-width geometry test and
+  the narrow/small-width tests assert no text runs past the page. The real-window capture uses
+  the host's 150% scale. A physical 100%/125% monitor pass is not automated.
+- **Density is adaptive (U1.8).** The `Knob` reduces its top/side padding and label/value
+  depth before stepping the dial down, never below the 24 px hit target; cards tighten their
+  padding below 280 px; the oscillator controls column, mixer bars, LFO sub-cards and
+  instrument-bar row clamp their widths/gaps before stacking; generic sliders no longer force
+  a 120 px minimum. Descriptor binding, value text, accessible labels and the value model are
+  unchanged. The refreshed reference/narrow captures record the result.
 - **Performance.** The ignored test
   `pages::audio::tests::measure_the_synth_draw_loop` reuses one headless context and window
   and measured **1.317 ms/frame at 1360 × 4600** and **1.188 ms/frame at 700 × 7600** on the
@@ -227,9 +233,10 @@ spectrum's claim limits.
   allocator policy, Hold latch, MIDI/MPE byte parser, RPN bend range and MPE zone routing, the
   formant XY pad/four-band tuner/response, the destination overlay, the per-voice waveform and
   LFO traces, step editor, patch browser, patch search and delete, patch round-trip, route
-  migration, factory bank, selected-voice envelope history, reference/narrow/small-width
-  layouts, the 100/125/150% scale guard, the single-tab Audio page and accessible primary
-  controls are covered headlessly. The patch bank has its own host tests with a temporary data
+  migration, factory bank, selected-voice envelope history, reference/narrow/tight/small-width
+  layouts, the 100/125/150/200% scale guard, the single-tab Audio page, the modulation
+  manager/highlight and accessible primary controls are covered headlessly. The patch bank has
+  its own host tests with a temporary data
   folder, including the factory-delete refusal.
 - **Spectrum** — `vn-audio-analysis` tests sine/two-tone/DC calibration, streaming parity,
   window sizes, smoothing, reset, allocation-free `push`, malformed configuration and

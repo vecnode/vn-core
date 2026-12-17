@@ -219,7 +219,7 @@ and the playable `KeyboardView`. Every view is a value for one frame built from 
 borrowed samples or a row list; none touches the engine, an audio callback or a lock. The wave,
 LFO, filter and formant previews use the pure preview helpers in `vn-audio`; the keyboard returns
 `KeyboardEvent` values for the page's allocator. Generic cards, buttons, dropdowns and sliders
-stay in the kit. The Helm panel/widget inventory and remaining gaps are in
+stay in the kit. The Helm panel/widget inventory and its explicit deferrals are in
 [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
 
 ## The Audio page
@@ -239,10 +239,12 @@ bank and an embedded 24-patch original factory bank, the MIDI/MPE byte parser/ro
 input selector, selected-voice envelope analysis and output scope are live; the selector opens
 an operating-system MIDI port on the worker, and a hardware capture is not part of the
 automated tests. The bottom row splits 50/50 between Voice · Dynamics and the keyboard, which
-carries a Hold latch that shares the sustain state. The knob currently reserves an 8 px top pad
-and 46 px for its label/value and allocates at least 60 px of width; U1.8 makes those margins
-density-aware so a tight card tightens the knob before the control wraps, without shrinking the
-hit target below 24 px. Plugin hosting is deferred. [`AUDIO-UI.md`](AUDIO-UI.md) records
+carries a Hold latch that shares the sustain state. The knob's margins are density-aware: a
+tight row reduces its top/side padding and label/value depth before stepping the dial down, and
+the 24 px hit target, descriptor label and accessible value survive at every size. The U1.8
+parity widgets (`ModulationHighlight`, `ModulationSlider`, `FormantTuner`, `TextSlider`) and the
+refreshed captures are recorded in [`AUDIO-UI.md`](AUDIO-UI.md) and
+[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). Plugin hosting is deferred. [`AUDIO-UI.md`](AUDIO-UI.md) records
 the implementation, the design
 reference is [`mockups/audio-helm.html`](mockups/audio-helm.html); the Signal and Analysis
 screenshots are in [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
@@ -267,7 +269,7 @@ type step inside its dense cards, and keeps declared, measured and absent values
   empty cells and the header row are decided.
 - A control scales by tightening its own margins, gaps and label rows before it wraps or is
   hidden: keep a 24 px minimum hit target and the same descriptor, value and accessible label
-  at every size. The audio knobs follow this as the U1.8 density pass.
+  at every size. The audio knobs, cards, mixer bars and fixed columns follow this rule.
 - A select is `widgets::dropdown` and a decimal slider is `widgets::slider_f64`: egui's
   neutral-grey controls are not part of the kit's surface language.
 - If a widget is needed by two applications, it moves here; if by one, it stays there.

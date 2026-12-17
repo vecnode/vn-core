@@ -362,10 +362,15 @@ skip.
 
 ## 5. Synth page
 
-The matrix card is now a route editor:
+The matrix card is now a route editor and, while a source is selected, that source's
+page-based modulation manager:
 
-- Each route is one source dropdown, one target dropdown, a signed normalized depth and a
-  remove control. The depth row shows the target's full-scale value and unit.
+- Each route is one source dropdown, one target dropdown, a signed `ModulationSlider` depth
+  strip and a remove control. The depth row shows the target's full-scale value and unit.
+- Selecting a source lists only that source's destinations with their depth strips, remove and
+  Overlay, plus an **Add destination** menu offering valid free targets; the destination
+  controls on the page paint the route depth as a translucent highlight. With no source selected
+  the full route editor remains.
 - "Add route" adds a valid, non-duplicate pair with depth zero. A voice target accepts either
   source kind; a shared target is offered only for the five mono sources. Effect targets
   require a builder with the effect chain.

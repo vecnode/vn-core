@@ -959,7 +959,12 @@ where
 /// the value changed.
 pub fn slider(ui: &mut Ui, label: &str, value: &mut u16, min: u16, max: u16, suffix: &str) -> bool {
     let palette = palette(ui.ctx());
-    let width = ui.available_width().max(120.0);
+    let available = ui.available_width();
+    let width = if available.is_finite() {
+        available.max(24.0)
+    } else {
+        120.0
+    };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 52.0), Sense::click_and_drag());
     let span = f32::from(max.saturating_sub(min)).max(1.0);
     let mut changed = false;
@@ -1139,7 +1144,12 @@ fn slider_f64_impl(
     }
     let span = max - min;
     let span = if span.is_finite() && span > 0.0 { span } else { 1.0 };
-    let width = ui.available_width().max(120.0);
+    let available = ui.available_width();
+    let width = if available.is_finite() {
+        available.max(24.0)
+    } else {
+        120.0
+    };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 52.0), Sense::click_and_drag());
     let mut changed = false;
 
@@ -1341,7 +1351,12 @@ fn slider_log_f64_impl(
         *value = min;
     }
     *value = value.clamp(min, max);
-    let width = ui.available_width().max(120.0);
+    let available = ui.available_width();
+    let width = if available.is_finite() {
+        available.max(24.0)
+    } else {
+        120.0
+    };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 58.0), Sense::click_and_drag());
     let mut changed = false;
 

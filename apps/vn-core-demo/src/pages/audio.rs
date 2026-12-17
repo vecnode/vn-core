@@ -6,31 +6,30 @@ use vn_audio::{
     ATTACK, ArpPattern, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DELAY_ENABLED, DELAY_FEEDBACK, DELAY_MIX,
     DELAY_PARAMETERS, DELAY_TIME_MS, DISTORTION_DRIVE, DISTORTION_ENABLED, DISTORTION_MIX,
     DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Envelope, FILTER_BLEND, FILTER_DRIVE,
-    FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN, FILTER_TYPE, FORMANT_BAND_COUNT,
-    FORMANT_BAND_LEVEL, FORMANT_BAND_RESONANCE, FORMANT_BAND_TUNE, FORMANT_ENABLED, FORMANT_PARAMETERS,
-    FREQUENCY, Filter, FormantTuning, GAIN_DB, HOLD, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE,
-    LFO_WAVEFORM, LfoWaveform, MASTER_GAIN_DB, MODULATION_PARAMETERS, MODULATION_SOURCE_AFTERTOUCH,
-    MODULATION_SOURCE_AMPLITUDE_ENVELOPE, MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_GATE,
-    MODULATION_SOURCE_KEY, MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_LFO_2, MODULATION_SOURCE_MOD_WHEEL,
-    MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_PITCH_WHEEL, MODULATION_SOURCE_POLY_LFO,
-    MODULATION_SOURCE_RANDOM, MODULATION_SOURCE_STEP_SEQUENCER, MODULATION_SOURCE_TIMBRE,
-    MODULATION_SOURCE_VELOCITY, Mixer, ModulationRoute, ModulationSource, ModulationSourceKind,
-    ModulationTarget, ModulationTargetKind, NUM_STEPS as STEP_NUM_STEPS, NodeKey, OSC_B_DETUNE,
-    OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON,
-    OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT,
-    OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH,
-    OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC,
-    OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN, PATTERN_BPM, ParameterDescriptor,
-    ParameterId, ParameterKind, PortamentoType, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK,
-    REVERB_MIX, REVERB_PARAMETERS, RouteFeatures, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS,
-    STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN,
-    SYNC_DIVISION_LABELS, Signal, StepPositionReadback, Tail, TempoSync, VoiceMode, VoicePhase, WAVEFORM,
-    Waveform, synced_hz, validate_voice_routes,
+    FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN, FILTER_TYPE, FORMANT_ENABLED,
+    FORMANT_PARAMETERS, FREQUENCY, Filter, FormantTuning, GAIN_DB, HOLD, LFO_DEPTH, LFO_PARAMETERS,
+    LFO_PHASE, LFO_RATE, LFO_WAVEFORM, LfoWaveform, MASTER_GAIN_DB, MODULATION_PARAMETERS,
+    MODULATION_SOURCE_AFTERTOUCH, MODULATION_SOURCE_AMPLITUDE_ENVELOPE, MODULATION_SOURCE_FILTER_ENVELOPE,
+    MODULATION_SOURCE_GATE, MODULATION_SOURCE_KEY, MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_LFO_2,
+    MODULATION_SOURCE_MOD_WHEEL, MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_PITCH_WHEEL,
+    MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_RANDOM, MODULATION_SOURCE_STEP_SEQUENCER,
+    MODULATION_SOURCE_TIMBRE, MODULATION_SOURCE_VELOCITY, Mixer, ModulationRoute, ModulationSource,
+    ModulationSourceKind, ModulationTarget, ModulationTargetKind, NUM_STEPS as STEP_NUM_STEPS, NodeKey,
+    OSC_B_DETUNE, OSC_B_HARMONIZE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE,
+    OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE,
+    OSC_FM_AMOUNT, OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS,
+    OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE,
+    OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN,
+    PATTERN_BPM, ParameterDescriptor, ParameterId, ParameterKind, PortamentoType, Q, RELEASE, REVERB_DAMPING,
+    REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, RouteFeatures, STEP_SEQUENCER_PARAMETERS,
+    STEP_SMOOTHING_MS, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE,
+    STUTTER_SOFTNESS, SUSTAIN, SYNC_DIVISION_LABELS, Signal, StepPositionReadback, Tail, TempoSync,
+    VoiceMode, VoicePhase, WAVEFORM, Waveform, synced_hz, validate_voice_routes,
 };
 
 use crate::action::{Action, Screen};
 use crate::audio::{
-    AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, EnvelopeControls, FADE_MS, GraphTransition,
+    AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, EnvelopeControls, FADE_MS, GraphTransition, LfoControls,
     MAX_BLOCK_FRAMES, MeterReading, SAMPLE_RATES, SPECTRUM_SMOOTHING, SPECTRUM_WINDOWS, SYNTH_ROUTE_LIMIT,
     SYNTH_SHARED_LFOS, SYNTH_VOICES, SpectrumChannel, SynthRoute, SynthUi,
 };
@@ -40,10 +39,10 @@ use crate::widgets::{self, ButtonKind, Tone};
 use crate::window::Window;
 use crate::world::World;
 use vn_ui::audio::{
-    EnvelopeEditor, FilterResponseView, FormantResponseView, KeyboardEvent, KeyboardView, Knob, KnobTone,
-    LevelBar, LfoView, ModMatrixRow, ModMatrixView, ModMeterRow, ModMeterView, ModSourceButton,
-    ModulationOverlay, ModulationOverlayRow, ParameterSelector, ParameterSlider, ParameterSwitch, ScopeView,
-    StepSequencerEditor, WaveView, XyPad,
+    EnvelopeEditor, FilterResponseView, FormantResponseView, FormantTuner, KeyboardEvent, KeyboardView, Knob,
+    KnobTone, LevelBar, LfoView, ModMatrixRow, ModMatrixView, ModMeterRow, ModMeterView, ModSourceButton,
+    ModulationOverlay, ModulationOverlayRow, ModulationSlider, ParameterSelector, ParameterSlider,
+    ParameterSwitch, ScopeView, StepSequencerEditor, TextSlider, WaveView, XyPad,
 };
 use vn_ui::chart::{ChartStyle, SpectrumChart};
 
@@ -146,13 +145,22 @@ fn audio_section(ui: &mut Ui, title: &str, hint: Option<&str>, lead: Option<&str
 }
 
 /// A compact card for the Synth panel's dense four-column instrument surface.
+///
+/// A narrow card tightens its own padding before its controls wrap or stack, so the mockup's
+/// shape is kept at the reference width and a four-column page degrades gracefully.
 fn synth_card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let palette = theme::palette(ui.ctx());
+    let width = ui.available_width();
+    let (pad, vertical) = if width.is_finite() && width < 280.0 {
+        (4, 4)
+    } else {
+        (8, 6)
+    };
     egui::Frame::new()
         .fill(palette.surface)
         .stroke(egui::Stroke::new(1.0, palette.border))
         .corner_radius(egui::CornerRadius::same(2))
-        .inner_margin(egui::Margin::symmetric(8, 6))
+        .inner_margin(egui::Margin::symmetric(pad, vertical))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui)
@@ -320,6 +328,14 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
     }
 
     audio_tabs(ui, &mut window.audio);
+    // Only the Synth tab has modulation destinations; clear the frame data on the older tabs
+    // so a stale selected source cannot highlight controls there.
+    let mod_depths = if window.audio.tab == AudioTab::Synth {
+        ModDepths::from_synth(&window.audio.synth)
+    } else {
+        ModDepths::default()
+    };
+    publish_mod_depths(ui, &mod_depths);
     match window.audio.tab {
         AudioTab::Synth => synth_tab(ui, &mut window.audio, &mut actions),
         AudioTab::Signal => signal_tab(ui, &mut window.audio, &mut actions),
@@ -679,12 +695,14 @@ fn synth_top_controls(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         .inner_margin(egui::Margin::symmetric(8, 5))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.x = 6.0;
+            // Tighten the row's gaps before the instrument bar has to stack its three columns.
+            ui.spacing_mut().item_spacing.x = if ui.available_width() < 280.0 { 4.0 } else { 6.0 };
             ui.horizontal(|ui| {
                 if let Some(description) = descriptor(Mixer::PARAMETERS, MASTER_GAIN_DB) {
                     *changed |= Knob::from_descriptor(description, &mut audio.master_gain_db)
                         .label("Volume")
                         .small()
+                        .modulation(mod_depth(ui, ModulationTarget::MasterGain))
                         .show(ui);
                 }
                 if let Some(description) = descriptor(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM) {
@@ -787,7 +805,7 @@ fn synth_oscillators_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) 
              feedback has its own card.",
         );
         let palette = theme::palette(ui.ctx());
-        let stacked = ui.available_width() < 240.0;
+        let stacked = ui.available_width() < 210.0;
 
         ui.horizontal(|ui| {
             micro_label(ui, "OSC 1", palette.text_3);
@@ -811,7 +829,9 @@ fn synth_oscillators_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) 
             synth_oscillator_controls(ui, synth, changed, false);
         } else {
             let width = ui.available_width();
-            let controls = 138.0_f32.min(width * 0.5).max(96.0);
+            // Keep the 138 px controls column at the reference width; a narrower card gives
+            // the wave room before the dials shrink, and only then stacks.
+            let controls = 138.0_f32.min((width - 110.0).max(88.0));
             let wave_width = (width - controls - 9.0).max(40.0);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 9.0;
@@ -859,7 +879,9 @@ fn synth_oscillators_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) 
             synth_oscillator_controls(ui, synth, changed, true);
         } else {
             let width = ui.available_width();
-            let controls = 138.0_f32.min(width * 0.5).max(96.0);
+            // Keep the 138 px controls column at the reference width; a narrower card gives
+            // the wave room before the dials shrink, and only then stacks.
+            let controls = 138.0_f32.min((width - 110.0).max(88.0));
             let wave_width = (width - controls - 9.0).max(40.0);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 9.0;
@@ -894,24 +916,28 @@ fn synth_oscillators_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) 
 }
 
 fn synth_oscillator_controls(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool, second: bool) {
-    ui.horizontal_wrapped(|ui| {
-        if second {
+    if second {
+        // Helm presents the unison count as a text slider, not a dial. The descriptor still
+        // supplies its range, precision and accessible label.
+        *changed |= parameter_text_slider(ui, OSC_PARAMETERS, OSC_B_UNISON, &mut synth.osc.b_unison);
+        ui.horizontal_wrapped(|ui| {
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_TRANSPOSE, &mut synth.osc.b_transpose);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_TUNE, &mut synth.osc.b_tune);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_RATIO, &mut synth.osc.b_ratio);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_UNISON, &mut synth.osc.b_unison);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_DETUNE, &mut synth.osc.b_detune);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_SPREAD, &mut synth.osc.b_spread);
             *changed |= parameter_switch(ui, OSC_PARAMETERS, OSC_B_HARMONIZE, &mut synth.osc.b_harmonize);
-        } else {
+        });
+    } else {
+        *changed |= parameter_text_slider(ui, OSC_PARAMETERS, OSC_UNISON, &mut synth.osc.unison);
+        ui.horizontal_wrapped(|ui| {
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TRANSPOSE, &mut synth.osc.a_transpose);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TUNE, &mut synth.osc.a_tune);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_UNISON, &mut synth.osc.unison);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_DETUNE, &mut synth.osc.detune);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SPREAD, &mut synth.osc.spread);
             *changed |= parameter_switch(ui, OSC_PARAMETERS, OSC_HARMONIZE, &mut synth.osc.a_harmonize);
-        }
-    });
+        });
+    }
 }
 
 fn synth_sub_mixer_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
@@ -983,17 +1009,45 @@ fn synth_sub_controls(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
 }
 
 fn synth_mixer_bars(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        *changed |= parameter_level_bar(ui, OSC_PARAMETERS, OSC_LEVEL, &mut synth.osc.level, "OSC1");
-        *changed |= parameter_level_bar(ui, OSC_PARAMETERS, OSC_B_LEVEL, &mut synth.osc.b_level, "OSC2");
-        *changed |= parameter_level_bar(ui, OSC_PARAMETERS, OSC_SUB_LEVEL, &mut synth.osc.sub_level, "SUB");
+    let width = ui.available_width();
+    let width = if width.is_finite() { width } else { 138.0 };
+    let gap = if width >= 140.0 { 6.0 } else { 2.0 };
+    let bar_width = ((width - 3.0 * gap) / 4.0).clamp(24.0, 30.0);
+    // The four 30 px bars are 138 px with their gaps. Tighten the gaps, then the bars toward
+    // the 24 px hit target, and only then let the wrapped row stack them.
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        *changed |= parameter_level_bar(
+            ui,
+            OSC_PARAMETERS,
+            OSC_LEVEL,
+            &mut synth.osc.level,
+            "OSC1",
+            bar_width,
+        );
+        *changed |= parameter_level_bar(
+            ui,
+            OSC_PARAMETERS,
+            OSC_B_LEVEL,
+            &mut synth.osc.b_level,
+            "OSC2",
+            bar_width,
+        );
+        *changed |= parameter_level_bar(
+            ui,
+            OSC_PARAMETERS,
+            OSC_SUB_LEVEL,
+            &mut synth.osc.sub_level,
+            "SUB",
+            bar_width,
+        );
         *changed |= parameter_level_bar(
             ui,
             OSC_PARAMETERS,
             OSC_NOISE_LEVEL,
             &mut synth.osc.noise_level,
             "NOISE",
+            bar_width,
         );
     });
 }
@@ -1040,18 +1094,36 @@ fn synth_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
         );
         *changed |= envelope_editor(ui, &mut synth.envelope);
         ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, ATTACK, &mut synth.envelope.attack_ms);
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, DECAY, &mut synth.envelope.decay_ms);
-            *changed |= parameter_knob(
+            *changed |= parameter_envelope_knob(
                 ui,
-                Envelope::PARAMETERS,
+                EnvelopeFamily::Amplitude,
+                ATTACK,
+                &mut synth.envelope.attack_ms,
+            );
+            *changed |=
+                parameter_envelope_knob(ui, EnvelopeFamily::Amplitude, DECAY, &mut synth.envelope.decay_ms);
+            *changed |= parameter_envelope_knob(
+                ui,
+                EnvelopeFamily::Amplitude,
                 SUSTAIN,
                 &mut synth.envelope.sustain_percent,
             );
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, RELEASE, &mut synth.envelope.release_ms);
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, DELAY, &mut synth.envelope.delay_ms);
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, HOLD, &mut synth.envelope.hold_ms);
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, CURVE, &mut synth.envelope.curve_percent);
+            *changed |= parameter_envelope_knob(
+                ui,
+                EnvelopeFamily::Amplitude,
+                RELEASE,
+                &mut synth.envelope.release_ms,
+            );
+            *changed |=
+                parameter_envelope_knob(ui, EnvelopeFamily::Amplitude, DELAY, &mut synth.envelope.delay_ms);
+            *changed |=
+                parameter_envelope_knob(ui, EnvelopeFamily::Amplitude, HOLD, &mut synth.envelope.hold_ms);
+            *changed |= parameter_envelope_knob(
+                ui,
+                EnvelopeFamily::Amplitude,
+                CURVE,
+                &mut synth.envelope.curve_percent,
+            );
         });
     });
 }
@@ -1069,40 +1141,45 @@ fn synth_filter_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bo
         );
         *changed |= envelope_editor(ui, &mut synth.filter_envelope);
         ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_knob(
+            *changed |= parameter_envelope_knob(
                 ui,
-                Envelope::PARAMETERS,
+                EnvelopeFamily::Filter,
                 ATTACK,
                 &mut synth.filter_envelope.attack_ms,
             );
-            *changed |= parameter_knob(
+            *changed |= parameter_envelope_knob(
                 ui,
-                Envelope::PARAMETERS,
+                EnvelopeFamily::Filter,
                 DECAY,
                 &mut synth.filter_envelope.decay_ms,
             );
-            *changed |= parameter_knob(
+            *changed |= parameter_envelope_knob(
                 ui,
-                Envelope::PARAMETERS,
+                EnvelopeFamily::Filter,
                 SUSTAIN,
                 &mut synth.filter_envelope.sustain_percent,
             );
-            *changed |= parameter_knob(
+            *changed |= parameter_envelope_knob(
                 ui,
-                Envelope::PARAMETERS,
+                EnvelopeFamily::Filter,
                 RELEASE,
                 &mut synth.filter_envelope.release_ms,
             );
-            *changed |= parameter_knob(
+            *changed |= parameter_envelope_knob(
                 ui,
-                Envelope::PARAMETERS,
+                EnvelopeFamily::Filter,
                 DELAY,
                 &mut synth.filter_envelope.delay_ms,
             );
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, HOLD, &mut synth.filter_envelope.hold_ms);
-            *changed |= parameter_knob(
+            *changed |= parameter_envelope_knob(
                 ui,
-                Envelope::PARAMETERS,
+                EnvelopeFamily::Filter,
+                HOLD,
+                &mut synth.filter_envelope.hold_ms,
+            );
+            *changed |= parameter_envelope_knob(
+                ui,
+                EnvelopeFamily::Filter,
                 CURVE,
                 &mut synth.filter_envelope.curve_percent,
             );
@@ -1146,30 +1223,45 @@ fn synth_mod_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool)
         );
         *changed |= envelope_editor(ui, &mut synth.mod_envelope);
         ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_knob(
+            *changed |= parameter_envelope_knob(
                 ui,
-                Envelope::PARAMETERS,
+                EnvelopeFamily::Modulation,
                 ATTACK,
                 &mut synth.mod_envelope.attack_ms,
             );
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, DECAY, &mut synth.mod_envelope.decay_ms);
-            *changed |= parameter_knob(
+            *changed |= parameter_envelope_knob(
                 ui,
-                Envelope::PARAMETERS,
+                EnvelopeFamily::Modulation,
+                DECAY,
+                &mut synth.mod_envelope.decay_ms,
+            );
+            *changed |= parameter_envelope_knob(
+                ui,
+                EnvelopeFamily::Modulation,
                 SUSTAIN,
                 &mut synth.mod_envelope.sustain_percent,
             );
-            *changed |= parameter_knob(
+            *changed |= parameter_envelope_knob(
                 ui,
-                Envelope::PARAMETERS,
+                EnvelopeFamily::Modulation,
                 RELEASE,
                 &mut synth.mod_envelope.release_ms,
             );
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, DELAY, &mut synth.mod_envelope.delay_ms);
-            *changed |= parameter_knob(ui, Envelope::PARAMETERS, HOLD, &mut synth.mod_envelope.hold_ms);
-            *changed |= parameter_knob(
+            *changed |= parameter_envelope_knob(
                 ui,
-                Envelope::PARAMETERS,
+                EnvelopeFamily::Modulation,
+                DELAY,
+                &mut synth.mod_envelope.delay_ms,
+            );
+            *changed |= parameter_envelope_knob(
+                ui,
+                EnvelopeFamily::Modulation,
+                HOLD,
+                &mut synth.mod_envelope.hold_ms,
+            );
+            *changed |= parameter_envelope_knob(
+                ui,
+                EnvelopeFamily::Modulation,
                 CURVE,
                 &mut synth.mod_envelope.curve_percent,
             );
@@ -1259,93 +1351,158 @@ fn synth_lfo_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
              also choose Free, Retrigger or Sync to playhead. The matrix below decides how much \
              of each reaches the cutoff.",
         );
-        let palette = theme::palette(ui.ctx());
         let tempo_bpm = synth.tempo_bpm;
         let sync_options = tempo_sync_options();
         let divisions = division_options();
         let retriggers = retrigger_options();
         let lfo_count = synth.lfos.len();
-        ui.columns(lfo_count, |columns| {
+        let context = LfoCardContext {
+            lfo_count,
+            tempo_bpm,
+            sync_options: &sync_options,
+            divisions: &divisions,
+            retriggers: &retriggers,
+        };
+        let width = ui.available_width();
+        if width.is_finite() && width < 230.0 {
+            // Three columns cannot hold their controls here; stack only after the card and the
+            // sub-cards have already tightened their own margins and gaps.
             for (index, lfo) in synth.lfos.iter_mut().enumerate() {
-                let ui = &mut columns[index];
-                egui::Frame::new()
-                    .fill(palette.surface_2)
-                    .stroke(egui::Stroke::new(1.0, palette.border))
-                    .corner_radius(egui::CornerRadius::same(4))
-                    .inner_margin(egui::Margin::symmetric(4, 4))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        let scope = if index + 1 == lfo_count {
-                            "per voice"
-                        } else {
-                            "mono"
-                        };
-                        ui.label(
-                            RichText::new(format!("LFO {} ({scope})", index + 1))
-                                .size(8.5)
-                                .color(palette.text_4),
-                        );
-                        let waveform = LfoWaveform::from_code(lfo.waveform).unwrap_or(LfoWaveform::Sine);
-                        LfoView::new(waveform)
-                            .cycles(2)
-                            .depth_percent(lfo.depth_percent)
-                            .height(30.0)
-                            .show(ui);
-                        *changed |= parameter_choice(
-                            ui,
-                            LFO_PARAMETERS,
-                            LFO_WAVEFORM,
-                            &mut lfo.waveform,
-                            &format!("synth-lfo-wave-{index}"),
-                        );
-                        ui.horizontal_wrapped(|ui| {
-                            micro_label(ui, "sync", palette.text_4);
-                            *changed |= compact_dropdown(
-                                ui,
-                                format!("synth-lfo-sync-{index}"),
-                                &mut lfo.sync,
-                                &sync_options,
-                                64.0,
-                            );
-                            let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
-                            if sync.is_synced() {
-                                *changed |= compact_dropdown(
-                                    ui,
-                                    format!("synth-lfo-division-{index}"),
-                                    &mut lfo.tempo,
-                                    &divisions,
-                                    56.0,
-                                );
-                            } else {
-                                *changed |=
-                                    parameter_knob_small(ui, LFO_PARAMETERS, LFO_RATE, &mut lfo.rate_hz);
-                            }
-                            if index < SYNTH_SHARED_LFOS {
-                                micro_label(ui, "trigger", palette.text_4);
-                                *changed |= compact_dropdown(
-                                    ui,
-                                    format!("synth-lfo-retrigger-{index}"),
-                                    &mut lfo.retrigger,
-                                    &retriggers,
-                                    64.0,
-                                );
-                            }
-                        });
-                        let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
-                        if sync.is_synced() {
-                            let hz = synced_hz(tempo_bpm, lfo.tempo.round().clamp(0.0, 11.0) as usize, sync);
-                            caption(ui, &format!("{hz:.2} Hz"));
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            *changed |=
-                                parameter_knob_small(ui, LFO_PARAMETERS, LFO_DEPTH, &mut lfo.depth_percent);
-                            *changed |=
-                                parameter_knob_small(ui, LFO_PARAMETERS, LFO_PHASE, &mut lfo.phase_percent);
-                        });
-                    });
+                synth_lfo_subcard(ui, index, lfo, &context, changed);
+                if index + 1 < lfo_count {
+                    ui.add_space(4.0);
+                }
             }
-        });
+        } else {
+            ui.spacing_mut().item_spacing.x = if width < 330.0 { 2.0 } else { 6.0 };
+            ui.columns(lfo_count, |columns| {
+                for (index, lfo) in synth.lfos.iter_mut().enumerate() {
+                    synth_lfo_subcard(&mut columns[index], index, lfo, &context, changed);
+                }
+            });
+        }
     });
+}
+
+struct LfoCardContext<'a> {
+    lfo_count: usize,
+    tempo_bpm: f64,
+    sync_options: &'a [(f64, String)],
+    divisions: &'a [(f64, String)],
+    retriggers: &'a [(f64, String)],
+}
+
+fn synth_lfo_subcard(
+    ui: &mut Ui,
+    index: usize,
+    lfo: &mut LfoControls,
+    context: &LfoCardContext<'_>,
+    changed: &mut bool,
+) {
+    let palette = theme::palette(ui.ctx());
+    let margin = if ui.available_width() < 90.0 { 2 } else { 4 };
+    let (rate_target, depth_target) = match index {
+        0 => (
+            ModulationTarget::MonoLfo1Frequency,
+            ModulationTarget::MonoLfo1Amplitude,
+        ),
+        1 => (
+            ModulationTarget::MonoLfo2Frequency,
+            ModulationTarget::MonoLfo2Amplitude,
+        ),
+        _ => (
+            ModulationTarget::PolyLfoFrequency,
+            ModulationTarget::PolyLfoAmplitude,
+        ),
+    };
+    egui::Frame::new()
+        .fill(palette.surface_2)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(egui::CornerRadius::same(4))
+        .inner_margin(egui::Margin::symmetric(margin, margin))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let scope = if index + 1 == context.lfo_count {
+                "per voice"
+            } else {
+                "mono"
+            };
+            ui.label(
+                RichText::new(format!("LFO {} ({scope})", index + 1))
+                    .size(8.5)
+                    .color(palette.text_4),
+            );
+            let waveform = LfoWaveform::from_code(lfo.waveform).unwrap_or(LfoWaveform::Sine);
+            LfoView::new(waveform)
+                .cycles(2)
+                .depth_percent(lfo.depth_percent)
+                .height(30.0)
+                .show(ui);
+            *changed |= parameter_choice(
+                ui,
+                LFO_PARAMETERS,
+                LFO_WAVEFORM,
+                &mut lfo.waveform,
+                &format!("synth-lfo-wave-{index}"),
+            );
+            ui.horizontal_wrapped(|ui| {
+                micro_label(ui, "sync", palette.text_4);
+                *changed |= compact_dropdown(
+                    ui,
+                    format!("synth-lfo-sync-{index}"),
+                    &mut lfo.sync,
+                    context.sync_options,
+                    64.0,
+                );
+                let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
+                if sync.is_synced() {
+                    *changed |= compact_dropdown(
+                        ui,
+                        format!("synth-lfo-division-{index}"),
+                        &mut lfo.tempo,
+                        context.divisions,
+                        56.0,
+                    );
+                } else {
+                    *changed |= parameter_knob_small_with_target(
+                        ui,
+                        LFO_PARAMETERS,
+                        LFO_RATE,
+                        &mut lfo.rate_hz,
+                        Some(rate_target),
+                    );
+                }
+                if index < SYNTH_SHARED_LFOS {
+                    micro_label(ui, "trigger", palette.text_4);
+                    *changed |= compact_dropdown(
+                        ui,
+                        format!("synth-lfo-retrigger-{index}"),
+                        &mut lfo.retrigger,
+                        context.retriggers,
+                        64.0,
+                    );
+                }
+            });
+            let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
+            if sync.is_synced() {
+                let hz = synced_hz(
+                    context.tempo_bpm,
+                    lfo.tempo.round().clamp(0.0, 11.0) as usize,
+                    sync,
+                );
+                caption(ui, &format!("{hz:.2} Hz"));
+            }
+            ui.horizontal_wrapped(|ui| {
+                *changed |= parameter_knob_small_with_target(
+                    ui,
+                    LFO_PARAMETERS,
+                    LFO_DEPTH,
+                    &mut lfo.depth_percent,
+                    Some(depth_target),
+                );
+                *changed |= parameter_knob_small(ui, LFO_PARAMETERS, LFO_PHASE, &mut lfo.phase_percent);
+            });
+        });
 }
 
 fn synth_step_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
@@ -1639,20 +1796,24 @@ fn route_depth_scale(route: &SynthRoute) -> Option<String> {
     Some(format!("±{number} {unit}"))
 }
 
-fn new_route_candidate(routes: &[SynthRoute]) -> Option<SynthRoute> {
-    let mut existing = routes
-        .iter()
-        .map(SynthRoute::engine_route)
-        .collect::<Result<Vec<_>, _>>()
-        .ok()?;
-    let features = RouteFeatures {
+fn route_features() -> RouteFeatures {
+    RouteFeatures {
         shared_lfos: SYNTH_SHARED_LFOS,
         filter_envelope: true,
         mod_envelope: true,
         poly_lfo: true,
         step_sequencer: true,
         effects: true,
-    };
+    }
+}
+
+fn new_route_candidate(routes: &[SynthRoute]) -> Option<SynthRoute> {
+    let mut existing = routes
+        .iter()
+        .map(SynthRoute::engine_route)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    let features = route_features();
     for source in ModulationSource::ALL {
         for target in ModulationTarget::ALL {
             existing.push(ModulationRoute {
@@ -1670,6 +1831,44 @@ fn new_route_candidate(routes: &[SynthRoute]) -> Option<SynthRoute> {
     None
 }
 
+fn can_add_route(routes: &[SynthRoute], source: ModulationSource, target: ModulationTarget) -> bool {
+    let Ok(existing) = routes
+        .iter()
+        .map(SynthRoute::engine_route)
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        return false;
+    };
+    let mut existing = existing;
+    existing.push(ModulationRoute {
+        source,
+        target,
+        depth: 0.0,
+    });
+    validate_voice_routes(&existing, route_features()).is_ok()
+}
+
+/// The matrix row index for a route: voice routes and shared routes each have their own
+/// parameter table, so a route's depth parameter is its position among routes of the same kind.
+fn route_depth_row(routes: &[SynthRoute], index: usize) -> usize {
+    let Some(route) = routes.get(index) else {
+        return 0;
+    };
+    let kind = route
+        .target_enum()
+        .map_or(ModulationTargetKind::Voice, ModulationTarget::kind);
+    routes[..index]
+        .iter()
+        .filter(|candidate| {
+            candidate
+                .target_enum()
+                .map_or(ModulationTargetKind::Voice, ModulationTarget::kind)
+                == kind
+        })
+        .count()
+        .min(MODULATION_PARAMETERS.len().saturating_sub(1))
+}
+
 fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
     let mut structural: Option<Vec<SynthRoute>> = None;
     let mut depth_changed = false;
@@ -1680,16 +1879,19 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
             ui,
             "Modulation matrix",
             &format!("{count} routes · live depths"),
-            "Select a source in Extra modulation to highlight its rows; live meters live there \
-             with the source buttons. Each row is a source, a signed depth and a target. Depth \
-             changes are live; a changed source or target, an added row or a removed row prepares \
-             a new plan and installs it at the next block boundary. The list is capped at 32 voice \
-             routes and 16 shared routes, with one route per source/target pair. An envelope cannot \
-             be both a route source and one of its own time targets, and a shared LFO that is a \
-             shared-matrix source cannot also be a shared target. The row-one Amp gain route is the \
-             amplitude law, so removing it silences the patch unless another route drives Amp gain. \
-             Source chips highlight rows and show the live meters. The amplitude envelope is a route \
-             source at its control level, and it cannot drive its own time targets.",
+            "Selecting a source in Extra modulation turns this card into its modulation manager: \
+             every destination that source reaches is listed with a signed depth strip, the add \
+             menu offers the valid free destinations, and every destination control elsewhere on \
+             the page paints a translucent highlight behind it. With no source selected the full \
+             route editor lists source, target, depth and Overlay. Depth changes are live; a \
+             changed source or target, an added row or a removed row prepares a new plan and \
+             installs it at the next block boundary. The list is capped at 32 voice routes and 16 \
+             shared routes, with one route per source/target pair. An envelope cannot be both a \
+             route source and one of its own time targets, and a shared LFO that is a shared-matrix \
+             source cannot also be a shared target. The row-one Amp gain route is the amplitude \
+             law, so removing it silences the patch unless another route drives Amp gain. The \
+             amplitude envelope is a route source at its control level, and it cannot drive its own \
+             time targets.",
         );
         let synth = &mut audio.synth;
         let palette = theme::palette(ui.ctx());
@@ -1718,77 +1920,183 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         let mut remove = None;
         let mut remove_target: Option<String> = None;
         let mut overlay_target: Option<String> = None;
+        let mut add_target: Option<(ModulationSource, ModulationTarget)> = None;
+        let manager_source = selected.and_then(|label| {
+            ModulationSource::ALL
+                .iter()
+                .copied()
+                .find(|source| source.label() == label)
+        });
+        let depth_rows: Vec<usize> = (0..routes.len())
+            .map(|index| route_depth_row(&routes, index))
+            .collect();
         egui::ScrollArea::vertical()
             .max_height(220.0)
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                for (index, route) in routes.iter_mut().enumerate() {
-                    let source_options = route_source_options_for_target(route.target_enum());
-                    let mut source = route.source.clone();
-                    let mut target = route.target.clone();
-                    ui.horizontal(|ui| {
-                        micro_label(ui, &format!("{:02}", index + 1), palette.text_4);
-                        let source_changed = compact_dropdown(
-                            ui,
-                            ("synth-route-source", index),
-                            &mut source,
-                            &source_options,
-                            104.0,
-                        );
-                        let target_options = route_target_options(ModulationSource::from_key(&source));
-                        if source_changed {
-                            route.source = source;
-                            routes_changed = true;
+                if let Some(source) = manager_source {
+                    ui.label(
+                        RichText::new(format!("Modulation manager · {}", source.label()))
+                            .size(9.5)
+                            .color(palette.accent_2),
+                    );
+                    let mut shown = 0;
+                    for index in 0..routes.len() {
+                        if routes[index].source_enum() != Some(source) {
+                            continue;
                         }
-                        if compact_dropdown(
-                            ui,
-                            ("synth-route-target", index),
-                            &mut target,
-                            &target_options,
-                            122.0,
-                        ) {
-                            route.target = target;
-                            routes_changed = true;
-                        }
-                        if ui
-                            .selectable_label(
-                                synth.selected_mod_target.as_deref() == Some(route.target.as_str()),
-                                "Overlay",
-                            )
-                            .on_hover_text("Show every route to this destination")
-                            .clicked()
-                        {
-                            overlay_target = Some(route.target.clone());
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        if parameter_knob(
-                            ui,
-                            MODULATION_PARAMETERS,
-                            ParameterId::new(index as u16),
-                            &mut route.depth,
-                        ) {
-                            routes_edited = true;
-                        }
-                        if widgets::button_with(ui, ButtonKind::Ghost, None, "Remove", true).clicked() {
-                            remove = Some(index);
-                        }
-                        let target_name = route_target_label(route).to_owned();
-                        let target_key = route.target.clone();
-                        ui.menu_button("⋮", |ui| {
-                            if ui.button(format!("Remove all routes to {target_name}")).clicked() {
-                                remove_target = Some(target_key.clone());
-                                ui.close();
+                        shown += 1;
+                        let target_name = route_target_label(&routes[index]).to_owned();
+                        let target_key = routes[index].target.clone();
+                        let scale = route_depth_scale(&routes[index]);
+                        let row = depth_rows[index];
+                        ui.horizontal(|ui| {
+                            micro_label(ui, &format!("{:02}", index + 1), palette.text_4);
+                            ui.label(RichText::new(target_name).size(9.5).color(palette.warn));
+                            if ui
+                                .selectable_label(
+                                    synth.selected_mod_target.as_deref() == Some(target_key.as_str()),
+                                    "Overlay",
+                                )
+                                .on_hover_text("Show every route to this destination")
+                                .clicked()
+                            {
+                                overlay_target = Some(target_key.clone());
                             }
                         });
-                        if let Some(scale) = route_depth_scale(route) {
-                            caption(ui, &scale);
-                        }
+                        ui.horizontal(|ui| {
+                            if let Some(description) =
+                                descriptor(MODULATION_PARAMETERS, ParameterId::new(row as u16))
+                                && ModulationSlider::from_descriptor(description, &mut routes[index].depth)
+                                    .label("Depth")
+                                    .width(110.0)
+                                    .show(ui)
+                            {
+                                routes_edited = true;
+                            }
+                            if widgets::button_with(ui, ButtonKind::Ghost, None, "Remove", true).clicked() {
+                                remove = Some(index);
+                            }
+                            if let Some(scale) = scale {
+                                caption(ui, &scale);
+                            }
+                        });
+                    }
+                    if shown == 0 {
+                        caption(
+                            ui,
+                            "No destinations yet; add one below and its control will highlight.",
+                        );
+                    }
+                    ui.add_space(2.0);
+                    let cannot_add = routes.len() >= SYNTH_ROUTE_LIMIT;
+                    ui.horizontal(|ui| {
+                        ui.menu_button("Add destination", |ui| {
+                            let existing_targets: Vec<ModulationTarget> = routes
+                                .iter()
+                                .filter(|route| route.source_enum() == Some(source))
+                                .filter_map(SynthRoute::target_enum)
+                                .collect();
+                            let mut offered = false;
+                            for (key, label) in route_target_options(Some(source)) {
+                                let Some(target) = ModulationTarget::from_key(&key) else {
+                                    continue;
+                                };
+                                if existing_targets.contains(&target)
+                                    || cannot_add
+                                    || !can_add_route(&routes, source, target)
+                                {
+                                    continue;
+                                }
+                                offered = true;
+                                if ui.button(label).clicked() {
+                                    add_target = Some((source, target));
+                                    ui.close();
+                                }
+                            }
+                            if !offered {
+                                ui.label("No free destination for this source.");
+                            }
+                        });
+                        caption(ui, "Destination controls highlight with their route depth.");
                     });
+                } else {
+                    for (index, route) in routes.iter_mut().enumerate() {
+                        let source_options = route_source_options_for_target(route.target_enum());
+                        let mut source = route.source.clone();
+                        let mut target = route.target.clone();
+                        ui.horizontal(|ui| {
+                            micro_label(ui, &format!("{:02}", index + 1), palette.text_4);
+                            let source_changed = compact_dropdown(
+                                ui,
+                                ("synth-route-source", index),
+                                &mut source,
+                                &source_options,
+                                104.0,
+                            );
+                            let target_options = route_target_options(ModulationSource::from_key(&source));
+                            if source_changed {
+                                route.source = source;
+                                routes_changed = true;
+                            }
+                            if compact_dropdown(
+                                ui,
+                                ("synth-route-target", index),
+                                &mut target,
+                                &target_options,
+                                122.0,
+                            ) {
+                                route.target = target;
+                                routes_changed = true;
+                            }
+                            if ui
+                                .selectable_label(
+                                    synth.selected_mod_target.as_deref() == Some(route.target.as_str()),
+                                    "Overlay",
+                                )
+                                .on_hover_text("Show every route to this destination")
+                                .clicked()
+                            {
+                                overlay_target = Some(route.target.clone());
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            let row = depth_rows[index];
+                            if let Some(description) =
+                                descriptor(MODULATION_PARAMETERS, ParameterId::new(row as u16))
+                                && ModulationSlider::from_descriptor(description, &mut route.depth)
+                                    .label("Depth")
+                                    .width(110.0)
+                                    .show(ui)
+                            {
+                                routes_edited = true;
+                            }
+                            if widgets::button_with(ui, ButtonKind::Ghost, None, "Remove", true).clicked() {
+                                remove = Some(index);
+                            }
+                            let target_name = route_target_label(route).to_owned();
+                            let target_key = route.target.clone();
+                            ui.menu_button("⋮", |ui| {
+                                if ui.button(format!("Remove all routes to {target_name}")).clicked() {
+                                    remove_target = Some(target_key.clone());
+                                    ui.close();
+                                }
+                            });
+                            if let Some(scale) = route_depth_scale(route) {
+                                caption(ui, &scale);
+                            }
+                        });
+                    }
                 }
             });
         if let Some(target) = overlay_target {
             synth.selected_mod_target = Some(target);
+        }
+        if let Some((source, target)) = add_target
+            && routes.len() < SYNTH_ROUTE_LIMIT
+        {
+            routes.push(SynthRoute::new(source, target, 0.0));
+            routes_changed = true;
         }
         if let Some(index) = remove {
             routes.remove(index);
@@ -1799,13 +2107,15 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
             routes_changed = true;
         }
         ui.horizontal(|ui| {
-            let full = routes.len() >= SYNTH_ROUTE_LIMIT;
-            if widgets::button(ui, "Add route").clicked()
-                && !full
-                && let Some(route) = new_route_candidate(&routes)
-            {
-                routes.push(route);
-                routes_changed = true;
+            if manager_source.is_none() {
+                let full = routes.len() >= SYNTH_ROUTE_LIMIT;
+                if widgets::button(ui, "Add route").clicked()
+                    && !full
+                    && let Some(route) = new_route_candidate(&routes)
+                {
+                    routes.push(route);
+                    routes_changed = true;
+                }
             }
             caption(ui, &format!("{}/{} routes", routes.len(), SYNTH_ROUTE_LIMIT));
         });
@@ -2218,9 +2528,11 @@ fn synth_extra_modulation_card(ui: &mut Ui, synth: &mut SynthUi) {
             ui,
             "Extra modulation",
             "source buttons · live readback",
-            "Click a source to highlight its matrix rows; each meter bar is the latest block-rate \
-             readback. Selecting a route's Overlay shows every route that reaches that \
-             destination, with a signed bar for each contributing source.",
+            "Click a source to highlight its matrix rows and every destination control it reaches; \
+             each meter bar is the latest block-rate readback. The matrix card becomes that \
+             source's modulation manager while one is selected, with a depth strip per route and \
+             the valid free destinations in its add menu. Selecting a route's Overlay shows every \
+             route that reaches that destination, with a signed bar for each contributing source.",
         );
         let selected = synth.selected_mod_source;
         let readback = synth.modulation.clone();
@@ -2287,9 +2599,9 @@ fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool, samp
              Seconds and a tempo division (plain, dotted or triplet); the division is converted \
              from the shared BPM. The buttons write live targets; the dry path is untouched while \
              a switch is off. The pad moves the four vowel bands (A top-left, O top-right, I \
-             bottom-left, E bottom-right); each band's tune, resonance and level then offsets its \
-             own morphed value. The response is the same parallel-band equation the render path \
-             runs.",
+             bottom-left, E bottom-right); the dedicated four-band tuner board below the response \
+             holds each band's tune, resonance and level, which then offset its own morphed value. \
+             The response is the same parallel-band equation the render path runs.",
         );
         let palette = theme::palette(ui.ctx());
         let sync_options = tempo_sync_options();
@@ -2409,35 +2721,25 @@ fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool, samp
             ui.horizontal_top(|ui| {
                 *changed |= XyPad::new("Vowel XY", &mut controls.formant_x, &mut controls.formant_y)
                     .size(104.0)
+                    .modulation(
+                        mod_depth(ui, ModulationTarget::FormantX),
+                        mod_depth(ui, ModulationTarget::FormantY),
+                    )
                     .show(ui);
                 ui.vertical(|ui| {
-                    for band in 0..FORMANT_BAND_COUNT {
-                        ui.horizontal(|ui| {
-                            *changed |= parameter_knob(
-                                ui,
-                                FORMANT_PARAMETERS,
-                                FORMANT_BAND_TUNE[band],
-                                &mut controls.formant_band_tune[band],
-                            );
-                            *changed |= parameter_knob(
-                                ui,
-                                FORMANT_PARAMETERS,
-                                FORMANT_BAND_RESONANCE[band],
-                                &mut controls.formant_band_resonance[band],
-                            );
-                            *changed |= parameter_knob(
-                                ui,
-                                FORMANT_PARAMETERS,
-                                FORMANT_BAND_LEVEL[band],
-                                &mut controls.formant_band_level[band],
-                            );
-                        });
-                    }
+                    FormantResponseView::new(controls.formant_x, controls.formant_y, tuning, sample_rate)
+                        .height(70.0)
+                        .show(ui);
+                    caption(ui, "Formant tuner · four bands");
                 });
             });
-            FormantResponseView::new(controls.formant_x, controls.formant_y, tuning, sample_rate)
-                .height(70.0)
-                .show(ui);
+            ui.add_space(2.0);
+            *changed |= FormantTuner::new(
+                &mut controls.formant_band_tune,
+                &mut controls.formant_band_resonance,
+                &mut controls.formant_band_level,
+            )
+            .show(ui);
         }
         ui.add_space(3.0);
         if selected == 4 {
@@ -3790,6 +4092,172 @@ fn descriptor(
     parameters.iter().find(|parameter| parameter.id == id)
 }
 
+/// The frame-scoped route depths for the selected modulation source.
+///
+/// The page publishes this once per Synth frame and each descriptor-bound control asks whether
+/// its engine target is in it. That keeps the highlight a projection over the route list: it
+/// never changes a value and adds no engine state. A source selection is a two-state UI toggle,
+/// matching the Extra modulation buttons.
+const MOD_DEPTHS_KEY: &str = "vn-core-synth-modulation-depths";
+
+#[derive(Clone, Default)]
+struct ModDepths(Vec<(ModulationTarget, f64)>);
+
+impl ModDepths {
+    fn from_synth(synth: &SynthUi) -> Self {
+        let Some(selected) = synth.selected_mod_source else {
+            return Self::default();
+        };
+        Self(
+            synth
+                .routes
+                .iter()
+                .filter_map(|route| {
+                    let source = route.source_enum()?;
+                    if source.label() != selected {
+                        return None;
+                    }
+                    Some((route.target_enum()?, route.depth))
+                })
+                .collect(),
+        )
+    }
+
+    fn depth(&self, target: ModulationTarget) -> Option<f64> {
+        self.0
+            .iter()
+            .find(|(candidate, _)| *candidate == target)
+            .map(|(_, depth)| *depth)
+    }
+}
+
+fn publish_mod_depths(ui: &Ui, depths: &ModDepths) {
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(egui::Id::unique(MOD_DEPTHS_KEY), depths.clone()));
+}
+
+fn mod_depth(ui: &Ui, target: ModulationTarget) -> Option<f64> {
+    ui.ctx().data(|data| {
+        data.get_temp::<ModDepths>(egui::Id::unique(MOD_DEPTHS_KEY))
+            .and_then(|depths| depths.depth(target))
+    })
+}
+
+/// The engine target a descriptor-bound control edits, when it has one.
+///
+/// Envelope and LFO descriptors are shared by their three and two-and-one instances, so those
+/// controls pass their explicit target; the slice-and-id mapping here covers every unambiguous
+/// control. A control without a target returns `None` and is never highlighted.
+fn modulation_target_for(
+    parameters: &'static [ParameterDescriptor],
+    id: ParameterId,
+) -> Option<ModulationTarget> {
+    use ModulationTarget as T;
+    if parameters == OSC_PARAMETERS {
+        return match id {
+            OSC_TRANSPOSE => Some(T::Osc1Transpose),
+            OSC_TUNE => Some(T::Osc1Tune),
+            OSC_DETUNE => Some(T::Osc1UnisonDetune),
+            OSC_FM_AMOUNT => Some(T::CrossModulation),
+            OSC_FEEDBACK => Some(T::OscFeedbackAmount),
+            OSC_SATURATION => Some(T::Saturation),
+            OSC_PULSE_WIDTH => Some(T::PulseWidth),
+            OSC_LEVEL => Some(T::Osc1Level),
+            OSC_B_LEVEL => Some(T::Osc2Level),
+            OSC_SUB_LEVEL => Some(T::SubLevel),
+            OSC_NOISE_LEVEL => Some(T::NoiseLevel),
+            OSC_SUB_SHUFFLE => Some(T::SubShuffle),
+            OSC_B_TRANSPOSE => Some(T::Osc2Transpose),
+            OSC_B_TUNE => Some(T::Osc2Tune),
+            OSC_B_DETUNE => Some(T::Osc2UnisonDetune),
+            OSC_FEEDBACK_TRANSPOSE => Some(T::OscFeedbackTranspose),
+            OSC_FEEDBACK_TUNE => Some(T::OscFeedbackTune),
+            _ => None,
+        };
+    }
+    if parameters == Filter::PARAMETERS {
+        return match id {
+            CUTOFF => Some(T::Cutoff),
+            Q => Some(T::Resonance),
+            FILTER_BLEND => Some(T::FilterBlend),
+            FILTER_DRIVE => Some(T::FilterDrive),
+            FILTER_KEYTRACK => Some(T::Keytrack),
+            FILTER_ENV_DEPTH => Some(T::FilterEnvDepth),
+            _ => None,
+        };
+    }
+    if (parameters == Mixer::PARAMETERS) && id == MASTER_GAIN_DB {
+        return Some(T::MasterGain);
+    }
+    if parameters == DISTORTION_PARAMETERS {
+        return match id {
+            DISTORTION_DRIVE => Some(T::DistortionDrive),
+            DISTORTION_MIX => Some(T::DistortionMix),
+            _ => None,
+        };
+    }
+    if parameters == DELAY_PARAMETERS {
+        return match id {
+            DELAY_TIME_MS => Some(T::DelayTime),
+            DELAY_FEEDBACK => Some(T::DelayFeedback),
+            DELAY_MIX => Some(T::DelayMix),
+            _ => None,
+        };
+    }
+    if parameters == REVERB_PARAMETERS {
+        return match id {
+            REVERB_DAMPING => Some(T::ReverbDamping),
+            REVERB_FEEDBACK => Some(T::ReverbFeedback),
+            REVERB_MIX => Some(T::ReverbMix),
+            _ => None,
+        };
+    }
+    if parameters == STUTTER_PARAMETERS {
+        return match id {
+            STUTTER_RATE => Some(T::StutterRate),
+            STUTTER_RESAMPLE_RATE => Some(T::StutterResampleRate),
+            STUTTER_SOFTNESS => Some(T::StutterSoftness),
+            _ => None,
+        };
+    }
+    None
+}
+
+#[derive(Clone, Copy)]
+enum EnvelopeFamily {
+    Amplitude,
+    Filter,
+    Modulation,
+}
+
+fn envelope_target(family: EnvelopeFamily, id: ParameterId) -> Option<ModulationTarget> {
+    use ModulationTarget as T;
+    match (family, id) {
+        (EnvelopeFamily::Amplitude, ATTACK) => Some(T::AmpAttack),
+        (EnvelopeFamily::Amplitude, DECAY) => Some(T::AmpDecay),
+        (EnvelopeFamily::Amplitude, SUSTAIN) => Some(T::AmpSustain),
+        (EnvelopeFamily::Amplitude, RELEASE) => Some(T::AmpRelease),
+        (EnvelopeFamily::Amplitude, DELAY) => Some(T::AmpDelay),
+        (EnvelopeFamily::Amplitude, HOLD) => Some(T::AmpHold),
+        (EnvelopeFamily::Amplitude, CURVE) => Some(T::AmpCurve),
+        (EnvelopeFamily::Filter, ATTACK) => Some(T::FilterAttack),
+        (EnvelopeFamily::Filter, DECAY) => Some(T::FilterDecay),
+        (EnvelopeFamily::Filter, SUSTAIN) => Some(T::FilterSustain),
+        (EnvelopeFamily::Filter, RELEASE) => Some(T::FilterRelease),
+        (EnvelopeFamily::Filter, DELAY) => Some(T::FilterDelay),
+        (EnvelopeFamily::Filter, HOLD) => Some(T::FilterHold),
+        (EnvelopeFamily::Filter, CURVE) => Some(T::FilterCurve),
+        (EnvelopeFamily::Modulation, ATTACK) => Some(T::ModAttack),
+        (EnvelopeFamily::Modulation, DECAY) => Some(T::ModDecay),
+        (EnvelopeFamily::Modulation, SUSTAIN) => Some(T::ModSustain),
+        (EnvelopeFamily::Modulation, RELEASE) => Some(T::ModRelease),
+        (EnvelopeFamily::Modulation, DELAY) => Some(T::ModDelay),
+        (EnvelopeFamily::Modulation, HOLD) => Some(T::ModHold),
+        (EnvelopeFamily::Modulation, CURVE) => Some(T::ModCurve),
+        _ => None,
+    }
+}
+
 fn parameter_selector(
     ui: &mut Ui,
     parameters: &'static [ParameterDescriptor],
@@ -3832,8 +4300,8 @@ fn parameter_choice(
 }
 
 fn knob_tone(parameters: &'static [ParameterDescriptor], id: ParameterId) -> KnobTone {
-    let amplitude = std::ptr::eq(parameters, OSC_PARAMETERS) && (id == OSC_FM_AMOUNT || id == OSC_FEEDBACK);
-    let expression = std::ptr::eq(parameters, Filter::PARAMETERS) && (id == Q || id == FILTER_ENV_DEPTH);
+    let amplitude = (parameters == OSC_PARAMETERS) && (id == OSC_FM_AMOUNT || id == OSC_FEEDBACK);
+    let expression = (parameters == Filter::PARAMETERS) && (id == Q || id == FILTER_ENV_DEPTH);
     if amplitude || expression {
         KnobTone::Amber
     } else {
@@ -3847,15 +4315,31 @@ fn parameter_knob(
     id: ParameterId,
     value: &mut f64,
 ) -> bool {
+    parameter_knob_with_target(ui, parameters, id, value, modulation_target_for(parameters, id))
+}
+
+fn parameter_knob_with_target(
+    ui: &mut Ui,
+    parameters: &'static [ParameterDescriptor],
+    id: ParameterId,
+    value: &mut f64,
+    target: Option<ModulationTarget>,
+) -> bool {
     let Some(description) = descriptor(parameters, id) else {
         return false;
     };
     if description.kind != ParameterKind::Number {
         return false;
     }
-    Knob::from_descriptor(description, value)
-        .tone(knob_tone(parameters, id))
-        .show(ui)
+    let mut knob = Knob::from_descriptor(description, value).tone(knob_tone(parameters, id));
+    if let Some(target) = target {
+        knob = knob.modulation(mod_depth(ui, target));
+    }
+    knob.show(ui)
+}
+
+fn parameter_envelope_knob(ui: &mut Ui, family: EnvelopeFamily, id: ParameterId, value: &mut f64) -> bool {
+    parameter_knob_with_target(ui, Envelope::PARAMETERS, id, value, envelope_target(family, id))
 }
 
 fn parameter_knob_small(
@@ -3864,16 +4348,48 @@ fn parameter_knob_small(
     id: ParameterId,
     value: &mut f64,
 ) -> bool {
+    parameter_knob_small_with_target(ui, parameters, id, value, modulation_target_for(parameters, id))
+}
+
+fn parameter_knob_small_with_target(
+    ui: &mut Ui,
+    parameters: &'static [ParameterDescriptor],
+    id: ParameterId,
+    value: &mut f64,
+    target: Option<ModulationTarget>,
+) -> bool {
     let Some(description) = descriptor(parameters, id) else {
         return false;
     };
     if description.kind != ParameterKind::Number {
         return false;
     }
-    Knob::from_descriptor(description, value)
+    let mut knob = Knob::from_descriptor(description, value)
         .small()
-        .tone(knob_tone(parameters, id))
-        .show(ui)
+        .tone(knob_tone(parameters, id));
+    if let Some(target) = target {
+        knob = knob.modulation(mod_depth(ui, target));
+    }
+    knob.show(ui)
+}
+
+fn parameter_text_slider(
+    ui: &mut Ui,
+    parameters: &'static [ParameterDescriptor],
+    id: ParameterId,
+    value: &mut f64,
+) -> bool {
+    let Some(description) = descriptor(parameters, id) else {
+        return false;
+    };
+    if description.kind != ParameterKind::Number {
+        return false;
+    }
+    let mut slider = TextSlider::from_descriptor(description, value).width(138.0);
+    if let Some(target) = modulation_target_for(parameters, id) {
+        slider = slider.modulation(mod_depth(ui, target));
+    }
+    slider.show(ui)
 }
 
 fn parameter_level_bar(
@@ -3882,6 +4398,7 @@ fn parameter_level_bar(
     id: ParameterId,
     value: &mut f64,
     label: &str,
+    width: f32,
 ) -> bool {
     let Some(description) = descriptor(parameters, id) else {
         return false;
@@ -3889,9 +4406,13 @@ fn parameter_level_bar(
     if description.kind != ParameterKind::Number {
         return false;
     }
-    LevelBar::from_descriptor(description, value)
+    let mut bar = LevelBar::from_descriptor(description, value)
         .label(label)
-        .show(ui)
+        .width(width);
+    if let Some(target) = modulation_target_for(parameters, id) {
+        bar = bar.modulation(mod_depth(ui, target));
+    }
+    bar.show(ui)
 }
 
 fn parameter_slider(
@@ -4631,6 +5152,73 @@ mod tests {
     }
 
     #[test]
+    fn the_synth_tab_keeps_its_geometry_at_a_tight_width() {
+        let drawn = vn_ui_test::draw(900.0, 5800.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in [
+            "vn-core bank",
+            "OSCILLATOR",
+            "FILTER",
+            "LFOS",
+            "MODULATION MATRIX",
+            "ARPEGGIATOR",
+            "KEYBOARD",
+            "VOICE · ANALYSIS",
+        ] {
+            assert!(
+                drawn.contains(expected),
+                "missing {expected:?} at the tight width"
+            );
+        }
+        for (text, rect) in drawn.text.iter().zip(&drawn.text_rects) {
+            if text.trim().is_empty() || !rect.right().is_finite() {
+                continue;
+            }
+            assert!(
+                rect.right() <= 900.5,
+                "{text:?} runs past the tight page: {rect:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn selecting_a_source_manages_its_routes_and_highlights_destination_controls() {
+        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.synth.selected_mod_source = Some("Step seq");
+            let _ = show(&mut window, ui, &world);
+        });
+        assert!(
+            drawn.contains("Modulation manager · Step seq"),
+            "the matrix card becomes the source's manager: {}",
+            drawn.transcript()
+        );
+        assert!(
+            drawn.contains("Add destination"),
+            "the manager offers the valid free destinations: {}",
+            drawn.transcript()
+        );
+        assert!(
+            drawn.contains("Depth"),
+            "the manager shows the dedicated depth strip: {}",
+            drawn.transcript()
+        );
+        assert!(
+            drawn.accessible.iter().any(|(role, label)| {
+                *role == egui::Role::Slider
+                    && label.starts_with("Cutoff")
+                    && label.contains("modulated +0.50")
+            }),
+            "the destination control carries its route depth: {:?}",
+            drawn.accessible
+        );
+    }
+
+    #[test]
     fn the_synth_tab_stacks_at_a_small_width() {
         let drawn = vn_ui_test::draw(700.0, 7600.0, |ui| {
             let world = World::default();
@@ -4663,8 +5251,8 @@ mod tests {
     }
 
     #[test]
-    fn the_synth_page_holds_its_layout_at_100_125_and_150_percent_scale() {
-        for scale in [1.0_f32, 1.25, 1.5] {
+    fn the_synth_page_holds_its_layout_at_100_125_150_and_200_percent_scale() {
+        for scale in [1.0_f32, 1.25, 1.5, 2.0] {
             let drawn = vn_ui_test::draw_scaled(1360.0, 4200.0, scale, |ui| {
                 let world = World::default();
                 let mut window = Window::new(ui.ctx(), &world);

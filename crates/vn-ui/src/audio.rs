@@ -14,6 +14,7 @@ use egui::{
     Align2, Color32, CursorIcon, FontId, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, Ui, Vec2, pos2,
 };
 use vn_audio::{
+    FORMANT_BAND_COUNT, FORMANT_BAND_LEVEL, FORMANT_BAND_RESONANCE, FORMANT_BAND_TUNE, FORMANT_PARAMETERS,
     FormantTuning, LfoWaveform, OscWaveform, ParameterDescriptor, ParameterFormat, ParameterKind,
     ParameterScale, Waveform, filter_response_db_with, formant_bands, formant_response_db,
 };
@@ -42,6 +43,7 @@ pub struct Knob<'a> {
     default_value: Option<f64>,
     enabled: bool,
     tone: KnobTone,
+    modulation: Option<f64>,
 }
 
 /// The colour family of a knob's value ring.
@@ -56,6 +58,74 @@ pub enum KnobTone {
     Accent,
     /// The warning/amber family used for modulation amounts and expression.
     Amber,
+}
+
+/// The translucent highlight a modulation destination paints behind its control.
+///
+/// Helm paints a highlight over every control a selected source reaches. This primitive is the
+/// vn-core equivalent: the caller passes the signed depth of the route that reaches the control
+/// and the control paints the highlight before its own content. The depth is clamped to
+/// `-1..=1` for the fill strength; a non-finite depth paints nothing. Positive routes use the
+/// accent colour, negative routes the warning colour. It paints only: it never changes a value,
+/// reads an engine or allocates an event.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModulationHighlight {
+    depth: f64,
+}
+
+impl ModulationHighlight {
+    /// A highlight for a route that reaches the control with `depth`.
+    #[must_use]
+    pub fn new(depth: f64) -> Self {
+        Self { depth }
+    }
+
+    /// Whether this highlight paints anything.
+    #[must_use]
+    pub fn is_visible(self) -> bool {
+        self.depth.is_finite()
+    }
+
+    /// Paint the highlight over a rectangular control.
+    pub fn paint_rect(self, ui: &Ui, rect: Rect) {
+        if !self.is_visible() {
+            return;
+        }
+        let palette = theme::palette(ui.ctx());
+        let (fill, stroke) = highlight_colours(self.depth, &palette);
+        let painter = ui.painter();
+        painter.rect_filled(rect, egui::CornerRadius::same(4), fill);
+        painter.rect_stroke(
+            rect,
+            egui::CornerRadius::same(4),
+            Stroke::new(1.0, stroke),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    /// Paint the highlight behind a circular control such as a knob.
+    pub fn paint_ellipse(self, ui: &Ui, center: Pos2, radius: f32) {
+        if !self.is_visible() || radius <= 0.0 {
+            return;
+        }
+        let palette = theme::palette(ui.ctx());
+        let (fill, stroke) = highlight_colours(self.depth, &palette);
+        ui.painter().circle_filled(center, radius, fill);
+        ui.painter()
+            .circle_stroke(center, radius, Stroke::new(1.0, stroke));
+    }
+}
+
+fn highlight_colours(depth: f64, palette: &theme::Palette) -> (Color32, Color32) {
+    let depth = depth.clamp(-1.0, 1.0);
+    let strength = depth.abs() as f32;
+    let colour = if depth < 0.0 { palette.warn } else { palette.accent };
+    let fill_alpha = (34.0 + 54.0 * strength).round() as u8;
+    let stroke_alpha = (90.0 + 90.0 * strength).round() as u8;
+    (
+        Color32::from_rgba_unmultiplied(colour.r(), colour.g(), colour.b(), fill_alpha),
+        Color32::from_rgba_unmultiplied(colour.r(), colour.g(), colour.b(), stroke_alpha),
+    )
 }
 
 impl<'a> Knob<'a> {
@@ -73,6 +143,7 @@ impl<'a> Knob<'a> {
             default_value: None,
             enabled: true,
             tone: KnobTone::Accent,
+            modulation: None,
         }
     }
 
@@ -160,6 +231,16 @@ impl<'a> Knob<'a> {
         self
     }
 
+    /// Highlight the knob as a modulation destination with the signed route depth.
+    ///
+    /// `None` leaves the knob unhighlighted; a non-finite depth is ignored by the highlight.
+    /// The value, range and accessible label are unchanged.
+    #[must_use]
+    pub fn modulation(mut self, depth: Option<f64>) -> Self {
+        self.modulation = depth;
+        self
+    }
+
     /// Draw the knob and return whether the caller's value changed.
     pub fn show(self, ui: &mut Ui) -> bool {
         if self.enabled {
@@ -171,10 +252,26 @@ impl<'a> Knob<'a> {
 
     fn show_enabled(self, ui: &mut Ui) -> bool {
         let palette = theme::palette(ui.ctx());
-        let width = self.size.max(60.0);
-        let top_pad = 8.0;
+        // A tight row absorbs the knob's margins before the wrapped layout pushes it to the
+        // next line: first the top/side padding and label/value depth shrink, then the dial
+        // steps down, never below the 24 px hit target.
+        let normal_width = self.size.max(60.0);
+        let available = ui.available_width();
+        let compact = available.is_finite() && available < normal_width;
+        let width = if compact {
+            available.clamp(24.0, normal_width)
+        } else {
+            normal_width
+        };
+        let top_pad = if compact { 2.0 } else { 8.0 };
+        let label_depth = if compact { 30.0 } else { 46.0 };
+        let dial_size = if compact {
+            self.size.min((width - 4.0).max(24.0))
+        } else {
+            self.size
+        };
         let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(width, self.size + 46.0), Sense::click_and_drag());
+            ui.allocate_exact_size(Vec2::new(width, dial_size + label_depth), Sense::click_and_drag());
         let start = *self.value;
         let mut value = if start.is_finite() {
             start.clamp(self.min, self.max)
@@ -231,14 +328,17 @@ impl<'a> Knob<'a> {
         }
         *self.value = value;
         let text = value_text(value, self.decimals, self.unit);
-        let center = pos2(rect.center().x, rect.top() + top_pad + self.size * 0.5);
-        let radius = self.size * 0.5;
+        let center = pos2(rect.center().x, rect.top() + top_pad + dial_size * 0.5);
+        let radius = dial_size * 0.5;
         let painter = ui.painter().with_clip_rect(rect);
+        if let Some(depth) = self.modulation {
+            ModulationHighlight::new(depth).paint_ellipse(ui, center, radius + 4.0);
+        }
         let ring_colour = match self.tone {
             KnobTone::Accent => palette.accent,
             KnobTone::Amber => palette.warn,
         };
-        let inset = if self.size <= 27.0 { 3.0 } else { 4.0 };
+        let inset = if dial_size <= 27.0 { 3.0 } else { 4.0 };
         let start_angle = 135.0_f64.to_radians();
         let sweep = 270.0_f64.to_radians();
         let ring_radius = radius - inset * 0.5;
@@ -274,17 +374,28 @@ impl<'a> Knob<'a> {
         );
         painter.line_segment([center, tip], Stroke::new(2.0, palette.text));
 
-        let label_font = FontId::new(8.5, egui::FontFamily::Monospace);
-        let value_font = FontId::new(9.0, egui::FontFamily::Monospace);
+        let (label_font, value_font) = if compact {
+            (
+                FontId::new(8.0, egui::FontFamily::Monospace),
+                FontId::new(8.5, egui::FontFamily::Monospace),
+            )
+        } else {
+            (
+                FontId::new(8.5, egui::FontFamily::Monospace),
+                FontId::new(9.0, egui::FontFamily::Monospace),
+            )
+        };
+        let label_gap = if compact { 1.0 } else { 4.0 };
+        let value_gap = if compact { 1.0 } else { 2.0 };
         ui.painter().text(
-            pos2(rect.center().x, rect.top() + top_pad + self.size + 4.0),
+            pos2(rect.center().x, rect.top() + top_pad + dial_size + label_gap),
             Align2::CENTER_TOP,
             self.label,
             label_font,
             palette.text_3,
         );
         ui.painter().text(
-            pos2(rect.center().x, rect.bottom() - 2.0),
+            pos2(rect.center().x, rect.bottom() - value_gap),
             Align2::CENTER_BOTTOM,
             &text,
             value_font,
@@ -301,8 +412,14 @@ impl<'a> Knob<'a> {
             *self.value = default.clamp(self.min, self.max);
             changed = true;
         }
-        response.widget_info(|| egui::WidgetInfo::slider(true, value, format!("{}: {text}", self.label)));
-        response.on_hover_text(format!("{}: {text}", self.label));
+        let modulation_note = self
+            .modulation
+            .filter(|depth| depth.is_finite())
+            .map_or_else(String::new, |depth| format!(" (modulated {depth:+.2})"));
+        response.widget_info(|| {
+            egui::WidgetInfo::slider(true, value, format!("{}: {text}{modulation_note}", self.label))
+        });
+        response.on_hover_text(format!("{}: {text}{modulation_note}", self.label));
         changed
     }
 }
@@ -578,6 +695,364 @@ impl<'a> ParameterSlider<'a> {
             ),
         }
     }
+}
+
+/// A compact horizontal text slider bound to an engine parameter descriptor.
+///
+/// Helm presents some numeric controls as text sliders rather than knobs. This is the vn-core
+/// equivalent: the descriptor supplies the label, range, precision, unit and logarithmic scale;
+/// the value is shown as text above a thin track. The caller owns the value and gets whether it
+/// moved. A non-finite value reads as the descriptor default clamped to the range, and dragging
+/// or the arrow keys clamp to the descriptor bounds. A non-positive range draws nothing.
+pub struct TextSlider<'a> {
+    descriptor: &'a ParameterDescriptor,
+    value: &'a mut f64,
+    width: f32,
+    enabled: bool,
+    modulation: Option<f64>,
+}
+
+impl<'a> TextSlider<'a> {
+    /// Bind a numeric descriptor to the caller's value.
+    #[must_use]
+    pub fn from_descriptor(descriptor: &'a ParameterDescriptor, value: &'a mut f64) -> Self {
+        Self {
+            descriptor,
+            value,
+            width: 138.0,
+            enabled: true,
+            modulation: None,
+        }
+    }
+
+    /// The widest the control may be, in pixels; it never exceeds the available width.
+    #[must_use]
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width.clamp(48.0, 320.0);
+        self
+    }
+
+    /// Highlight the slider as a modulation destination with the signed route depth.
+    #[must_use]
+    pub fn modulation(mut self, depth: Option<f64>) -> Self {
+        self.modulation = depth;
+        self
+    }
+
+    /// Whether the slider accepts pointer and keyboard input.
+    #[must_use]
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Draw the slider and return whether the value changed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        if self.enabled {
+            self.show_enabled(ui)
+        } else {
+            ui.add_enabled_ui(false, |ui| self.show_enabled(ui)).inner
+        }
+    }
+
+    fn show_enabled(self, ui: &mut Ui) -> bool {
+        if self.descriptor.kind != ParameterKind::Number {
+            return false;
+        }
+        let min = self.descriptor.min;
+        let max = self.descriptor.max;
+        let span = max - min;
+        if !span.is_finite() || span <= 0.0 {
+            return false;
+        }
+        let palette = theme::palette(ui.ctx());
+        let width = if ui.available_width().is_finite() {
+            ui.available_width().clamp(24.0, self.width)
+        } else {
+            self.width
+        };
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 30.0), Sense::click_and_drag());
+        let start = *self.value;
+        let mut value = if start.is_finite() {
+            start.clamp(min, max)
+        } else {
+            self.descriptor.default.clamp(min, max)
+        };
+        let logarithmic = self.descriptor.scale == ParameterScale::Logarithmic;
+        let mut fraction = value_fraction(value, min, max, logarithmic);
+        let mut changed = false;
+        let track = Rect::from_min_max(
+            pos2(rect.left() + 2.0, rect.top() + 20.0),
+            pos2(rect.right() - 2.0, rect.top() + 26.0),
+        );
+        if (response.clicked() || response.dragged())
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            fraction = f64::from(((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0));
+            changed = true;
+        }
+        if response.has_focus() {
+            let step = if ui.input(|input| input.modifiers.shift) {
+                0.002
+            } else {
+                0.01
+            };
+            let delta = ui.input(|input| {
+                f64::from(
+                    i32::from(input.key_pressed(egui::Key::ArrowRight))
+                        - i32::from(input.key_pressed(egui::Key::ArrowLeft)),
+                ) * step
+            });
+            if delta != 0.0 {
+                fraction = (fraction + delta).clamp(0.0, 1.0);
+                changed = true;
+            }
+        }
+        if response.double_clicked() && self.descriptor.default.is_finite() {
+            value = self.descriptor.default.clamp(min, max);
+            fraction = value_fraction(value, min, max, logarithmic);
+            changed = true;
+        }
+        if changed {
+            value = value_from_fraction(fraction, min, max, logarithmic);
+        }
+        *self.value = value;
+        let text = value_text(
+            value,
+            usize::from(self.descriptor.precision),
+            self.descriptor.unit,
+        );
+        let painter = ui.painter().with_clip_rect(rect);
+        if let Some(depth) = self.modulation {
+            ModulationHighlight::new(depth).paint_rect(ui, rect.shrink(1.0));
+        }
+        painter.text(
+            pos2(rect.left(), rect.top() + 1.0),
+            Align2::LEFT_TOP,
+            self.descriptor.name,
+            FontId::new(8.5, egui::FontFamily::Monospace),
+            palette.text_3,
+        );
+        painter.text(
+            pos2(rect.right(), rect.top() + 1.0),
+            Align2::RIGHT_TOP,
+            &text,
+            FontId::new(8.5, egui::FontFamily::Monospace),
+            palette.text_2,
+        );
+        painter.rect_filled(track, egui::CornerRadius::same(3), palette.surface_3);
+        let handle_x = track.left() + track.width() * fraction as f32;
+        if fraction > 0.0 {
+            painter.rect_filled(
+                Rect::from_min_max(track.min, pos2(handle_x, track.max.y)),
+                egui::CornerRadius::same(3),
+                palette.accent,
+            );
+        }
+        painter.circle_filled(pos2(handle_x, track.center().y), 5.0, palette.text);
+        painter.circle_stroke(
+            pos2(handle_x, track.center().y),
+            5.0,
+            Stroke::new(1.0, palette.accent_2),
+        );
+        if response.clicked() {
+            response.request_focus();
+        }
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+        }
+        let note = modulation_suffix(self.modulation);
+        response.widget_info(|| {
+            egui::WidgetInfo::slider(true, value, format!("{}: {text}{note}", self.descriptor.name))
+        });
+        response.on_hover_text(format!("{}: {text}{note}", self.descriptor.name));
+        changed
+    }
+}
+
+/// A compact signed strip for one modulation route depth.
+///
+/// Helm uses a miniature slider for each matrix route. The descriptor supplies the range and
+/// precision, the label is optional (the page names it `Depth`), and the strip fills from a
+/// centre mark so the sign is readable. Dragging, the arrow keys and a double click follow the
+/// same conventions as the knob; a non-finite depth reads as the descriptor default (zero for a
+/// route), and the value is clamped to the descriptor range. The value is painted with an
+/// explicit sign and exposed as an accessible slider.
+pub struct ModulationSlider<'a> {
+    descriptor: &'a ParameterDescriptor,
+    value: &'a mut f64,
+    label: Option<&'a str>,
+    width: f32,
+    enabled: bool,
+}
+
+impl<'a> ModulationSlider<'a> {
+    /// Bind a route-depth descriptor to the caller's value.
+    #[must_use]
+    pub fn from_descriptor(descriptor: &'a ParameterDescriptor, value: &'a mut f64) -> Self {
+        Self {
+            descriptor,
+            value,
+            label: None,
+            width: 132.0,
+            enabled: true,
+        }
+    }
+
+    /// Replace the strip's label while keeping the descriptor's range, precision and name for
+    /// the tooltip and accessibility.
+    #[must_use]
+    pub fn label(mut self, label: &'a str) -> Self {
+        self.label = Some(label);
+        self
+    }
+
+    /// The widest the strip may be, in pixels; it never exceeds the available width.
+    #[must_use]
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width.clamp(48.0, 320.0);
+        self
+    }
+
+    /// Whether the strip accepts pointer and keyboard input.
+    #[must_use]
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Draw the strip and return whether the depth changed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        if self.enabled {
+            self.show_enabled(ui)
+        } else {
+            ui.add_enabled_ui(false, |ui| self.show_enabled(ui)).inner
+        }
+    }
+
+    fn show_enabled(self, ui: &mut Ui) -> bool {
+        if self.descriptor.kind != ParameterKind::Number {
+            return false;
+        }
+        let min = self.descriptor.min;
+        let max = self.descriptor.max;
+        let span = max - min;
+        if !span.is_finite() || span <= 0.0 {
+            return false;
+        }
+        let palette = theme::palette(ui.ctx());
+        let width = if ui.available_width().is_finite() {
+            ui.available_width().clamp(24.0, self.width)
+        } else {
+            self.width
+        };
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click_and_drag());
+        let start = *self.value;
+        let mut value = if start.is_finite() {
+            start.clamp(min, max)
+        } else {
+            self.descriptor.default.clamp(min, max)
+        };
+        let mut changed = false;
+        let track = Rect::from_min_max(
+            pos2(rect.left() + 2.0, rect.top() + 16.0),
+            pos2(rect.right() - 2.0, rect.top() + 22.0),
+        );
+        if (response.clicked() || response.dragged())
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            let fraction = ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0);
+            value = min + f64::from(fraction) * span;
+            changed = true;
+        }
+        if response.has_focus() {
+            let step = span / 100.0;
+            let delta = ui.input(|input| {
+                f64::from(
+                    i32::from(
+                        input.key_pressed(egui::Key::ArrowRight) || input.key_pressed(egui::Key::ArrowUp),
+                    ) - i32::from(
+                        input.key_pressed(egui::Key::ArrowLeft) || input.key_pressed(egui::Key::ArrowDown),
+                    ),
+                )
+            });
+            if delta != 0.0 {
+                value = (value + delta * step).clamp(min, max);
+                changed = true;
+            }
+            if ui.input(|input| input.key_pressed(egui::Key::Home)) {
+                value = min;
+                changed = true;
+            }
+            if ui.input(|input| input.key_pressed(egui::Key::End)) {
+                value = max;
+                changed = true;
+            }
+        }
+        if response.double_clicked() && self.descriptor.default.is_finite() {
+            value = self.descriptor.default.clamp(min, max);
+            changed = true;
+        }
+        *self.value = value;
+        let decimals = usize::from(self.descriptor.precision);
+        let shown = format!("{value:+.*}", decimals);
+        let name = self.label.unwrap_or(self.descriptor.name);
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.text(
+            pos2(rect.left(), rect.top() + 1.0),
+            Align2::LEFT_TOP,
+            name,
+            FontId::new(8.5, egui::FontFamily::Monospace),
+            palette.text_3,
+        );
+        painter.text(
+            pos2(rect.right(), rect.top() + 1.0),
+            Align2::RIGHT_TOP,
+            &shown,
+            FontId::new(8.5, egui::FontFamily::Monospace),
+            palette.text_2,
+        );
+        painter.rect_filled(track, egui::CornerRadius::same(3), palette.surface_3);
+        let fraction = ((value - min) / span).clamp(0.0, 1.0) as f32;
+        let zero_fraction = ((0.0 - min) / span).clamp(0.0, 1.0) as f32;
+        let zero_x = track.left() + track.width() * zero_fraction;
+        painter.line_segment(
+            [
+                pos2(zero_x, track.top() - 2.0),
+                pos2(zero_x, track.bottom() + 2.0),
+            ],
+            Stroke::new(1.0, palette.border_2),
+        );
+        let handle_x = track.left() + track.width() * fraction;
+        let colour = if value < 0.0 { palette.warn } else { palette.accent };
+        painter.rect_filled(
+            Rect::from_min_max(
+                pos2(zero_x.min(handle_x), track.top()),
+                pos2(zero_x.max(handle_x), track.bottom()),
+            ),
+            egui::CornerRadius::same(3),
+            colour,
+        );
+        painter.circle_filled(pos2(handle_x, track.center().y), 4.5, palette.text);
+        painter.circle_stroke(pos2(handle_x, track.center().y), 4.5, Stroke::new(1.0, colour));
+        if response.clicked() {
+            response.request_focus();
+        }
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+        }
+        response.widget_info(|| {
+            egui::WidgetInfo::slider(true, value, format!("{}: {shown}", self.descriptor.name))
+        });
+        response.on_hover_text(format!("{}: {shown}", self.descriptor.name));
+        changed
+    }
+}
+
+fn modulation_suffix(depth: Option<f64>) -> String {
+    depth
+        .filter(|depth| depth.is_finite())
+        .map_or_else(String::new, |depth| format!(" (modulated {depth:+.2})"))
 }
 
 fn pan_slider(ui: &mut Ui, description: &ParameterDescriptor, value: &mut f64) -> bool {
@@ -1633,8 +2108,10 @@ pub struct LevelBar<'a> {
     descriptor: &'a ParameterDescriptor,
     value: &'a mut f64,
     label: Option<&'a str>,
+    width: f32,
     height: f32,
     enabled: bool,
+    modulation: Option<f64>,
 }
 
 impl<'a> LevelBar<'a> {
@@ -1645,8 +2122,10 @@ impl<'a> LevelBar<'a> {
             descriptor,
             value,
             label: None,
+            width: 30.0,
             height: 57.0,
             enabled: true,
+            modulation: None,
         }
     }
 
@@ -1655,6 +2134,16 @@ impl<'a> LevelBar<'a> {
     #[must_use]
     pub fn label(mut self, label: &'a str) -> Self {
         self.label = Some(label);
+        self
+    }
+
+    /// The width of the bar cell, including its label margin.
+    ///
+    /// The mixer shrinks its bars toward the 24 px hit target before it wraps, so the four
+    /// bars keep the mockup's single row at the reference width and still fit a narrow card.
+    #[must_use]
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width.clamp(24.0, 64.0);
         self
     }
 
@@ -1669,6 +2158,13 @@ impl<'a> LevelBar<'a> {
     #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Highlight the bar as a modulation destination with the signed route depth.
+    #[must_use]
+    pub fn modulation(mut self, depth: Option<f64>) -> Self {
+        self.modulation = depth;
         self
     }
 
@@ -1692,7 +2188,7 @@ impl<'a> LevelBar<'a> {
         if !span.is_finite() || span <= 0.0 {
             return false;
         }
-        let width = 30.0;
+        let width = self.width;
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(width, self.height + 14.0), Sense::click_and_drag());
         let cursor = if response.dragged() {
@@ -1747,6 +2243,9 @@ impl<'a> LevelBar<'a> {
         }
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(track, egui::CornerRadius::same(3), palette.surface_3);
+        if let Some(depth) = self.modulation {
+            ModulationHighlight::new(depth).paint_rect(ui, rect.shrink(1.0));
+        }
         let fraction = (((value - min) / span).clamp(0.0, 1.0)) as f32;
         if fraction > 0.0 {
             let fill = Rect::from_min_size(
@@ -2398,6 +2897,7 @@ pub struct XyPad<'a> {
     y: &'a mut f64,
     size: f32,
     enabled: bool,
+    modulation: (Option<f64>, Option<f64>),
 }
 
 impl<'a> XyPad<'a> {
@@ -2409,6 +2909,7 @@ impl<'a> XyPad<'a> {
             y,
             size: 112.0,
             enabled: true,
+            modulation: (None, None),
         }
     }
 
@@ -2426,6 +2927,13 @@ impl<'a> XyPad<'a> {
         self
     }
 
+    /// Highlight the pad's X and Y axes as modulation destinations.
+    #[must_use]
+    pub fn modulation(mut self, x: Option<f64>, y: Option<f64>) -> Self {
+        self.modulation = (x, y);
+        self
+    }
+
     /// Draw the pad and return whether either axis changed.
     pub fn show(self, ui: &mut Ui) -> bool {
         if self.enabled {
@@ -2437,7 +2945,12 @@ impl<'a> XyPad<'a> {
 
     fn show_enabled(self, ui: &mut Ui) -> bool {
         let palette = theme::palette(ui.ctx());
-        let side = self.size;
+        let available = ui.available_width();
+        let side = if available.is_finite() {
+            self.size.min(available.max(24.0))
+        } else {
+            self.size
+        };
         let (outer, response) = ui.allocate_exact_size(Vec2::new(side, side + 30.0), Sense::click_and_drag());
         let cursor = if response.dragged() {
             CursorIcon::Grabbing
@@ -2490,6 +3003,9 @@ impl<'a> XyPad<'a> {
 
         let painter = ui.painter().with_clip_rect(outer);
         painter.rect_filled(plot, theme::radius_small(), palette.surface_2);
+        for depth in [self.modulation.0, self.modulation.1].into_iter().flatten() {
+            ModulationHighlight::new(depth).paint_rect(ui, plot);
+        }
         painter.rect_stroke(
             plot,
             theme::radius_small(),
@@ -2606,6 +3122,90 @@ impl FormantResponseView {
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Formant response preview"));
         response
+    }
+}
+
+/// The four-band formant tuner board.
+///
+/// Helm pairs the formant X/Y morph pad with a dedicated tuner board: one column per band with
+/// tune, resonance and level. This widget is that board; the caller keeps [`XyPad`] and
+/// [`FormantResponseView`] beside it. Every control stays descriptor-bound to the engine's
+/// formant declarations. At the reference width the board is four columns; a narrow card uses
+/// two before stacking to one. A slice shorter than [`FORMANT_BAND_COUNT`] draws only its bands,
+/// and a non-finite value keeps each knob's own clamp policy.
+pub struct FormantTuner<'a> {
+    tune: &'a mut [f64],
+    resonance: &'a mut [f64],
+    level: &'a mut [f64],
+}
+
+impl<'a> FormantTuner<'a> {
+    /// A tuner over the caller's four per-band control arrays.
+    pub fn new(tune: &'a mut [f64], resonance: &'a mut [f64], level: &'a mut [f64]) -> Self {
+        Self {
+            tune,
+            resonance,
+            level,
+        }
+    }
+
+    /// Draw the board and return whether any per-band value changed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        let count = self
+            .tune
+            .len()
+            .min(self.resonance.len())
+            .min(self.level.len())
+            .min(FORMANT_BAND_COUNT);
+        if count == 0 {
+            return false;
+        }
+        let palette = theme::palette(ui.ctx());
+        let width = ui.available_width();
+        let columns = if width >= 4.0 * 68.0 {
+            4
+        } else if width >= 2.0 * 88.0 {
+            2
+        } else {
+            1
+        };
+        let Self {
+            tune,
+            resonance,
+            level,
+        } = self;
+        let mut changed = false;
+        ui.columns(columns, |column_uis| {
+            for band in 0..count {
+                let ui = &mut column_uis[band % columns];
+                egui::Frame::new()
+                    .fill(palette.surface_2)
+                    .stroke(Stroke::new(1.0, palette.border))
+                    .corner_radius(egui::CornerRadius::same(4))
+                    .inner_margin(egui::Margin::symmetric(3, 3))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new(format!("BAND {}", band + 1))
+                                .font(FontId::new(8.0, egui::FontFamily::Monospace))
+                                .color(palette.text_4),
+                        );
+                        for (ids, value) in [
+                            (FORMANT_BAND_TUNE, &mut *tune),
+                            (FORMANT_BAND_RESONANCE, &mut *resonance),
+                            (FORMANT_BAND_LEVEL, &mut *level),
+                        ] {
+                            if let Some(parameter) = FORMANT_PARAMETERS
+                                .iter()
+                                .find(|parameter| parameter.id == ids[band])
+                            {
+                                changed |= Knob::from_descriptor(parameter, &mut value[band]).show(ui);
+                            }
+                        }
+                    });
+            }
+        });
+        changed
     }
 }
 
@@ -3839,6 +4439,197 @@ mod tests {
                 .iter()
                 .any(|(role, label)| *role == egui::Role::Slider && label.starts_with("Vowel XY")),
             "the pad reports its role and label: {:?}",
+            drawn.accessible
+        );
+    }
+
+    #[test]
+    fn a_tight_knob_shrinks_its_margins_before_it_exceeds_the_slot() {
+        let mut value = 50.0_f64;
+        let mut used = Rect::NOTHING;
+        let output = run(160.0, 140.0, |ui| {
+            let result = ui.allocate_ui_with_layout(
+                Vec2::new(44.0, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(44.0);
+                    let changed = Knob::new("Cutoff", &mut value, 0.0, 100.0).show(ui);
+                    assert!(!changed);
+                    ui.min_rect()
+                },
+            );
+            used = result.inner;
+        });
+        assert!(
+            used.width() <= 44.5,
+            "the compact knob stays inside its slot: {used:?}"
+        );
+        assert!(
+            used.height() >= 24.0,
+            "the compact knob keeps a 24 px hit target: {used:?}"
+        );
+        assert!(output.shapes.len() > 4, "the compact knob painted");
+    }
+
+    #[test]
+    fn a_modulation_destination_keeps_its_accessible_label_and_reports_the_depth() {
+        let mut value = 1200.0_f64;
+        let drawn = vn_ui_test::draw(220.0, 140.0, |ui| {
+            let _ = Knob::new("Cutoff", &mut value, 20.0, 20_000.0)
+                .modulation(Some(-0.4))
+                .show(ui);
+        });
+        assert_eq!(value, 1200.0, "a highlight paints and never changes the value");
+        assert!(
+            drawn.accessible.iter().any(|(role, label)| {
+                *role == egui::Role::Slider
+                    && label.starts_with("Cutoff")
+                    && label.contains("modulated -0.40")
+            }),
+            "the highlight keeps the label and exposes its depth: {:?}",
+            drawn.accessible
+        );
+    }
+
+    #[test]
+    fn the_text_slider_binds_its_descriptor_drags_and_clamps_non_finite_values() {
+        let descriptor = vn_audio::OSC_PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::OSC_UNISON)
+            .expect("the unison descriptor");
+        let mut bad = f64::NAN;
+        let drawn = vn_ui_test::draw(220.0, 80.0, |ui| {
+            let changed = TextSlider::from_descriptor(descriptor, &mut bad)
+                .width(160.0)
+                .show(ui);
+            assert!(!changed, "no gesture, no change");
+        });
+        assert_eq!(bad, descriptor.default, "a non-finite value reads as the default");
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .any(|(role, label)| *role == egui::Role::Slider && label.starts_with("Unison")),
+            "the text slider exposes its descriptor name: {:?}",
+            drawn.accessible
+        );
+        assert!(drawn.contains("Unison"));
+
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let mut value = 1.0_f64;
+        {
+            let mut frame = |events: Vec<egui::Event>| {
+                let _ = vn_ui_test::step_events(&context, 240.0, 80.0, events, |ui| {
+                    let _ = TextSlider::from_descriptor(descriptor, &mut value)
+                        .width(160.0)
+                        .show(ui);
+                });
+            };
+            frame(Vec::new());
+            let at = pos2(150.0, 23.0);
+            frame(vec![egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            frame(vec![egui::Event::PointerMoved(at)]);
+            frame(vec![egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        assert!(value > 1.0, "the drag moved the text slider: {value}");
+    }
+
+    #[test]
+    fn the_modulation_slider_is_a_signed_strip_with_keyboard_and_pointer_parity() {
+        let descriptor = vn_audio::MODULATION_PARAMETERS
+            .first()
+            .expect("the first route-depth descriptor");
+        let mut bad = f64::NAN;
+        let drawn = vn_ui_test::draw(240.0, 80.0, |ui| {
+            let _ = ModulationSlider::from_descriptor(descriptor, &mut bad)
+                .label("Depth")
+                .show(ui);
+        });
+        assert_eq!(bad, 0.0, "a non-finite route depth reads as zero");
+        assert!(drawn.contains("Depth"));
+        assert!(drawn.contains("+0.00"));
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .any(|(role, label)| *role == egui::Role::Slider && label.starts_with("Row 1 depth")),
+            "the strip exposes the descriptor role and label: {:?}",
+            drawn.accessible
+        );
+
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let mut value = 0.0_f64;
+        {
+            let mut frame = |events: Vec<egui::Event>| {
+                let _ = vn_ui_test::step_events(&context, 240.0, 80.0, events, |ui| {
+                    let _ = ModulationSlider::from_descriptor(descriptor, &mut value)
+                        .label("Depth")
+                        .width(160.0)
+                        .show(ui);
+                });
+            };
+            frame(Vec::new());
+            let at = pos2(20.0, 18.0);
+            frame(vec![egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            frame(vec![egui::Event::PointerMoved(at)]);
+            frame(vec![egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        assert!(
+            value < 0.0,
+            "clicking left of centre sets a negative depth: {value}"
+        );
+    }
+
+    #[test]
+    fn the_formant_tuner_board_keeps_all_four_bands_descriptor_bound() {
+        let mut tune = [0.0_f64; FORMANT_BAND_COUNT];
+        let mut resonance = [100.0_f64; FORMANT_BAND_COUNT];
+        let mut level = [0.0_f64; FORMANT_BAND_COUNT];
+        let drawn = vn_ui_test::draw(520.0, 360.0, |ui| {
+            let _ = FormantTuner::new(&mut tune, &mut resonance, &mut level).show(ui);
+        });
+        for band in 1..=FORMANT_BAND_COUNT {
+            for control in ["tune", "resonance", "level"] {
+                let expected = format!("Band {band} {control}");
+                assert!(
+                    drawn.contains(&expected),
+                    "missing {expected:?}: {}",
+                    drawn.transcript()
+                );
+            }
+        }
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .filter(|(role, label)| *role == egui::Role::Slider && label.starts_with("Band "))
+                .count()
+                == FORMANT_BAND_COUNT * 3,
+            "every band control is an accessible slider: {:?}",
             drawn.accessible
         );
     }

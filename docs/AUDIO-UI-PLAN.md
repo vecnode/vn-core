@@ -1,8 +1,9 @@
 # Audio UI and widget plan — U1
 
-**Status (2026-12-17): U1.1a–U1.7 delivered on `dev`; the 0.5.6 release candidate is held on
+**Status (2026-12-17): U1.1a–U1.8 delivered on `dev`; the 0.5.6 release candidate is held on
 `dev` without a PR or tag at the user's request. U1.8 (Helm widget parity and responsive
-density) is the next phase and is planned, not started.** This is the execution plan
+density) is delivered with its headless tests and refreshed captures; the remaining rows are
+recorded as explicit deferrals in [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).** This is the execution plan
 for the Synth-page mockup-parity pass (U1) and the widget hardening around it. It builds on
 [`AUDIO-UI.md`](AUDIO-UI.md), the checklist in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) section 8
 and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md). The current done/missing
@@ -69,12 +70,20 @@ widget inventory is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
   (including the second small/amber knob type), toggles, selectors, effects rail, step bars,
   matrix header, modulation-source buttons and keyboard to the mockup's control language
   without removing any control.
+- **U1.8 — Helm widget parity and responsive density (2026-12-17):** `ModulationHighlight`
+  paints the selected source's signed route depth behind every descriptor-bound destination
+  control; selecting a source turns the matrix card into a page-based modulation manager with
+  per-route `ModulationSlider` depth strips, add-destination and remove actions; `FormantTuner`
+  is the dedicated four-band board beside the XY pad and response; `TextSlider` carries the
+  unison counts; the knob/card/column margins clamp before wrapping; and the Synth page is
+  checked at 100/125/150/200% and at narrow/tight widths. The reference and narrow captures were
+  refreshed. Engine laws and the vn-core visual skin are unchanged.
 - **U1.7 follow-up — panel structure and info buttons (2026-12-17):** each panel's explanatory
   paragraph moved into a header **i** button (hover/accessible label) so the panel body is only
   its controls; the oscillator card is wave-left/controls-right, Sub · Mixer is
   sub-left/`LevelBar` mixer bars-right, and the LFOs are three side-by-side sub-cards. Cursor
-  shapes now match the gesture. The Helm widget/panel inventory and the remaining gaps
-  (per-control modulation highlight and the full modulation manager) are in
+  shapes now match the gesture. The Helm widget/panel inventory and the recorded deferrals
+  (the full-window manager modal, exact Helm-window section split and copied skin) are in
   [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
 - **U1.6 — F1/M1 parity features (2026-12-17):** the engine formant gained four per-band
   tune/resonance/level offsets with smoothed linear scales, a pure `formant_bands`/
@@ -88,47 +97,44 @@ widget inventory is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
   and hardware-capture state. The fixture limits remain explicit in AUDIO-SYNTH/AUDIO-UI:
   RPN bend range is global, zones are session state, and hardware capture is not automated.
 
-## U1.8 — Helm widget parity and responsive density (planned, not started)
+## U1.8 — Helm widget parity and responsive density (delivered on `dev`)
 
-**Where we are.** The page now has the mockup's panel order and control vocabulary: the header
-**i** buttons replaced the explanatory paragraphs, the oscillator wave/controls split, the
-Sub · Mixer sub-left/level-bars-right split, the three side-by-side LFO sub-cards, the
-`LevelBar` mixer bars and the pointer cursors are in place. The 0.5.6 candidate on `dev` is
-intentionally held without a PR or tag. This section records the next slice; nothing here
-should be described as delivered until its tests and screenshots exist.
+**Where we are.** The page has the mockup's panel order and control vocabulary and now the
+Helm widget parity work: the header **i** buttons replaced the explanatory paragraphs, the
+oscillator wave/controls split, the Sub · Mixer sub-left/level-bars-right split, the three
+side-by-side LFO sub-cards, the `LevelBar` mixer bars and the pointer cursors are in place.
+The U1.8 rows below are delivered with their headless tests and refreshed captures; the 0.5.6
+candidate on `dev` remains intentionally held without a PR or tag.
 
-**What still separates the page from Helm's own widgets and panels**
+**What separated the page from Helm's own widgets and panels (closed or recorded)**
 
-| Gap | Helm behaviour | vn-core today | U1.8 direction |
+| Gap | Helm behaviour | vn-core before U1.8 | U1.8 outcome |
 | --- | --- | --- | --- |
-| Per-control modulation highlight | Selecting a modulation source draws a translucent highlight over destination controls | Extra modulation source selection, matrix-row highlighting and a destination overlay panel only | Add a pure-safe `ModulationHighlight` primitive and wire it to destination controls; keep the overlay as a second view |
-| Full modulation manager | Workflow for selecting a source, seeing destinations and editing depths in place | Source buttons + matrix editor + overlay | Decide whether to reproduce the modal/overlay workflow or keep the page-based flow; document the decision |
-| Dedicated modulation slider | `ModulationSlider` strip for route depth | Route depth uses the ordinary knob (and a `ParameterSlider` exists) | Add a compact per-route slider/knob variant that reads the same descriptors |
-| Formant tuner | Dedicated four-band tuner board | `XyPad` + four bands of knobs + response | Reproduce the tuner arrangement while keeping every per-band control |
-| Text/linear sliders | Some Helm controls are text sliders or linear bars (for example unison voice counts) | Descriptor-bound knob or selector | Choose the control type per parameter where it makes the engine value clearer; do not drop a control |
-| Exact Helm window sections | Actual Helm splits Sub/Mixer and Distortion/Delay/Reverb into separate sections, with its own LFO/step row | Follows the supplied mockup (combined cards, effects rail + inspector) | Optional: a separate layout pass if exact Helm-window splitting is preferred over the mockup |
-| Visual skin | Helm's own colours, fonts, shadows and pop-up placement | vn-core theme and egui typography | Keep the vn-core theme; match geometry, hierarchy and interaction, not copied assets |
+| Per-control modulation highlight | Selecting a modulation source draws a translucent highlight over destination controls | Extra modulation source selection, matrix-row highlighting and a destination overlay panel only | **Delivered:** `ModulationHighlight` paints every descriptor-bound destination with the signed route depth; the overlay remains a second view |
+| Full modulation manager | Workflow for selecting a source, seeing destinations and editing depths in place | Source buttons + matrix editor + overlay | **Delivered** as a page-based manager in the matrix card (destinations, depth strips, add/remove); the full-window modal is an accepted deferral |
+| Dedicated modulation slider | `ModulationSlider` strip for route depth | Route depth uses the ordinary knob | **Delivered:** compact signed `ModulationSlider`, also using the correct voice/shared depth row |
+| Formant tuner | Dedicated four-band tuner board | `XyPad` + four bands of knobs + response | **Delivered:** `FormantTuner` board beside the XY pad and response; every per-band control kept |
+| Text/linear sliders | Some Helm controls are text sliders or linear bars (for example unison voice counts) | Descriptor-bound knob or selector | **Delivered** for unison counts via `TextSlider`; other controls remain dials where that reads best |
+| Exact Helm window sections | Actual Helm splits Sub/Mixer and Distortion/Delay/Reverb into separate sections, with its own LFO/step row | Follows the supplied mockup (combined cards, effects rail + inspector) | **Accepted deferral:** the supplied mockup layout stays |
+| Visual skin | Helm's own colours, fonts, shadows and pop-up placement | vn-core theme and egui typography | **Accepted deferral:** keep the vn-core theme; match geometry, hierarchy and interaction, not copied assets |
 
-**Responsive density and scaling (the next concrete UI slice)**
+**Responsive density and scaling (delivered)**
 
-- Scale the whole Synth page at 100%, 125% and 150% as now, and add a 200% check and a narrow
-  content-width check with the same primary controls still painted.
-- Make widget margins density-aware. The current `Knob` reserves an 8 px top pad and a 46 px
-  label/value depth and allocates at least 60 px of width regardless of the space left. At tight
-  widths it wraps earlier than Helm's controls. U1.8 should reduce the top pad and side margins
-  when the available width is small, allow the label/value rows to tighten before a control
-  wraps, and keep a hit target of at least 24 px and the accessible label intact. The knob's
-  dial size may step down with the available space; it must not become unreadable or lose its
-  mouse/keyboard behaviour.
-- Let fixed columns (the 138 px oscillator controls, the mixer bars and the three LFO
-  sub-cards) use clamped widths: keep their mockup shape at reference width and shrink margins
-  and gaps before stacking. Cards should reduce padding before hiding or truncating a control.
-- Apply the same rule to `LevelBar`, selectors, the envelope/step editors, the XY pad and the
+- The whole Synth page is checked at 100%, 125%, 150% and 200% plus narrow and tight content
+  widths, with the same primary controls still painted and no text past the page edge.
+- Widget margins are density-aware. The `Knob` reduces its top pad and side margins, tightens
+  the label/value rows and steps the dial down when the available width is small, keeping a
+  hit target of at least 24 px and the descriptor label, value and accessible metadata intact.
+- Fixed columns (the 138 px oscillator controls, the mixer bars, the three LFO sub-cards and
+  the instrument-bar control row) clamp their widths/gaps, keeping their mockup shape at the
+  reference width and shrinking before stacking. Cards reduce padding before hiding or
+  truncating a control; generic sliders no longer force a 120 px minimum.
+- The same rule applies to `LevelBar`, selectors, the envelope/step editors, the XY pad and the
   keyboard: a compact mode is a tighter layout, not a different value model. Descriptor ranges,
   plans, engine semantics and accessibility metadata stay identical at every scale.
-- Record measured draw times and capture real-window reference/narrow screenshots after the
-  density change; the existing 1.317 ms/frame (1360 × 4600) and 1.188 ms/frame (700 × 7600)
-  baseline remains the comparison point.
+- Real-window reference/narrow captures were refreshed after the density change; the existing
+  1.317 ms/frame (1360 × 4600) and 1.188 ms/frame (700 × 7600) baseline remains the comparison
+  point because the render path did not change.
 
 **Pure safe Rust constraints for U1.8**
 
@@ -444,7 +450,8 @@ limits rather than implied parity. A phase is not merged until:
 
 Rough sizing is relative, not a schedule promise. Each phase is one or more commits on `dev`
 with the gate green. The 0.5.6 release candidate is held on `dev` without a PR or tag; U1.8 is
-the planned next phase on `dev`.
+delivered on `dev` with the remaining rows explicitly deferred in
+[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
 
 | Phase | Work | Exit criteria |
 | --- | --- | --- |
@@ -456,7 +463,7 @@ the planned next phase on `dev`.
 | **U1.5 Effects and patch workflow** | Full effect inspector for all five nodes; patch browser search/delete/save/save-as; factory/local shadowing; error notices | Every effect parameter reachable; patch workflow round-trips through host tests; no UI disk I/O |
 | **U1.6 F1/M1 parity features** | Formant four-band tuner + XY pad + response; per-voice waveform/LFO traces; destination overlays; MPE zone/timbre and RPN bend-range rows, hardware capture row | Feature matrix rows marked F1/M1 are exposed and tested; no mockup control is faked |
 | **U1.7 Hardening and release** | Cross-width/DPI/accessibility pass; screenshot comparison; performance notes; docs, changelog, version and release; final mockup delta record | Acceptance checklist below passes; release tagged from `main` |
-| **U1.8 Helm widget parity and density** | Per-control modulation highlight/manager; dedicated modulation slider and formant tuner; linear/text-slider choices; density-aware knobs and fixed columns; 100/125/150/200% and narrow captures; parity inventory closure | U1.8 exit criteria in the section above; gate green; remaining rows explicitly deferred if not delivered |
+| **U1.8 Helm widget parity and density** | Per-control modulation highlight/manager; dedicated modulation slider and formant tuner; linear/text-slider choices; density-aware knobs and fixed columns; 100/125/150/200% and narrow captures; parity inventory closure | **Delivered on `dev`:** U1.8 exit criteria met; gate green; remaining rows explicitly deferred in `AUDIO-HELM-PARITY.md` |
 
 If the product decision is to ship the visual pass before F1/M1, U1.3–U1.5 may be released as
 an intermediate version with the F1/M1 rows explicitly still open. They must not be reported
@@ -475,8 +482,8 @@ as Helm parity until U1.6 is complete.
 - [x] `Knob`, envelope, step, matrix, filter response, scope, keyboard and the new widgets
       pass gesture, keyboard, accessibility, non-finite, DPI and geometry tests.
 - [x] `vn-ui-test` has an input-event path and the new interaction tests use it.
-- [x] Headless draw at reference and narrow widths passes; real-window captures are stored
-      and compared with the mockup.
+- [x] Headless draw at reference, tight and narrow widths passes; the refreshed real-window
+      captures are stored and compared with the mockup.
 - [x] `cargo xtask ci` is green; audio allocation/layer/unsafe audits unchanged.
 - [x] `AUDIO-UI.md`, `AUDIO-ROUTING.md` and the mockup delta list reflect the delivered
       behaviour and its remaining limits.

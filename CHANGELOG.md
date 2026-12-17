@@ -55,6 +55,19 @@ The suite follows a single workspace version: every crate is released together.
   1360 × 4600 and 1.188 ms/frame at 700 × 7600; the page histories remain bounded at 96
   envelope/LFO samples and 128 waveform trace slots per voice. The mockup delta list and
   current limits are recorded in `AUDIO-UI.md`; the U1 acceptance checklist is complete.
+- **U1.8 Helm widget parity** — `ModulationHighlight` paints the selected source's signed route
+  depth behind every descriptor-bound destination control; selecting a source turns the matrix
+  card into a page-based modulation manager with per-route `ModulationSlider` depth strips,
+  add-destination and remove actions; `FormantTuner` is the dedicated four-band board beside the
+  XY pad and response; `TextSlider` carries the unison counts. The destination overlay and
+  matrix-row highlight remain as second views, and the full-window modal, exact Helm section
+  split and copied skin are recorded deferrals.
+- **U1.8 responsive density** — the knob reduces its top/side padding and label/value depth
+  before stepping the dial down, never below the 24 px hit target; cards tighten padding below
+  280 px; the oscillator controls column, mixer bars, LFO sub-cards and instrument-bar row clamp
+  widths/gaps before wrapping or stacking; generic sliders no longer force a 120 px minimum.
+  The Synth page is checked at 100/125/150/200% and at a tight width, and the reference/narrow
+  captures in `docs/screenshots/` were refreshed.
 
 ## 0.5.5 — Audio UI widget foundation and Synth parity slices (U1.1–U1.6) (2026-12-17)
 

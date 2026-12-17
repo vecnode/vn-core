@@ -298,6 +298,8 @@ update this document and explain the change.
 - No Helm patch import is implied. The factory bank remains vn-core's original 24 patches.
 
 The UI-side inventory — which Helm panels and widgets are implemented, which use a different
-vn-core presentation, and what remains missing (per-control modulation highlight, full
-modulation manager, density-aware margins and scaling) — is in
-[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
+vn-core presentation, and which items are explicit deferrals (the full-window manager modal,
+exact Helm-window section split and copied skin) — is in
+[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). The U1.8 per-control highlight, page-based
+manager, depth slider, formant tuner, text slider and density-aware margins are delivered
+there; this document remains the separate measured-engine record.
