@@ -10,9 +10,12 @@
 //! public, pure preview helpers in `vn-audio` rather than duplicating the waveform or filter
 //! equations a second time.
 
-use egui::{Align2, Color32, CursorIcon, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2};
+use egui::{
+    Align2, Color32, CursorIcon, FontId, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, Ui, Vec2, pos2,
+};
 use vn_audio::{
-    LfoWaveform, OscWaveform, ParameterDescriptor, ParameterScale, Waveform, filter_response_db_with,
+    LfoWaveform, OscWaveform, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale, Waveform,
+    filter_response_db_with,
 };
 
 use crate::theme::{self, TextRole};
@@ -239,6 +242,326 @@ impl<'a> Knob<'a> {
         response.widget_info(|| egui::WidgetInfo::slider(true, value, format!("{}: {text}", self.label)));
         response.on_hover_text(format!("{}: {text}", self.label));
         changed
+    }
+}
+
+/// A choice control bound to an engine parameter descriptor.
+///
+/// The choices and the selected label come from the descriptor. The caller owns the value;
+/// the widget returns whether the selection changed. A descriptor that is not a choice, or
+/// has no labelled choices, draws nothing and returns `false`.
+pub struct ParameterSelector<'a> {
+    descriptor: &'a ParameterDescriptor,
+    value: &'a mut f64,
+    salt: &'a str,
+}
+
+impl<'a> ParameterSelector<'a> {
+    /// Bind a choice descriptor to the caller's value.
+    #[must_use]
+    pub fn from_descriptor(descriptor: &'a ParameterDescriptor, value: &'a mut f64, salt: &'a str) -> Self {
+        Self {
+            descriptor,
+            value,
+            salt,
+        }
+    }
+
+    /// Draw the selected value and its open list; return whether the selection changed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        if self.descriptor.kind != ParameterKind::Choice || self.descriptor.choices.is_empty() {
+            return false;
+        }
+        let theme = theme::theme(ui.ctx());
+        let palette = theme.palette;
+        let selected_text = self
+            .descriptor
+            .choices
+            .iter()
+            .find(|choice| (choice.value - *self.value).abs() < 1e-9)
+            .map_or("", |choice| choice.label);
+        let mut changed = false;
+        ui.scope(|ui| {
+            let visuals = &mut ui.style_mut().visuals;
+            visuals.window_fill = palette.surface;
+            visuals.window_stroke = Stroke::new(1.0, palette.border);
+            visuals.window_corner_radius = theme::radius();
+            visuals.menu_corner_radius = theme::radius();
+            let widgets = &mut visuals.widgets;
+            for widget in [
+                &mut widgets.inactive,
+                &mut widgets.hovered,
+                &mut widgets.active,
+                &mut widgets.open,
+            ] {
+                widget.weak_bg_fill = palette.surface_2;
+                widget.bg_fill = palette.surface_2;
+                widget.bg_stroke = Stroke::new(1.0, palette.border_2);
+                widget.fg_stroke = Stroke::new(1.0, palette.text_2);
+                widget.corner_radius = theme::radius();
+            }
+            egui::ComboBox::from_id_salt(self.salt)
+                .width(ui.available_width())
+                .truncate()
+                .selected_text(
+                    RichText::new(selected_text)
+                        .size(theme::BODY_SMALL)
+                        .color(palette.text_2),
+                )
+                .show_ui(ui, |ui| {
+                    for choice in self.descriptor.choices {
+                        changed |= ui
+                            .selectable_value(self.value, choice.value, choice.label)
+                            .changed();
+                    }
+                });
+        });
+        changed
+    }
+}
+
+/// A binary control bound to an engine parameter descriptor.
+///
+/// The switch label comes from the descriptor and the caller owns the state. A descriptor
+/// that is not a switch draws nothing and returns `false`.
+pub struct ParameterSwitch<'a> {
+    descriptor: &'a ParameterDescriptor,
+    on: &'a mut bool,
+}
+
+impl<'a> ParameterSwitch<'a> {
+    /// Bind a switch descriptor to the caller's state.
+    #[must_use]
+    pub fn from_descriptor(descriptor: &'a ParameterDescriptor, on: &'a mut bool) -> Self {
+        Self { descriptor, on }
+    }
+
+    /// Draw the switch and return whether it toggled.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        if self.descriptor.kind != ParameterKind::Switch {
+            return false;
+        }
+        let clicked = crate::widgets::switch(ui, *self.on, self.descriptor.name);
+        if clicked {
+            *self.on = !*self.on;
+        }
+        clicked
+    }
+}
+
+/// A horizontal control bound to an engine parameter descriptor.
+///
+/// The label, range, unit, precision, logarithmic scale and pan formatting come from the
+/// descriptor. The caller owns the value; the widget returns whether it changed. A pan
+/// parameter uses the centred L/R presentation instead of a plain range.
+pub struct ParameterSlider<'a> {
+    descriptor: &'a ParameterDescriptor,
+    value: &'a mut f64,
+}
+
+impl<'a> ParameterSlider<'a> {
+    /// Bind a numeric descriptor to the caller's value.
+    #[must_use]
+    pub fn from_descriptor(descriptor: &'a ParameterDescriptor, value: &'a mut f64) -> Self {
+        Self { descriptor, value }
+    }
+
+    /// Draw the parameter and return whether the value changed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        if self.descriptor.kind != ParameterKind::Number {
+            return false;
+        }
+        if self.descriptor.format == ParameterFormat::Pan {
+            return pan_slider(ui, self.descriptor, self.value);
+        }
+        let suffix = if self.descriptor.unit.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", self.descriptor.unit)
+        };
+        let decimals = usize::from(self.descriptor.precision);
+        match self.descriptor.scale {
+            ParameterScale::Linear => crate::widgets::slider_f64(
+                ui,
+                self.descriptor.name,
+                self.value,
+                self.descriptor.min,
+                self.descriptor.max,
+                &suffix,
+                decimals,
+            ),
+            ParameterScale::Logarithmic => crate::widgets::slider_log_f64(
+                ui,
+                self.descriptor.name,
+                self.value,
+                self.descriptor.min,
+                self.descriptor.max,
+                &suffix,
+                decimals,
+            ),
+        }
+    }
+}
+
+fn pan_slider(ui: &mut Ui, description: &ParameterDescriptor, value: &mut f64) -> bool {
+    let palette = theme::palette(ui.ctx());
+    let mut changed = false;
+    if !value.is_finite() {
+        *value = description.default;
+    }
+    let min = description.min;
+    let max = description.max;
+    let span = max - min;
+    if !span.is_finite() || span <= 0.0 {
+        return false;
+    }
+    let width = ui.available_width().max(120.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 52.0), Sense::click_and_drag());
+    ui.painter().text(
+        pos2(rect.left(), rect.top() + 1.0),
+        Align2::LEFT_TOP,
+        description.name,
+        FontId::proportional(theme::BODY_SMALL),
+        palette.text_2,
+    );
+    let value_text = pan_text(*value);
+    let value_galley = ui.painter().layout_no_wrap(
+        value_text.clone(),
+        FontId::new(theme::CAPTION, egui::FontFamily::Monospace),
+        palette.accent,
+    );
+    let badge_width = value_galley.size().x + 18.0;
+    let badge = Rect::from_min_size(
+        pos2(rect.right() - badge_width, rect.top() - 1.0),
+        Vec2::new(badge_width, 21.0),
+    );
+    ui.painter()
+        .rect_filled(badge, theme::radius_small(), palette.accent_bg);
+    ui.painter().galley(
+        pos2(
+            badge.center().x - value_galley.size().x / 2.0,
+            badge.center().y - value_galley.size().y / 2.0,
+        ),
+        value_galley,
+        palette.accent,
+    );
+
+    let track_y = rect.top() + 33.0;
+    let track = Rect::from_min_max(
+        pos2(rect.left() + 2.0, track_y - 3.0),
+        pos2(rect.right() - 2.0, track_y + 3.0),
+    );
+    let fraction = (((*value).clamp(min, max) - min) / span).clamp(0.0, 1.0) as f32;
+    let center_x = track.left() + track.width() * 0.5;
+    let knob_x = track.left() + track.width() * fraction;
+    ui.painter().rect_filled(track, 3.0, palette.surface_3);
+    if (knob_x - center_x).abs() > 0.5 {
+        let left = center_x.min(knob_x);
+        let right = center_x.max(knob_x);
+        ui.painter().rect_filled(
+            Rect::from_min_max(pos2(left, track.top()), pos2(right, track.bottom())),
+            3.0,
+            palette.accent,
+        );
+    }
+    ui.painter().line_segment(
+        [
+            pos2(center_x, track.top() - 4.0),
+            pos2(center_x, track.bottom() + 4.0),
+        ],
+        Stroke::new(1.0, palette.text_3),
+    );
+    let hot = response.hovered() || response.dragged();
+    let radius = if hot { 9.0 } else { 7.5 };
+    ui.painter()
+        .circle_filled(pos2(knob_x, track_y), radius, Color32::WHITE);
+    ui.painter()
+        .circle_stroke(pos2(knob_x, track_y), radius, Stroke::new(2.0, palette.accent));
+    ui.painter().text(
+        pos2(track.left(), rect.bottom() - 1.0),
+        Align2::LEFT_BOTTOM,
+        "L",
+        FontId::proportional(theme::MICRO),
+        palette.text_4,
+    );
+    ui.painter().text(
+        pos2(track.right(), rect.bottom() - 1.0),
+        Align2::RIGHT_BOTTOM,
+        "R",
+        FontId::proportional(theme::MICRO),
+        palette.text_4,
+    );
+
+    let step = 10_f64.powi(-i32::from(description.precision));
+    if (response.clicked() || response.dragged())
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        let fraction = ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0);
+        let raw = min + f64::from(fraction) * span;
+        let next = ((raw / step).round() * step).clamp(min, max);
+        if (next - *value).abs() > 1e-12 {
+            *value = next;
+            changed = true;
+        }
+    }
+    if response.clicked() {
+        response.request_focus();
+    }
+    if response.has_focus() {
+        let mut delta = 0.0_f64;
+        ui.input(|input| {
+            if input.key_pressed(egui::Key::ArrowLeft) || input.key_pressed(egui::Key::ArrowDown) {
+                delta -= step;
+            }
+            if input.key_pressed(egui::Key::ArrowRight) || input.key_pressed(egui::Key::ArrowUp) {
+                delta += step;
+            }
+            if input.key_pressed(egui::Key::PageDown) {
+                delta -= step * 10.0;
+            }
+            if input.key_pressed(egui::Key::PageUp) {
+                delta += step * 10.0;
+            }
+            if input.key_pressed(egui::Key::Home) {
+                delta = min - *value;
+            }
+            if input.key_pressed(egui::Key::End) {
+                delta = max - *value;
+            }
+        });
+        if delta != 0.0 {
+            let next = (*value + delta).clamp(min, max);
+            if (next - *value).abs() > 1e-12 {
+                *value = next;
+                changed = true;
+            }
+        }
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            theme::radius_small(),
+            Stroke::new(1.0, palette.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::slider(true, *value, format!("{}: {}", description.name, value_text))
+    });
+    if hot || response.has_focus() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    changed
+}
+
+fn pan_text(value: f64) -> String {
+    let rounded = value.round() as i64;
+    if rounded.abs() < 1 {
+        "C".to_owned()
+    } else if rounded < 0 {
+        format!("L {}", -rounded)
+    } else {
+        format!("R {rounded}")
     }
 }
 
@@ -1743,6 +2066,113 @@ mod tests {
         }]);
         let _ = frame(Vec::new());
         assert_eq!(value, 800.0);
+    }
+
+    #[test]
+    fn a_parameter_selector_and_switch_bind_their_descriptors() {
+        let choice = vn_audio::OSC_PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::OSC_WAVEFORM)
+            .expect("the waveform choice descriptor");
+        let switch = vn_audio::OSC_PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::OSC_SYNC)
+            .expect("the sync switch descriptor");
+        let mut value = 0.0;
+        let selector = ParameterSelector::from_descriptor(choice, &mut value, "waveform");
+        assert_eq!(selector.descriptor, choice);
+        assert_eq!(selector.salt, "waveform");
+        let mut on = false;
+        let switch_control = ParameterSwitch::from_descriptor(switch, &mut on);
+        assert_eq!(switch_control.descriptor, switch);
+
+        let output = run(320.0, 140.0, |ui| {
+            let mut value = 0.0;
+            assert!(
+                !ParameterSelector::from_descriptor(choice, &mut value, "waveform").show(ui),
+                "no selection, no change"
+            );
+            let mut on = false;
+            assert!(
+                !ParameterSwitch::from_descriptor(switch, &mut on).show(ui),
+                "no click, no toggle"
+            );
+            let mut number = 0.0;
+            assert!(
+                !ParameterSelector::from_descriptor(
+                    &vn_audio::Envelope::PARAMETERS[0],
+                    &mut number,
+                    "number"
+                )
+                .show(ui),
+                "a numeric descriptor draws no choice control"
+            );
+        });
+        assert!(output.shapes.len() > 2, "the selector and switch painted");
+    }
+
+    #[test]
+    fn a_parameter_slider_binds_pan_and_log_descriptors() {
+        let pan = vn_audio::ChannelStrip::PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::PAN)
+            .expect("the pan descriptor");
+        let attack = vn_audio::Envelope::PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::ATTACK)
+            .expect("the attack descriptor");
+        let mut value = 0.0;
+        let slider = ParameterSlider::from_descriptor(pan, &mut value);
+        assert_eq!(slider.descriptor, pan);
+        let output = run(320.0, 160.0, |ui| {
+            let mut value = 0.0;
+            assert!(
+                !ParameterSlider::from_descriptor(pan, &mut value).show(ui),
+                "no gesture, no change"
+            );
+            let mut attack_value = 100.0;
+            assert!(
+                !ParameterSlider::from_descriptor(attack, &mut attack_value).show(ui),
+                "no gesture, no change"
+            );
+        });
+        assert!(output.shapes.len() > 2, "the sliders painted");
+        assert_eq!(pan_text(0.0), "C");
+        assert_eq!(pan_text(-30.0), "L 30");
+        assert_eq!(pan_text(42.0), "R 42");
+    }
+
+    #[test]
+    fn a_parameter_switch_toggles_on_a_headless_click() {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let descriptor = vn_audio::OSC_PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::OSC_SYNC)
+            .expect("the sync switch descriptor");
+        let mut on = false;
+        let mut frame = |events: Vec<egui::Event>| {
+            vn_ui_test::step_events(&context, 320.0, 80.0, events, |ui| {
+                let _ = ParameterSwitch::from_descriptor(descriptor, &mut on).show(ui);
+            })
+        };
+        let _ = frame(Vec::new());
+        let position = pos2(10.0, 12.0);
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(Vec::new());
+        assert!(on, "the switch toggled");
     }
 
     #[test]

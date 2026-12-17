@@ -20,11 +20,11 @@ use vn_audio::{
     OSC_HARMONIZE, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH,
     OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC,
     OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN, PATTERN_BPM, ParameterDescriptor,
-    ParameterFormat, ParameterId, ParameterKind, ParameterScale, PortamentoType, Q, RELEASE, REVERB_DAMPING,
-    REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, RouteFeatures, STEP_SEQUENCER_PARAMETERS,
-    STEP_SMOOTHING_MS, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE,
-    STUTTER_SOFTNESS, SUSTAIN, SYNC_DIVISION_LABELS, Signal, StepPositionReadback, Tail, TempoSync,
-    VoiceMode, VoicePhase, WAVEFORM, Waveform, synced_hz, validate_voice_routes,
+    ParameterId, ParameterKind, PortamentoType, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK,
+    REVERB_MIX, REVERB_PARAMETERS, RouteFeatures, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS,
+    STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN,
+    SYNC_DIVISION_LABELS, Signal, StepPositionReadback, Tail, TempoSync, VoiceMode, VoicePhase, WAVEFORM,
+    Waveform, synced_hz, validate_voice_routes,
 };
 
 use crate::action::{Action, Screen};
@@ -40,7 +40,8 @@ use crate::window::Window;
 use crate::world::World;
 use vn_ui::audio::{
     EnvelopeEditor, FilterResponseView, KeyboardEvent, KeyboardView, Knob, LfoView, ModMatrixRow,
-    ModMatrixView, ModMeterRow, ModMeterView, ScopeView, StepSequencerEditor, VoiceMeter, WaveView,
+    ModMatrixView, ModMeterRow, ModMeterView, ParameterSelector, ParameterSlider, ParameterSwitch, ScopeView,
+    StepSequencerEditor, VoiceMeter, WaveView,
 };
 use vn_ui::chart::{ChartStyle, SpectrumChart};
 
@@ -3222,12 +3223,7 @@ fn parameter_choice(
     }
     let palette = theme::palette(ui.ctx());
     micro_label(ui, description.name, palette.text_4);
-    let options: Vec<(f64, String)> = description
-        .choices
-        .iter()
-        .map(|choice| (choice.value, choice.label.to_owned()))
-        .collect();
-    widgets::dropdown(ui, salt, value, &options)
+    ParameterSelector::from_descriptor(description, value, salt).show(ui)
 }
 
 fn parameter_knob(
@@ -3257,35 +3253,7 @@ fn parameter_slider(
     if description.kind != ParameterKind::Number {
         return false;
     }
-    if description.format == ParameterFormat::Pan {
-        return pan_slider(ui, description, value);
-    }
-    let suffix = if description.unit.is_empty() {
-        String::new()
-    } else {
-        format!(" {}", description.unit)
-    };
-    let decimals = usize::from(description.precision);
-    match description.scale {
-        ParameterScale::Linear => widgets::slider_f64(
-            ui,
-            description.name,
-            value,
-            description.min,
-            description.max,
-            &suffix,
-            decimals,
-        ),
-        ParameterScale::Logarithmic => widgets::slider_log_f64(
-            ui,
-            description.name,
-            value,
-            description.min,
-            description.max,
-            &suffix,
-            decimals,
-        ),
-    }
+    ParameterSlider::from_descriptor(description, value).show(ui)
 }
 
 fn parameter_switch(
@@ -3297,180 +3265,7 @@ fn parameter_switch(
     let Some(description) = descriptor(parameters, id) else {
         return false;
     };
-    if description.kind != ParameterKind::Switch {
-        return false;
-    }
-    let clicked = widgets::switch(ui, *on, description.name);
-    if clicked {
-        *on = !*on;
-    }
-    clicked
-}
-
-fn pan_slider(ui: &mut Ui, description: &ParameterDescriptor, value: &mut f64) -> bool {
-    let palette = theme::palette(ui.ctx());
-    let mut changed = false;
-    if !value.is_finite() {
-        *value = description.default;
-    }
-    let min = description.min;
-    let max = description.max;
-    let span = max - min;
-    if !span.is_finite() || span <= 0.0 {
-        return false;
-    }
-    let width = ui.available_width().max(120.0);
-    let (rect, response) =
-        ui.allocate_exact_size(egui::Vec2::new(width, 52.0), egui::Sense::click_and_drag());
-    ui.painter().text(
-        egui::pos2(rect.left(), rect.top() + 1.0),
-        egui::Align2::LEFT_TOP,
-        description.name,
-        egui::FontId::proportional(theme::BODY_SMALL),
-        palette.text_2,
-    );
-    let value_text = pan_text(*value);
-    let value_galley = ui.painter().layout_no_wrap(
-        value_text.clone(),
-        egui::FontId::new(theme::CAPTION, egui::FontFamily::Monospace),
-        palette.accent,
-    );
-    let badge_width = value_galley.size().x + 18.0;
-    let badge = egui::Rect::from_min_size(
-        egui::pos2(rect.right() - badge_width, rect.top() - 1.0),
-        egui::Vec2::new(badge_width, 21.0),
-    );
-    ui.painter()
-        .rect_filled(badge, theme::radius_small(), palette.accent_bg);
-    ui.painter().galley(
-        egui::pos2(
-            badge.center().x - value_galley.size().x / 2.0,
-            badge.center().y - value_galley.size().y / 2.0,
-        ),
-        value_galley,
-        palette.accent,
-    );
-
-    let track_y = rect.top() + 33.0;
-    let track = egui::Rect::from_min_max(
-        egui::pos2(rect.left() + 2.0, track_y - 3.0),
-        egui::pos2(rect.right() - 2.0, track_y + 3.0),
-    );
-    let fraction = (((*value).clamp(min, max) - min) / span).clamp(0.0, 1.0) as f32;
-    let center_x = track.left() + track.width() * 0.5;
-    let knob_x = track.left() + track.width() * fraction;
-    ui.painter().rect_filled(track, 3.0, palette.surface_3);
-    if (knob_x - center_x).abs() > 0.5 {
-        let left = center_x.min(knob_x);
-        let right = center_x.max(knob_x);
-        ui.painter().rect_filled(
-            egui::Rect::from_min_max(egui::pos2(left, track.top()), egui::pos2(right, track.bottom())),
-            3.0,
-            palette.accent,
-        );
-    }
-    ui.painter().line_segment(
-        [
-            egui::pos2(center_x, track.top() - 4.0),
-            egui::pos2(center_x, track.bottom() + 4.0),
-        ],
-        egui::Stroke::new(1.0, palette.text_3),
-    );
-    let hot = response.hovered() || response.dragged();
-    let radius = if hot { 9.0 } else { 7.5 };
-    ui.painter()
-        .circle_filled(egui::pos2(knob_x, track_y), radius, egui::Color32::WHITE);
-    ui.painter().circle_stroke(
-        egui::pos2(knob_x, track_y),
-        radius,
-        egui::Stroke::new(2.0, palette.accent),
-    );
-    ui.painter().text(
-        egui::pos2(track.left(), rect.bottom() - 1.0),
-        egui::Align2::LEFT_BOTTOM,
-        "L",
-        egui::FontId::proportional(theme::MICRO),
-        palette.text_4,
-    );
-    ui.painter().text(
-        egui::pos2(track.right(), rect.bottom() - 1.0),
-        egui::Align2::RIGHT_BOTTOM,
-        "R",
-        egui::FontId::proportional(theme::MICRO),
-        palette.text_4,
-    );
-
-    let step = 10_f64.powi(-i32::from(description.precision));
-    if (response.clicked() || response.dragged())
-        && let Some(pointer) = response.interact_pointer_pos()
-    {
-        let fraction = ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0);
-        let raw = min + f64::from(fraction) * span;
-        let next = ((raw / step).round() * step).clamp(min, max);
-        if (next - *value).abs() > 1e-12 {
-            *value = next;
-            changed = true;
-        }
-    }
-    if response.clicked() {
-        response.request_focus();
-    }
-    if response.has_focus() {
-        let mut delta = 0.0_f64;
-        ui.input(|input| {
-            if input.key_pressed(egui::Key::ArrowLeft) || input.key_pressed(egui::Key::ArrowDown) {
-                delta -= step;
-            }
-            if input.key_pressed(egui::Key::ArrowRight) || input.key_pressed(egui::Key::ArrowUp) {
-                delta += step;
-            }
-            if input.key_pressed(egui::Key::PageDown) {
-                delta -= step * 10.0;
-            }
-            if input.key_pressed(egui::Key::PageUp) {
-                delta += step * 10.0;
-            }
-            if input.key_pressed(egui::Key::Home) {
-                delta = min - *value;
-            }
-            if input.key_pressed(egui::Key::End) {
-                delta = max - *value;
-            }
-        });
-        if delta != 0.0 {
-            let next = (*value + delta).clamp(min, max);
-            if (next - *value).abs() > 1e-12 {
-                *value = next;
-                changed = true;
-            }
-        }
-    }
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            theme::radius_small(),
-            egui::Stroke::new(1.0, palette.accent),
-            egui::StrokeKind::Inside,
-        );
-    }
-    response.widget_info(|| {
-        egui::WidgetInfo::slider(true, *value, format!("{}: {}", description.name, value_text))
-    });
-    if hot || response.has_focus() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    changed
-}
-
-fn pan_text(value: f64) -> String {
-    let rounded = value.round() as i64;
-    if rounded.abs() < 1 {
-        "C".to_owned()
-    } else if rounded < 0 {
-        format!("L {}", -rounded)
-    } else {
-        format!("R {rounded}")
-    }
+    ParameterSwitch::from_descriptor(description, on).show(ui)
 }
 
 fn buffer_label(frames: Option<u32>) -> String {

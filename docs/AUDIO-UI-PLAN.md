@@ -13,6 +13,11 @@ and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
   tooltip and a right-click "Reset to default" item. `vn_ui_test::step_events` supplies
   pointer/keyboard/modifier events to the headless harness; the knob descriptor and
   right-click tests use it.
+- **U1.1b — descriptor-bound selector, slider and switch (2026-12-17):** `ParameterSelector`,
+  `ParameterSlider` and `ParameterSwitch` take their label, choices, range, unit, precision,
+  scale and pan formatting from `ParameterDescriptor`. The reference application's helper
+  functions use them; the pan slider now lives in `vn-ui` instead of the app. Tests cover
+  descriptor binding, idle state, pan text and a headless switch click.
 
 ## 1. Outcome
 

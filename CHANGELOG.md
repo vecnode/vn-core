@@ -15,6 +15,10 @@ The suite follows a single workspace version: every crate is released together.
   pointer, keyboard and modifier events against a persistent context. The new knob descriptor
   and right-click tests use it, making drag, click and menu interaction testable without a
   window.
+- **Parameter-bound selector, slider and switch** — `ParameterSelector`, `ParameterSlider`
+  and `ParameterSwitch` take their label, choices, range, unit, precision, scale and pan
+  presentation from `ParameterDescriptor`. The reference application's parameter helpers
+  use them, and its pan slider now lives in `vn-ui` rather than the page.
 
 ## 0.5.4 — modulation routing R3/R4: shared targets, amplitude-envelope source and Helm reference (2026-12-17)
 
