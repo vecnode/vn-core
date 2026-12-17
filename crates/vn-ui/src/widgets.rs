@@ -774,6 +774,15 @@ pub fn path(ui: &mut Ui, value: &str) {
 
 /// A chip, for the row of choices above a list.
 pub fn chip(ui: &mut Ui, selected: bool, text: &str) -> egui::Response {
+    chip_sized(ui, selected, text, 24.0)
+}
+
+/// A chip at the compact height used by modal title rows and other dense headers.
+pub fn chip_compact(ui: &mut Ui, selected: bool, text: &str) -> egui::Response {
+    chip_sized(ui, selected, text, 16.0)
+}
+
+fn chip_sized(ui: &mut Ui, selected: bool, text: &str, min_height: f32) -> egui::Response {
     let palette = palette(ui.ctx());
     let (colour, fill, stroke) = if selected {
         (
@@ -789,6 +798,9 @@ pub fn chip(ui: &mut Ui, selected: bool, text: &str) -> egui::Response {
         )
     };
     ui.scope(|ui| {
+        if min_height < 24.0 {
+            ui.spacing_mut().button_padding = Vec2::new(5.0, 1.0);
+        }
         let widgets = &mut ui.style_mut().visuals.widgets;
         widgets.inactive.weak_bg_fill = fill;
         widgets.hovered.weak_bg_fill = if selected {
@@ -810,7 +822,7 @@ pub fn chip(ui: &mut Ui, selected: bool, text: &str) -> egui::Response {
         ui.add(
             egui::Button::new(RichText::new(text).size(theme::MICRO).color(colour))
                 .corner_radius(theme::radius_small())
-                .min_size(Vec2::new(0.0, 24.0)),
+                .min_size(Vec2::new(0.0, min_height)),
         )
     })
     .inner

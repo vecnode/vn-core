@@ -104,6 +104,19 @@ The suite follows a single workspace version: every crate is released together.
   triggers keep a 24 px hit width; scroll bars are solid 12 px, 2 px-radius theme rectangles
   with a 36 px minimum handle for both axes. Headless tests cover the cursor, the curve-only
   shapes, the light-theme render, the sized menu trigger and the scrollbar style.
+- **Audio interaction pass** — the Arpeggiator card is compact (pattern and On switch share a
+  row; the duplicate label and tempo caption are gone); the synth keyboard routes clicks to the
+  Synth graph and is covered by a page test that clicks C3 and checks MIDI note 48, with an
+  output-closed hint when the stream is silent; all app modals use the shared compact header
+  (14 px title, 16 px close chip, half-height vertical padding) and the patch browser is now that
+  modal rather than an egui window.
+- **Synth output target reserve** — the audio target table now reserves 4,096 slots instead of
+  256, so installing the 32-voice Synth graph after the small starter graph no longer fails
+  with `TargetTableFull`; this is the path that makes clicked keys sound on the Synth graph.
+  Added a target-table replacement test with more than 256 parameters.
+- **Docs prune** — the Helm UI plan and parity inventory now keep only the remaining interface
+  gaps (H1–H14); the completed U1 phase history and old mockup checklist were removed from
+  those living documents and remain in git history/changelog.
 
 ## 0.5.5 — Audio UI widget foundation and Synth parity slices (U1.1–U1.6) (2026-12-17)
 

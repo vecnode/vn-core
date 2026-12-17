@@ -2110,6 +2110,12 @@ impl AudioUi {
     /// pressed while no stream is open updates the page and allocator state but sends nothing.
     pub fn synth_note_on(&mut self, note: u8, velocity: f64) {
         let note = note.min(127);
+        if self.handle.is_some()
+            && self.tab == AudioTab::Synth
+            && self.active_graph != Some(ActiveGraph::Synth)
+        {
+            self.ensure_graph_for_tab();
+        }
         self.synth.pressed[note as usize] = true;
         if self.synth.arp.enabled {
             let was_empty = self.synth.arp_state.held_count() == 0;

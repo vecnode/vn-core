@@ -464,36 +464,17 @@ it is clocked on the control side.
    zone-configuration data entry and the hardware-capture row; the keyboard remains clickable
    and the plugin host stays out of scope. Limits: one global bend range and session-only zone
    configuration.
-7. **U1 — mockup-parity pass.** Only after the routing/target and instrument slices. The
-   starting checklist is in section 8; the execution plan is in
+7. **U1 — Helm interface pass.** Delivered through U1.8, the actual Helm six-column board and
+   the control polish. Only the remaining Helm gaps are in
    [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
 
 Each slice keeps the gate green, adds tests and a benchmark where the render path changes, and
 records the current limits rather than hidden behaviour.
 
-## 8. Mockup-parity checklist (for the later U1 pass)
+## 8. Helm interface checklist — retired
 
-The Synth page shares the mockup's vocabulary but is not a pixel match. When the UI pass
-starts, treat these as the delta list:
-
-- top instrument bar: patch mark/name/meta, patch browser button, output scope, volume/BPM/
-  voices controls and the arp switch (the app currently has a patch card and master row);
-- four-column grid with the mockup's card order and grouping, against today's three
-  `ui.columns(3)` layout;
-- a separate **Extra modulation** card for source buttons and live readouts, against the
-  current source chips inside the matrix card;
-- the compact five-row effects rail, against today's full effects card;
-- the matrix presentation (table, depth bars, row highlights) joined to the new route editor;
-- the Voice · Analysis card, which the mockup does not show: decide whether it moves into an
-  analysis strip or the mockup gains a card;
-- page chrome: the mockup has no page header/tabs/footnote, while the app has its host frame
-  and now offers only the Synth tab; the older Signal and Analysis views remain in code for a
-  later tab, and the host header stays outside the mockup's panel;
-- the bottom 50/50 Voice · Dynamics / keyboard row (already shared), the four-octave keyboard
-  C3–B6, the Hold latch and the MIDI/MPE controls in the keyboard card;
-- palette, typography, spacing, card radii and minimum widths, plus a running-window capture
-  of the Synth tab to compare against [`mockups/audio-helm.png`](mockups/audio-helm.png).
-
-The pass is not done until the Synth tab is checked at the mockup's width, at a narrow width,
-with the headless tests and with a real-window capture. The mockup is the visual target; the
-engine remains the source of truth for every control.
+The former U1 mockup checklist is retired; the mockup work it described is delivered. The
+remaining Helm interface gaps and their order live in
+[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md), with the short open-difference table in
+[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). The engine remains the source of truth for
+every control.

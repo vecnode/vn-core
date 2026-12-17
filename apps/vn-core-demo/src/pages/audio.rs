@@ -796,13 +796,14 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
     if !audio.patch_browser_open {
         return;
     }
-    let mut open = true;
-    egui::Window::new("Patch browser")
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .show(ui.ctx(), |ui| {
-            ui.set_min_width(300.0);
+    let labels = vn_ui::labels::Labels::ENGLISH;
+    let shown = vn_ui::modal::show_with(
+        ui.ctx(),
+        "audio-patch-browser",
+        "Patch browser",
+        vn_ui::modal::Size::width(380.0),
+        &labels,
+        |ui| {
             if audio.patch_names.is_empty() {
                 caption(ui, "No patches in the bank; name this one and press Save.");
                 return;
@@ -837,8 +838,11 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
                     });
                 }
             });
-        });
-    audio.patch_browser_open = open;
+        },
+    );
+    if shown.closed {
+        audio.patch_browser_open = false;
+    }
 }
 
 fn patch_initials(name: &str) -> String {
@@ -1732,56 +1736,66 @@ fn synth_arp_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
              held. Toggling releases every sounding note.",
         );
         let palette = theme::palette(ui.ctx());
-        let row_width = ui.available_width();
-        ui.horizontal(|ui| {
-            micro_label(ui, "arpeggiator", palette.text_4);
-            ui.allocate_ui_with_layout(
-                egui::Vec2::new((row_width - 80.0).max(0.0), 18.0),
-                egui::Layout::right_to_left(egui::Align::Center),
-                |ui| {
-                    let enabled = audio.synth.arp.enabled;
-                    if widgets::switch(ui, enabled, "On") {
-                        audio.set_synth_arp(!enabled);
-                        *changed = true;
-                    }
-                },
-            );
-        });
-        let synth = &mut audio.synth;
-        let tempo_bpm = synth.tempo_bpm;
         let options: Vec<(f64, String)> = ArpPattern::ALL
             .iter()
             .map(|pattern| (pattern.code(), arp_pattern_label(*pattern).to_owned()))
             .collect();
-        if widgets::dropdown(ui, "synth-arp-pattern", &mut synth.arp.pattern, &options) {
+        let mut toggle_arp = false;
+        let row_width = ui.available_width();
+        let pattern_width = (row_width - 64.0).max(120.0);
+        ui.horizontal(|ui| {
+            ui.allocate_ui_with_layout(
+                egui::Vec2::new(pattern_width, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(pattern_width);
+                    if widgets::dropdown(ui, "synth-arp-pattern", &mut audio.synth.arp.pattern, &options) {
+                        *changed = true;
+                    }
+                },
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let enabled = audio.synth.arp.enabled;
+                if widgets::switch(ui, enabled, "On") {
+                    toggle_arp = true;
+                }
+            });
+        });
+        if toggle_arp {
+            audio.set_synth_arp(!audio.synth.arp.enabled);
             *changed = true;
         }
+        let synth = &mut audio.synth;
         let sync_options = tempo_sync_options();
         let divisions = division_options();
         let retriggers = retrigger_options();
         ui.horizontal_wrapped(|ui| {
-            micro_label(ui, "sync", palette.text_4);
-            *changed |= compact_dropdown(ui, "synth-arp-sync", &mut synth.arp.sync, &sync_options, 86.0);
-            let sync = TempoSync::from_code(synth.arp.sync).unwrap_or(TempoSync::Seconds);
-            if sync.is_synced() {
-                *changed |=
-                    compact_dropdown(ui, "synth-arp-division", &mut synth.arp.tempo, &divisions, 72.0);
-            } else {
-                *changed |= Knob::new("Free", &mut synth.arp.free_hz, 0.5, 20.0)
-                    .unit("Hz")
-                    .decimals(2)
-                    .logarithmic(true)
-                    .small()
-                    .show(ui);
-            }
-            micro_label(ui, "trigger", palette.text_4);
-            *changed |= compact_dropdown(
-                ui,
-                "synth-arp-retrigger",
-                &mut synth.arp.retrigger,
-                &retriggers,
-                108.0,
-            );
+            ui.horizontal(|ui| {
+                micro_label(ui, "sync", palette.text_4);
+                *changed |= compact_dropdown(ui, "synth-arp-sync", &mut synth.arp.sync, &sync_options, 80.0);
+                let sync = TempoSync::from_code(synth.arp.sync).unwrap_or(TempoSync::Seconds);
+                if sync.is_synced() {
+                    *changed |=
+                        compact_dropdown(ui, "synth-arp-division", &mut synth.arp.tempo, &divisions, 64.0);
+                } else {
+                    *changed |= Knob::new("Free", &mut synth.arp.free_hz, 0.5, 20.0)
+                        .unit("Hz")
+                        .decimals(2)
+                        .logarithmic(true)
+                        .small()
+                        .show(ui);
+                }
+            });
+            ui.horizontal(|ui| {
+                micro_label(ui, "trigger", palette.text_4);
+                *changed |= compact_dropdown(
+                    ui,
+                    "synth-arp-retrigger",
+                    &mut synth.arp.retrigger,
+                    &retriggers,
+                    96.0,
+                );
+            });
         });
         ui.horizontal_wrapped(|ui| {
             *changed |= Knob::new("Octaves", &mut synth.arp.octaves, 1.0, 4.0)
@@ -1794,13 +1808,6 @@ fn synth_arp_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                 .small()
                 .show(ui);
         });
-        let sync = TempoSync::from_code(synth.arp.sync).unwrap_or(TempoSync::Seconds);
-        if sync.is_synced() {
-            caption(
-                ui,
-                &format!("Division {:.0} uses {tempo_bpm:.0} BPM.", synth.arp.tempo),
-            );
-        }
     });
 }
 
@@ -2623,6 +2630,9 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
             .last_note
             .map_or_else(|| "no note yet".to_owned(), |note| format!("last note {note}"));
         caption(ui, &format!("{last}."));
+        if !audio.is_running() {
+            caption(ui, "Open output to hear the synthesizer keyboard.");
+        }
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             micro_label(ui, "MIDI input", palette.text_4);
@@ -5718,6 +5728,66 @@ mod tests {
                 drawn.accessible
             );
         }
+    }
+
+    #[test]
+    fn clicking_a_piano_key_sends_the_note_to_the_synth_allocator() {
+        let ctx = egui::Context::default();
+        let world = World::default();
+        let mut window = Window::new(&ctx, &world);
+        let first = vn_ui_test::step_events(&ctx, 1400.0, 4200.0, Vec::new(), |ui| {
+            let _ = show(&mut window, ui, &world);
+        });
+        let key = first
+            .text
+            .iter()
+            .zip(&first.text_rects)
+            .filter(|(text, _)| text.as_str() == "C3")
+            .map(|(_, rect)| rect.center())
+            .next_back()
+            .expect("the C3 key label");
+        assert!(!window.audio.synth.pressed[48]);
+        let _ = vn_ui_test::step_events(
+            &ctx,
+            1400.0,
+            4200.0,
+            vec![
+                egui::Event::PointerMoved(key),
+                egui::Event::PointerButton {
+                    pos: key,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            |ui| {
+                let _ = show(&mut window, ui, &world);
+            },
+        );
+        assert!(
+            window.audio.synth.pressed[48],
+            "clicking the C3 key should hold the synth note"
+        );
+        assert_eq!(
+            window.audio.synth.allocator.held_voices(),
+            1,
+            "the synth allocator should take the clicked key"
+        );
+        let _ = vn_ui_test::step_events(
+            &ctx,
+            1400.0,
+            4200.0,
+            vec![egui::Event::PointerButton {
+                pos: key,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            |ui| {
+                let _ = show(&mut window, ui, &world);
+            },
+        );
+        assert!(!window.audio.synth.pressed[48]);
     }
 
     #[test]

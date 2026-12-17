@@ -93,7 +93,7 @@ pub fn show_with<R>(
         .fill(palette.surface)
         .stroke(egui::Stroke::new(1.0, palette.border))
         .corner_radius(theme::radius())
-        .inner_margin(egui::Margin::symmetric(20, 16));
+        .inner_margin(egui::Margin::symmetric(20, 8));
     let response = egui::Modal::new(egui::Id::unique(("vn-modal", id)))
         .frame(frame)
         .show(ctx, |ui| {
@@ -104,17 +104,17 @@ pub fn show_with<R>(
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(title)
-                        .size(theme::SECTION_TITLE)
+                        .size(theme::DIALOG_TITLE)
                         .strong()
                         .color(palette.text),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::chip(ui, false, labels.close).clicked() {
+                    if widgets::chip_compact(ui, false, labels.close).clicked() {
                         ui.close();
                     }
                 });
             });
-            ui.add_space(10.0);
+            ui.add_space(6.0);
             add(ui)
         });
     Shown {

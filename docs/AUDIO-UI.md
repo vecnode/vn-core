@@ -33,6 +33,10 @@ and label come from the same place as its target.
   covered by a light-theme render test. Scrollbars are solid 12 px theme rectangles with a 2 px
   corner radius and a 36 px minimum handle, using the `scroll`/`scroll_hover` tokens, for both
   vertical and horizontal scroll areas.
+- **Modals** — the patch browser, folder prompt, downloader rules and PDF preview all use the
+  shared modal surface. Its header is compact: 14 px title, 16 px close chip, 8 px vertical
+  padding and a 6 px gap before the body. The patch browser is a modal rather than a floating
+  window.
 - **ADSR drag panel** — the envelope editor records the handle and graph scale when a drag
   starts and applies per-frame pointer deltas (Shift makes it finer), so the graph does not
   jump or re-scale under the pointer. The four handles are the attack peak, decay endpoint,
@@ -40,20 +44,21 @@ and label come from the same place as its target.
   dragging it horizontally changes the release time.
 - **Instrument bar** — patch mark, editable patch name and bank meta, Browse and Save; a second
   row with the rate/stereo/output-state chips and the device actions; an output scope with the
-  current dBFS peak; Volume, BPM, Voices and ARP controls. Browse opens
-  a searchable popover listing the factory and local bank names; selecting one loads it and
-  each row offers Delete for user patches. Save writes the current `SynthPatch`; the patch
-  document stores controls, not graph keys or audio state. "Panic · all notes off" in
-  Voice · Dynamics is the panic path.
+  current dBFS peak; Volume, BPM, Voices and ARP controls. Browse opens the searchable patch
+  modal listing the factory and local bank names; selecting one loads it and each row offers
+  Delete for user patches. Save writes the current `SynthPatch`; the patch document stores
+  controls, not graph keys or audio state. "Panic · all notes off" in Voice · Dynamics is the
+  panic path.
 - **Helm board** — the top band is the actual Helm six-column measure split into three
   2-column groups: oscillators above a split Sub/Mixer pair; feedback above filter with the
   modulation matrix filling the middle group; and effects above extra modulation and the
   arpeggiator in the right group. The next band holds the three envelopes side by side, each
   with a wide graph and a 2×2 A/D/S/R cluster; the LFO and step cards share the row below, and
   the footer is 2/6 voice controls beside a 4/6 keyboard. At 1,050 px and below the older
-  responsive grid (two columns, then one) remains. The arpeggiator card moved into the right
-  top group, and every existing control remains reachable in the board, footer, Voice ·
-  Analysis strip or arpeggiator card.
+  responsive grid (two columns, then one) remains. The arpeggiator is a compact card in the
+  right top group (pattern and On switch share the first row; the redundant inner label and
+  tempo caption are gone), and every existing control remains reachable in the board, footer,
+  Voice · Analysis strip or arpeggiator card.
 - **Panel headers and the info button** — every panel header carries its title, its metadata and
   an **i** circle. Hovering the circle shows that panel's explanation (also exposed as the
   button's accessible label); the explanation is no longer painted under the controls, so the
@@ -65,14 +70,17 @@ and label come from the same place as its target.
   controls, the wave preview sits at left and the controls wrap in the right-hand column. The
   unison count is the compact stacked `TextSlider`; the shared row shows cross-mod and the two
   spreads, with Sync, Pulse width, Saturation and OSC 2 ratio in its menu.
-- **Sub · Mixer card** — sub controls on the left (waveform, octave, shuffle) and the four
-  mixer levels on the right as Helm-style vertical `LevelBar`s for OSC 1, OSC 2, SUB and NOISE.
+- **Sub and Mixer cards** — the Helm-side pair: Sub owns waveform, octave and shuffle; Mixer
+  owns the four levels as vertical `LevelBar`s for OSC 1, OSC 2, SUB and NOISE. The fallback
+  layout still combines them in one card below 1,050 px.
 - **Feedback card** — the Helm-style one-period feedback loop with amount, transpose and tune.
-- **Arpeggiator** — the full card sits below the keyboard row; its switch is also in the top
+- **Arpeggiator** — the compact card sits in the right top group; its switch is also in the top
   instrument bar. It owns held keyboard notes while enabled and schedules them through the
-  allocator.
+  allocator. The card uses one row for the pattern and On switch, then sync/trigger and
+  Octaves/Gate.
 - **Envelopes** — amplitude, filter and modulation envelopes, each with a draggable ADSR
-  editor, the four ADSR knobs and a menu for delay, hold and curve.
+  editor. In the wide Helm board the graph sits beside a 2×2 ADSR cluster plus the delay, hold
+  and curve menu; narrow layouts keep the four knobs below the graph.
 - **Filter** — response view, cutoff, Q, drive, keytrack, pass blend and filter-envelope depth,
   then the 1-pole/biquad type and form selectors; shelf gain and the DC blocker sit in the menu
   beside the knobs. The response view is drawn from the same parameters.
@@ -113,16 +121,20 @@ and label come from the same place as its target.
   and retrigger; the editor shows the active steps with step numbers, the primary knobs are
   Steps/Smoothing/Tempo, and a menu holds sync, division/free rate and trigger. Its value is a
   route source (add Step seq → Cutoff to use it).
-- **Voice · Analysis** — a collapsible strip below the grid and arpeggiator card. Select one of
+- **Voice · Analysis** — a collapsible strip below the Helm board. Select one of
   the 32 voices and draw its amplitude, filter and modulation envelope histories, its
   poly-LFO history and its bounded waveform trace. The envelope and LFO histories are sampled
   from the lock-free readback once per UI frame; the waveform is the engine's decimated
   per-voice ring (every 8th output sample, 128 slots).
-- **Voice · Dynamics and keyboard** — the bottom row splits 50/50. Voice · Dynamics has the
-  voice mode (poly/mono/legato), portamento, polyphony (1–32), velocity track, velocity,
-  aftertouch, mod wheel, pitch bend and bend range, aftertouch/bend controls, the sustain pedal
-  and Panic · all notes off. The keyboard card has a Hold latch that shares the sustain state, a
-  playable four-octave keyboard (C3–B6), the MIDI input selector, the MIDI/MPE byte field and
+- **Voice · Dynamics and keyboard** — the Helm footer splits 2/6 voice controls and 4/6
+  keyboard. Voice · Dynamics has the voice mode (poly/mono/legato), portamento, polyphony
+  (1–32), velocity track, velocity, aftertouch, mod wheel, pitch bend and bend range,
+  aftertouch/bend controls, the sustain pedal and Panic · all notes off. Clicking or dragging a
+  key sends NoteOn/NoteOff to the active Synth graph (the page test clicks C3 and checks the
+  allocator holds MIDI note 48); the card says that the output must be open to hear it. Opening
+  the output now replaces the starter graph with the Synth graph successfully because the audio
+  target table reserves 4,096 slots. The keyboard card has a Hold latch that shares the sustain state, a playable four-octave keyboard
+  (C3–B6), the MIDI input selector, the MIDI/MPE byte field and
   rows for the MPE zone state, the RPN bend range and the hardware-capture status. Both the
   keyboard and the raw MIDI bytes go through the same channel-preserving parser and router.
   RPN 0 data entry sets the global bend range; RPN 6 configures the lower and upper member
@@ -192,9 +204,9 @@ spectrum's claim limits.
   they do not show; the route editor is an expanded editor reached by **Edit routes** rather
   than the mockup's read-only rows; the effects inspector opens on a rail click; and egui's
   font metrics differ from both references. The older Signal & mixer and Analysis views are
-  kept in code but are not reachable from the surface. The full widget/panel inventory,
-  including the U1.8 modulation highlight and manager, is in
-  [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
+  kept in code but are not reachable from the surface. The remaining Helm interface gaps are
+  the H1–H14 table in [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md), ordered in
+  [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
 - **DPI guard.** `vn_ui_test::draw_scaled` runs the Synth page at 100%, 125%, 150% and 200%
   pixels per point and checks the primary cards still paint; a tight-width geometry test and
   the narrow/small-width tests assert no text runs past the page. The real-window capture uses
