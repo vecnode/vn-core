@@ -12,7 +12,9 @@
 
 use crate::channel::ChannelStrip;
 use crate::dc::DcBlocker;
-use crate::effects::{Delay, Distortion, Formant, Reverb, Stutter};
+use crate::effects::{
+    Delay, Distortion, EffectModulationInputs, EffectModulationTarget, EffectNode, Formant, Reverb, Stutter,
+};
 use crate::envelope::{
     Envelope, GATE as ENVELOPE_GATE, MODULATION_INPUT_COUNT as ENVELOPE_MODULATION_INPUT_COUNT,
 };
@@ -1020,6 +1022,7 @@ struct SharedRouting {
     source_slots: [Option<usize>; ModulationSource::ALL.len()],
     source_count: usize,
     lfo_inputs: [LfoModulationInputs; MAX_SHARED_LFOS],
+    effect_inputs: EffectModulationInputs,
     master_gain: bool,
 }
 
@@ -1041,6 +1044,7 @@ impl SharedRouting {
         }
         let mut rows = Vec::new();
         let mut lfo_inputs = [LfoModulationInputs::none(); MAX_SHARED_LFOS];
+        let mut effect_inputs = EffectModulationInputs::none();
         let mut master_gain = false;
         for route in routes {
             let Some(target) = route.target.shared_target_index() else {
@@ -1064,6 +1068,9 @@ impl SharedRouting {
             {
                 *mask = mask.with(input);
             }
+            if let Some(effect) = route.target.effect_modulation() {
+                effect_inputs = effect_inputs.with(effect);
+            }
             if route.target == ModulationTarget::MasterGain {
                 master_gain = true;
             }
@@ -1073,6 +1080,7 @@ impl SharedRouting {
             source_slots,
             source_count,
             lfo_inputs,
+            effect_inputs,
             master_gain,
         }
     }
@@ -1283,6 +1291,7 @@ impl VoiceBuilder {
             mod_envelope: self.mod_envelope,
             poly_lfo: self.poly_lfo,
             step_sequencer: self.step_sequencer,
+            effects: self.effects,
         }
     }
 
@@ -1497,17 +1506,51 @@ impl VoiceBuilder {
             let reverb_key = NodeKey::new(base.saturating_add(2));
             let formant_key = NodeKey::new(base.saturating_add(3));
             let stutter_key = NodeKey::new(base.saturating_add(4));
-            let distortion = builder.add(distortion_key, Box::new(Distortion::new(2)));
-            let delay = builder.add(delay_key, Box::new(Delay::new(2)));
-            let reverb = builder.add(reverb_key, Box::new(Reverb::new(2)));
-            let formant = builder.add(formant_key, Box::new(Formant::new(2)));
-            let stutter = builder.add(stutter_key, Box::new(Stutter::new(2)));
+            let distortion = builder.add(
+                distortion_key,
+                Box::new(Distortion::new(2).with_modulation_inputs(shared.effect_inputs)),
+            );
+            let delay = builder.add(
+                delay_key,
+                Box::new(Delay::new(2).with_modulation_inputs(shared.effect_inputs)),
+            );
+            let reverb = builder.add(
+                reverb_key,
+                Box::new(Reverb::new(2).with_modulation_inputs(shared.effect_inputs)),
+            );
+            let formant = builder.add(
+                formant_key,
+                Box::new(Formant::new(2).with_modulation_inputs(shared.effect_inputs)),
+            );
+            let stutter = builder.add(
+                stutter_key,
+                Box::new(Stutter::new(2).with_modulation_inputs(shared.effect_inputs)),
+            );
             for channel in 0..2 {
                 builder.connect(distortion, channel, Source::node(dc, channel))?;
                 builder.connect(delay, channel, Source::node(distortion, channel))?;
                 builder.connect(reverb, channel, Source::node(delay, channel))?;
                 builder.connect(formant, channel, Source::node(reverb, channel))?;
                 builder.connect(stutter, channel, Source::node(formant, channel))?;
+            }
+            if let Some(matrix) = shared_matrix_node {
+                for (node, kind) in [
+                    (distortion, EffectNode::Distortion),
+                    (delay, EffectNode::Delay),
+                    (reverb, EffectNode::Reverb),
+                    (formant, EffectNode::Formant),
+                    (stutter, EffectNode::Stutter),
+                ] {
+                    for target in EffectModulationTarget::ALL {
+                        let Some(input) = shared.effect_inputs.input_index_for(kind, target) else {
+                            continue;
+                        };
+                        let Some(target_index) = target.modulation_target().shared_target_index() else {
+                            continue;
+                        };
+                        builder.connect(node, 2 + input, Source::node(matrix, target_index))?;
+                    }
+                }
             }
             let keys = MasterEffectsKeys {
                 distortion: distortion_key,
@@ -2929,6 +2972,53 @@ mod tests {
             .expect("the shared target and voice source are acyclic");
         assert!(graph.atlas.shared_matrix().is_some());
         assert!(graph.plan.node_id(graph.atlas.shared_lfos()[0]).is_some());
+    }
+
+    #[test]
+    fn routed_builder_wires_effect_modulation_targets() {
+        let mut routes = vec![routed_route(
+            ModulationSource::Velocity,
+            ModulationTarget::AmpGain,
+            1.0,
+        )];
+        for target in ModulationTarget::ALL {
+            if target.effect_modulation().is_some() {
+                routes.push(routed_route(ModulationSource::ModWheel, target, 0.0));
+            }
+        }
+        let graph = routed_builder()
+            .with_effects(true)
+            .build_routed(&routes)
+            .expect("every effect target");
+        let effects = graph.atlas.effects().expect("the effects chain");
+        let delay = graph.plan.node_info(effects.delay).expect("the delay");
+        assert_eq!(delay.input_channels, 5);
+        let formant = graph.plan.node_info(effects.formant).expect("the formant");
+        assert_eq!(formant.input_channels, 4);
+        assert_eq!(
+            graph
+                .plan
+                .node_info(effects.distortion)
+                .expect("the distortion")
+                .input_channels,
+            4
+        );
+        assert_eq!(
+            graph
+                .plan
+                .node_info(effects.reverb)
+                .expect("the reverb")
+                .input_channels,
+            5
+        );
+        assert_eq!(
+            graph
+                .plan
+                .node_info(effects.stutter)
+                .expect("the stutter")
+                .input_channels,
+            5
+        );
     }
 
     #[test]

@@ -560,6 +560,41 @@ fn a_routed_synth_graph_allocates_nothing_after_preparation() {
             target: ModulationTarget::Cutoff,
             depth: 0.3,
         },
+        ModulationRoute {
+            source: ModulationSource::ModWheel,
+            target: ModulationTarget::MasterGain,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::ModWheel,
+            target: ModulationTarget::DistortionDrive,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::ModWheel,
+            target: ModulationTarget::DelayTime,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::ModWheel,
+            target: ModulationTarget::ReverbMix,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::ModWheel,
+            target: ModulationTarget::FormantX,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::ModWheel,
+            target: ModulationTarget::StutterRate,
+            depth: 0.1,
+        },
+        ModulationRoute {
+            source: ModulationSource::ModWheel,
+            target: ModulationTarget::MonoLfo2Frequency,
+            depth: 0.1,
+        },
     ];
     let graph = VoiceBuilder::new(1, 48_000.0, 64)
         .with_shared_lfo_count(2)

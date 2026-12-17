@@ -47,10 +47,12 @@ range. The fixed nodes are:
   A prepared plan fixes the source/target pairs; depths are live. Targets now cover gain,
   cutoff, the amplitude/filter/modulation envelope times, oscillator pitch/levels/shape and
   feedback, filter resonance/blend/drive/keytrack/envelope depth, and per-voice LFO rate and
-  depth. Validation refuses an unknown key, an unavailable node, a duplicate pair, more than 32
-  rows, a non-finite depth, a kind mismatch, an envelope cycle and the per-voice LFO
-  source-to-own-target cycle. Shared targets and the shared matrix are R3; the contract is in
-  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
+  depth. R3 adds the shared matrix, the shared performance source and the shared LFO, effect
+  and master gain targets; shared targets accept only mono sources. Validation refuses an
+  unknown key, an unavailable node, a duplicate pair, more than 32 voice or 16 shared rows, a
+  non-finite depth, a kind mismatch, an envelope cycle, the per-voice LFO source-to-own-target
+  cycle and a shared LFO that is both a shared-matrix source and a shared target. The contract
+  is in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **Effects** — `Distortion` (soft clip, hard clip, linear fold, sine fold; drive and mix),
   `Delay` (time, feedback, mix, fractional read), `Reverb` (damping, feedback, mix; comb and
   all-pass network), `Formant` (four parallel bands with an X/Y vowel morph) and `Stutter`
@@ -139,8 +141,10 @@ automated suite.
 - **The route set is fixed for a prepared plan.** R1/R2 support up to 32 voice routes from the
   catalogue; depth is live, and a changed source, target, added row or removed row prepares a
   new plan. R2 adds oscillator pitch/levels/shape/feedback, filter resonance/blend/drive/
-  keytrack/envelope depth and per-voice LFO rate/depth. Shared targets, the shared matrix and
-  the shared performance source are R3; the amplitude envelope is not a route source until R4.
+  keytrack/envelope depth and per-voice LFO rate/depth. R3 adds the shared matrix, the shared
+  performance source, the four shared LFO controls, master gain and the thirteen effect targets
+  (shared targets accept only mono sources, up to 16 shared rows); the amplitude envelope is not
+  a route source until R4.
   The contract and work order are in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **The arpeggiator clock is control-side.** The step sequencer is sample-rate, but the
   arpeggiator and LFO/step sync conversions use scheduled control-side events. An extreme rate

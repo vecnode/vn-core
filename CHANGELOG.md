@@ -2,6 +2,35 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased — modulation routing R3: shared targets, shared matrix and effect modulation
+
+### Added
+
+- **Shared modulation matrix** — a `ModulationMatrix` for shared targets, bounded at
+  `MAX_SHARED_MODULATION_ROWS = 16` rows and wired only to the mono sources its route list
+  uses. It carries the stable shared target order: the four shared LFO controls, master gain
+  and the thirteen effect controls. The voice matrix keeps its 32-row bound.
+- **Shared performance source** — a `SharedPerformance` node supplies the mono mod-wheel and
+  raw pitch-wheel values to the shared matrix; the per-voice `VoiceSignal` channels remain for
+  voice targets.
+- **Shared LFO and master gain targets** — routing `mono_lfo_1/2_frequency` or
+  `mono_lfo_1/2_amplitude` creates the targeted shared LFO after the shared matrix and wires
+  only the enabled inputs. A shared LFO that is both a shared-matrix source and a shared
+  target is refused as a cycle. Routing `master_gain` adds a modulation input to the mixer.
+- **Effect modulation targets** — `Distortion`, `Delay`, `Reverb`, `Formant` and `Stutter`
+  gain optional modulation inputs for drive/mix, time/feedback/mix, damping/feedback/mix,
+  formant X/Y and stutter rate/resample/softness, appended after the audio channels in a
+  stable per-node order and enabled only when a route names them. Each input adds a declared
+  full-scale range before the parameter's safety clamp. The routed builder wires the shared
+  matrix outputs to those inputs when the effect chain exists; validation refuses the targets
+  when it does not.
+- **Route editor and tests** — the Synth page offers shared targets only from the five mono
+  sources and labels each target's full-scale depth. Tests cover the per-node input order, a
+  non-zero response for every effect target, shared route capacity and cycles, the routed
+  builder's effect input counts, the editor's mono-source filtering and an allocation-free
+  routed render that includes the effect targets. The routing contract and work order are
+  updated in [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md).
+
 ## 0.5.3 — Audio revision, original presets and modulation routing R1/R2 (2026-12-16)
 
 ### Added

@@ -1,9 +1,11 @@
 # Live modulation routing — plan
 
-**Status: R1 and R2 implemented; R3–R4, F1, M1 and U1 proposed.** This is the contract for the
+**Status: R1–R3 implemented; R4, F1, M1 and U1 proposed.** This is the contract for the
 synthesizer work: a source can be routed to any supported destination. R1 delivered the route
 contract, the route-aware voice matrix, version-3 patches and the route editor; R2 delivered
-the oscillator, filter and per-voice LFO targets. The later slices remain listed in section 7.
+the oscillator, filter and per-voice LFO targets; R3 delivered the shared matrix, the shared
+performance source and the shared LFO, effect and master targets. The later slices remain
+listed in section 7.
 
 Agreed boundaries:
 
@@ -31,9 +33,8 @@ shared-matrix bound carried into R3.
 uses, keeps the stable `MATRIX_TARGET_*` channels, and agrees with the fixed template sample
 for sample for the legacy route set, including after zero-depth rows are dropped. Target
 wiring follows the routes: envelope-time targets add the envelope's modulation inputs, and an
-envelope cannot be both a source and an own time target. The shared matrix itself, the shared
-performance source and the shared targets are R3; R1 carries their kind and capacity in the
-contract.
+envelope cannot be both a source and an own time target. The shared matrix, the shared
+performance source and the shared targets arrive in R3, below.
 
 `SynthPatch` is now version 3 and stores `routes: [{source, target, depth}]`. A version-2
 document is migrated through this legacy 19-row table when a bank is read or a patch is
@@ -55,7 +56,7 @@ migration table, not the current patch format:
 | 19 | step sequencer → cutoff |
 
 At the end of R1 the target set was amplitude gain, cutoff and envelope-time inputs. R2 adds
-the oscillator, filter and per-voice LFO targets; shared targets are R3. The amplitude envelope
+the oscillator, filter and per-voice LFO targets; shared targets arrive in R3. The amplitude envelope
 still has an analysis-only readback slot and is not a route source; that is R4.
 
 ### R2 delivered
@@ -83,7 +84,46 @@ enables only the inputs its route list names:
   and shows each target's unit/full-scale label; it still stores a normalized signed depth.
 
 R2 does not add shared targets, the shared performance source, effect/master targets or the
-shared matrix; those remain R3.
+shared matrix; those arrive in R3.
+
+### R3 delivered
+
+The target catalogue now has **65 targets**: the 47 R1/R2 voice targets, four shared LFO
+targets, the master gain target and thirteen effect targets. The source catalogue is still 14
+sources; the amplitude envelope remains R4.
+
+- **Shared matrix.** When at least one shared target is routed, the builder adds one
+  `ModulationMatrix` for the shared targets, bounded by `MAX_SHARED_MODULATION_ROWS = 16`.
+  It receives only the mono sources its route list uses, and its output channels are the
+  stable shared target order (the four shared LFO controls, master gain and the thirteen effect
+  controls). The voice matrix remains the 32-row matrix for per-voice targets. Validation
+  counts each matrix against its own capacity.
+- **Shared performance source.** A `SharedPerformance` node carries the mono mod-wheel and raw
+  pitch-wheel values for the shared matrix. The per-voice `VoiceSignal` channels remain for
+  per-voice targets, so a patch keeps one value per route kind.
+- **Shared LFO and master targets.** When a shared LFO rate or depth is routed, that LFO is
+  created after the shared matrix with only the enabled modulation inputs and is wired from
+  the matrix. A shared LFO that is both a shared-matrix source and a shared target is refused
+  as a cycle. `master_gain` adds an optional modulation input to the mixer, after the voice
+  sum and before the DC blocker.
+- **Effect targets.** `Distortion`, `Delay`, `Reverb`, `Formant` and `Stutter` each gain
+  optional modulation inputs behind a builder flag, appended after the audio channels in a
+  per-node stable order and enabled only when a route names them. The routed template wires
+  the shared matrix outputs to those inputs; a graph without the effect chain refuses the
+  targets. The depth ranges, with safety clamps, are:
+  - Distortion drive ±30 dB, mix ±1;
+  - Delay time ±2000 ms (clamped to 1 ms and the buffer's maximum), feedback ±95 percentage
+    points (clamped to ±95) and mix ±1;
+  - Reverb damping ±1, feedback ±0.19 (clamped to 0.8–0.99) and mix ±1;
+  - Formant X and Y ±1 (clamped to 0–1);
+  - Stutter rate ±31 Hz (clamped to 1–32 Hz), resample rate ±7.75 Hz (clamped to the minimum
+    resample rate and 8 Hz) and softness ±100 percentage points (clamped to 0–100).
+- **Editor and tests.** The route editor offers shared targets only from the five mono
+  sources and shows each target's full-scale value in its unit. Engine tests cover the
+  per-node input order, a non-zero audible response for every effect target, the routed
+  builder's input counts, route validation (effect availability, shared capacity, shared-LFO
+  cycles), the editor's mono-source filter and a routed allocation guard that includes the
+  effect targets.
 
 ## 2. Route model
 
@@ -118,7 +158,8 @@ Each prepared voice graph gets:
 - one **shared matrix** (when at least one `shared` target is routed) for `shared` targets,
   with the mono sources its routes use wired in.
 
-R1 uses the first shape. The route list is an input to `VoiceBuilder::build_routed`. For each
+R3 uses both shapes in the routed template; the legacy fixed `build()` template is unchanged.
+The route list is an input to `VoiceBuilder::build_routed`. For each
 route the builder adds a matrix row with the fixed source and target and connects the matrix
 output to that target's modulation input. Resolving patch keys reports an unknown source or
 target; validation reports a source/target kind mismatch, a duplicate pair, an over-capacity
@@ -160,12 +201,11 @@ before the graph engine has a reviewed cycle-breaking contract.
 | `mod_wheel` | mono | CC 1 value, `0..=1` |
 | `pitch_wheel` | mono | raw pitch wheel, `-1..=1` |
 
-The R1 catalogue implements every source in this table except `amp_envelope`; that readback
-stays analysis-only until R4. Mono `mod_wheel` and `pitch_wheel` currently arrive as per-voice
-`VoiceSignal` channels. A small shared performance source node must carry the channel values
-for the shared matrix; the voice fields remain for per-voice destinations. Adding
-`amp_envelope` and the shared performance node is part of the source work, not a silent
-behaviour change: the legacy route set does not use either until a patch asks for it.
+The catalogue implements every source in this table except `amp_envelope`; that readback
+stays analysis-only until R4. Mono `mod_wheel` and `pitch_wheel` arrive as per-voice
+`VoiceSignal` channels for voice targets and through the R3 `SharedPerformance` node for the
+shared matrix. Adding `amp_envelope` is part of the R4 source work, not a silent behaviour
+change: the legacy route set does not use it until a patch asks for it.
 
 ### 3.3 Target inventory
 
@@ -181,9 +221,9 @@ the descriptor also carries the kind, the node input, the unit and the full-scal
 | Oscillator shape and feedback | `cross_modulation`, `osc_feedback_amount`, `saturation`, `pulse_width`, `sub_shuffle`, `osc_1_unison_detune`, `osc_2_unison_detune` | voice | R2 (done) |
 | Filter | `resonance`, `filter_blend`, `filter_drive`, `keytrack`, `filter_env_depth` | voice | R2 (done) |
 | Per-voice LFO | `poly_lfo_frequency`, `poly_lfo_amplitude` | voice | R2 (done) |
-| Shared LFO | `mono_lfo_1_frequency`, `mono_lfo_2_frequency`, `mono_lfo_1_amplitude`, `mono_lfo_2_amplitude` | shared | R3 |
-| Effects | `distortion_drive`, `distortion_mix`, `delay_time`, `delay_feedback`, `delay_mix`, `reverb_damping`, `reverb_feedback`, `reverb_mix`, `formant_x`, `formant_y`, `stutter_rate`, `stutter_resample_rate`, `stutter_softness` | shared | R3 |
-| Master | `master_gain` | shared | R3 |
+| Shared LFO | `mono_lfo_1_frequency`, `mono_lfo_2_frequency`, `mono_lfo_1_amplitude`, `mono_lfo_2_amplitude` | shared | R3 (done) |
+| Effects | `distortion_drive`, `distortion_mix`, `delay_time`, `delay_feedback`, `delay_mix`, `reverb_damping`, `reverb_feedback`, `reverb_mix`, `formant_x`, `formant_y`, `stutter_rate`, `stutter_resample_rate`, `stutter_softness` | shared | R3 (done) |
+| Master | `master_gain` | shared | R3 (done) |
 
 The keys are the current parameter names where one exists. `osc_1_level` is the primary
 oscillator level (`OSC_LEVEL`), not a new parameter; the target just exposes it to the matrix.
@@ -216,14 +256,15 @@ fixed-row audio-rate node. The work is on the nodes and the builder:
   keytrack-note input and the existing envelope input stay compatible.
 - `Envelope`: existing time inputs cover the envelope targets; cycle validation decides which
   combinations are valid for a plan.
-- `Lfo` (R2, done for the per-voice LFO; shared LFO targets are R3): rate and depth modulation
-  inputs.
-- `Distortion`, `Delay`, `Reverb`, `Formant`, `Stutter`: optional modulation inputs for the
-  listed targets (R3).
-- `Mixer`: master gain modulation input (R3).
+- `Lfo` (R2, done for the per-voice LFO; R3, done for the shared LFO targets): rate and depth
+  modulation inputs.
+- `Distortion`, `Delay`, `Reverb`, `Formant`, `Stutter` (R3, done): optional modulation inputs
+  for the listed targets.
+- `Mixer` (R3, done): master gain modulation input.
 - `VoiceBuilder`: R1/R2 have the route-aware voice matrix, used-source input wiring, target
-  wiring and typed route validation; the existing `build()` methods remain and the default
-  route table lives in application code. The shared matrix is R3.
+  wiring and typed route validation; R3 adds the shared matrix, the shared performance source
+  and the shared target wiring. The existing `build()` methods remain and the default route
+  table lives in application code.
 
 Every modulation input is mixed into the parameter's target without allocating or locking.
 Each new input is behind a builder flag so a graph that does not use it has the same channel
@@ -283,9 +324,9 @@ The matrix card is now a route editor:
 
 - Each route is one source dropdown, one target dropdown, a signed normalized depth and a
   remove control. The depth row shows the target's full-scale value and unit.
-- "Add route" adds a valid, non-duplicate pair with depth zero. The R1/R2 target set is all
-  `voice`, so every target is shown; when shared targets arrive the list will be filtered by
-  the source kind (only `voice` targets for a `poly` source).
+- "Add route" adds a valid, non-duplicate pair with depth zero. A voice target accepts either
+  source kind; a shared target is offered only for the five mono sources. Effect targets
+  require a builder with the effect chain.
 - Source chips and live modulation meters stay; selecting a source highlights every route
   using it. The amplitude-envelope chip remains analysis-only.
 - A structural edit (source, target, add or remove) prepares and installs a new plan at the
@@ -293,9 +334,10 @@ The matrix card is now a route editor:
   notice reports that they were released. An invalid edit shows the builder's message and
   leaves the previous routes in place. A depth edit updates the live parameter immediately.
 - Patch Save captures the routes; Load applies the route list and rebuilds only when the
-  route shape differs. The factory bank uses the same path. A share of more than 32 routes,
-  a duplicate, an unavailable source/target, an envelope cycle or a poly-LFO source-to-own-
-  target cycle is refused.
+  route shape differs. The factory bank uses the same path. More than 32 voice routes or 16
+  shared routes, a duplicate, an unavailable source/target, an envelope cycle, a poly-LFO
+  source-to-own-target cycle or a shared LFO that is both a shared-matrix source and a shared
+  target is refused.
 
 The detailed visual pass toward the mockup comes after the engine and target work. The route
 editor is the first place where the mockup's matrix table and source chips meet the real
@@ -309,7 +351,8 @@ the route contract.
 - Route validation: every source kind against every target kind, unknown keys, duplicate
   pairs, capacity, cycles and the exact error sentence.
 - Builder: a route reaches the intended node input; an unused target is not wired; the
-  prepared graph keeps its stable key layout; a route-free and a 32-route plan both build.
+  prepared graph keeps its stable key layout; a route-free, a 32-route voice plan, a full
+  shared plan and a plan covering every effect target all build.
 - Audio: each new target has a known-source test that proves the audible response at a known
   depth; depth changes stay sample-accurate; route-set changes install at a block boundary.
 - Allocation guard: plan build is off the audio thread; the prepared plan and install remain
@@ -350,10 +393,11 @@ GPL asset is committed, and no CI job requires Helm.
 2. **R2 — voice targets. Done.** Oscillator pitch/level/shape/feedback, filter resonance and
    modulation inputs, and per-voice LFO rate/amplitude are implemented with node tests and the
    routed allocation guard.
-3. **R3 — shared targets. Next.** Add the shared matrix, the shared performance source and the
-   effect/master/LFO target inputs. The UI routes shared targets only from mono sources.
-4. **R4 — remaining sources and evidence.** Add `amp_envelope` as a source with cycle rules,
-   finish the Helm reference fixture set and record the measured deltas.
+3. **R3 — shared targets. Done.** Shared matrix, shared performance source, shared LFO and
+   master gain targets, and the thirteen effect target inputs. The UI routes shared targets
+   only from mono sources.
+4. **R4 — remaining sources and evidence. Next.** Add `amp_envelope` as a source with cycle
+   rules, finish the Helm reference fixture set and record the measured deltas.
 5. **F1 — instrument features.** Formant per-band tuning and X/Y pad; per-voice waveform and
    LFO traces; destination overlays once the route editor is stable.
 6. **M1 — MIDI.** MPE zone/timbre (CC 74), RPN bend-range parsing and a hardware capture row;

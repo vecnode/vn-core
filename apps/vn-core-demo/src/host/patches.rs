@@ -352,6 +352,7 @@ mod tests {
             mod_envelope: true,
             poly_lfo: true,
             step_sequencer: true,
+            effects: true,
         };
         for patch in &bank.patches {
             assert_eq!(patch.version, crate::audio::PATCH_VERSION);

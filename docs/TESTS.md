@@ -151,9 +151,9 @@ Audio subcategory detail:
    JSON bank, the route editor and the MIDI byte injection path; the OS MIDI input adapter is
    wired on the worker but has no hardware capture in the automated suite. The per-voice
    envelope history is bounded and oldest-first, and its amplitude readback slot is checked in
-   the full-template test. R1/R2 route editing is covered; the R3 shared targets and shared
-   matrix, the amplitude-envelope source, the full step/pyramid alias table and a
-   running-window Synth capture remain open; see
+   the full-template test. R1/R2/R3 route editing is covered, including the shared targets,
+   the shared matrix and the effect target inputs; the amplitude-envelope source, the full
+   step/pyramid alias table and a running-window Synth capture remain open; see
    [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md) and [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). Plugin
    hosting is deferred.
 

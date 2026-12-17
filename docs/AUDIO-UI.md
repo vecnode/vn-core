@@ -99,9 +99,9 @@ spectrum's claim limits.
   and rows, but that requires a new plan; a running Synth graph is cut and its sounding notes
   stop. Depth is live. R1/R2 targets are gain, cutoff, the envelope times, oscillator
   pitch/levels/shape/feedback, filter resonance/blend/drive/keytrack/envelope depth and
-  per-voice LFO rate/depth. Shared targets, the shared matrix and the shared performance source
-  are R3; the amplitude envelope is not a route source yet (R4). See
-  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
+  per-voice LFO rate/depth. R3 adds the shared matrix, the shared performance source and the
+  shared LFO, effect and master gain targets, offered only from mono sources; the amplitude
+  envelope is not a route source yet (R4). See [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **The effects are a master tail.** The order is distortion, delay, reverb, formant and
   stutter after the voice sum; formant/stutter are not per-voice placements.
 - **The arpeggiator runs on the control side.** The step sequencer is sample-rate; an extreme

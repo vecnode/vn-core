@@ -1229,9 +1229,11 @@ fn route_target_label(route: &SynthRoute) -> &str {
         .map_or(route.target.as_str(), |target| target.label())
 }
 
-fn route_source_options() -> Vec<(String, String)> {
+fn route_source_options_for_target(target: Option<ModulationTarget>) -> Vec<(String, String)> {
+    let shared = target.is_some_and(|target| target.kind() == ModulationTargetKind::Shared);
     ModulationSource::ALL
         .iter()
+        .filter(|source| !shared || source.kind() == ModulationSourceKind::Mono)
         .map(|source| (source.key().to_owned(), source.label().to_owned()))
         .collect()
 }
@@ -1252,7 +1254,15 @@ fn route_depth_scale(route: &SynthRoute) -> Option<String> {
     } else {
         target.unit()
     };
-    Some(format!("±{:.0} {unit}", target.full_scale()))
+    let full_scale = target.full_scale();
+    let number = if (full_scale - full_scale.round()).abs() < 1e-9 {
+        format!("{full_scale:.0}")
+    } else if full_scale.abs() < 10.0 {
+        format!("{full_scale:.2}")
+    } else {
+        format!("{full_scale:.1}")
+    };
+    Some(format!("±{number} {unit}"))
 }
 
 fn new_route_candidate(routes: &[SynthRoute]) -> Option<SynthRoute> {
@@ -1267,6 +1277,7 @@ fn new_route_candidate(routes: &[SynthRoute]) -> Option<SynthRoute> {
         mod_envelope: true,
         poly_lfo: true,
         step_sequencer: true,
+        effects: true,
     };
     for source in ModulationSource::ALL {
         for target in ModulationTarget::ALL {
@@ -1333,7 +1344,6 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         }
         ui.add_space(4.0);
         let mut routes = current_routes;
-        let source_options = route_source_options();
         let mut routes_changed = false;
         let mut routes_edited = false;
         let mut remove = None;
@@ -1342,6 +1352,7 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for (index, route) in routes.iter_mut().enumerate() {
+                    let source_options = route_source_options_for_target(route.target_enum());
                     let mut source = route.source.clone();
                     let mut target = route.target.clone();
                     ui.horizontal(|ui| {
@@ -1416,9 +1427,10 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
             ui,
             "Each row is a source, a signed depth and a target. Depth changes are live; a changed \
              source or target, an added row or a removed row prepares a new plan and installs it \
-             at the next block boundary. The list is capped at 32 routes and one route per \
-             source/target pair. An envelope cannot be both a route source and one of its own \
-             time targets. The row-one Amp gain route is the amplitude law, so removing it \
+             at the next block boundary. The list is capped at 32 voice routes and 16 shared \
+             routes, with one route per source/target pair. An envelope cannot be both a route \
+             source and one of its own time targets, and a shared LFO that is a shared-matrix \
+             source cannot also be a shared target. The row-one Amp gain route is the amplitude law, so removing it \
              silences the patch unless another route drives Amp gain. Source chips highlight \
              rows and show the live meters; the amplitude envelope is analysis-only in this \
              version.",
@@ -4100,7 +4112,7 @@ mod tests {
 
     #[test]
     fn the_route_editor_offers_the_engine_catalogue_and_a_free_candidate() {
-        let sources = route_source_options();
+        let sources = route_source_options_for_target(None);
         assert_eq!(sources.len(), ModulationSource::ALL.len());
         assert!(
             sources
@@ -4145,6 +4157,11 @@ mod tests {
                 .iter()
                 .any(|(key, label)| key == "master_gain" && label == "Master gain")
         );
+        assert!(
+            targets
+                .iter()
+                .any(|(key, label)| key == "distortion_drive" && label == "Distortion drive")
+        );
         assert_eq!(
             route_depth_scale(&SynthRoute::new(
                 ModulationSource::Velocity,
@@ -4186,6 +4203,20 @@ mod tests {
             ))
             .as_deref()
             .is_some_and(|scale| scale.contains("24 dB"))
+        );
+        let shared_sources = route_source_options_for_target(Some(ModulationTarget::MasterGain));
+        assert_eq!(shared_sources.len(), 5);
+        assert!(shared_sources.iter().all(|(key, _)| {
+            ModulationSource::from_key(key).is_some_and(|source| source.kind() == ModulationSourceKind::Mono)
+        }));
+        assert!(
+            route_depth_scale(&SynthRoute::new(
+                ModulationSource::ModWheel,
+                ModulationTarget::ReverbFeedback,
+                0.0
+            ))
+            .as_deref()
+            .is_some_and(|scale| scale.contains("0.19"))
         );
 
         let routes = SynthUi::default().routes;
