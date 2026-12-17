@@ -17,11 +17,12 @@ The page is built from the parameter descriptors the engine publishes, so a cont
 and label come from the same place as its target.
 
 - **Surface chrome** — the Audio screen is its own surface: the shell does not draw a page
-  heading above it and there is no one-tab strip. A compact bar at the top carries the Synth
-  label, the live rate/stereo/block/output chips and the Open/Close/Refresh device actions; the
-  host rail and application top bar remain. The screen fills the available content width. The
-  compact bar and the instrument bar stay fixed; the instrument surface below them scrolls in
-  its own vertical area.
+  heading above it and there is no one-tab strip. On Synth the instrument bar is the only top
+  bar: its patch card carries the Synth label, the live rate/stereo/output-state chips and the
+  Open/Close/Refresh device actions, so the mockup's single-bar shape is preserved. The older
+  Signal and Analysis tabs keep the separate compact status bar. The host rail and application
+  top bar remain. The screen fills the available content width, the top bars stay fixed, and
+  the instrument surface below them scrolls in its own vertical area.
 - **Themed interactions** — menu triggers (including the compact `…` buttons and Add
   destination) use the kit's mask/menu surface rather than egui's neutral grey; the closed and
   open combo box hover/selection use the accent palette; the compact `…` button sizes itself to
@@ -32,8 +33,9 @@ and label come from the same place as its target.
   jump or re-scale under the pointer. The four handles are the attack peak, decay endpoint,
   sustain midpoint and release start; the release handle sits where the sustain plateau ends and
   dragging it horizontally changes the release time.
-- **Instrument bar** — patch mark, editable patch name and bank meta, Browse and Save; an
-  output scope with the current dBFS peak; Volume, BPM, Voices and ARP controls. Browse opens
+- **Instrument bar** — patch mark, editable patch name and bank meta, Browse and Save; a second
+  row with the rate/stereo/output-state chips and the device actions; an output scope with the
+  current dBFS peak; Volume, BPM, Voices and ARP controls. Browse opens
   a searchable popover listing the factory and local bank names; selecting one loads it and
   each row offers Delete for user patches. Save writes the current `SynthPatch`; the patch
   document stores controls, not graph keys or audio state. "Panic · all notes off" in
@@ -55,7 +57,7 @@ and label come from the same place as its target.
   oscillator is laid out like the mockup: its header carries the waveform and harmonize
   controls, the wave preview sits at left and the controls wrap in the right-hand column. The
   unison count is the compact stacked `TextSlider`; the shared row shows cross-mod and the two
-  spreads, with Sync, Pulse width and Saturation in its menu.
+  spreads, with Sync, Pulse width, Saturation and OSC 2 ratio in its menu.
 - **Sub · Mixer card** — sub controls on the left (waveform, octave, shuffle) and the four
   mixer levels on the right as Helm-style vertical `LevelBar`s for OSC 1, OSC 2, SUB and NOISE.
 - **Feedback card** — the Helm-style one-period feedback loop with amount, transpose and tune.
@@ -64,9 +66,9 @@ and label come from the same place as its target.
   allocator.
 - **Envelopes** — amplitude, filter and modulation envelopes, each with a draggable ADSR
   editor, the four ADSR knobs and a menu for delay, hold and curve.
-- **Filter** — response type, 1-pole/biquad form, cutoff, Q, drive, keytrack, pass blend,
-  shelf gain and filter-envelope depth. The filter-response view is drawn from the same
-  parameters.
+- **Filter** — response view, cutoff, Q, drive, keytrack, pass blend and filter-envelope depth,
+  then the 1-pole/biquad type and form selectors; shelf gain and the DC blocker sit in the menu
+  beside the knobs. The response view is drawn from the same parameters.
 - **Effects** — the five-node master tail: Distortion, Delay, Reverb, Formant and Stutter. A
   compact rail carries each node as a bypass toggle and an uppercase name cell; clicking a name
   opens or closes the inspector with that node's full parameters. Delay time, stutter repeat and stutter

@@ -81,6 +81,26 @@ fn audio_status_chips(ui: &mut Ui, sample_rate: u32, buffer_frames: Option<u32>,
     chip(ui, label, tone);
 }
 
+/// The same live state in the shorter labels that fit beside the device actions inside the
+/// instrument bar.
+fn audio_status_chips_compact(ui: &mut Ui, sample_rate: u32, open: bool, sounding: bool) {
+    let rate = if sample_rate >= 1_000 && sample_rate.is_multiple_of(1_000) {
+        format!("{} kHz", sample_rate / 1_000)
+    } else {
+        format!("{sample_rate} Hz")
+    };
+    chip(ui, &rate, Tone::Na);
+    chip(ui, "stereo", Tone::Na);
+    let (label, tone) = if !open {
+        ("closed", Tone::Slate)
+    } else if sounding {
+        ("sounding", Tone::Ok)
+    } else {
+        ("silent", Tone::Slate)
+    };
+    chip(ui, label, tone);
+}
+
 /// The page's uppercase micro-label, one step below the kit's so the Audio cards read tighter.
 fn micro_label(ui: &mut Ui, text: &str, colour: egui::Color32) {
     let font = egui::FontId::new(8.5, egui::FontFamily::Monospace);
@@ -152,7 +172,9 @@ fn audio_section(ui: &mut Ui, title: &str, hint: Option<&str>, lead: Option<&str
 fn synth_card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let palette = theme::palette(ui.ctx());
     let width = ui.available_width();
-    let (pad, vertical) = if width.is_finite() && width < 280.0 {
+    // The mockup's cards keep a readable inset even when the four-column surface narrows; only
+    // an extremely tight slot falls back to the smaller padding.
+    let (pad, vertical) = if width.is_finite() && width < 220.0 {
         (4, 4)
     } else {
         (8, 6)
@@ -331,8 +353,10 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
         }
     }
 
-    audio_compact_bar(ui, &mut window.audio, &mut actions);
-    ui.add_space(4.0);
+    if window.audio.tab != AudioTab::Synth {
+        audio_compact_bar(ui, &mut window.audio, &mut actions);
+        ui.add_space(4.0);
+    }
     // Only the Synth tab has modulation destinations; clear the frame data on the older tabs
     // so a stale selected source cannot highlight controls there.
     let mod_depths = if window.audio.tab == AudioTab::Synth {
@@ -444,25 +468,25 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
                     synth_column_one(&mut columns[0], audio, &mut changed);
                     synth_column_two(&mut columns[1], audio, sample_rate, &mut changed);
                 });
-                ui.add_space(7.0);
+                ui.add_space(8.0);
                 ui.columns(2, |columns| {
                     synth_column_three(&mut columns[0], audio, &mut changed);
                     synth_column_four(&mut columns[1], audio, &mut changed);
                 });
             } else {
                 synth_column_one(ui, audio, &mut changed);
-                ui.add_space(7.0);
+                ui.add_space(8.0);
                 synth_column_two(ui, audio, sample_rate, &mut changed);
-                ui.add_space(7.0);
+                ui.add_space(8.0);
                 synth_column_three(ui, audio, &mut changed);
-                ui.add_space(7.0);
+                ui.add_space(8.0);
                 synth_column_four(ui, audio, &mut changed);
             }
-            ui.add_space(7.0);
+            ui.add_space(8.0);
             synth_bottom_row(ui, audio, &mut changed, actions);
-            ui.add_space(7.0);
+            ui.add_space(8.0);
             synth_arp_card(ui, audio, &mut changed);
-            ui.add_space(7.0);
+            ui.add_space(8.0);
             synth_voice_analysis_strip(ui, &mut audio.synth);
             ui.add_space(12.0);
             widgets::footnote(
@@ -482,34 +506,34 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
 
 fn synth_column_one(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
     synth_oscillators_card(ui, &mut audio.synth, changed);
-    ui.add_space(7.0);
+    ui.add_space(8.0);
     synth_sub_mixer_card(ui, &mut audio.synth, changed);
-    ui.add_space(7.0);
+    ui.add_space(8.0);
     synth_envelope_card(ui, &mut audio.synth, changed);
 }
 
 fn synth_column_two(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed: &mut bool) {
     synth_feedback_card(ui, &mut audio.synth, changed);
-    ui.add_space(7.0);
+    ui.add_space(8.0);
     synth_filter_card(ui, audio, sample_rate, changed);
-    ui.add_space(7.0);
+    ui.add_space(8.0);
     synth_filter_envelope_card(ui, &mut audio.synth, changed);
-    ui.add_space(7.0);
+    ui.add_space(8.0);
     synth_mod_envelope_card(ui, &mut audio.synth, changed);
 }
 
 fn synth_column_three(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
     synth_lfo_card(ui, &mut audio.synth, changed);
-    ui.add_space(7.0);
+    ui.add_space(8.0);
     synth_step_card(ui, &mut audio.synth, changed);
-    ui.add_space(7.0);
+    ui.add_space(8.0);
     synth_matrix_card(ui, audio, changed);
 }
 
 fn synth_column_four(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
     let sample_rate = f64::from(audio.sample_rate);
     synth_extra_modulation_card(ui, &mut audio.synth);
-    ui.add_space(7.0);
+    ui.add_space(8.0);
     synth_effects_card(ui, &mut audio.synth, changed, sample_rate);
 }
 
@@ -581,6 +605,12 @@ fn synth_instrument_bar(
 
 fn synth_patch_bar(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     let palette = theme::palette(ui.ctx());
+    let sample_rate = audio
+        .handle
+        .as_ref()
+        .map_or(audio.sample_rate, |handle| handle.info().sample_rate);
+    let open = audio.is_running();
+    let sounding = audio.signal_on;
     egui::Frame::new()
         .fill(palette.surface_2)
         .stroke(egui::Stroke::new(1.0, palette.border))
@@ -589,6 +619,7 @@ fn synth_patch_bar(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) 
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
+                micro_label(ui, "Synth", palette.text_4);
                 egui::Frame::new()
                     .fill(palette.surface_3)
                     .stroke(egui::Stroke::new(1.0, palette.border_2))
@@ -632,6 +663,27 @@ fn synth_patch_bar(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) 
                     }
                 });
             });
+            ui.add_space(1.0);
+            let row_width = ui.available_width();
+            if row_width >= 460.0 {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    audio_status_chips_compact(ui, sample_rate, open, sounding);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        engine_action_buttons(ui, audio, actions);
+                    });
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    audio_status_chips_compact(ui, sample_rate, open, sounding);
+                });
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        engine_action_buttons(ui, audio, actions);
+                    });
+                });
+            }
         });
 }
 
@@ -904,8 +956,10 @@ fn synth_oscillators_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) 
                 }
                 *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_PULSE_WIDTH, &mut synth.osc.pulse_width);
                 *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SATURATION, &mut synth.osc.saturation);
+                *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_RATIO, &mut synth.osc.b_ratio);
             });
-            menu.response.on_hover_text("Sync, pulse width and saturation");
+            menu.response
+                .on_hover_text("Sync, pulse width, saturation and OSC 2 ratio");
         });
     });
 }
@@ -921,7 +975,6 @@ fn synth_oscillator_controls(ui: &mut Ui, synth: &mut SynthUi, changed: &mut boo
             *changed |=
                 parameter_text_slider(ui, OSC_PARAMETERS, OSC_B_UNISON, &mut synth.osc.b_unison, 64.0);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_DETUNE, &mut synth.osc.b_detune);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_RATIO, &mut synth.osc.b_ratio);
         } else {
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TRANSPOSE, &mut synth.osc.a_transpose);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TUNE, &mut synth.osc.a_tune);
@@ -1162,9 +1215,10 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
             "Filter",
             &filter_meta,
             "The Synth graph has a filter in every voice. Choose the response and whether it is \
-             a 1-pole or biquad form, then set cutoff, Q, drive, keytrack, blend and shelf gain. \
-             Env depth is the dedicated filter envelope amount in semitones. The prepared-node \
-             swap controls belong to the older Signal view, which is not offered here for now.",
+             a 1-pole or biquad form, then set cutoff, Q, drive, keytrack and blend. Shelf gain \
+             and the DC blocker live in the menu beside the knobs. Env depth is the dedicated \
+             filter envelope amount in semitones. The prepared-node swap controls belong to the \
+             older Signal view, which is not offered here for now.",
         );
         FilterResponseView::new(
             audio.filter_type,
@@ -1177,6 +1231,36 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
         .shelf_gain_db(audio.filter_shelf_gain)
         .height(72.0)
         .show(ui);
+        ui.add_space(2.0);
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(ui, Filter::PARAMETERS, CUTOFF, &mut audio.filter_cutoff_hz);
+            *changed |= parameter_knob(ui, Filter::PARAMETERS, Q, &mut audio.filter_q);
+            *changed |= parameter_knob(ui, Filter::PARAMETERS, FILTER_DRIVE, &mut audio.filter_drive);
+            *changed |= parameter_knob(
+                ui,
+                Filter::PARAMETERS,
+                FILTER_KEYTRACK,
+                &mut audio.filter_keytrack,
+            );
+            *changed |= parameter_knob(ui, Filter::PARAMETERS, FILTER_BLEND, &mut audio.filter_blend);
+            *changed |= parameter_knob(
+                ui,
+                Filter::PARAMETERS,
+                FILTER_ENV_DEPTH,
+                &mut audio.filter_env_depth,
+            );
+            let menu = compact_menu_button(ui, "…", |ui| {
+                ui.set_min_width(180.0);
+                *changed |= parameter_knob(
+                    ui,
+                    Filter::PARAMETERS,
+                    FILTER_SHELF_GAIN,
+                    &mut audio.filter_shelf_gain,
+                );
+                *changed |= parameter_switch(ui, DcBlocker::PARAMETERS, ENABLED, &mut audio.dc_enabled);
+            });
+            menu.response.on_hover_text("Shelf gain and DC blocker");
+        });
         ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
             *changed |= parameter_choice(
@@ -1194,33 +1278,6 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
                 "synth-filter-form",
             );
         });
-        ui.add_space(2.0);
-        ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_knob(ui, Filter::PARAMETERS, CUTOFF, &mut audio.filter_cutoff_hz);
-            *changed |= parameter_knob(ui, Filter::PARAMETERS, Q, &mut audio.filter_q);
-            *changed |= parameter_knob(ui, Filter::PARAMETERS, FILTER_DRIVE, &mut audio.filter_drive);
-            *changed |= parameter_knob(
-                ui,
-                Filter::PARAMETERS,
-                FILTER_KEYTRACK,
-                &mut audio.filter_keytrack,
-            );
-            *changed |= parameter_knob(ui, Filter::PARAMETERS, FILTER_BLEND, &mut audio.filter_blend);
-            *changed |= parameter_knob(
-                ui,
-                Filter::PARAMETERS,
-                FILTER_SHELF_GAIN,
-                &mut audio.filter_shelf_gain,
-            );
-            *changed |= parameter_knob(
-                ui,
-                Filter::PARAMETERS,
-                FILTER_ENV_DEPTH,
-                &mut audio.filter_env_depth,
-            );
-        });
-        ui.add_space(4.0);
-        *changed |= parameter_switch(ui, DcBlocker::PARAMETERS, ENABLED, &mut audio.dc_enabled);
     });
 }
 
@@ -1314,10 +1371,11 @@ fn synth_lfo_subcard(
             };
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(format!("{scope} {}", index + 1))
+                    RichText::new(format!("LFO {}", index + 1))
                         .size(8.5)
                         .color(palette.text_4),
-                );
+                )
+                .on_hover_text(scope);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     compact_menu_button(ui, "…", |ui| {
                         ui.set_min_width(180.0);
@@ -1391,7 +1449,7 @@ fn synth_lfo_subcard(
                         format!("synth-lfo-division-{index}"),
                         &mut lfo.tempo,
                         context.divisions,
-                        42.0,
+                        36.0,
                     );
                 } else {
                     *changed |= parameter_knob_narrow(
@@ -1400,7 +1458,7 @@ fn synth_lfo_subcard(
                         LFO_RATE,
                         &mut lfo.rate_hz,
                         Some(rate_target),
-                        40.0,
+                        35.0,
                     );
                 }
                 *changed |= parameter_knob_narrow(
@@ -1409,7 +1467,7 @@ fn synth_lfo_subcard(
                     LFO_DEPTH,
                     &mut lfo.depth_percent,
                     Some(depth_target),
-                    40.0,
+                    35.0,
                 );
             });
         });
@@ -2076,7 +2134,15 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                 if widgets::button(ui, "Edit routes").clicked() {
                     synth.routes_editor_open = true;
                 }
-                caption(ui, "Open to add, remove or change routes.");
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("Open to add, remove or change routes.")
+                            .size(9.0)
+                            .color(palette.text_3),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text("Open the route editor to add, remove or change routes.");
             });
         }
         if let Some(target) = overlay_target {
@@ -5068,7 +5134,6 @@ mod tests {
             "Amp gain",
             "Remove",
             "Add route",
-            "Shelf gain",
             "Env depth",
             "Biquad",
             "Sustain",

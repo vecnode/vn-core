@@ -126,8 +126,10 @@ These are behavioural differences, not missing controls; the measured numbers ar
 ## 4c. Follow-up visual pass toward the Helm/mockup surface
 
 - The Audio screen is its own surface: the shell does not draw a page heading above it, the
-  one-tab strip is gone, and the screen fills the available content width. A single compact
-  bar carries the live rate/state chips and the Open/Close/Refresh device actions.
+  one-tab strip is gone, and the screen fills the available content width. On Synth the
+  instrument bar is the only bar: its patch card carries the live rate/stereo/state chips and
+  the Open/Close/Refresh device actions. The older Signal and Analysis tabs keep the compact
+  bar.
 - The four-column mockup layout engages from 1,050 px of content width, so the reference-sized
   desktop window shows the mockup shape instead of the two-column fallback.
 - Card headers keep the title and truncate the metadata to the remaining width; the LFO,
@@ -142,11 +144,15 @@ These are behavioural differences, not missing controls; the measured numbers ar
 - The step editor draws active steps with step numbers; the knobs use the tighter margin and
   type scale; the envelope and filter response views are shorter. The refreshed reference and
   narrow captures are in [`screenshots/`](screenshots/).
-- The compact status/device bar and the instrument bar are fixed; only the instrument surface
-  scrolls. Menu triggers and combo hover/selection use the suite palette (no neutral-grey egui
-  surfaces), the compact `…` trigger shrinks to its glyph, waveform/response/envelope/LFO/scope
-  views no longer paint grids or centre lines over their curves, and the ADSR editor uses stable
-  per-frame drag deltas with the release handle at the sustain plateau's end.
+- The top bar stays fixed; only the instrument surface scrolls. Menu triggers and combo
+  hover/selection use the suite palette (no neutral-grey egui surfaces), the compact `…`
+  trigger shrinks to its glyph, waveform/response/envelope/LFO/scope views no longer paint
+  grids or centre lines over their curves, and the ADSR editor uses stable per-frame drag
+  deltas with the release handle at the sustain plateau's end.
+- A spacing pass restores the mockup's card inset and inter-card gap, moves OSC 2 ratio to the
+  oscillator menu and Shelf gain/DC blocker to the filter menu, shortens the LFO sub-card
+  headers, and truncates the Edit routes helper text so the four-column grid keeps its
+  geometry without widening at narrow desktop widths.
 
 ## 5. Remaining deferrals
 

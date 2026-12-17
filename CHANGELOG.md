@@ -77,14 +77,20 @@ The suite follows a single workspace version: every crate is released together.
   click; and the extra modulation card uses the source buttons' own level lines. The oscillator
   unison is a narrow stacked `TextSlider`, the step editor shows active steps with numbers, and
   the capture pair was refreshed.
-- **Audio interaction polish** — the compact status/device bar and the instrument bar stay fixed
-  while the instrument surface scrolls. Menu triggers (including `…` and Add destination) and
-  combo hover/selection use the suite palette instead of neutral-grey egui surfaces, and the
-  compact `…` button sizes itself to its glyph. Waveform, filter-response, envelope, LFO and
+- **Audio interaction polish** — on Synth the instrument bar is the only top bar: its patch
+  card carries the status chips and device actions, and the instrument surface scrolls below
+  the fixed bar. Menu triggers (including `…` and Add destination)
+  and combo hover/selection use the suite palette instead of neutral-grey egui surfaces, and
+  the compact `…` button sizes itself to its glyph. Waveform, filter-response, envelope, LFO and
   scope views no longer paint grids or centre lines over their curves. The ADSR editor now
   captures its graph scale at drag start and applies per-frame deltas, with the release handle
   at the end of the sustain plateau; Shift makes the drag finer. Headless tests cover the new
   release drag.
+- **Audio spacing pass** — cards restore the mockup's wider inset and inter-card gap; OSC 2
+  ratio moves to the oscillator menu and Shelf gain/DC blocker to the filter menu, shortening
+  the oscillator and filter cards; the filter selectors sit below the knobs; LFO sub-card
+  headers shrink to fit the four-column grid; and the Edit routes helper truncates instead of
+  widening the matrix card. The narrow-layout tests now cover the zero-overflow result.
 
 ## 0.5.5 — Audio UI widget foundation and Synth parity slices (U1.1–U1.6) (2026-12-17)
 

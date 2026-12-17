@@ -79,17 +79,19 @@ widget inventory is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
   checked at 100/125/150/200% and at narrow/tight widths. The reference and narrow captures were
   refreshed. Engine laws and the vn-core visual skin are unchanged.
 - **U1.8 follow-up — compact instrument surface (2026-12-17):** the Audio screen is its own
-  surface (no shell page heading, no one-tab strip, full-width) with one compact status/device
-  bar; the four-column mockup layout starts at 1,050 px of content width; card headers truncate
-  metadata; secondary controls (oscillator sync/pulse/saturation, envelope delay/hold/curve,
-  LFO waveform/sync/trigger/phase, step sync/trigger) sit in **…** menus while primary controls
-  stay visible; the matrix editor is behind **Edit routes**, the effects inspector opens on a
-  rail click, and the extra modulation card uses the buttons' level lines. Oscillator unison is
-  a narrow stacked `TextSlider`; the step editor draws its active steps and step numbers. The
-  top bars stay fixed over an inner scroll area, menu/combo chrome uses the suite palette, the
-  wave/response/envelope/LFO/scope views drop their grids, and the ADSR drag uses stable
-  per-frame deltas with the release handle at the sustain plateau's end. The reference/narrow
-  captures were refreshed again.
+  surface (no shell page heading, no one-tab strip, full-width); on Synth the instrument bar is
+  the only top bar, with status chips and device actions in its patch card; the four-column
+  mockup layout starts at 1,050 px of content width; card headers truncate metadata; secondary
+  controls (oscillator sync/pulse/saturation/OSC 2 ratio, envelope delay/hold/curve, LFO
+  waveform/sync/trigger/phase, step sync/trigger, filter Shelf gain/DC blocker) sit in **…**
+  menus while primary controls stay visible; the matrix editor is behind **Edit routes**, the
+  effects inspector opens on a rail click, and the extra modulation card uses the buttons'
+  level lines. Oscillator unison is a narrow stacked `TextSlider`; the step editor draws its
+  active steps and step numbers. The top bar stays fixed over an inner scroll area, menu/combo
+  chrome uses the suite palette, the wave/response/envelope/LFO/scope views drop their grids,
+  the ADSR drag uses stable per-frame deltas with the release handle at the sustain plateau's
+  end, and the card inset/gap restore the mockup's spacing. The reference/narrow captures were
+  refreshed again.
 
 
 - **U1.7 follow-up — panel structure and info buttons (2026-12-17):** each panel's explanatory
