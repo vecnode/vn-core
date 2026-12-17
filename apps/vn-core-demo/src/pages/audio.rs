@@ -343,8 +343,22 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
     publish_mod_depths(ui, &mod_depths);
     match window.audio.tab {
         AudioTab::Synth => synth_tab(ui, &mut window.audio, &mut actions),
-        AudioTab::Signal => signal_tab(ui, &mut window.audio, &mut actions),
-        AudioTab::Analysis => analysis_tab(ui, &mut window.audio, &mut actions),
+        AudioTab::Signal => {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .id_salt("audio-signal-body")
+                .show(ui, |ui| {
+                    signal_tab(ui, &mut window.audio, &mut actions);
+                });
+        }
+        AudioTab::Analysis => {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .id_salt("audio-analysis-body")
+                .show(ui, |ui| {
+                    analysis_tab(ui, &mut window.audio, &mut actions);
+                });
+        }
     }
     actions
 }
@@ -409,55 +423,61 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
         caption(ui, &format!("Synth graph: {error}"));
     }
     ui.add_space(4.0);
-    let width = ui.available_width();
-    // The mockup's four-column instrument surface is the page's default shape. The shell rail
-    // leaves a typical desktop window just over 1,050 px of content, so the fallback should not
-    // engage until the mockup shape genuinely no longer fits.
-    if width >= 1_050.0 {
-        ui.columns(4, |columns| {
-            synth_column_one(&mut columns[0], audio, &mut changed);
-            synth_column_two(&mut columns[1], audio, sample_rate, &mut changed);
-            synth_column_three(&mut columns[2], audio, &mut changed);
-            synth_column_four(&mut columns[3], audio, &mut changed);
-        });
-    } else if width >= 760.0 {
-        ui.columns(2, |columns| {
-            synth_column_one(&mut columns[0], audio, &mut changed);
-            synth_column_two(&mut columns[1], audio, sample_rate, &mut changed);
-        });
-        ui.add_space(7.0);
-        ui.columns(2, |columns| {
-            synth_column_three(&mut columns[0], audio, &mut changed);
-            synth_column_four(&mut columns[1], audio, &mut changed);
-        });
-    } else {
-        synth_column_one(ui, audio, &mut changed);
-        ui.add_space(7.0);
-        synth_column_two(ui, audio, sample_rate, &mut changed);
-        ui.add_space(7.0);
-        synth_column_three(ui, audio, &mut changed);
-        ui.add_space(7.0);
-        synth_column_four(ui, audio, &mut changed);
-    }
-    ui.add_space(7.0);
-    synth_bottom_row(ui, audio, &mut changed, actions);
-    ui.add_space(7.0);
-    synth_arp_card(ui, audio, &mut changed);
-    ui.add_space(7.0);
-    synth_voice_analysis_strip(ui, &mut audio.synth);
-    if changed {
-        audio.push_parameters();
-    }
-    ui.add_space(12.0);
-    widgets::footnote(
-        ui,
-        "The voice allocator, two shared LFOs plus one per-voice LFO, three envelopes, the \
+    // The instrument bar stays fixed like the mockup; only the instrument surface scrolls.
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .id_salt("audio-synth-body")
+        .show(ui, |ui| {
+            let width = ui.available_width();
+            // The mockup's four-column instrument surface is the page's default shape. The shell rail
+            // leaves a typical desktop window just over 1,050 px of content, so the fallback should not
+            // engage until the mockup shape genuinely no longer fits.
+            if width >= 1_050.0 {
+                ui.columns(4, |columns| {
+                    synth_column_one(&mut columns[0], audio, &mut changed);
+                    synth_column_two(&mut columns[1], audio, sample_rate, &mut changed);
+                    synth_column_three(&mut columns[2], audio, &mut changed);
+                    synth_column_four(&mut columns[3], audio, &mut changed);
+                });
+            } else if width >= 760.0 {
+                ui.columns(2, |columns| {
+                    synth_column_one(&mut columns[0], audio, &mut changed);
+                    synth_column_two(&mut columns[1], audio, sample_rate, &mut changed);
+                });
+                ui.add_space(7.0);
+                ui.columns(2, |columns| {
+                    synth_column_three(&mut columns[0], audio, &mut changed);
+                    synth_column_four(&mut columns[1], audio, &mut changed);
+                });
+            } else {
+                synth_column_one(ui, audio, &mut changed);
+                ui.add_space(7.0);
+                synth_column_two(ui, audio, sample_rate, &mut changed);
+                ui.add_space(7.0);
+                synth_column_three(ui, audio, &mut changed);
+                ui.add_space(7.0);
+                synth_column_four(ui, audio, &mut changed);
+            }
+            ui.add_space(7.0);
+            synth_bottom_row(ui, audio, &mut changed, actions);
+            ui.add_space(7.0);
+            synth_arp_card(ui, audio, &mut changed);
+            ui.add_space(7.0);
+            synth_voice_analysis_strip(ui, &mut audio.synth);
+            ui.add_space(12.0);
+            widgets::footnote(
+                ui,
+                "The voice allocator, two shared LFOs plus one per-voice LFO, three envelopes, the \
          route-based modulation matrix, live modulation-source meters, the tempo-synced step \
          sequencer, the held-note arpeggiator and the five-node effects chain are live in this \
          graph. Polyphony, velocity track, portamento type and the LFO/pattern/effect sync \
          selectors are live; the step sequencer is a route source. The older Signal and \
          Analysis views are kept in the code for a later tab and are not offered here for now.",
-    );
+            );
+        });
+    if changed {
+        audio.push_parameters();
+    }
 }
 
 fn synth_column_one(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
@@ -875,7 +895,7 @@ fn synth_oscillators_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) 
             *changed |= parameter_knob_small(ui, OSC_PARAMETERS, OSC_FM_AMOUNT, &mut synth.osc.fm_amount);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SPREAD, &mut synth.osc.spread);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_SPREAD, &mut synth.osc.b_spread);
-            let menu = ui.menu_button(RichText::new("…").size(9.0).color(palette.text_3), |ui| {
+            let menu = compact_menu_button(ui, "…", |ui| {
                 ui.set_min_width(180.0);
                 let sync = synth.osc.sync;
                 if widgets::switch(ui, sync, "Sync") {
@@ -1299,7 +1319,7 @@ fn synth_lfo_subcard(
                         .color(palette.text_4),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.menu_button(RichText::new("…").size(9.0).color(palette.text_3), |ui| {
+                    compact_menu_button(ui, "…", |ui| {
                         ui.set_min_width(180.0);
                         *changed |= parameter_choice(
                             ui,
@@ -1456,7 +1476,7 @@ fn synth_step_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
                 None,
                 44.0,
             );
-            ui.menu_button(RichText::new("…").size(9.0).color(palette.text_3), |ui| {
+            compact_menu_button(ui, "…", |ui| {
                 ui.set_min_width(200.0);
                 ui.horizontal(|ui| {
                     micro_label(ui, "sync", palette.text_4);
@@ -1663,6 +1683,25 @@ const MOD_SOURCES: [(&str, usize); 15] = [
     ("Step seq", MODULATION_SOURCE_STEP_SEQUENCER),
     ("Timbre", MODULATION_SOURCE_TIMBRE),
 ];
+
+/// A compact, themed `…` menu trigger for dense card rows.
+///
+/// The button padding and minimum height follow the glyph instead of egui's default frame, and
+/// the menu surface/hover colours come from the suite palette.
+fn compact_menu_button<R>(
+    ui: &mut Ui,
+    label: &str,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
+    let palette = theme::palette(ui.ctx());
+    let text = RichText::new(label).size(9.0).color(palette.text_3);
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding = egui::Vec2::new(1.0, 0.0);
+        ui.spacing_mut().interact_size.y = 16.0;
+        widgets::menu_button(ui, text, add_contents)
+    })
+    .inner
+}
 
 fn mod_source_parts(label: &str) -> (&str, &str) {
     match label {
@@ -1928,33 +1967,37 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                         ui.add_space(2.0);
                         let cannot_add = routes.len() >= SYNTH_ROUTE_LIMIT;
                         ui.horizontal(|ui| {
-                            ui.menu_button("Add destination", |ui| {
-                                let existing_targets: Vec<ModulationTarget> = routes
-                                    .iter()
-                                    .filter(|route| route.source_enum() == Some(source))
-                                    .filter_map(SynthRoute::target_enum)
-                                    .collect();
-                                let mut offered = false;
-                                for (key, label) in route_target_options(Some(source)) {
-                                    let Some(target) = ModulationTarget::from_key(&key) else {
-                                        continue;
-                                    };
-                                    if existing_targets.contains(&target)
-                                        || cannot_add
-                                        || !can_add_route(&routes, source, target)
-                                    {
-                                        continue;
+                            widgets::menu_button(
+                                ui,
+                                RichText::new("Add destination").size(9.5).color(palette.text_2),
+                                |ui| {
+                                    let existing_targets: Vec<ModulationTarget> = routes
+                                        .iter()
+                                        .filter(|route| route.source_enum() == Some(source))
+                                        .filter_map(SynthRoute::target_enum)
+                                        .collect();
+                                    let mut offered = false;
+                                    for (key, label) in route_target_options(Some(source)) {
+                                        let Some(target) = ModulationTarget::from_key(&key) else {
+                                            continue;
+                                        };
+                                        if existing_targets.contains(&target)
+                                            || cannot_add
+                                            || !can_add_route(&routes, source, target)
+                                        {
+                                            continue;
+                                        }
+                                        offered = true;
+                                        if ui.button(label).clicked() {
+                                            add_target = Some((source, target));
+                                            ui.close();
+                                        }
                                     }
-                                    offered = true;
-                                    if ui.button(label).clicked() {
-                                        add_target = Some((source, target));
-                                        ui.close();
+                                    if !offered {
+                                        ui.label("No free destination for this source.");
                                     }
-                                }
-                                if !offered {
-                                    ui.label("No free destination for this source.");
-                                }
-                            });
+                                },
+                            );
                             caption(ui, "Destination controls highlight with their route depth.");
                         });
                     } else {
@@ -2015,7 +2058,7 @@ fn synth_matrix_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                                 }
                                 let target_name = route_target_label(route).to_owned();
                                 let target_key = route.target.clone();
-                                ui.menu_button("⋮", |ui| {
+                                compact_menu_button(ui, "…", |ui| {
                                     if ui.button(format!("Remove all routes to {target_name}")).clicked() {
                                         remove_target = Some(target_key.clone());
                                         ui.close();
@@ -4375,8 +4418,7 @@ fn envelope_extra_menu(
     envelope: &mut EnvelopeControls,
     changed: &mut bool,
 ) {
-    let palette = theme::palette(ui.ctx());
-    let menu = ui.menu_button(RichText::new("…").size(9.0).color(palette.text_3), |ui| {
+    let menu = compact_menu_button(ui, "…", |ui| {
         ui.set_min_width(180.0);
         *changed |= parameter_envelope_knob(ui, family, DELAY, &mut envelope.delay_ms);
         *changed |= parameter_envelope_knob(ui, family, HOLD, &mut envelope.hold_ms);

@@ -142,6 +142,11 @@ These are behavioural differences, not missing controls; the measured numbers ar
 - The step editor draws active steps with step numbers; the knobs use the tighter margin and
   type scale; the envelope and filter response views are shorter. The refreshed reference and
   narrow captures are in [`screenshots/`](screenshots/).
+- The compact status/device bar and the instrument bar are fixed; only the instrument surface
+  scrolls. Menu triggers and combo hover/selection use the suite palette (no neutral-grey egui
+  surfaces), the compact `…` trigger shrinks to its glyph, waveform/response/envelope/LFO/scope
+  views no longer paint grids or centre lines over their curves, and the ADSR editor uses stable
+  per-frame drag deltas with the release handle at the sustain plateau's end.
 
 ## 5. Remaining deferrals
 

@@ -903,17 +903,19 @@ where
         visuals.window_stroke = Stroke::new(1.0, palette.border);
         visuals.window_corner_radius = egui::CornerRadius::same(2);
         visuals.menu_corner_radius = egui::CornerRadius::same(2);
+        visuals.selection.bg_fill = palette.accent_bg;
+        visuals.selection.stroke = Stroke::new(1.0, palette.accent_border);
         let widgets = &mut visuals.widgets;
         widgets.inactive.weak_bg_fill = palette.surface_3;
-        widgets.hovered.weak_bg_fill = palette.surface_3;
-        widgets.active.weak_bg_fill = palette.surface_3;
-        widgets.open.weak_bg_fill = palette.surface_3;
+        widgets.hovered.weak_bg_fill = palette.accent_bg;
+        widgets.active.weak_bg_fill = palette.accent_bg;
+        widgets.open.weak_bg_fill = palette.accent_bg;
         widgets.inactive.bg_fill = palette.surface_3;
-        widgets.hovered.bg_fill = palette.surface_3;
-        widgets.active.bg_fill = palette.surface_3;
-        widgets.open.bg_fill = palette.surface_3;
+        widgets.hovered.bg_fill = palette.accent_bg;
+        widgets.active.bg_fill = palette.accent_bg;
+        widgets.open.bg_fill = palette.accent_bg;
         widgets.inactive.bg_stroke = Stroke::new(1.0, palette.border_2);
-        widgets.hovered.bg_stroke = Stroke::new(1.0, palette.border_2);
+        widgets.hovered.bg_stroke = Stroke::new(1.0, palette.accent_border);
         widgets.active.bg_stroke = Stroke::new(1.0, palette.accent_border);
         widgets.open.bg_stroke = Stroke::new(1.0, palette.accent_border);
         widgets.inactive.fg_stroke = Stroke::new(1.0, palette.text_2);
@@ -945,6 +947,37 @@ where
             });
     });
     changed
+}
+
+/// A menu button in the suite's language.
+///
+/// The closed button uses the secondary-button surface and the opened list uses the page
+/// surface, border and accent selection instead of egui's neutral grey menu. The caller keeps
+/// control of the label's size and colour, so a compact `…` trigger and a full-word trigger
+/// share the same theming.
+pub fn menu_button<R>(
+    ui: &mut Ui,
+    label: impl Into<egui::WidgetText>,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
+    let palette = palette(ui.ctx());
+    ui.scope(|ui| {
+        button_style(ui, false);
+        let visuals = &mut ui.style_mut().visuals;
+        visuals.window_fill = palette.surface;
+        visuals.window_stroke = Stroke::new(1.0, palette.border);
+        visuals.window_corner_radius = egui::CornerRadius::same(2);
+        visuals.menu_corner_radius = egui::CornerRadius::same(2);
+        visuals.selection.bg_fill = palette.accent_bg;
+        visuals.selection.stroke = Stroke::new(1.0, palette.accent_border);
+        let widgets = &mut visuals.widgets;
+        widgets.inactive.fg_stroke = Stroke::new(1.0, palette.text_2);
+        widgets.hovered.fg_stroke = Stroke::new(1.0, palette.text);
+        widgets.active.fg_stroke = Stroke::new(1.0, palette.text);
+        widgets.open.fg_stroke = Stroke::new(1.0, palette.text);
+        ui.menu_button(label, add_contents)
+    })
+    .inner
 }
 
 /// A slider in the switch's language: a label, the value in the accent, and a track wide

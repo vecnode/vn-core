@@ -517,6 +517,8 @@ impl<'a> ParameterSelector<'a> {
             visuals.window_stroke = Stroke::new(1.0, palette.border);
             visuals.window_corner_radius = egui::CornerRadius::same(2);
             visuals.menu_corner_radius = egui::CornerRadius::same(2);
+            visuals.selection.bg_fill = palette.accent_bg;
+            visuals.selection.stroke = Stroke::new(1.0, palette.accent_border);
             let widgets = &mut visuals.widgets;
             for widget in [
                 &mut widgets.inactive,
@@ -529,6 +531,12 @@ impl<'a> ParameterSelector<'a> {
                 widget.bg_stroke = Stroke::new(1.0, palette.border_2);
                 widget.fg_stroke = Stroke::new(1.0, palette.text_2);
                 widget.corner_radius = egui::CornerRadius::same(2);
+            }
+            for widget in [&mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
+                widget.weak_bg_fill = palette.accent_bg;
+                widget.bg_fill = palette.accent_bg;
+                widget.bg_stroke = Stroke::new(1.0, palette.accent_border);
+                widget.fg_stroke = Stroke::new(1.0, palette.text);
             }
             let combo_id = ui.make_persistent_id(self.salt);
             let interaction = egui::ComboBox::from_id_salt(self.salt)
@@ -1354,8 +1362,6 @@ impl<'a> WaveView<'a> {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
 
         let points = if let WaveShape::Samples(samples) = self.shape {
             samples
@@ -1449,8 +1455,6 @@ impl FilterResponseView {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
 
         let sample_rate = if self.sample_rate.is_finite() && self.sample_rate > 0.0 {
             self.sample_rate
@@ -1535,8 +1539,6 @@ impl EnvelopeView {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
 
         let attack = finite_time(self.attack_ms);
         let decay = finite_time(self.decay_ms);
@@ -1570,7 +1572,6 @@ impl EnvelopeView {
 
 struct EnvelopeShape {
     total_ms: f64,
-    pad_ms: f64,
     points: [egui::Pos2; 5],
     handles: [egui::Pos2; 4],
 }
@@ -1610,11 +1611,10 @@ fn envelope_shape(
         pos2(x(attack), top),
         pos2(x(attack + decay), level_y),
         pos2(x(attack + decay + pad * 0.5), sustain_y),
-        pos2(x(attack + decay + pad + release), bottom),
+        pos2(x(attack + decay + pad), sustain_y),
     ];
     EnvelopeShape {
         total_ms: total,
-        pad_ms: pad,
         points,
         handles,
     }
@@ -1624,9 +1624,11 @@ fn envelope_shape(
 /// sustain.
 ///
 /// The four handles are the attack peak, the decay endpoint, the middle of the sustain segment
-/// and the release endpoint. A dragged value is clamped to the node's declared ranges
-/// (`0..=5000 ms`, `0..=100 %`), so the control side can send the result straight to an
-/// [`Envelope`](vn_audio::Envelope) parameter target.
+/// and the start of the release segment. Dragging uses per-frame pointer deltas against the
+/// graph scale captured when the drag began, so changing one segment never makes the other
+/// handles jump or re-scales the pointer mid-drag. Shift makes a drag finer. A dragged value is
+/// clamped to the node's declared ranges (`0..=5000 ms`, `0..=100 %`), so the control side can
+/// send the result straight to an [`Envelope`](vn_audio::Envelope) parameter target.
 pub struct EnvelopeEditor<'a> {
     attack_ms: &'a mut f64,
     decay_ms: &'a mut f64,
@@ -1666,68 +1668,77 @@ impl<'a> EnvelopeEditor<'a> {
             Vec2::new(ui.available_width(), self.height),
             Sense::click_and_drag(),
         );
-        let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
-
-        let shape = envelope_shape(
+        let plot_height = (rect.height() - 8.0).max(1.0);
+        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let holding = response.dragged() || response.is_pointer_button_down_on();
+        let mut shape = envelope_shape(
             rect,
             *self.attack_ms,
             *self.decay_ms,
             *self.sustain_percent,
             *self.release_ms,
         );
-        painter.add(Shape::line(shape.points.to_vec(), Stroke::new(1.7, palette.warn)));
-        for handle in shape.handles {
-            painter.circle_filled(handle, 4.0, palette.accent);
-            painter.circle_stroke(handle, 4.0, Stroke::new(1.0, palette.surface));
-        }
-
-        let pointer = ui.input(|input| input.pointer.interact_pos());
-        let active_handle = if response.is_pointer_button_down_on() {
-            let stored = ui
-                .ctx()
-                .memory(|memory| memory.data.get_temp::<usize>(response.id));
-            let handle = stored.or_else(|| {
-                pointer.and_then(|pos| shape.handles.iter().position(|point| point.distance(pos) <= 16.0))
-            });
-            if let Some(handle) = handle {
-                ui.ctx()
-                    .memory_mut(|memory| memory.data.insert_temp(response.id, handle));
-            }
-            handle
+        let mut drag = if holding {
+            ui.ctx()
+                .memory(|memory| memory.data.get_temp::<EnvelopeDragState>(response.id))
         } else {
             ui.ctx()
-                .memory_mut(|memory| memory.data.remove::<usize>(response.id));
+                .memory_mut(|memory| memory.data.remove::<EnvelopeDragState>(response.id));
             None
         };
-        let hover_handle = pointer.and_then(|position| {
-            shape
-                .handles
-                .iter()
-                .position(|point| point.distance(position) <= 16.0)
-        });
-        let dragged = response.dragged();
-        if dragged && let (Some(handle), Some(pointer)) = (active_handle, pointer) {
-            let x_fraction = ((pointer.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
-            if handle == 2 {
-                let y_fraction = ((pointer.y - rect.top()) / rect.height().max(1.0)).clamp(0.0, 1.0);
-                *self.sustain_percent = (1.0 - y_fraction) as f64 * 100.0;
+        if holding
+            && drag.is_none()
+            && let Some(handle) = pointer.and_then(|position| nearest_handle(&shape.handles, position, 20.0))
+        {
+            let state = EnvelopeDragState {
+                handle,
+                ms_per_pixel: shape.total_ms / f64::from(rect.width().max(1.0)),
+                percent_per_pixel: 100.0 / f64::from(plot_height),
+            };
+            ui.ctx()
+                .memory_mut(|memory| memory.data.insert_temp(response.id, state));
+            drag = Some(state);
+        }
+        if let Some(state) = drag
+            && response.dragged()
+        {
+            let fine = if ui.input(|input| input.modifiers.shift) {
+                0.2
             } else {
-                let time_ms = x_fraction as f64 * shape.total_ms;
-                match handle {
-                    0 => *self.attack_ms = time_ms.clamp(0.0, 5_000.0),
-                    1 => {
-                        *self.decay_ms = (time_ms - *self.attack_ms).clamp(0.0, 5_000.0);
-                    }
-                    _ => {
-                        *self.release_ms =
-                            (time_ms - *self.attack_ms - *self.decay_ms - shape.pad_ms).clamp(0.0, 5_000.0);
-                    }
+                1.0
+            };
+            let delta = response.drag_delta();
+            let time_delta = f64::from(delta.x) * state.ms_per_pixel * fine;
+            match state.handle {
+                0 => *self.attack_ms = (*self.attack_ms + time_delta).clamp(0.0, 5_000.0),
+                1 => *self.decay_ms = (*self.decay_ms + time_delta).clamp(0.0, 5_000.0),
+                2 => {
+                    let percent_delta = f64::from(delta.y) * state.percent_per_pixel * fine;
+                    *self.sustain_percent = (*self.sustain_percent - percent_delta).clamp(0.0, 100.0);
                 }
+                _ => *self.release_ms = (*self.release_ms - time_delta).clamp(0.0, 5_000.0),
             }
+            shape = envelope_shape(
+                rect,
+                *self.attack_ms,
+                *self.decay_ms,
+                *self.sustain_percent,
+                *self.release_ms,
+            );
             ui.ctx().request_repaint();
+        }
+
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        painter.add(Shape::line(shape.points.to_vec(), Stroke::new(1.7, palette.warn)));
+        let hover_handle = pointer.and_then(|position| nearest_handle(&shape.handles, position, 20.0));
+        let active_handle = drag.map(|state| state.handle);
+        for (index, handle) in shape.handles.into_iter().enumerate() {
+            let highlighted =
+                active_handle == Some(index) || (active_handle.is_none() && hover_handle == Some(index));
+            let radius = if highlighted { 5.0 } else { 4.0 };
+            painter.circle_filled(handle, radius, palette.accent);
+            painter.circle_stroke(handle, radius, Stroke::new(1.0, palette.surface));
         }
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
@@ -1739,9 +1750,7 @@ impl<'a> EnvelopeEditor<'a> {
                 ),
             )
         });
-        let cursor = if dragged {
-            CursorIcon::Grabbing
-        } else if let Some(handle) = active_handle.or(hover_handle) {
+        let cursor = if let Some(handle) = active_handle.or(hover_handle) {
             if handle == 2 {
                 CursorIcon::ResizeVertical
             } else {
@@ -1754,6 +1763,22 @@ impl<'a> EnvelopeEditor<'a> {
         };
         response.on_hover_cursor(cursor)
     }
+}
+
+#[derive(Clone, Copy)]
+struct EnvelopeDragState {
+    handle: usize,
+    ms_per_pixel: f64,
+    percent_per_pixel: f64,
+}
+
+fn nearest_handle(handles: &[Pos2; 4], pointer: Pos2, radius: f32) -> Option<usize> {
+    handles
+        .iter()
+        .enumerate()
+        .filter(|(_, handle)| handle.distance(pointer) <= radius)
+        .min_by(|(_, left), (_, right)| left.distance(pointer).total_cmp(&right.distance(pointer)))
+        .map(|(index, _)| index)
 }
 
 /// A small LFO shape preview.
@@ -1804,8 +1829,6 @@ impl LfoView {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
         let depth = self.depth_percent / 100.0;
         let points: Vec<f64> = (0..PLOT_POINTS)
             .map(|index| {
@@ -1850,8 +1873,6 @@ impl<'a> ScopeView<'a> {
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Output scope"));
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
         if self.samples.is_empty() {
             painter.text(
                 rect.center(),
@@ -3154,8 +3175,6 @@ impl FormantResponseView {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
         let sample_rate = if self.sample_rate.is_finite() && self.sample_rate > 0.0 {
             self.sample_rate
         } else {
@@ -4163,7 +4182,7 @@ mod tests {
             LfoView::new(LfoWaveform::SampleAndHold).height(50.0).show(ui);
         });
         assert!(
-            output.shapes.len() > 30,
+            output.shapes.len() > 10,
             "the views painted: {}",
             output.shapes.len()
         );
@@ -4221,6 +4240,56 @@ mod tests {
         assert_eq!(attack, 100.0);
         assert_eq!(decay, 200.0);
         assert_eq!(release, 300.0);
+    }
+
+    #[test]
+    fn the_envelope_release_handle_changes_only_the_release_segment() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        theme::apply(&ctx, true);
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 160.0));
+        let editor_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 88.0));
+        let mut attack = 100.0_f64;
+        let mut decay = 200.0_f64;
+        let mut sustain = 50.0_f64;
+        let mut release = 300.0_f64;
+        let press = envelope_shape(editor_rect, attack, decay, sustain, release).handles[3];
+        let mut frame = |events: Vec<egui::Event>| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(editor_rect)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    let _ = EnvelopeEditor::new(&mut attack, &mut decay, &mut sustain, &mut release)
+                        .height(88.0)
+                        .show(&mut child);
+                },
+            );
+            output.textures_delta.clear();
+            output.shapes.len()
+        };
+        let _ = frame(Vec::new());
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: press,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(vec![egui::Event::PointerMoved(pos2(press.x - 40.0, press.y))]);
+        assert!(
+            release > 300.0,
+            "dragging the release start left lengthens it: {release}"
+        );
+        assert_eq!(attack, 100.0);
+        assert_eq!(decay, 200.0);
+        assert_eq!(sustain, 50.0);
     }
 
     #[test]

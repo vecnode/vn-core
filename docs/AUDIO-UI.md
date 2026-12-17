@@ -19,7 +19,19 @@ and label come from the same place as its target.
 - **Surface chrome** — the Audio screen is its own surface: the shell does not draw a page
   heading above it and there is no one-tab strip. A compact bar at the top carries the Synth
   label, the live rate/stereo/block/output chips and the Open/Close/Refresh device actions; the
-  host rail and application top bar remain. The screen fills the available content width.
+  host rail and application top bar remain. The screen fills the available content width. The
+  compact bar and the instrument bar stay fixed; the instrument surface below them scrolls in
+  its own vertical area.
+- **Themed interactions** — menu triggers (including the compact `…` buttons and Add
+  destination) use the kit's mask/menu surface rather than egui's neutral grey; the closed and
+  open combo box hover/selection use the accent palette; the compact `…` button sizes itself to
+  its glyph. The waveform, response, envelope, LFO and scope views no longer paint graph grid or
+  centre lines over their curves.
+- **ADSR drag panel** — the envelope editor records the handle and graph scale when a drag
+  starts and applies per-frame pointer deltas (Shift makes it finer), so the graph does not
+  jump or re-scale under the pointer. The four handles are the attack peak, decay endpoint,
+  sustain midpoint and release start; the release handle sits where the sustain plateau ends and
+  dragging it horizontally changes the release time.
 - **Instrument bar** — patch mark, editable patch name and bank meta, Browse and Save; an
   output scope with the current dBFS peak; Volume, BPM, Voices and ARP controls. Browse opens
   a searchable popover listing the factory and local bank names; selecting one loads it and

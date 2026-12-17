@@ -86,7 +86,10 @@ widget inventory is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
   stay visible; the matrix editor is behind **Edit routes**, the effects inspector opens on a
   rail click, and the extra modulation card uses the buttons' level lines. Oscillator unison is
   a narrow stacked `TextSlider`; the step editor draws its active steps and step numbers. The
-  reference/narrow captures were refreshed again.
+  top bars stay fixed over an inner scroll area, menu/combo chrome uses the suite palette, the
+  wave/response/envelope/LFO/scope views drop their grids, and the ADSR drag uses stable
+  per-frame deltas with the release handle at the sustain plateau's end. The reference/narrow
+  captures were refreshed again.
 
 
 - **U1.7 follow-up — panel structure and info buttons (2026-12-17):** each panel's explanatory
