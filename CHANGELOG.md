@@ -19,6 +19,10 @@ The suite follows a single workspace version: every crate is released together.
   and `ParameterSwitch` take their label, choices, range, unit, precision, scale and pan
   presentation from `ParameterDescriptor`. The reference application's parameter helpers
   use them, and its pan slider now lives in `vn-ui` rather than the page.
+- **Accessible audio views** — the wave, filter-response, envelope, LFO, scope, step,
+  voice-meter and keyboard views, the envelope and step editors and the parameter selector
+  report an accessible role and label. `vn_ui_test` enables AccessKit and exposes the
+  captured role/label pairs as `Drawn::accessible`; a headless test covers the audio set.
 
 ## 0.5.4 — modulation routing R3/R4: shared targets, amplitude-envelope source and Helm reference (2026-12-17)
 

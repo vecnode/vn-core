@@ -35,6 +35,8 @@ pub struct Drawn {
     /// excludes it — so "this string is in `text`" is not the same claim as "a person sees
     /// it". The clip is what tells the two apart, and a test that cares uses [`Drawn::visible`].
     pub text_clips: Vec<Rect>,
+    /// The role and label of every accessible node that has a label.
+    pub accessible: Vec<(egui::Role, String)>,
     /// How many meshes were painted.
     pub meshes: usize,
     /// The full output, for a test that needs more than the summary.
@@ -94,6 +96,7 @@ impl Drawn {
 #[must_use]
 pub fn draw(width: f32, height: f32, mut view: impl FnMut(&mut Ui)) -> Drawn {
     let context = Context::default();
+    context.enable_accesskit();
     let mut drawn = Drawn::default();
     for _ in 0..SETTLED {
         let input = RawInput {
@@ -137,6 +140,7 @@ pub fn step_events(
         events,
         ..Default::default()
     };
+    context.enable_accesskit();
     let mut output = context.run_ui(input, |ui| view(ui));
     let mut drawn = summarise(&output);
     output.textures_delta.clear();
@@ -150,6 +154,13 @@ pub fn summarise(output: &FullOutput) -> Drawn {
     let mut drawn = Drawn::default();
     for clipped in &output.shapes {
         collect(&clipped.shape, clipped.clip_rect, &mut drawn);
+    }
+    if let Some(update) = &output.platform_output.accesskit_update {
+        for (_, node) in &update.nodes {
+            if let Some(label) = node.label() {
+                drawn.accessible.push((node.role(), label.to_owned()));
+            }
+        }
     }
     drawn
 }
@@ -210,6 +221,20 @@ mod tests {
             ui.label("second");
         });
         assert!(second.contains("second"));
+    }
+
+    #[test]
+    fn accessible_labels_are_captured() {
+        let drawn = draw(300.0, 80.0, |ui| {
+            let _ = ui.button("press");
+        });
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .any(|(role, label)| *role == egui::Role::Button && label.contains("press")),
+            "the button's accessible label was captured"
+        );
     }
 
     #[test]

@@ -18,6 +18,11 @@ and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
   scale and pan formatting from `ParameterDescriptor`. The reference application's helper
   functions use them; the pan slider now lives in `vn-ui` instead of the app. Tests cover
   descriptor binding, idle state, pan text and a headless switch click.
+- **U1.1c — accessible audio views (2026-12-17):** the preview and editor views and the
+  parameter selector report an accessible role and label through egui; the knob, wave,
+  filter-response, envelope, LFO, scope, step sequencer, voice-meter, keyboard and selector
+  labels are covered by a headless test. `vn-ui-test` enables AccessKit and captures role/
+  label pairs in `Drawn::accessible` for future accessibility assertions.
 
 ## 1. Outcome
 

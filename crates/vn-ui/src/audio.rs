@@ -300,7 +300,7 @@ impl<'a> ParameterSelector<'a> {
                 widget.fg_stroke = Stroke::new(1.0, palette.text_2);
                 widget.corner_radius = theme::radius();
             }
-            egui::ComboBox::from_id_salt(self.salt)
+            let interaction = egui::ComboBox::from_id_salt(self.salt)
                 .width(ui.available_width())
                 .truncate()
                 .selected_text(
@@ -315,6 +315,13 @@ impl<'a> ParameterSelector<'a> {
                             .changed();
                     }
                 });
+            interaction.response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::ComboBox,
+                    true,
+                    format!("{}: {selected_text}", self.descriptor.name),
+                )
+            });
         });
         changed
     }
@@ -659,6 +666,7 @@ impl<'a> WaveView<'a> {
         } else {
             draw_wave_points(&painter, rect, &points, palette.accent);
         }
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Waveform preview"));
         response
     }
 }
@@ -765,6 +773,8 @@ impl FilterResponseView {
             );
         }
         response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Filter response preview"));
+        response
     }
 }
 
@@ -834,6 +844,7 @@ impl EnvelopeView {
             pos2(x(1.0), bottom),
         ];
         painter.add(Shape::line(points, Stroke::new(1.7, palette.warn)));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Envelope preview"));
         response
     }
 }
@@ -993,6 +1004,16 @@ impl<'a> EnvelopeEditor<'a> {
             }
             ui.ctx().request_repaint();
         }
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Slider,
+                true,
+                format!(
+                    "Envelope editor: {:.0} ms attack, {:.0} ms decay, {:.0}% sustain, {:.0} ms release",
+                    *self.attack_ms, *self.decay_ms, *self.sustain_percent, *self.release_ms
+                ),
+            )
+        });
         response.on_hover_cursor(if dragged {
             CursorIcon::Grabbing
         } else {
@@ -1059,6 +1080,7 @@ impl LfoView {
             })
             .collect();
         draw_wave_points(&painter, rect, &points, palette.tool);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "LFO preview"));
         response
     }
 }
@@ -1091,6 +1113,7 @@ impl<'a> ScopeView<'a> {
         let palette = theme::palette(ui.ctx());
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Output scope"));
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
         draw_grid(&painter, rect, palette.border, palette.border);
@@ -1177,6 +1200,7 @@ impl<'a> StepSequencerView<'a> {
         let palette = theme::palette(ui.ctx());
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Step sequencer pattern"));
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
         if self.steps.is_empty() {
@@ -1260,6 +1284,14 @@ impl<'a> StepSequencerEditor<'a> {
             Vec2::new(ui.available_width(), self.height),
             Sense::click_and_drag(),
         );
+        let step_count = self.steps.len().min(64);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Slider,
+                true,
+                format!("Step sequencer: {step_count} steps"),
+            )
+        });
         let response = response.on_hover_cursor(CursorIcon::PointingHand);
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
@@ -1524,6 +1556,18 @@ impl VoiceMeter {
         painter.rect_filled(track, egui::CornerRadius::same(2), palette.surface_3);
         let filled = Rect::from_min_size(track.min, Vec2::new(track.width() * peak, track.height()));
         painter.rect_filled(filled, egui::CornerRadius::same(2), palette.accent);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Meter,
+                true,
+                format!(
+                    "{} of {} voices, {:.1} dBFS peak",
+                    self.voices.min(self.capacity),
+                    self.capacity,
+                    self.peak_db
+                ),
+            )
+        });
         response
     }
 }
@@ -1641,8 +1685,18 @@ impl<'a> KeyboardView<'a> {
             Vec2::new(ui.available_width(), self.height),
             Sense::click_and_drag(),
         );
-        let _ = response.on_hover_cursor(CursorIcon::PointingHand);
         let octaves = self.octaves.min((128 - self.lowest) as usize / 12).max(1);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Keyboard,
+                true,
+                format!(
+                    "Keyboard: {octaves} octaves from C{}",
+                    (self.lowest / 12) as i32 - 1
+                ),
+            )
+        });
+        let _ = response.on_hover_cursor(CursorIcon::PointingHand);
         let white_count = octaves * 7;
         let white_width = rect.width() / white_count as f32;
         let black_height = rect.height() * 0.62;
@@ -2173,6 +2227,69 @@ mod tests {
         }]);
         let _ = frame(Vec::new());
         assert!(on, "the switch toggled");
+    }
+
+    #[test]
+    fn the_audio_views_expose_accessible_labels() {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let mut attack = 100.0;
+        let mut decay = 200.0;
+        let mut sustain = 50.0;
+        let mut release = 300.0;
+        let mut steps = [0.0; 4];
+        let held = [false; 128];
+        let samples = [0.0; 8];
+        let choice = vn_audio::OSC_PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::OSC_WAVEFORM)
+            .expect("waveform choice");
+        let switch = vn_audio::OSC_PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::OSC_SYNC)
+            .expect("sync switch");
+        let mut waveform = 0.0;
+        let mut sync = false;
+        let mut drawn = vn_ui_test::Drawn::default();
+        for _ in 0..4 {
+            drawn = vn_ui_test::step(&context, 640.0, 720.0, |ui| {
+                let _ = Knob::new("Cutoff", &mut attack, 20.0, 20_000.0).show(ui);
+                let _ = ParameterSelector::from_descriptor(choice, &mut waveform, "wave").show(ui);
+                let _ = ParameterSwitch::from_descriptor(switch, &mut sync).show(ui);
+                let _ = WaveView::from_signal(Waveform::Sawtooth).show(ui);
+                let _ = FilterResponseView::new(1.0, 1.0, 1_000.0, 0.71, 48_000.0).show(ui);
+                let _ = EnvelopeView::new(attack, decay, sustain, release).show(ui);
+                let _ = LfoView::new(LfoWaveform::Sine).show(ui);
+                let _ = ScopeView::new(&samples).show(ui);
+                let _ = StepSequencerView::new(&steps).show(ui);
+                let _ = VoiceMeter::new(2, 32, -6.0).show(ui);
+                let _ = EnvelopeEditor::new(&mut attack, &mut decay, &mut sustain, &mut release).show(ui);
+                let _ = StepSequencerEditor::new(&mut steps).show(ui);
+                let _ = KeyboardView::new(&held).show(ui);
+            });
+        }
+        for label in [
+            "Cutoff:",
+            "Waveform:",
+            "Sync",
+            "Waveform preview",
+            "Filter response preview",
+            "Envelope preview",
+            "LFO preview",
+            "Output scope",
+            "Step sequencer pattern",
+            "2 of 32 voices",
+            "Envelope editor:",
+            "Step sequencer:",
+            "Keyboard:",
+        ] {
+            assert!(
+                drawn.accessible.iter().any(|(_, text)| text.contains(label)),
+                "missing accessible label containing {label:?}; captured: {:?}",
+                drawn.accessible
+            );
+        }
     }
 
     #[test]
