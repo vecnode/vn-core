@@ -23,6 +23,12 @@ and the measured engine reference in [`AUDIO-HELM.md`](AUDIO-HELM.md).
   filter-response, envelope, LFO, scope, step sequencer, voice-meter, keyboard and selector
   labels are covered by a headless test. `vn-ui-test` enables AccessKit and captures role/
   label pairs in `Drawn::accessible` for future accessibility assertions.
+- **U1.1d — interaction hardening (2026-12-17):** shift-fine knob drag is covered by a
+  headless test; parameter sliders and the pan slider have a right-click default reset;
+  parameter selectors accept arrow/Home/End keys while focused; the knob, selector, slider
+  and switch have an explicit enabled state and draw with the disabled treatment when off;
+  `parameter_value_text` formats numbers, choices, switches and pan from the descriptor.
+  The reference application's choice text uses that shared formatter.
 
 ## 1. Outcome
 

@@ -17,7 +17,7 @@
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
-use egui::{Context, Event, FullOutput, RawInput, Rect, Shape, Ui};
+use egui::{Context, Event, FullOutput, Modifiers, RawInput, Rect, Shape, Ui};
 
 /// The number of passes a page needs before its layout is settled.
 pub const SETTLED: usize = 4;
@@ -101,6 +101,7 @@ pub fn draw(width: f32, height: f32, mut view: impl FnMut(&mut Ui)) -> Drawn {
     for _ in 0..SETTLED {
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
+            focused: true,
             ..Default::default()
         };
         let mut output = context.run_ui(input, |ui| view(ui));
@@ -133,10 +134,31 @@ pub fn step_events(
     width: f32,
     height: f32,
     events: Vec<Event>,
+    view: impl FnMut(&mut Ui),
+) -> Drawn {
+    step_events_with_modifiers(context, width, height, Modifiers::NONE, events, view)
+}
+
+/// Run one pass with input events and a held modifier state.
+///
+/// The modifier state is sent as an [`Event::ModifiersChanged`] ahead of the caller's events,
+/// which is what a widget reads through `ui.input(|input| input.modifiers)` while a drag is in
+/// progress. A caller testing a Shift-fine gesture sends the moved pointer event in the same
+/// frame as `SHIFT`.
+#[must_use]
+pub fn step_events_with_modifiers(
+    context: &Context,
+    width: f32,
+    height: f32,
+    modifiers: Modifiers,
+    events: Vec<Event>,
     mut view: impl FnMut(&mut Ui),
 ) -> Drawn {
+    let mut events = events;
+    events.insert(0, Event::ModifiersChanged(modifiers));
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
+        focused: true,
         events,
         ..Default::default()
     };

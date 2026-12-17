@@ -23,6 +23,10 @@ The suite follows a single workspace version: every crate is released together.
   voice-meter and keyboard views, the envelope and step editors and the parameter selector
   report an accessible role and label. `vn_ui_test` enables AccessKit and exposes the
   captured role/label pairs as `Drawn::accessible`; a headless test covers the audio set.
+- **Interaction hardening** — Shift-fine drag, right-click default reset on sliders,
+  selector keyboard cycling, explicit enabled/disabled states and shared descriptor-driven
+  value text are covered by headless tests. `vn_ui_test::step_events_with_modifiers` carries
+  a held Shift state for the fine-drag test.
 
 ## 0.5.4 — modulation routing R3/R4: shared targets, amplitude-envelope source and Helm reference (2026-12-17)
 

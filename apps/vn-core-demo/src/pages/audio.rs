@@ -3194,11 +3194,7 @@ fn choice_label(parameters: &'static [ParameterDescriptor], id: ParameterId, val
     let Some(description) = descriptor(parameters, id) else {
         return format!("{value}");
     };
-    description
-        .choices
-        .iter()
-        .find(|choice| (choice.value - value).abs() < 1e-9)
-        .map_or_else(|| format!("{value}"), |choice| choice.label.to_owned())
+    vn_ui::audio::parameter_value_text(description, value)
 }
 
 fn descriptor(

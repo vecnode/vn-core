@@ -40,6 +40,7 @@ pub struct Knob<'a> {
     logarithmic: bool,
     size: f32,
     default_value: Option<f64>,
+    enabled: bool,
 }
 
 impl<'a> Knob<'a> {
@@ -55,6 +56,7 @@ impl<'a> Knob<'a> {
             logarithmic: false,
             size: 34.0,
             default_value: None,
+            enabled: true,
         }
     }
 
@@ -108,8 +110,23 @@ impl<'a> Knob<'a> {
         self
     }
 
+    /// Whether the knob accepts pointer and keyboard input.
+    #[must_use]
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
     /// Draw the knob and return whether the caller's value changed.
     pub fn show(self, ui: &mut Ui) -> bool {
+        if self.enabled {
+            self.show_enabled(ui)
+        } else {
+            ui.add_enabled_ui(false, |ui| self.show_enabled(ui)).inner
+        }
+    }
+
+    fn show_enabled(self, ui: &mut Ui) -> bool {
         let palette = theme::palette(ui.ctx());
         let width = self.size.max(60.0);
         let top_pad = 8.0;
@@ -225,16 +242,7 @@ impl<'a> Knob<'a> {
         if response.clicked() {
             response.request_focus();
         }
-        let reset = self.default_value.is_some_and(|default| {
-            let mut reset = false;
-            response.context_menu(|ui| {
-                if ui.button("Reset to default").clicked() {
-                    reset = true;
-                    ui.close();
-                }
-            });
-            reset && default.is_finite()
-        });
+        let reset = reset_popup(&response, self.default_value);
         if reset && let Some(default) = self.default_value {
             *self.value = default.clamp(self.min, self.max);
             changed = true;
@@ -254,6 +262,7 @@ pub struct ParameterSelector<'a> {
     descriptor: &'a ParameterDescriptor,
     value: &'a mut f64,
     salt: &'a str,
+    enabled: bool,
 }
 
 impl<'a> ParameterSelector<'a> {
@@ -264,11 +273,27 @@ impl<'a> ParameterSelector<'a> {
             descriptor,
             value,
             salt,
+            enabled: true,
         }
+    }
+
+    /// Whether the selector accepts pointer and keyboard input.
+    #[must_use]
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
     }
 
     /// Draw the selected value and its open list; return whether the selection changed.
     pub fn show(self, ui: &mut Ui) -> bool {
+        if self.enabled {
+            self.show_enabled(ui)
+        } else {
+            ui.add_enabled_ui(false, |ui| self.show_enabled(ui)).inner
+        }
+    }
+
+    fn show_enabled(self, ui: &mut Ui) -> bool {
         if self.descriptor.kind != ParameterKind::Choice || self.descriptor.choices.is_empty() {
             return false;
         }
@@ -300,6 +325,7 @@ impl<'a> ParameterSelector<'a> {
                 widget.fg_stroke = Stroke::new(1.0, palette.text_2);
                 widget.corner_radius = theme::radius();
             }
+            let combo_id = ui.make_persistent_id(self.salt);
             let interaction = egui::ComboBox::from_id_salt(self.salt)
                 .width(ui.available_width())
                 .truncate()
@@ -315,7 +341,42 @@ impl<'a> ParameterSelector<'a> {
                             .changed();
                     }
                 });
-            interaction.response.widget_info(|| {
+            let response = interaction.response;
+            if response.clicked() {
+                response.request_focus();
+            }
+            if ui.is_enabled() && response.has_focus() && !egui::ComboBox::is_open(ui.ctx(), combo_id) {
+                let len = self.descriptor.choices.len();
+                let current = self
+                    .descriptor
+                    .choices
+                    .iter()
+                    .position(|choice| (choice.value - *self.value).abs() < 1e-9)
+                    .unwrap_or(0);
+                let mut target = None;
+                ui.input(|input| {
+                    if input.key_pressed(egui::Key::ArrowDown) || input.key_pressed(egui::Key::ArrowRight) {
+                        target = Some((current + 1) % len);
+                    }
+                    if input.key_pressed(egui::Key::ArrowUp) || input.key_pressed(egui::Key::ArrowLeft) {
+                        target = Some((current + len - 1) % len);
+                    }
+                    if input.key_pressed(egui::Key::Home) {
+                        target = Some(0);
+                    }
+                    if input.key_pressed(egui::Key::End) {
+                        target = Some(len - 1);
+                    }
+                });
+                if let Some(index) = target
+                    && let Some(choice) = self.descriptor.choices.get(index)
+                    && (choice.value - *self.value).abs() > 1e-9
+                {
+                    *self.value = choice.value;
+                    changed = true;
+                }
+            }
+            response.widget_info(|| {
                 egui::WidgetInfo::labeled(
                     egui::Role::ComboBox,
                     true,
@@ -334,17 +395,37 @@ impl<'a> ParameterSelector<'a> {
 pub struct ParameterSwitch<'a> {
     descriptor: &'a ParameterDescriptor,
     on: &'a mut bool,
+    enabled: bool,
 }
 
 impl<'a> ParameterSwitch<'a> {
     /// Bind a switch descriptor to the caller's state.
     #[must_use]
     pub fn from_descriptor(descriptor: &'a ParameterDescriptor, on: &'a mut bool) -> Self {
-        Self { descriptor, on }
+        Self {
+            descriptor,
+            on,
+            enabled: true,
+        }
+    }
+
+    /// Whether the switch accepts pointer input.
+    #[must_use]
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
     }
 
     /// Draw the switch and return whether it toggled.
     pub fn show(self, ui: &mut Ui) -> bool {
+        if self.enabled {
+            self.show_enabled(ui)
+        } else {
+            ui.add_enabled_ui(false, |ui| self.show_enabled(ui)).inner
+        }
+    }
+
+    fn show_enabled(self, ui: &mut Ui) -> bool {
         if self.descriptor.kind != ParameterKind::Switch {
             return false;
         }
@@ -364,17 +445,37 @@ impl<'a> ParameterSwitch<'a> {
 pub struct ParameterSlider<'a> {
     descriptor: &'a ParameterDescriptor,
     value: &'a mut f64,
+    enabled: bool,
 }
 
 impl<'a> ParameterSlider<'a> {
     /// Bind a numeric descriptor to the caller's value.
     #[must_use]
     pub fn from_descriptor(descriptor: &'a ParameterDescriptor, value: &'a mut f64) -> Self {
-        Self { descriptor, value }
+        Self {
+            descriptor,
+            value,
+            enabled: true,
+        }
+    }
+
+    /// Whether the slider accepts pointer and keyboard input.
+    #[must_use]
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
     }
 
     /// Draw the parameter and return whether the value changed.
     pub fn show(self, ui: &mut Ui) -> bool {
+        if self.enabled {
+            self.show_enabled(ui)
+        } else {
+            ui.add_enabled_ui(false, |ui| self.show_enabled(ui)).inner
+        }
+    }
+
+    fn show_enabled(self, ui: &mut Ui) -> bool {
         if self.descriptor.kind != ParameterKind::Number {
             return false;
         }
@@ -388,7 +489,7 @@ impl<'a> ParameterSlider<'a> {
         };
         let decimals = usize::from(self.descriptor.precision);
         match self.descriptor.scale {
-            ParameterScale::Linear => crate::widgets::slider_f64(
+            ParameterScale::Linear => crate::widgets::slider_f64_with_default(
                 ui,
                 self.descriptor.name,
                 self.value,
@@ -396,8 +497,9 @@ impl<'a> ParameterSlider<'a> {
                 self.descriptor.max,
                 &suffix,
                 decimals,
+                self.descriptor.default,
             ),
-            ParameterScale::Logarithmic => crate::widgets::slider_log_f64(
+            ParameterScale::Logarithmic => crate::widgets::slider_log_f64_with_default(
                 ui,
                 self.descriptor.name,
                 self.value,
@@ -405,6 +507,7 @@ impl<'a> ParameterSlider<'a> {
                 self.descriptor.max,
                 &suffix,
                 decimals,
+                self.descriptor.default,
             ),
         }
     }
@@ -551,6 +654,14 @@ fn pan_slider(ui: &mut Ui, description: &ParameterDescriptor, value: &mut f64) -
             Stroke::new(1.0, palette.accent),
             egui::StrokeKind::Inside,
         );
+    }
+    if ui.is_enabled() && reset_popup(&response, Some(description.default)) && description.default.is_finite()
+    {
+        let reset = description.default.clamp(min, max);
+        if (reset - *value).abs() > 1e-12 {
+            *value = reset;
+            changed = true;
+        }
     }
     response.widget_info(|| {
         egui::WidgetInfo::slider(true, *value, format!("{}: {}", description.name, value_text))
@@ -1888,6 +1999,49 @@ fn value_text(value: f64, decimals: usize, unit: &str) -> String {
     text
 }
 
+/// The shared right-click reset menu for a parameter control.
+///
+/// The menu is only offered when the descriptor supplied a finite default. It returns
+/// whether the caller should restore that default on this frame.
+fn reset_popup(response: &Response, default: Option<f64>) -> bool {
+    let Some(default) = default else {
+        return false;
+    };
+    if !default.is_finite() {
+        return false;
+    }
+    let mut reset = false;
+    response.context_menu(|ui| {
+        if ui.button("Reset to default").clicked() {
+            reset = true;
+            ui.close();
+        }
+    });
+    reset
+}
+
+/// The text for a parameter value in its descriptor's display form.
+///
+/// Numeric parameters use their precision and unit; pan parameters use the centred L/R
+/// form; choice and switch parameters use the matching descriptor label. A value that does
+/// not match a choice is shown as a plain number so an invalid document cannot invent a
+/// label.
+#[must_use]
+pub fn parameter_value_text(descriptor: &ParameterDescriptor, value: f64) -> String {
+    if matches!(descriptor.kind, ParameterKind::Choice | ParameterKind::Switch)
+        && let Some(choice) = descriptor
+            .choices
+            .iter()
+            .find(|choice| (choice.value - value).abs() < 1e-9)
+    {
+        return choice.label.to_owned();
+    }
+    if descriptor.kind == ParameterKind::Number && descriptor.format == ParameterFormat::Pan {
+        return pan_text(value);
+    }
+    value_text(value, usize::from(descriptor.precision), descriptor.unit)
+}
+
 fn draw_arc(painter: &egui::Painter, center: Pos2, radius: f32, start: f64, end: f64, stroke: Stroke) {
     if (end - start).abs() < 1e-4 {
         return;
@@ -2054,6 +2208,127 @@ mod tests {
         assert!((value_from_fraction(1.0, 20.0, 20_000.0, true) - 20_000.0).abs() < 1e-6);
     }
 
+    fn drag_knob(shift: bool) -> f64 {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let mut value = 50.0;
+        {
+            let mut frame = |events: Vec<egui::Event>, modifiers: egui::Modifiers| {
+                vn_ui_test::step_events_with_modifiers(&context, 200.0, 180.0, modifiers, events, |ui| {
+                    let _ = Knob::new("Value", &mut value, 0.0, 100.0).size(40.0).show(ui);
+                })
+            };
+            let center = pos2(30.0, 28.0);
+            let _ = frame(Vec::new(), egui::Modifiers::NONE);
+            let _ = frame(
+                vec![egui::Event::PointerButton {
+                    pos: center,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                egui::Modifiers::NONE,
+            );
+            let modifiers = if shift {
+                egui::Modifiers::SHIFT
+            } else {
+                egui::Modifiers::NONE
+            };
+            let _ = frame(
+                vec![egui::Event::PointerMoved(pos2(center.x, center.y - 20.0))],
+                modifiers,
+            );
+            let _ = frame(
+                vec![egui::Event::PointerButton {
+                    pos: pos2(center.x, center.y - 20.0),
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                egui::Modifiers::NONE,
+            );
+        }
+        value
+    }
+
+    #[test]
+    fn a_knob_shift_drag_is_finer_than_a_plain_drag() {
+        let plain = drag_knob(false);
+        let fine = drag_knob(true);
+        assert!(plain > 50.0, "plain drag moved the value: {plain}");
+        assert!(fine > 50.0, "fine drag moved the value: {fine}");
+        assert!(
+            plain > fine,
+            "Shift must make the drag finer: plain {plain}, fine {fine}"
+        );
+    }
+
+    #[test]
+    fn disabled_parameter_controls_ignore_pointer_input() {
+        let descriptor = vn_audio::OSC_PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::OSC_SYNC)
+            .expect("the sync switch descriptor");
+        let switch_context = egui::Context::default();
+        theme::install(&switch_context, theme::Brand::CORE);
+        theme::apply(&switch_context, true);
+        let mut on = false;
+        {
+            let mut frame = |events: Vec<egui::Event>| {
+                vn_ui_test::step_events(&switch_context, 320.0, 80.0, events, |ui| {
+                    let _ = ParameterSwitch::from_descriptor(descriptor, &mut on)
+                        .enabled(false)
+                        .show(ui);
+                })
+            };
+            let _ = frame(Vec::new());
+            let position = pos2(10.0, 12.0);
+            let _ = frame(vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            let _ = frame(vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            let _ = frame(Vec::new());
+        }
+        assert!(!on, "a disabled switch does not toggle");
+
+        let knob_context = egui::Context::default();
+        theme::install(&knob_context, theme::Brand::CORE);
+        theme::apply(&knob_context, true);
+        let mut value = 50.0;
+        {
+            let mut frame = |events: Vec<egui::Event>| {
+                vn_ui_test::step_events(&knob_context, 200.0, 180.0, events, |ui| {
+                    let _ = Knob::new("Value", &mut value, 0.0, 100.0).enabled(false).show(ui);
+                })
+            };
+            let center = pos2(30.0, 28.0);
+            let _ = frame(Vec::new());
+            let _ = frame(vec![egui::Event::PointerButton {
+                pos: center,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            let _ = frame(vec![egui::Event::PointerMoved(pos2(center.x, center.y - 20.0))]);
+            let _ = frame(vec![egui::Event::PointerButton {
+                pos: pos2(center.x, center.y - 20.0),
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        assert_eq!(value, 50.0, "a disabled knob does not move");
+    }
+
     #[test]
     fn a_knob_binds_every_field_from_its_parameter_descriptor() {
         let descriptor = vn_audio::Envelope::PARAMETERS
@@ -2123,6 +2398,31 @@ mod tests {
     }
 
     #[test]
+    fn parameter_value_text_uses_the_descriptor_display_form() {
+        let attack = vn_audio::Envelope::PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::ATTACK)
+            .expect("the attack descriptor");
+        assert_eq!(
+            parameter_value_text(attack, attack.default),
+            value_text(attack.default, usize::from(attack.precision), attack.unit)
+        );
+        let waveform = vn_audio::OSC_PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::OSC_WAVEFORM)
+            .expect("the waveform descriptor");
+        let choice = waveform.choices[0];
+        assert_eq!(parameter_value_text(waveform, choice.value), choice.label);
+        let pan = vn_audio::ChannelStrip::PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::PAN)
+            .expect("the pan descriptor");
+        assert_eq!(parameter_value_text(pan, 0.0), "C");
+        assert_eq!(parameter_value_text(pan, -30.0), "L 30");
+        assert_eq!(parameter_value_text(pan, 42.0), "R 42");
+    }
+
+    #[test]
     fn a_parameter_selector_and_switch_bind_their_descriptors() {
         let choice = vn_audio::OSC_PARAMETERS
             .iter()
@@ -2163,6 +2463,98 @@ mod tests {
             );
         });
         assert!(output.shapes.len() > 2, "the selector and switch painted");
+    }
+
+    #[test]
+    fn a_parameter_selector_cycles_with_arrow_keys_when_focused() {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let descriptor = vn_audio::OSC_PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::OSC_WAVEFORM)
+            .expect("the waveform choice descriptor");
+        let first = descriptor.choices[0].value;
+        let second = descriptor.choices[1].value;
+        let mut value = first;
+        let mut frame = |events: Vec<egui::Event>| {
+            vn_ui_test::step_events(&context, 320.0, 120.0, events, |ui| {
+                let _ = ParameterSelector::from_descriptor(descriptor, &mut value, "waveform").show(ui);
+            })
+        };
+        let _ = frame(Vec::new());
+        let position = pos2(60.0, 12.0);
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(vec![egui::Event::Key {
+            key: egui::Key::ArrowDown,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(Vec::new());
+        assert_eq!(value, second);
+    }
+
+    #[test]
+    fn a_parameter_slider_right_click_menu_resets_the_default() {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let descriptor = vn_audio::Envelope::PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::ATTACK)
+            .expect("the attack descriptor");
+        let mut value = descriptor.max;
+        let mut frame = |events: Vec<egui::Event>| {
+            vn_ui_test::step_events(&context, 320.0, 160.0, events, |ui| {
+                let _ = ParameterSlider::from_descriptor(descriptor, &mut value).show(ui);
+            })
+        };
+        let _ = frame(Vec::new());
+        let position = pos2(120.0, 20.0);
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Secondary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Secondary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let drawn = frame(Vec::new());
+        let item = drawn
+            .rect_of("Reset to default")
+            .expect("the slider context menu paints the reset item");
+        let position = item.center();
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(Vec::new());
+        assert_eq!(value, descriptor.default);
     }
 
     #[test]
