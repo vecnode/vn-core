@@ -13,7 +13,12 @@ use std::sync::{Arc, Mutex};
 use vn_audio::{Engine, GraphPlan, NodeKey, ParameterId, ParameterInfo, ParameterTarget};
 
 /// The default capacity for a target table that starts with a small graph.
-const TARGET_SLOT_CAPACITY: usize = 256;
+///
+/// A product may open a small placeholder graph and later install a full multi-voice synth. The
+/// table keeps every known target address, so it must have room for the initial graph plus the
+/// largest replacement: the 32-voice Synth graph declares 3,792 parameters and the Signal graph
+/// 35, well inside this reserve.
+const TARGET_SLOT_CAPACITY: usize = 4_096;
 
 struct TargetSlot {
     active: AtomicBool,
@@ -247,6 +252,29 @@ mod tests {
         let handle = ParameterHandle::from_engine(&engine);
         let reader = handle.reader();
         (handle, reader, engine, sine_key, gain_key)
+    }
+
+    #[test]
+    fn the_default_table_has_room_for_a_large_replacement_plan() {
+        let (handle, _reader, _engine, _sine, _gain) = fixture();
+        let mut builder = EngineBuilder::new(48_000.0, 64, 0, 1).unwrap();
+        let source = builder.add(NodeKey::new(500), Box::new(Sine::new(1, 440.0)));
+        for index in 0..300_u64 {
+            let gain = builder.add(NodeKey::new(1_000 + index), Box::new(Gain::new(1, 0.5)));
+            builder.connect(gain, 0, Source::node(source, 0)).unwrap();
+            if index == 299 {
+                builder.connect_output(0, Source::node(gain, 0)).unwrap();
+            }
+        }
+        let plan = builder.build_plan().unwrap();
+        assert!(
+            plan.parameters().len() > 256,
+            "the test plan must exceed the old 256-slot table"
+        );
+        assert!(
+            handle.register_plan(&plan),
+            "the default target table cannot take a larger replacement graph"
+        );
     }
 
     #[test]

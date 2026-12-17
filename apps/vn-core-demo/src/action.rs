@@ -230,13 +230,24 @@ impl vn_ui::screen::Screen for Screen {
     }
 
     fn shows_header(self) -> bool {
-        // The conversation is the page: a title above it would only repeat the rail.
-        !matches!(self, Screen::Ai)
+        // The conversation and the instrument are their own surfaces: a title above them
+        // would only repeat the rail and push the real contents down.
+        match self {
+            Screen::Ai => false,
+            #[cfg(feature = "audio")]
+            Screen::Audio => false,
+            _ => true,
+        }
     }
 
     fn fills_width(self) -> bool {
-        // A chat and a code panel are not a column of prose; they take the page.
-        matches!(self, Screen::Ai)
+        // A chat, a code panel and the instrument are not columns of prose; they take the page.
+        match self {
+            Screen::Ai => true,
+            #[cfg(feature = "audio")]
+            Screen::Audio => true,
+            _ => false,
+        }
     }
 }
 /// What a page asks the shell to do.

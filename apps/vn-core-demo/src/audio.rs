@@ -88,8 +88,24 @@ pub enum AudioTab {
     #[default]
     Synth,
     /// The existing signal, mixer, filter and meter page.
+    // The Audio page currently offers only Synth. These variants and their views are kept for
+    // a later tab, and the page tests construct them to keep that code covered.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "kept for a later Audio tab; only the page tests construct it"
+        )
+    )]
     Signal,
     /// The compact spectrum and essential engineering view.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "kept for a later Audio tab; only the page tests construct it"
+        )
+    )]
     Analysis,
 }
 
@@ -885,6 +901,11 @@ pub struct SynthUi {
     pub selected_mod_source: Option<&'static str>,
     /// The target key whose destination overlay is shown, when one is selected.
     pub selected_mod_target: Option<String>,
+    /// Whether the modulation matrix's full route editor is expanded when no source manager
+    /// is showing. The matrix table always stays visible.
+    pub routes_editor_open: bool,
+    /// Whether the selected effect's inspector is expanded below the effects rail.
+    pub effects_open: bool,
     /// Controls for the five master effects.
     pub effects: EffectsControls,
     /// The effect shown in the Synth page's effects inspector: distortion, delay, reverb,
@@ -955,6 +976,8 @@ impl Default for SynthUi {
             routes: default_synth_routes(),
             selected_mod_source: None,
             selected_mod_target: None,
+            routes_editor_open: false,
+            effects_open: false,
             effects: EffectsControls::default(),
             selected_effect: 0,
             tempo_bpm: default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM),
@@ -1670,19 +1693,6 @@ impl AudioUi {
         self.ensure_graph_for_tab();
     }
 
-    /// Change the selected Audio tab and install the graph that tab drives.
-    ///
-    /// The Analysis tab keeps whichever graph is already running. Synth and Signal & mixer each
-    /// have their own prepared plan; the switch is a control-side install at the next block
-    /// boundary, never work in the device callback.
-    pub fn select_tab(&mut self, tab: AudioTab) {
-        if self.tab == tab {
-            return;
-        }
-        self.tab = tab;
-        self.ensure_graph_for_tab();
-    }
-
     fn ensure_graph_for_tab(&mut self) {
         let wanted = match self.tab {
             AudioTab::Synth => Some(ActiveGraph::Synth),
@@ -2100,6 +2110,12 @@ impl AudioUi {
     /// pressed while no stream is open updates the page and allocator state but sends nothing.
     pub fn synth_note_on(&mut self, note: u8, velocity: f64) {
         let note = note.min(127);
+        if self.handle.is_some()
+            && self.tab == AudioTab::Synth
+            && self.active_graph != Some(ActiveGraph::Synth)
+        {
+            self.ensure_graph_for_tab();
+        }
         self.synth.pressed[note as usize] = true;
         if self.synth.arp.enabled {
             let was_empty = self.synth.arp_state.held_count() == 0;

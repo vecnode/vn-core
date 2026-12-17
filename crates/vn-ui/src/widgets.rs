@@ -774,6 +774,15 @@ pub fn path(ui: &mut Ui, value: &str) {
 
 /// A chip, for the row of choices above a list.
 pub fn chip(ui: &mut Ui, selected: bool, text: &str) -> egui::Response {
+    chip_sized(ui, selected, text, 24.0)
+}
+
+/// A chip at the compact height used by modal title rows and other dense headers.
+pub fn chip_compact(ui: &mut Ui, selected: bool, text: &str) -> egui::Response {
+    chip_sized(ui, selected, text, 16.0)
+}
+
+fn chip_sized(ui: &mut Ui, selected: bool, text: &str, min_height: f32) -> egui::Response {
     let palette = palette(ui.ctx());
     let (colour, fill, stroke) = if selected {
         (
@@ -789,6 +798,9 @@ pub fn chip(ui: &mut Ui, selected: bool, text: &str) -> egui::Response {
         )
     };
     ui.scope(|ui| {
+        if min_height < 24.0 {
+            ui.spacing_mut().button_padding = Vec2::new(5.0, 1.0);
+        }
         let widgets = &mut ui.style_mut().visuals.widgets;
         widgets.inactive.weak_bg_fill = fill;
         widgets.hovered.weak_bg_fill = if selected {
@@ -810,7 +822,7 @@ pub fn chip(ui: &mut Ui, selected: bool, text: &str) -> egui::Response {
         ui.add(
             egui::Button::new(RichText::new(text).size(theme::MICRO).color(colour))
                 .corner_radius(theme::radius_small())
-                .min_size(Vec2::new(0.0, 24.0)),
+                .min_size(Vec2::new(0.0, min_height)),
         )
     })
     .inner
@@ -823,34 +835,46 @@ pub fn chip(ui: &mut Ui, selected: bool, text: &str) -> egui::Response {
 /// caller owns the state: this draws what it is told and reports the click.
 pub fn switch(ui: &mut Ui, on: bool, label: &str) -> bool {
     let palette = palette(ui.ctx());
+    // The instrument mockup's toggle: a 22 x 12 track with an 8 px thumb, tinted with the
+    // accent surface when on instead of a bright white pill. The label stays beside it.
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),
-        FontId::proportional(theme::CAPTION),
-        palette.text_2,
+        FontId::proportional(9.5),
+        if on { palette.accent_2 } else { palette.text_3 },
     );
-    let track = Vec2::new(30.0, 18.0);
-    let width = track.x + 8.0 + galley.size().x;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click());
+    let track = Vec2::new(22.0, 12.0);
+    let width = track.x + 6.0 + galley.size().x;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 16.0), Sense::click());
     let track_rect = Rect::from_center_size(egui::pos2(rect.left() + track.x / 2.0, rect.center().y), track);
-    let fill = if on { palette.accent } else { palette.surface_3 };
-    ui.painter().rect_filled(track_rect, 9.0, fill);
+    let fill = if on { palette.accent_bg } else { palette.surface_3 };
+    ui.painter().rect_filled(track_rect, 6.0, fill);
     ui.painter().rect_stroke(
         track_rect,
-        9.0,
-        Stroke::new(1.0, if on { palette.accent } else { palette.border_2 }),
+        6.0,
+        Stroke::new(
+            1.0,
+            if on {
+                palette.accent_border
+            } else {
+                palette.border_2
+            },
+        ),
         egui::StrokeKind::Inside,
     );
     let knob = if on {
-        track_rect.right() - 9.0
+        track_rect.right() - 8.0
     } else {
-        track_rect.left() + 9.0
+        track_rect.left() + 6.0
     };
-    ui.painter()
-        .circle_filled(egui::pos2(knob, track_rect.center().y), 7.0, Color32::WHITE);
+    ui.painter().circle_filled(
+        egui::pos2(knob, track_rect.center().y),
+        4.0,
+        if on { palette.accent } else { palette.text_3 },
+    );
     ui.painter().galley(
-        egui::pos2(track_rect.right() + 8.0, rect.center().y - galley.size().y / 2.0),
+        egui::pos2(track_rect.right() + 6.0, rect.center().y - galley.size().y / 2.0),
         galley,
-        palette.text_2,
+        if on { palette.accent_2 } else { palette.text_3 },
     );
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
     if response.hovered() {
@@ -889,17 +913,19 @@ where
         let visuals = &mut ui.style_mut().visuals;
         visuals.window_fill = palette.surface;
         visuals.window_stroke = Stroke::new(1.0, palette.border);
-        visuals.window_corner_radius = theme::radius();
-        visuals.menu_corner_radius = theme::radius();
+        visuals.window_corner_radius = egui::CornerRadius::same(2);
+        visuals.menu_corner_radius = egui::CornerRadius::same(2);
+        visuals.selection.bg_fill = palette.accent_bg;
+        visuals.selection.stroke = Stroke::new(1.0, palette.accent_border);
         let widgets = &mut visuals.widgets;
-        widgets.inactive.weak_bg_fill = palette.surface_2;
-        widgets.hovered.weak_bg_fill = palette.surface_3;
-        widgets.active.weak_bg_fill = palette.surface_3;
-        widgets.open.weak_bg_fill = palette.surface_3;
-        widgets.inactive.bg_fill = palette.surface_2;
-        widgets.hovered.bg_fill = palette.surface_3;
-        widgets.active.bg_fill = palette.surface_3;
-        widgets.open.bg_fill = palette.surface_3;
+        widgets.inactive.weak_bg_fill = palette.surface_3;
+        widgets.hovered.weak_bg_fill = palette.accent_bg;
+        widgets.active.weak_bg_fill = palette.accent_bg;
+        widgets.open.weak_bg_fill = palette.accent_bg;
+        widgets.inactive.bg_fill = palette.surface_3;
+        widgets.hovered.bg_fill = palette.accent_bg;
+        widgets.active.bg_fill = palette.accent_bg;
+        widgets.open.bg_fill = palette.accent_bg;
         widgets.inactive.bg_stroke = Stroke::new(1.0, palette.border_2);
         widgets.hovered.bg_stroke = Stroke::new(1.0, palette.accent_border);
         widgets.active.bg_stroke = Stroke::new(1.0, palette.accent_border);
@@ -914,29 +940,72 @@ where
             &mut widgets.active,
             &mut widgets.open,
         ] {
-            widget.corner_radius = theme::radius();
+            widget.corner_radius = egui::CornerRadius::same(2);
         }
         egui::ComboBox::from_id_salt(id)
             .width(ui.available_width())
             .truncate()
-            .selected_text(
-                RichText::new(selected_text)
-                    .size(theme::BODY_SMALL)
-                    .color(palette.text_2),
-            )
+            .selected_text(RichText::new(selected_text).size(9.5).color(palette.text_2))
             .show_ui(ui, |ui| {
                 for (value, label) in options {
                     changed |= ui
                         .selectable_value(
                             selected,
                             value.clone(),
-                            RichText::new(label).size(theme::BODY_SMALL).color(palette.text_2),
+                            RichText::new(label).size(9.5).color(palette.text_2),
                         )
                         .changed();
                 }
             });
     });
     changed
+}
+
+/// A menu button in the suite's language.
+///
+/// The closed button uses the secondary-button surface and the opened list uses the page
+/// surface, border and accent selection instead of egui's neutral grey menu. The caller keeps
+/// control of the label's size and colour, so a compact `…` trigger and a full-word trigger
+/// share the same theming.
+pub fn menu_button<R>(
+    ui: &mut Ui,
+    label: impl Into<egui::WidgetText>,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
+    menu_button_sized(ui, label, Vec2::ZERO, add_contents)
+}
+
+/// The same themed menu button with an explicit minimum hit rectangle.
+///
+/// Use this for compact icon triggers such as `…` so the target can stay readable even when the
+/// glyph alone would produce a very narrow button.
+pub fn menu_button_sized<R>(
+    ui: &mut Ui,
+    label: impl Into<egui::WidgetText>,
+    min_size: Vec2,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
+    let palette = palette(ui.ctx());
+    ui.scope(|ui| {
+        button_style(ui, false);
+        let visuals = &mut ui.style_mut().visuals;
+        visuals.window_fill = palette.surface;
+        visuals.window_stroke = Stroke::new(1.0, palette.border);
+        visuals.window_corner_radius = egui::CornerRadius::same(2);
+        visuals.menu_corner_radius = egui::CornerRadius::same(2);
+        visuals.selection.bg_fill = palette.accent_bg;
+        visuals.selection.stroke = Stroke::new(1.0, palette.accent_border);
+        let widgets = &mut visuals.widgets;
+        widgets.inactive.fg_stroke = Stroke::new(1.0, palette.text_2);
+        widgets.hovered.fg_stroke = Stroke::new(1.0, palette.text);
+        widgets.active.fg_stroke = Stroke::new(1.0, palette.text);
+        widgets.open.fg_stroke = Stroke::new(1.0, palette.text);
+        let (response, inner) =
+            egui::menu::MenuButton::from_button(egui::Button::new(label).min_size(min_size))
+                .ui(ui, add_contents);
+        egui::InnerResponse::new(inner.map(|inner| inner.inner), response)
+    })
+    .inner
 }
 
 /// A slider in the switch's language: a label, the value in the accent, and a track wide
@@ -951,7 +1020,12 @@ where
 /// the value changed.
 pub fn slider(ui: &mut Ui, label: &str, value: &mut u16, min: u16, max: u16, suffix: &str) -> bool {
     let palette = palette(ui.ctx());
-    let width = ui.available_width().max(120.0);
+    let available = ui.available_width();
+    let width = if available.is_finite() {
+        available.max(24.0)
+    } else {
+        120.0
+    };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 52.0), Sense::click_and_drag());
     let span = f32::from(max.saturating_sub(min)).max(1.0);
     let mut changed = false;
@@ -1075,8 +1149,10 @@ pub fn slider(ui: &mut Ui, label: &str, value: &mut u16, min: u16, max: u16, suf
     }
     response
         .widget_info(|| egui::WidgetInfo::slider(true, f64::from(*value), format!("{label}: {value_text}")));
-    if hot || response.has_focus() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    if response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if hot || response.has_focus() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
     changed
 }
@@ -1129,7 +1205,12 @@ fn slider_f64_impl(
     }
     let span = max - min;
     let span = if span.is_finite() && span > 0.0 { span } else { 1.0 };
-    let width = ui.available_width().max(120.0);
+    let available = ui.available_width();
+    let width = if available.is_finite() {
+        available.max(24.0)
+    } else {
+        120.0
+    };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 52.0), Sense::click_and_drag());
     let mut changed = false;
 
@@ -1270,8 +1351,10 @@ fn slider_f64_impl(
         }
     }
     response.widget_info(|| egui::WidgetInfo::slider(true, *value, format!("{label}: {value_text}")));
-    if hot || response.has_focus() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    if response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if hot || response.has_focus() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
     changed
 }
@@ -1329,7 +1412,12 @@ fn slider_log_f64_impl(
         *value = min;
     }
     *value = value.clamp(min, max);
-    let width = ui.available_width().max(120.0);
+    let available = ui.available_width();
+    let width = if available.is_finite() {
+        available.max(24.0)
+    } else {
+        120.0
+    };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 58.0), Sense::click_and_drag());
     let mut changed = false;
 
@@ -1496,8 +1584,10 @@ fn slider_log_f64_impl(
         }
     }
     response.widget_info(|| egui::WidgetInfo::slider(true, *value, format!("{label}: {value_text}")));
-    if hot || response.has_focus() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    if response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if hot || response.has_focus() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
     changed
 }
@@ -2588,6 +2678,34 @@ mod tests {
                 output.shapes.len() >= 8,
                 "the buttons painted {} shapes",
                 output.shapes.len()
+            );
+        }
+    }
+
+    #[test]
+    fn a_sized_menu_button_keeps_its_hit_floor_in_both_themes() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(240.0, 120.0));
+        for dark in [true, false] {
+            theme::apply(&ctx, dark);
+            let mut width = 0.0;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    let response = menu_button_sized(ui, "…", Vec2::new(24.0, 18.0), |ui| {
+                        ui.label("item");
+                    });
+                    width = response.response.rect.width();
+                },
+            );
+            output.textures_delta.clear();
+            assert!(
+                width >= 23.9,
+                "the compact trigger must keep its 24 px floor (dark={dark}, width={width})"
             );
         }
     }

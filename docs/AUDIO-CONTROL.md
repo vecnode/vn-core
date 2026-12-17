@@ -214,7 +214,10 @@ crate; file encoding and decoding stay downstream in `vn-audio-file`.
   to the engine. Because the engine retains future scheduled events, a callback boundary no
   longer means an event with a later frame is discarded.
 - The target table and the two input lists are allocated before the stream starts. The callback
-  does not allocate them. The target table is built from the engine's parameter addresses.
+  does not allocate them. The target table is built from the engine's parameter addresses with a
+  4,096-slot floor, so a small starter graph can be replaced by the 32-voice Synth graph; a
+  replacement that still does not fit is refused with `PublishError::TargetTableFull` rather
+  than truncated.
 - An adapter that cannot provide the target table must not claim the final-target guarantee.
 
 Capture, recovery, clock timestamps and measured latency are the device layer's concern and are

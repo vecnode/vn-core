@@ -2,6 +2,133 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.5.6 — Audio page hardening and single-tab Synth view (2026-12-17)
+
+### Changed
+
+- **Widget pass toward the mockup** — the audio widgets keep every control and interaction
+  while adopting the mockup's presentation: the knob now has a conic ring over a dark radial
+  dial and pointer, with a **second knob type** (`KnobTone::Amber` for modulation/amount
+  controls) and the compact 25 px `Knob::small` size; the toggle is the mockup's 22 × 12
+  accent/amber pill; selectors are compact (120 px) 2 px-radius fields; the effects rail is a
+  row of toggle + uppercase name cells; the step bars and waveform/response views use the
+  mockup's gradient and fill; the matrix has its Source/Destination/Amount header; modulation
+  sources are 3-column buttons with a live level line; and the keyboard uses light white keys
+  and dark black keys. All existing controls, gestures, descriptors, accessibility metadata
+  and tests remain.
+- **One Audio tab for now** — the Audio page offers only the Synth instrument. The older
+  Signal & mixer and Analysis views remain in the code and their tests for a later tab, but
+  they are not reachable from the page.
+- **Real-window evidence** — the Synth page now has reference-width and narrow-width captures
+  from the running application in `docs/screenshots/audio-synth-reference.png` and
+  `docs/screenshots/audio-synth-narrow.png`, compared with the mockup in
+  `docs/AUDIO-UI.md`.
+
+### Documentation
+
+- **Final document review for the hold** — the release state at the hold recorded 0.5.5 released and
+  0.5.6 held on `dev` without a tag; the UI plan records U1.8 (Helm widget parity and
+  responsive density) as planned and not started. The parity inventory now carries the
+  development-plan position, the scaling/tight-width plan (including tighter knob margins
+  before wrapping) and the pure-safe-Rust scope for the missing widgets. Stale release and
+  control-margin statements in `PLAN.md`, `UI.md` and `AUDIO-UI.md` were corrected.
+
+### Added
+
+- **Panel info buttons and Helm-shaped panel structure** — every Synth panel keeps its controls
+  and moves its explanatory paragraph into an **i** circle in the header (shown on hover and
+  exposed as the accessible button label). The oscillator card now places the wave at left and
+  the controls at right, Sub · Mixer places the sub controls at left and the mixer levels at
+  right, and the LFO card is three side-by-side sub-cards.
+- **Helm-style `LevelBar`** — the vertical linear-bar widget used for the four mixer levels,
+  with click/drag, keyboard steps, a value tooltip and an accessible slider role.
+- **Pointer feedback** — knobs and sliders use resize cursors, envelope handles distinguish
+  horizontal-time from vertical-sustain drags, step bars resize vertically, and the XY pad uses
+  a crosshair while hovering and a grabbing hand while dragging. Headless tests cover the
+  envelope and step cursors.
+- **Helm parity inventory** — `docs/AUDIO-HELM-PARITY.md` records the panel and widget status
+  against the inspected Helm source, and names the remaining gaps (per-control modulation
+  highlight and the full modulation manager).
+- **U1.7 hardening** — a headless 100/125/150% scale guard (`vn_ui_test::draw_scaled`), an
+  accessible-primary-controls test for the Synth page and a manual ignored headless draw-loop
+  measurement test. The measured draw loop (2026-12-17 debug host) is 1.317 ms/frame at
+  1360 × 4600 and 1.188 ms/frame at 700 × 7600; the page histories remain bounded at 96
+  envelope/LFO samples and 128 waveform trace slots per voice. The mockup delta list and
+  current limits are recorded in `AUDIO-UI.md`; the U1 acceptance checklist is complete.
+- **U1.8 Helm widget parity** — `ModulationHighlight` paints the selected source's signed route
+  depth behind every descriptor-bound destination control; selecting a source turns the matrix
+  card into a page-based modulation manager with per-route `ModulationSlider` depth strips,
+  add-destination and remove actions; `FormantTuner` is the dedicated four-band board beside the
+  XY pad and response; `TextSlider` carries the unison counts. The destination overlay and
+  matrix-row highlight remain as second views, and the full-window modal, exact Helm section
+  split and copied skin are recorded deferrals.
+- **U1.8 responsive density** — the knob reduces its top/side padding and label/value depth
+  before stepping the dial down, never below the 24 px hit target; cards tighten padding below
+  280 px; the oscillator controls column, mixer bars, LFO sub-cards and instrument-bar row clamp
+  widths/gaps before wrapping or stacking; generic sliders no longer force a 120 px minimum.
+  The Synth page is checked at 100/125/150/200% and at a tight width, and the reference/narrow
+  captures in `docs/screenshots/` were refreshed.
+- **U1.8 compact instrument surface follow-up** — the Audio screen is its own full-width
+  surface: the shell page heading and one-tab strip are gone, replaced by one compact
+  status/device bar above the instrument bar. The four-column mockup layout begins at 1,050 px
+  of content width; card metadata truncates instead of overlapping the title; secondary
+  oscillator, envelope, LFO and step controls live in **…** menus while primary controls stay
+  visible; the matrix editor is behind **Edit routes**; the effects inspector opens on a rail
+  click; and the extra modulation card uses the source buttons' own level lines. The oscillator
+  unison is a narrow stacked `TextSlider`, the step editor shows active steps with numbers, and
+  the capture pair was refreshed.
+- **Audio interaction polish** — on Synth the instrument bar is the only top bar: its patch
+  card carries the status chips and device actions, and the instrument surface scrolls below
+  the fixed bar. Menu triggers (including `…` and Add destination)
+  and combo hover/selection use the suite palette instead of neutral-grey egui surfaces, and
+  the compact `…` button sizes itself to its glyph. Waveform, filter-response, envelope, LFO and
+  scope views no longer paint grids or centre lines over their curves. The ADSR editor now
+  captures its graph scale at drag start and applies per-frame deltas, with the release handle
+  at the end of the sustain plateau; Shift makes the drag finer. Headless tests cover the new
+  release drag.
+- **Audio spacing pass** — cards restore the mockup's wider inset and inter-card gap; OSC 2
+  ratio moves to the oscillator menu and Shelf gain/DC blocker to the filter menu, shortening
+  the oscillator and filter cards; the filter selectors sit below the knobs; LFO sub-card
+  headers shrink to fit the four-column grid; and the Edit routes helper truncates instead of
+  widening the matrix card. The narrow-layout tests now cover the zero-overflow result.
+- **Audio Helm board** — the actual Helm six-column module board replaces the equal four-column
+  layout above 1,050 px of content width. The top band has oscillators above split Sub/Mixer,
+  feedback above filter with the modulation matrix, and effects above extra modulation and the
+  arpeggiator; the three envelopes are wide panels with graphs beside 2x2 A/D/S/R clusters; the
+  LFO and step cards share the next row; and the footer is voice controls at 2/6 width beside a
+  4/6 keyboard. The older responsive grid remains below that width.
+- **Audio control polish** — the four ADSR handles now show a grab hand and a closed hand while
+  dragging (with a larger hit radius), waveform/filter/LFO previews paint only their curves with
+  no filled shadow or filter cutoff guide, and the dark knob rings, slider rails, mixer bars and
+  matrix depth strips use palette borders so they stay legible in the light theme. Compact `…`
+  triggers keep a 24 px hit width; scroll bars are solid 12 px, 2 px-radius theme rectangles
+  with a 36 px minimum handle for both axes. Headless tests cover the cursor, the curve-only
+  shapes, the light-theme render, the sized menu trigger and the scrollbar style.
+- **Audio interaction pass** — the Arpeggiator card is compact (pattern and On switch share a
+  row; the duplicate label and tempo caption are gone); the synth keyboard routes clicks to the
+  Synth graph and is covered by a page test that clicks C3 and checks MIDI note 48, with an
+  output-closed hint when the stream is silent; all app modals use the shared compact header
+  (14 px title, 16 px close chip, half-height vertical padding) and the patch browser is now that
+  modal rather than an egui window.
+- **Synth output target reserve** — the audio target table now reserves 4,096 slots instead of
+  256, so installing the 32-voice Synth graph after the small starter graph no longer fails
+  with `TargetTableFull`; this is the path that makes clicked keys sound on the Synth graph.
+  Added a target-table replacement test with more than 256 parameters.
+- **Docs prune** — the Helm UI plan and parity inventory now keep only the remaining interface
+  gaps (H1–H14); the completed U1 phase history and old mockup checklist were removed from
+  those living documents and remain in git history/changelog.
+- **Helm port gap register** — new [`docs/AUDIO-HELM-GAPS.md`](docs/AUDIO-HELM-GAPS.md) lists
+  every missing or differing Helm feature for next versions: measured DSP deltas (envelope law,
+  filter high-frequency response, reverb gain, formant gain/partials, unison normalisation,
+  oscillator peaks, stutter), audio-rate arpeggiation, polyphonic steal-legato, aftertouch
+  fallback, MIDI Learn, multiple MIDI inputs, keyboard range shifting, Helm patch/bank
+  compatibility and metadata, the remaining UI interactions, host/plugin gaps and verification
+  gaps. The Helm UI plan, parity table, engine pages and README point to it.
+- **Factory bank audibility check** — every one of the 24 factory presets is now checked for a
+  velocity-to-amplitude route and a buildable Synth graph; the keyboard widget test also covers
+  a press, a drag to another key and the release, each emitting the MIDI-style NoteOff/NoteOn
+  pair.
+
 ## 0.5.5 — Audio UI widget foundation and Synth parity slices (U1.1–U1.6) (2026-12-17)
 
 ### Added

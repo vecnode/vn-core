@@ -397,6 +397,27 @@ mod tests {
     }
 
     #[test]
+    fn every_factory_patch_can_audibly_respond_to_a_velocity_note() {
+        let bank = read_factory().expect("the embedded factory bank");
+        assert!(bank.patches.len() >= 20);
+        for patch in &bank.patches {
+            assert!(
+                patch
+                    .routes
+                    .iter()
+                    .any(|route| route.source == "velocity" && route.target == "amp_gain"),
+                "{} has no velocity-to-amp route and would be silent",
+                patch.name
+            );
+            let routes = patch
+                .engine_routes()
+                .unwrap_or_else(|error| panic!("{} has invalid routes: {error}", patch.name));
+            crate::audio::synth_graph_with_routes(48_000, &routes)
+                .unwrap_or_else(|error| panic!("{} cannot build a Synth graph: {error}", patch.name));
+        }
+    }
+
+    #[test]
     fn the_factory_bank_has_at_least_twenty_named_patches() {
         let bank = read_factory().expect("the factory bank");
         assert!(bank.patches.len() >= 20, "{}", bank.patches.len());

@@ -81,6 +81,10 @@ hold this: one asserts the exact `SetTheme` command per frame in `vn-ui::theme`,
 draws the chrome headlessly and asserts the top bar's fill is the palette's `surface` on
 its first frame in `vn-shell::chrome`.
 
+Scroll bars are solid theme chrome: 12 px wide, 2 px corner radius, a 36 px minimum handle, and
+the `scroll`/`scroll_hover` tokens for the handle. The same style covers vertical and horizontal
+scroll areas, so a bar reads as a rectangle of the theme rather than an egui default.
+
 ## Type
 
 Two faces, embedded: **Inter** (regular and semibold) and **JetBrains Mono**, both under
@@ -211,20 +215,26 @@ gate rather than reaching a screen-reader user.
 ## Audio instrument views
 
 `vn_ui::audio` (behind the `audio` feature) draws the synth-specific views with
-`egui::Painter`/`Shape`: the rotary `Knob`, `WaveView`, `FilterResponseView`, `EnvelopeView`,
-`LfoView`, `ScopeView`, `StepSequencerView`, `ModMatrixView`, `VoiceMeter` and the playable
-`KeyboardView`. Every view is a value for one frame built from parameters, borrowed samples or
-a row list; none touches the engine, an audio callback or a lock. The wave, LFO and filter
-previews use the pure preview helpers in `vn-audio`; the keyboard returns `KeyboardEvent`
-values for the page's allocator. Generic cards, buttons, dropdowns and sliders stay in the kit.
+`egui::Painter`/`Shape`: the rotary `Knob` (accent, amber and small variants), the vertical
+`LevelBar`, `WaveView`, `FilterResponseView`, `FormantResponseView`, `EnvelopeView` and
+`EnvelopeEditor`, `LfoView`, `ScopeView`, `StepSequencerView` and `StepSequencerEditor`,
+`ModMatrixView`, `ModMeterView`, `ModSourceButton`, `ModulationOverlay`, `XyPad`, `VoiceMeter`
+and the playable `KeyboardView`. Every view is a value for one frame built from parameters,
+borrowed samples or a row list; none touches the engine, an audio callback or a lock. The wave,
+LFO, filter and formant previews use the pure preview helpers in `vn-audio`; the keyboard returns
+`KeyboardEvent` values for the page's allocator. Generic cards, buttons, dropdowns and sliders
+stay in the kit. The Helm panel/widget inventory and its explicit deferrals are in
+[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
 
 ## The Audio page
 
-The reference application's Audio page has three tabs in 0.5.5:
-**Synth** (the instrument surface over a 32-voice prepared voice graph with a live 1–32
-polyphony limit), **Signal & mixer** (the
-existing engine page) and **Analysis** (spectrum, device, latency and diagnostics). The Synth
-tab's keyboard, allocator, two shared LFOs plus one per-voice LFO, three envelopes, route-based
+The reference application's Audio page exposes the **Synth** instrument surface in the 0.5.6
+release candidate over a 32-voice prepared voice graph with a live 1–32 polyphony limit. The
+Audio screen is its own full-width surface: no shell page heading and no one-tab strip, with one
+compact status/device bar above the instrument bar. The older **Signal & mixer** (engine test
+page) and **Analysis** (spectrum, device, latency and diagnostics) views remain in the code and
+their tests but are not currently offered. The Synth surface's keyboard, allocator, two shared
+LFOs plus one per-voice LFO, three envelopes, route-based
 modulation matrix with a source/target/depth editor, source chips and live source meters,
 oscillator (with noise, sub octave
 and feedback amount/transpose/tune), envelopes (with delay/hold/curve and draggable ADSR),
@@ -235,8 +245,12 @@ bank and an embedded 24-patch original factory bank, the MIDI/MPE byte parser/ro
 input selector, selected-voice envelope analysis and output scope are live; the selector opens
 an operating-system MIDI port on the worker, and a hardware capture is not part of the
 automated tests. The bottom row splits 50/50 between Voice · Dynamics and the keyboard, which
-carries a Hold latch that shares the sustain state; the knob widget reserves breathing room
-above its circle. Plugin hosting is deferred. [`AUDIO-UI.md`](AUDIO-UI.md) records
+carries a Hold latch that shares the sustain state. The knob's margins are density-aware: a
+tight row reduces its top/side padding and label/value depth before stepping the dial down, and
+the 24 px hit target, descriptor label and accessible value survive at every size. The U1.8
+parity widgets (`ModulationHighlight`, `ModulationSlider`, `FormantTuner`, `TextSlider`) and the
+refreshed captures are recorded in [`AUDIO-UI.md`](AUDIO-UI.md) and
+[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). Plugin hosting is deferred. [`AUDIO-UI.md`](AUDIO-UI.md) records
 the implementation, the design
 reference is [`mockups/audio-helm.html`](mockups/audio-helm.html); the Signal and Analysis
 screenshots are in [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
@@ -259,6 +273,9 @@ type step inside its dense cards, and keeps declared, measured and absent values
 - A number that matters is a `figure`, not body text.
 - A table is `widgets::table`, not hand-rolled columns: that is where right alignment,
   empty cells and the header row are decided.
+- A control scales by tightening its own margins, gaps and label rows before it wraps or is
+  hidden: keep a 24 px minimum hit target and the same descriptor, value and accessible label
+  at every size. The audio knobs, cards, mixer bars and fixed columns follow this rule.
 - A select is `widgets::dropdown` and a decimal slider is `widgets::slider_f64`: egui's
   neutral-grey controls are not part of the kit's surface language.
 - If a widget is needed by two applications, it moves here; if by one, it stays there.

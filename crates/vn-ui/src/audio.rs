@@ -14,6 +14,7 @@ use egui::{
     Align2, Color32, CursorIcon, FontId, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, Ui, Vec2, pos2,
 };
 use vn_audio::{
+    FORMANT_BAND_COUNT, FORMANT_BAND_LEVEL, FORMANT_BAND_RESONANCE, FORMANT_BAND_TUNE, FORMANT_PARAMETERS,
     FormantTuning, LfoWaveform, OscWaveform, ParameterDescriptor, ParameterFormat, ParameterKind,
     ParameterScale, Waveform, filter_response_db_with, formant_bands, formant_response_db,
 };
@@ -39,8 +40,94 @@ pub struct Knob<'a> {
     decimals: usize,
     logarithmic: bool,
     size: f32,
+    width: Option<f32>,
+    display_label: Option<&'a str>,
     default_value: Option<f64>,
     enabled: bool,
+    tone: KnobTone,
+    modulation: Option<f64>,
+}
+
+/// The colour family of a knob's value ring.
+///
+/// The mockup uses the accent ring for ordinary parameters and an amber ring for modulation
+/// amounts and expression controls (cross modulation, feedback, resonance, envelope depth,
+/// velocity). The tone changes only the ring; the dark dial, pointer and text stay shared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum KnobTone {
+    /// The kit accent: the ordinary parameter ring.
+    #[default]
+    Accent,
+    /// The warning/amber family used for modulation amounts and expression.
+    Amber,
+}
+
+/// The translucent highlight a modulation destination paints behind its control.
+///
+/// Helm paints a highlight over every control a selected source reaches. This primitive is the
+/// vn-core equivalent: the caller passes the signed depth of the route that reaches the control
+/// and the control paints the highlight before its own content. The depth is clamped to
+/// `-1..=1` for the fill strength; a non-finite depth paints nothing. Positive routes use the
+/// accent colour, negative routes the warning colour. It paints only: it never changes a value,
+/// reads an engine or allocates an event.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModulationHighlight {
+    depth: f64,
+}
+
+impl ModulationHighlight {
+    /// A highlight for a route that reaches the control with `depth`.
+    #[must_use]
+    pub fn new(depth: f64) -> Self {
+        Self { depth }
+    }
+
+    /// Whether this highlight paints anything.
+    #[must_use]
+    pub fn is_visible(self) -> bool {
+        self.depth.is_finite()
+    }
+
+    /// Paint the highlight over a rectangular control.
+    pub fn paint_rect(self, ui: &Ui, rect: Rect) {
+        if !self.is_visible() {
+            return;
+        }
+        let palette = theme::palette(ui.ctx());
+        let (fill, stroke) = highlight_colours(self.depth, &palette);
+        let painter = ui.painter();
+        painter.rect_filled(rect, egui::CornerRadius::same(4), fill);
+        painter.rect_stroke(
+            rect,
+            egui::CornerRadius::same(4),
+            Stroke::new(1.0, stroke),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    /// Paint the highlight behind a circular control such as a knob.
+    pub fn paint_ellipse(self, ui: &Ui, center: Pos2, radius: f32) {
+        if !self.is_visible() || radius <= 0.0 {
+            return;
+        }
+        let palette = theme::palette(ui.ctx());
+        let (fill, stroke) = highlight_colours(self.depth, &palette);
+        ui.painter().circle_filled(center, radius, fill);
+        ui.painter()
+            .circle_stroke(center, radius, Stroke::new(1.0, stroke));
+    }
+}
+
+fn highlight_colours(depth: f64, palette: &theme::Palette) -> (Color32, Color32) {
+    let depth = depth.clamp(-1.0, 1.0);
+    let strength = depth.abs() as f32;
+    let colour = if depth < 0.0 { palette.warn } else { palette.accent };
+    let fill_alpha = (34.0 + 54.0 * strength).round() as u8;
+    let stroke_alpha = (90.0 + 90.0 * strength).round() as u8;
+    (
+        Color32::from_rgba_unmultiplied(colour.r(), colour.g(), colour.b(), fill_alpha),
+        Color32::from_rgba_unmultiplied(colour.r(), colour.g(), colour.b(), stroke_alpha),
+    )
 }
 
 impl<'a> Knob<'a> {
@@ -54,9 +141,13 @@ impl<'a> Knob<'a> {
             unit: "",
             decimals: 0,
             logarithmic: false,
-            size: 34.0,
+            size: 30.0,
+            width: None,
+            display_label: None,
             default_value: None,
             enabled: true,
+            tone: KnobTone::Accent,
+            modulation: None,
         }
     }
 
@@ -79,6 +170,13 @@ impl<'a> Knob<'a> {
     #[must_use]
     pub fn label(mut self, label: &'a str) -> Self {
         self.label = label;
+        self
+    }
+
+    /// Shorten the painted label while the full name stays in the tooltip and accessible label.
+    #[must_use]
+    pub fn short_label(mut self, label: &'a str) -> Self {
+        self.display_label = Some(label);
         self
     }
 
@@ -110,6 +208,36 @@ impl<'a> Knob<'a> {
         self
     }
 
+    /// The preferred slot width, for dense rows where two knobs must share a sub-card.
+    ///
+    /// Without it the knob reserves at least its dial's 60 px label slot. The width is ignored
+    /// when the row has less space, where the normal compact behaviour applies.
+    #[must_use]
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width.clamp(24.0, 240.0));
+        self
+    }
+
+    /// The mockup's compact 25 px dial, for the top bar, LFO rows and step/arp controls.
+    #[must_use]
+    pub fn small(mut self) -> Self {
+        self.size = 25.0;
+        self
+    }
+
+    /// The colour family of the ring: accent for ordinary controls, amber for amounts.
+    #[must_use]
+    pub fn tone(mut self, tone: KnobTone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /// An amber-ringed knob, the mockup's second knob type for modulation amounts.
+    #[must_use]
+    pub fn amber(self) -> Self {
+        self.tone(KnobTone::Amber)
+    }
+
     /// The value a double click restores.
     #[must_use]
     pub fn default_value(mut self, default: f64) -> Self {
@@ -124,6 +252,16 @@ impl<'a> Knob<'a> {
         self
     }
 
+    /// Highlight the knob as a modulation destination with the signed route depth.
+    ///
+    /// `None` leaves the knob unhighlighted; a non-finite depth is ignored by the highlight.
+    /// The value, range and accessible label are unchanged.
+    #[must_use]
+    pub fn modulation(mut self, depth: Option<f64>) -> Self {
+        self.modulation = depth;
+        self
+    }
+
     /// Draw the knob and return whether the caller's value changed.
     pub fn show(self, ui: &mut Ui) -> bool {
         if self.enabled {
@@ -135,10 +273,26 @@ impl<'a> Knob<'a> {
 
     fn show_enabled(self, ui: &mut Ui) -> bool {
         let palette = theme::palette(ui.ctx());
-        let width = self.size.max(60.0);
-        let top_pad = 8.0;
+        // A tight row absorbs the knob's margins before the wrapped layout pushes it to the
+        // next line: first the top/side padding and label/value depth shrink, then the dial
+        // steps down, never below the 24 px hit target.
+        let normal_width = self.width.unwrap_or_else(|| self.size.max(60.0));
+        let available = ui.available_width();
+        let compact = available.is_finite() && available < normal_width;
+        let width = if compact {
+            available.clamp(24.0, normal_width)
+        } else {
+            normal_width
+        };
+        let top_pad = if compact { 1.0 } else { 2.0 };
+        let label_depth = if compact { 24.0 } else { 28.0 };
+        let dial_size = if compact {
+            self.size.min((width - 4.0).max(24.0))
+        } else {
+            self.size
+        };
         let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(width, self.size + 46.0), Sense::click_and_drag());
+            ui.allocate_exact_size(Vec2::new(width, dial_size + label_depth), Sense::click_and_drag());
         let start = *self.value;
         let mut value = if start.is_finite() {
             start.clamp(self.min, self.max)
@@ -195,49 +349,74 @@ impl<'a> Knob<'a> {
         }
         *self.value = value;
         let text = value_text(value, self.decimals, self.unit);
-        let center = pos2(rect.center().x, rect.top() + top_pad + self.size * 0.5);
-        let radius = self.size * 0.5;
+        let center = pos2(rect.center().x, rect.top() + top_pad + dial_size * 0.5);
+        let radius = dial_size * 0.5;
         let painter = ui.painter().with_clip_rect(rect);
-        painter.circle_filled(center, radius, palette.surface_2);
-        painter.circle_stroke(center, radius, Stroke::new(1.0, palette.border_2));
+        if let Some(depth) = self.modulation {
+            ModulationHighlight::new(depth).paint_ellipse(ui, center, radius + 4.0);
+        }
+        let ring_colour = match self.tone {
+            KnobTone::Accent => palette.accent,
+            KnobTone::Amber => palette.warn,
+        };
+        let inset = if dial_size <= 27.0 { 3.0 } else { 4.0 };
         let start_angle = 135.0_f64.to_radians();
         let sweep = 270.0_f64.to_radians();
+        let ring_radius = radius - inset * 0.5;
         draw_arc(
             &painter,
             center,
-            radius - 3.0,
+            ring_radius,
             start_angle,
             start_angle + sweep,
-            Stroke::new(1.5, palette.border),
+            Stroke::new(inset, palette.border_2),
         );
         draw_arc(
             &painter,
             center,
-            radius - 3.0,
+            ring_radius,
             start_angle,
             start_angle + sweep * fraction,
-            Stroke::new(2.0, palette.accent),
+            Stroke::new(inset, ring_colour),
         );
-        painter.circle_filled(center, radius * 0.64, palette.surface_3);
-        painter.circle_stroke(center, radius * 0.64, Stroke::new(1.0, palette.border));
+        let dial_radius = (radius - inset).max(1.0);
+        draw_radial_dial(
+            &painter,
+            center,
+            dial_radius,
+            palette.surface_3,
+            palette.surface_2,
+        );
+        painter.circle_stroke(center, dial_radius, Stroke::new(1.0, palette.border_2));
         let angle = start_angle + sweep * fraction;
         let tip = pos2(
-            center.x + radius * 0.52 * angle.cos() as f32,
-            center.y + radius * 0.52 * angle.sin() as f32,
+            center.x + radius * 0.62 * angle.cos() as f32,
+            center.y + radius * 0.62 * angle.sin() as f32,
         );
-        painter.line_segment([center, tip], Stroke::new(2.0, palette.accent_2));
+        painter.line_segment([center, tip], Stroke::new(2.0, palette.text));
 
-        let label_font = FontId::proportional(9.5);
-        let value_font = FontId::new(9.5, egui::FontFamily::Monospace);
+        let (label_font, value_font) = if compact {
+            (
+                FontId::new(7.5, egui::FontFamily::Monospace),
+                FontId::new(8.0, egui::FontFamily::Monospace),
+            )
+        } else {
+            (
+                FontId::new(8.0, egui::FontFamily::Monospace),
+                FontId::new(8.5, egui::FontFamily::Monospace),
+            )
+        };
+        let label_gap = if compact { 1.0 } else { 2.0 };
+        let value_gap = 1.0;
         ui.painter().text(
-            pos2(rect.center().x, rect.top() + top_pad + self.size + 4.0),
+            pos2(rect.center().x, rect.top() + top_pad + dial_size + label_gap),
             Align2::CENTER_TOP,
-            self.label,
+            self.display_label.unwrap_or(self.label),
             label_font,
             palette.text_3,
         );
         ui.painter().text(
-            pos2(rect.center().x, rect.bottom() - 2.0),
+            pos2(rect.center().x, rect.bottom() - value_gap),
             Align2::CENTER_BOTTOM,
             &text,
             value_font,
@@ -254,8 +433,14 @@ impl<'a> Knob<'a> {
             *self.value = default.clamp(self.min, self.max);
             changed = true;
         }
-        response.widget_info(|| egui::WidgetInfo::slider(true, value, format!("{}: {text}", self.label)));
-        response.on_hover_text(format!("{}: {text}", self.label));
+        let modulation_note = self
+            .modulation
+            .filter(|depth| depth.is_finite())
+            .map_or_else(String::new, |depth| format!(" (modulated {depth:+.2})"));
+        response.widget_info(|| {
+            egui::WidgetInfo::slider(true, value, format!("{}: {text}{modulation_note}", self.label))
+        });
+        response.on_hover_text(format!("{}: {text}{modulation_note}", self.label));
         changed
     }
 }
@@ -270,6 +455,7 @@ pub struct ParameterSelector<'a> {
     value: &'a mut f64,
     salt: &'a str,
     enabled: bool,
+    width: f32,
 }
 
 impl<'a> ParameterSelector<'a> {
@@ -281,7 +467,19 @@ impl<'a> ParameterSelector<'a> {
             value,
             salt,
             enabled: true,
+            width: 120.0,
         }
+    }
+
+    /// The widest the closed selector may be, in pixels.
+    ///
+    /// The mockup's selectors are compact inline controls rather than full-card fields. The
+    /// caller can ask for a narrower one for a dense row; the control never exceeds the
+    /// available width.
+    #[must_use]
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width.clamp(64.0, 320.0);
+        self
     }
 
     /// Whether the selector accepts pointer and keyboard input.
@@ -317,8 +515,10 @@ impl<'a> ParameterSelector<'a> {
             let visuals = &mut ui.style_mut().visuals;
             visuals.window_fill = palette.surface;
             visuals.window_stroke = Stroke::new(1.0, palette.border);
-            visuals.window_corner_radius = theme::radius();
-            visuals.menu_corner_radius = theme::radius();
+            visuals.window_corner_radius = egui::CornerRadius::same(2);
+            visuals.menu_corner_radius = egui::CornerRadius::same(2);
+            visuals.selection.bg_fill = palette.accent_bg;
+            visuals.selection.stroke = Stroke::new(1.0, palette.accent_border);
             let widgets = &mut visuals.widgets;
             for widget in [
                 &mut widgets.inactive,
@@ -326,25 +526,31 @@ impl<'a> ParameterSelector<'a> {
                 &mut widgets.active,
                 &mut widgets.open,
             ] {
-                widget.weak_bg_fill = palette.surface_2;
-                widget.bg_fill = palette.surface_2;
+                widget.weak_bg_fill = palette.surface_3;
+                widget.bg_fill = palette.surface_3;
                 widget.bg_stroke = Stroke::new(1.0, palette.border_2);
                 widget.fg_stroke = Stroke::new(1.0, palette.text_2);
-                widget.corner_radius = theme::radius();
+                widget.corner_radius = egui::CornerRadius::same(2);
+            }
+            for widget in [&mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
+                widget.weak_bg_fill = palette.accent_bg;
+                widget.bg_fill = palette.accent_bg;
+                widget.bg_stroke = Stroke::new(1.0, palette.accent_border);
+                widget.fg_stroke = Stroke::new(1.0, palette.text);
             }
             let combo_id = ui.make_persistent_id(self.salt);
             let interaction = egui::ComboBox::from_id_salt(self.salt)
-                .width(ui.available_width())
+                .width(ui.available_width().min(self.width))
                 .truncate()
-                .selected_text(
-                    RichText::new(selected_text)
-                        .size(theme::BODY_SMALL)
-                        .color(palette.text_2),
-                )
+                .selected_text(RichText::new(selected_text).size(9.5).color(palette.text_2))
                 .show_ui(ui, |ui| {
                     for choice in self.descriptor.choices {
                         changed |= ui
-                            .selectable_value(self.value, choice.value, choice.label)
+                            .selectable_value(
+                                self.value,
+                                choice.value,
+                                RichText::new(choice.label).size(9.5).color(palette.text_2),
+                            )
                             .changed();
                     }
                 });
@@ -520,6 +726,407 @@ impl<'a> ParameterSlider<'a> {
     }
 }
 
+/// A compact horizontal text slider bound to an engine parameter descriptor.
+///
+/// Helm presents some numeric controls as text sliders rather than knobs. This is the vn-core
+/// equivalent: the descriptor supplies the label, range, precision, unit and logarithmic scale;
+/// the value is shown as text above a thin track. The caller owns the value and gets whether it
+/// moved. A non-finite value reads as the descriptor default clamped to the range, and dragging
+/// or the arrow keys clamp to the descriptor bounds. A non-positive range draws nothing.
+pub struct TextSlider<'a> {
+    descriptor: &'a ParameterDescriptor,
+    value: &'a mut f64,
+    width: f32,
+    display_label: Option<&'a str>,
+    stacked: bool,
+    enabled: bool,
+    modulation: Option<f64>,
+}
+
+impl<'a> TextSlider<'a> {
+    /// Bind a numeric descriptor to the caller's value.
+    #[must_use]
+    pub fn from_descriptor(descriptor: &'a ParameterDescriptor, value: &'a mut f64) -> Self {
+        Self {
+            descriptor,
+            value,
+            width: 138.0,
+            display_label: None,
+            stacked: false,
+            enabled: true,
+            modulation: None,
+        }
+    }
+
+    /// Shorten the painted label while the full name stays in the tooltip and accessible label.
+    #[must_use]
+    pub fn short_label(mut self, label: &'a str) -> Self {
+        self.display_label = Some(label);
+        self
+    }
+
+    /// The widest the control may be, in pixels; it never exceeds the available width.
+    #[must_use]
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width.clamp(48.0, 320.0);
+        self
+    }
+
+    /// Stack the label, track and value for a narrow cell beside another knob.
+    #[must_use]
+    pub fn stacked(mut self) -> Self {
+        self.stacked = true;
+        self
+    }
+
+    /// Highlight the slider as a modulation destination with the signed route depth.
+    #[must_use]
+    pub fn modulation(mut self, depth: Option<f64>) -> Self {
+        self.modulation = depth;
+        self
+    }
+
+    /// Whether the slider accepts pointer and keyboard input.
+    #[must_use]
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Draw the slider and return whether the value changed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        if self.enabled {
+            self.show_enabled(ui)
+        } else {
+            ui.add_enabled_ui(false, |ui| self.show_enabled(ui)).inner
+        }
+    }
+
+    fn show_enabled(self, ui: &mut Ui) -> bool {
+        if self.descriptor.kind != ParameterKind::Number {
+            return false;
+        }
+        let min = self.descriptor.min;
+        let max = self.descriptor.max;
+        let span = max - min;
+        if !span.is_finite() || span <= 0.0 {
+            return false;
+        }
+        let palette = theme::palette(ui.ctx());
+        let width = if ui.available_width().is_finite() {
+            ui.available_width().clamp(24.0, self.width)
+        } else {
+            self.width
+        };
+        let height = if self.stacked { 42.0 } else { 30.0 };
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
+        let start = *self.value;
+        let mut value = if start.is_finite() {
+            start.clamp(min, max)
+        } else {
+            self.descriptor.default.clamp(min, max)
+        };
+        let logarithmic = self.descriptor.scale == ParameterScale::Logarithmic;
+        let mut fraction = value_fraction(value, min, max, logarithmic);
+        let mut changed = false;
+        let track = Rect::from_min_max(
+            pos2(
+                rect.left() + 2.0,
+                rect.top() + if self.stacked { 18.0 } else { 20.0 },
+            ),
+            pos2(
+                rect.right() - 2.0,
+                rect.top() + if self.stacked { 24.0 } else { 26.0 },
+            ),
+        );
+        if (response.clicked() || response.dragged())
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            fraction = f64::from(((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0));
+            changed = true;
+        }
+        if response.has_focus() {
+            let step = if ui.input(|input| input.modifiers.shift) {
+                0.002
+            } else {
+                0.01
+            };
+            let delta = ui.input(|input| {
+                f64::from(
+                    i32::from(input.key_pressed(egui::Key::ArrowRight))
+                        - i32::from(input.key_pressed(egui::Key::ArrowLeft)),
+                ) * step
+            });
+            if delta != 0.0 {
+                fraction = (fraction + delta).clamp(0.0, 1.0);
+                changed = true;
+            }
+        }
+        if response.double_clicked() && self.descriptor.default.is_finite() {
+            value = self.descriptor.default.clamp(min, max);
+            fraction = value_fraction(value, min, max, logarithmic);
+            changed = true;
+        }
+        if changed {
+            value = value_from_fraction(fraction, min, max, logarithmic);
+        }
+        *self.value = value;
+        let text = value_text(
+            value,
+            usize::from(self.descriptor.precision),
+            self.descriptor.unit,
+        );
+        let painter = ui.painter().with_clip_rect(rect);
+        if let Some(depth) = self.modulation {
+            ModulationHighlight::new(depth).paint_rect(ui, rect.shrink(1.0));
+        }
+        let label = self.display_label.unwrap_or(self.descriptor.name);
+        if self.stacked {
+            painter.text(
+                pos2(rect.center().x, rect.top() + 1.0),
+                Align2::CENTER_TOP,
+                label,
+                FontId::new(8.0, egui::FontFamily::Monospace),
+                palette.text_3,
+            );
+            painter.text(
+                pos2(rect.center().x, rect.bottom() - 1.0),
+                Align2::CENTER_BOTTOM,
+                &text,
+                FontId::new(8.0, egui::FontFamily::Monospace),
+                palette.text_2,
+            );
+        } else {
+            painter.text(
+                pos2(rect.left(), rect.top() + 1.0),
+                Align2::LEFT_TOP,
+                label,
+                FontId::new(8.5, egui::FontFamily::Monospace),
+                palette.text_3,
+            );
+            painter.text(
+                pos2(rect.right(), rect.top() + 1.0),
+                Align2::RIGHT_TOP,
+                &text,
+                FontId::new(8.5, egui::FontFamily::Monospace),
+                palette.text_2,
+            );
+        }
+        painter.rect_filled(track, egui::CornerRadius::same(3), palette.border);
+        let handle_x = track.left() + track.width() * fraction as f32;
+        if fraction > 0.0 {
+            painter.rect_filled(
+                Rect::from_min_max(track.min, pos2(handle_x, track.max.y)),
+                egui::CornerRadius::same(3),
+                palette.accent,
+            );
+        }
+        painter.circle_filled(pos2(handle_x, track.center().y), 5.0, palette.text);
+        painter.circle_stroke(
+            pos2(handle_x, track.center().y),
+            5.0,
+            Stroke::new(1.0, palette.accent_2),
+        );
+        if response.clicked() {
+            response.request_focus();
+        }
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+        }
+        let note = modulation_suffix(self.modulation);
+        response.widget_info(|| {
+            egui::WidgetInfo::slider(true, value, format!("{}: {text}{note}", self.descriptor.name))
+        });
+        response.on_hover_text(format!("{}: {text}{note}", self.descriptor.name));
+        changed
+    }
+}
+
+/// A compact signed strip for one modulation route depth.
+///
+/// Helm uses a miniature slider for each matrix route. The descriptor supplies the range and
+/// precision, the label is optional (the page names it `Depth`), and the strip fills from a
+/// centre mark so the sign is readable. Dragging, the arrow keys and a double click follow the
+/// same conventions as the knob; a non-finite depth reads as the descriptor default (zero for a
+/// route), and the value is clamped to the descriptor range. The value is painted with an
+/// explicit sign and exposed as an accessible slider.
+pub struct ModulationSlider<'a> {
+    descriptor: &'a ParameterDescriptor,
+    value: &'a mut f64,
+    label: Option<&'a str>,
+    width: f32,
+    enabled: bool,
+}
+
+impl<'a> ModulationSlider<'a> {
+    /// Bind a route-depth descriptor to the caller's value.
+    #[must_use]
+    pub fn from_descriptor(descriptor: &'a ParameterDescriptor, value: &'a mut f64) -> Self {
+        Self {
+            descriptor,
+            value,
+            label: None,
+            width: 132.0,
+            enabled: true,
+        }
+    }
+
+    /// Replace the strip's label while keeping the descriptor's range, precision and name for
+    /// the tooltip and accessibility.
+    #[must_use]
+    pub fn label(mut self, label: &'a str) -> Self {
+        self.label = Some(label);
+        self
+    }
+
+    /// The widest the strip may be, in pixels; it never exceeds the available width.
+    #[must_use]
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width.clamp(48.0, 320.0);
+        self
+    }
+
+    /// Whether the strip accepts pointer and keyboard input.
+    #[must_use]
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Draw the strip and return whether the depth changed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        if self.enabled {
+            self.show_enabled(ui)
+        } else {
+            ui.add_enabled_ui(false, |ui| self.show_enabled(ui)).inner
+        }
+    }
+
+    fn show_enabled(self, ui: &mut Ui) -> bool {
+        if self.descriptor.kind != ParameterKind::Number {
+            return false;
+        }
+        let min = self.descriptor.min;
+        let max = self.descriptor.max;
+        let span = max - min;
+        if !span.is_finite() || span <= 0.0 {
+            return false;
+        }
+        let palette = theme::palette(ui.ctx());
+        let width = if ui.available_width().is_finite() {
+            ui.available_width().clamp(24.0, self.width)
+        } else {
+            self.width
+        };
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click_and_drag());
+        let start = *self.value;
+        let mut value = if start.is_finite() {
+            start.clamp(min, max)
+        } else {
+            self.descriptor.default.clamp(min, max)
+        };
+        let mut changed = false;
+        let track = Rect::from_min_max(
+            pos2(rect.left() + 2.0, rect.top() + 16.0),
+            pos2(rect.right() - 2.0, rect.top() + 22.0),
+        );
+        if (response.clicked() || response.dragged())
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            let fraction = ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0);
+            value = min + f64::from(fraction) * span;
+            changed = true;
+        }
+        if response.has_focus() {
+            let step = span / 100.0;
+            let delta = ui.input(|input| {
+                f64::from(
+                    i32::from(
+                        input.key_pressed(egui::Key::ArrowRight) || input.key_pressed(egui::Key::ArrowUp),
+                    ) - i32::from(
+                        input.key_pressed(egui::Key::ArrowLeft) || input.key_pressed(egui::Key::ArrowDown),
+                    ),
+                )
+            });
+            if delta != 0.0 {
+                value = (value + delta * step).clamp(min, max);
+                changed = true;
+            }
+            if ui.input(|input| input.key_pressed(egui::Key::Home)) {
+                value = min;
+                changed = true;
+            }
+            if ui.input(|input| input.key_pressed(egui::Key::End)) {
+                value = max;
+                changed = true;
+            }
+        }
+        if response.double_clicked() && self.descriptor.default.is_finite() {
+            value = self.descriptor.default.clamp(min, max);
+            changed = true;
+        }
+        *self.value = value;
+        let decimals = usize::from(self.descriptor.precision);
+        let shown = format!("{value:+.*}", decimals);
+        let name = self.label.unwrap_or(self.descriptor.name);
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.text(
+            pos2(rect.left(), rect.top() + 1.0),
+            Align2::LEFT_TOP,
+            name,
+            FontId::new(8.5, egui::FontFamily::Monospace),
+            palette.text_3,
+        );
+        painter.text(
+            pos2(rect.right(), rect.top() + 1.0),
+            Align2::RIGHT_TOP,
+            &shown,
+            FontId::new(8.5, egui::FontFamily::Monospace),
+            palette.text_2,
+        );
+        painter.rect_filled(track, egui::CornerRadius::same(3), palette.border);
+        let fraction = ((value - min) / span).clamp(0.0, 1.0) as f32;
+        let zero_fraction = ((0.0 - min) / span).clamp(0.0, 1.0) as f32;
+        let zero_x = track.left() + track.width() * zero_fraction;
+        painter.line_segment(
+            [
+                pos2(zero_x, track.top() - 2.0),
+                pos2(zero_x, track.bottom() + 2.0),
+            ],
+            Stroke::new(1.0, palette.border_2),
+        );
+        let handle_x = track.left() + track.width() * fraction;
+        let colour = if value < 0.0 { palette.warn } else { palette.accent };
+        painter.rect_filled(
+            Rect::from_min_max(
+                pos2(zero_x.min(handle_x), track.top()),
+                pos2(zero_x.max(handle_x), track.bottom()),
+            ),
+            egui::CornerRadius::same(3),
+            colour,
+        );
+        painter.circle_filled(pos2(handle_x, track.center().y), 4.5, palette.text);
+        painter.circle_stroke(pos2(handle_x, track.center().y), 4.5, Stroke::new(1.0, colour));
+        if response.clicked() {
+            response.request_focus();
+        }
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+        }
+        response.widget_info(|| {
+            egui::WidgetInfo::slider(true, value, format!("{}: {shown}", self.descriptor.name))
+        });
+        response.on_hover_text(format!("{}: {shown}", self.descriptor.name));
+        changed
+    }
+}
+
+fn modulation_suffix(depth: Option<f64>) -> String {
+    depth
+        .filter(|depth| depth.is_finite())
+        .map_or_else(String::new, |depth| format!(" (modulated {depth:+.2})"))
+}
+
 fn pan_slider(ui: &mut Ui, description: &ParameterDescriptor, value: &mut f64) -> bool {
     let palette = theme::palette(ui.ctx());
     let mut changed = false;
@@ -571,7 +1178,7 @@ fn pan_slider(ui: &mut Ui, description: &ParameterDescriptor, value: &mut f64) -
     let fraction = (((*value).clamp(min, max) - min) / span).clamp(0.0, 1.0) as f32;
     let center_x = track.left() + track.width() * 0.5;
     let knob_x = track.left() + track.width() * fraction;
-    ui.painter().rect_filled(track, 3.0, palette.surface_3);
+    ui.painter().rect_filled(track, 3.0, palette.border);
     if (knob_x - center_x).abs() > 0.5 {
         let left = center_x.min(knob_x);
         let right = center_x.max(knob_x);
@@ -673,8 +1280,10 @@ fn pan_slider(ui: &mut Ui, description: &ParameterDescriptor, value: &mut f64) -
     response.widget_info(|| {
         egui::WidgetInfo::slider(true, *value, format!("{}: {}", description.name, value_text))
     });
-    if hot || response.has_focus() {
-        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    if response.dragged() {
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+    } else if hot || response.has_focus() {
+        ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
     }
     changed
 }
@@ -753,8 +1362,6 @@ impl<'a> WaveView<'a> {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
 
         let points = if let WaveShape::Samples(samples) = self.shape {
             samples
@@ -848,8 +1455,6 @@ impl FilterResponseView {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
 
         let sample_rate = if self.sample_rate.is_finite() && self.sample_rate > 0.0 {
             self.sample_rate
@@ -858,7 +1463,6 @@ impl FilterResponseView {
         };
         let upper = (sample_rate * 0.45).clamp(100.0, 20_000.0);
         let lower = 20.0_f64.min(upper * 0.99);
-        let log_span = (upper / lower).ln();
         let points: Vec<f64> = (0..PLOT_POINTS)
             .map(|index| {
                 let t = index as f64 / (PLOT_POINTS - 1) as f64;
@@ -877,19 +1481,6 @@ impl FilterResponseView {
             })
             .collect();
         draw_response_points(&painter, rect, &points, palette.accent);
-        if self.filter_type.is_finite()
-            && self.filter_type.round() != 0.0
-            && self.cutoff_hz.is_finite()
-            && self.cutoff_hz > 0.0
-            && log_span > 0.0
-        {
-            let clamped = self.cutoff_hz.clamp(lower, upper);
-            let x = rect.left() + rect.width() * ((clamped.ln() - lower.ln()) / log_span) as f32;
-            painter.line_segment(
-                [pos2(x, rect.top()), pos2(x, rect.bottom())],
-                Stroke::new(1.0, palette.warn.gamma_multiply(0.65)),
-            );
-        }
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Filter response preview"));
         response
@@ -934,8 +1525,6 @@ impl EnvelopeView {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
 
         let attack = finite_time(self.attack_ms);
         let decay = finite_time(self.decay_ms);
@@ -969,7 +1558,6 @@ impl EnvelopeView {
 
 struct EnvelopeShape {
     total_ms: f64,
-    pad_ms: f64,
     points: [egui::Pos2; 5],
     handles: [egui::Pos2; 4],
 }
@@ -1009,11 +1597,10 @@ fn envelope_shape(
         pos2(x(attack), top),
         pos2(x(attack + decay), level_y),
         pos2(x(attack + decay + pad * 0.5), sustain_y),
-        pos2(x(attack + decay + pad + release), bottom),
+        pos2(x(attack + decay + pad), sustain_y),
     ];
     EnvelopeShape {
         total_ms: total,
-        pad_ms: pad,
         points,
         handles,
     }
@@ -1023,9 +1610,11 @@ fn envelope_shape(
 /// sustain.
 ///
 /// The four handles are the attack peak, the decay endpoint, the middle of the sustain segment
-/// and the release endpoint. A dragged value is clamped to the node's declared ranges
-/// (`0..=5000 ms`, `0..=100 %`), so the control side can send the result straight to an
-/// [`Envelope`](vn_audio::Envelope) parameter target.
+/// and the start of the release segment. Dragging uses per-frame pointer deltas against the
+/// graph scale captured when the drag began, so changing one segment never makes the other
+/// handles jump or re-scales the pointer mid-drag. Shift makes a drag finer. A dragged value is
+/// clamped to the node's declared ranges (`0..=5000 ms`, `0..=100 %`), so the control side can
+/// send the result straight to an [`Envelope`](vn_audio::Envelope) parameter target.
 pub struct EnvelopeEditor<'a> {
     attack_ms: &'a mut f64,
     decay_ms: &'a mut f64,
@@ -1065,62 +1654,77 @@ impl<'a> EnvelopeEditor<'a> {
             Vec2::new(ui.available_width(), self.height),
             Sense::click_and_drag(),
         );
-        let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
-
-        let shape = envelope_shape(
+        let plot_height = (rect.height() - 8.0).max(1.0);
+        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let holding = response.dragged() || response.is_pointer_button_down_on();
+        let mut shape = envelope_shape(
             rect,
             *self.attack_ms,
             *self.decay_ms,
             *self.sustain_percent,
             *self.release_ms,
         );
-        painter.add(Shape::line(shape.points.to_vec(), Stroke::new(1.7, palette.warn)));
-        for handle in shape.handles {
-            painter.circle_filled(handle, 4.0, palette.accent);
-            painter.circle_stroke(handle, 4.0, Stroke::new(1.0, palette.surface));
-        }
-
-        let pointer = ui.input(|input| input.pointer.interact_pos());
-        let active_handle = if response.is_pointer_button_down_on() {
-            let stored = ui
-                .ctx()
-                .memory(|memory| memory.data.get_temp::<usize>(response.id));
-            let handle = stored.or_else(|| {
-                pointer.and_then(|pos| shape.handles.iter().position(|point| point.distance(pos) <= 16.0))
-            });
-            if let Some(handle) = handle {
-                ui.ctx()
-                    .memory_mut(|memory| memory.data.insert_temp(response.id, handle));
-            }
-            handle
+        let mut drag = if holding {
+            ui.ctx()
+                .memory(|memory| memory.data.get_temp::<EnvelopeDragState>(response.id))
         } else {
             ui.ctx()
-                .memory_mut(|memory| memory.data.remove::<usize>(response.id));
+                .memory_mut(|memory| memory.data.remove::<EnvelopeDragState>(response.id));
             None
         };
-        let dragged = response.dragged();
-        if dragged && let (Some(handle), Some(pointer)) = (active_handle, pointer) {
-            let x_fraction = ((pointer.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
-            if handle == 2 {
-                let y_fraction = ((pointer.y - rect.top()) / rect.height().max(1.0)).clamp(0.0, 1.0);
-                *self.sustain_percent = (1.0 - y_fraction) as f64 * 100.0;
+        if holding
+            && drag.is_none()
+            && let Some(handle) = pointer.and_then(|position| nearest_handle(&shape.handles, position, 22.0))
+        {
+            let state = EnvelopeDragState {
+                handle,
+                ms_per_pixel: shape.total_ms / f64::from(rect.width().max(1.0)),
+                percent_per_pixel: 100.0 / f64::from(plot_height),
+            };
+            ui.ctx()
+                .memory_mut(|memory| memory.data.insert_temp(response.id, state));
+            drag = Some(state);
+        }
+        if let Some(state) = drag
+            && response.dragged()
+        {
+            let fine = if ui.input(|input| input.modifiers.shift) {
+                0.2
             } else {
-                let time_ms = x_fraction as f64 * shape.total_ms;
-                match handle {
-                    0 => *self.attack_ms = time_ms.clamp(0.0, 5_000.0),
-                    1 => {
-                        *self.decay_ms = (time_ms - *self.attack_ms).clamp(0.0, 5_000.0);
-                    }
-                    _ => {
-                        *self.release_ms =
-                            (time_ms - *self.attack_ms - *self.decay_ms - shape.pad_ms).clamp(0.0, 5_000.0);
-                    }
+                1.0
+            };
+            let delta = response.drag_delta();
+            let time_delta = f64::from(delta.x) * state.ms_per_pixel * fine;
+            match state.handle {
+                0 => *self.attack_ms = (*self.attack_ms + time_delta).clamp(0.0, 5_000.0),
+                1 => *self.decay_ms = (*self.decay_ms + time_delta).clamp(0.0, 5_000.0),
+                2 => {
+                    let percent_delta = f64::from(delta.y) * state.percent_per_pixel * fine;
+                    *self.sustain_percent = (*self.sustain_percent - percent_delta).clamp(0.0, 100.0);
                 }
+                _ => *self.release_ms = (*self.release_ms - time_delta).clamp(0.0, 5_000.0),
             }
+            shape = envelope_shape(
+                rect,
+                *self.attack_ms,
+                *self.decay_ms,
+                *self.sustain_percent,
+                *self.release_ms,
+            );
             ui.ctx().request_repaint();
+        }
+
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        painter.add(Shape::line(shape.points.to_vec(), Stroke::new(1.7, palette.warn)));
+        let hover_handle = pointer.and_then(|position| nearest_handle(&shape.handles, position, 22.0));
+        let active_handle = drag.map(|state| state.handle);
+        for (index, handle) in shape.handles.into_iter().enumerate() {
+            let highlighted =
+                active_handle == Some(index) || (active_handle.is_none() && hover_handle == Some(index));
+            let radius = if highlighted { 5.5 } else { 4.5 };
+            painter.circle_filled(handle, radius, palette.accent);
+            painter.circle_stroke(handle, radius, Stroke::new(1.0, palette.surface));
         }
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
@@ -1132,12 +1736,31 @@ impl<'a> EnvelopeEditor<'a> {
                 ),
             )
         });
-        response.on_hover_cursor(if dragged {
+        let cursor = if response.dragged() {
             CursorIcon::Grabbing
-        } else {
+        } else if active_handle.is_some() || hover_handle.is_some() {
             CursorIcon::Grab
-        })
+        } else {
+            CursorIcon::Default
+        };
+        response.on_hover_cursor(cursor)
     }
+}
+
+#[derive(Clone, Copy)]
+struct EnvelopeDragState {
+    handle: usize,
+    ms_per_pixel: f64,
+    percent_per_pixel: f64,
+}
+
+fn nearest_handle(handles: &[Pos2; 4], pointer: Pos2, radius: f32) -> Option<usize> {
+    handles
+        .iter()
+        .enumerate()
+        .filter(|(_, handle)| handle.distance(pointer) <= radius)
+        .min_by(|(_, left), (_, right)| left.distance(pointer).total_cmp(&right.distance(pointer)))
+        .map(|(index, _)| index)
 }
 
 /// A small LFO shape preview.
@@ -1188,8 +1811,6 @@ impl LfoView {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
         let depth = self.depth_percent / 100.0;
         let points: Vec<f64> = (0..PLOT_POINTS)
             .map(|index| {
@@ -1234,8 +1855,6 @@ impl<'a> ScopeView<'a> {
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Output scope"));
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
         if self.samples.is_empty() {
             painter.text(
                 rect.center(),
@@ -1335,7 +1954,7 @@ impl<'a> StepSequencerView<'a> {
         let gap = 2.0;
         let width = ((rect.width() - gap * (steps.len() as f32 - 1.0)) / steps.len() as f32).max(1.0);
         let top = rect.top() + 4.0;
-        let height = (rect.height() - 8.0).max(1.0);
+        let height = (rect.height() - 15.0).max(1.0);
         for (index, step) in steps.iter().enumerate() {
             let value = if step.is_finite() {
                 step.clamp(0.0, 1.0)
@@ -1347,13 +1966,9 @@ impl<'a> StepSequencerView<'a> {
                 pos2(x, top + height * (1.0 - value)),
                 Vec2::new(width, (height * value).max(1.0)),
             );
-            let colour = if self.playhead == Some(index) {
-                palette.warn
-            } else {
-                palette.accent
-            };
-            painter.rect_filled(bar, egui::CornerRadius::same(1), colour);
+            draw_step_bar(&painter, bar, self.playhead == Some(index), &palette);
         }
+        draw_step_numbers(&painter, rect, steps.len(), &palette);
         response
     }
 }
@@ -1410,7 +2025,12 @@ impl<'a> StepSequencerEditor<'a> {
                 format!("Step sequencer: {step_count} steps"),
             )
         });
-        let response = response.on_hover_cursor(CursorIcon::PointingHand);
+        let cursor = if response.dragged() {
+            CursorIcon::Grabbing
+        } else {
+            CursorIcon::ResizeVertical
+        };
+        let response = response.on_hover_cursor(cursor);
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
         if self.steps.is_empty() {
@@ -1427,7 +2047,7 @@ impl<'a> StepSequencerEditor<'a> {
         let gap = 2.0;
         let width = ((rect.width() - gap * (count as f32 - 1.0)) / count as f32).max(1.0);
         let top = rect.top() + 4.0;
-        let height = (rect.height() - 8.0).max(1.0);
+        let height = (rect.height() - 15.0).max(1.0);
         let mid = top + height * 0.5;
         painter.line_segment(
             [pos2(rect.left(), mid), pos2(rect.right(), mid)],
@@ -1455,13 +2075,9 @@ impl<'a> StepSequencerEditor<'a> {
             let bar_height = (height * 0.5 * value.abs()).max(1.0);
             let y = if value >= 0.0 { mid - bar_height } else { mid };
             let bar = Rect::from_min_size(pos2(x, y), Vec2::new(width, bar_height));
-            let colour = if self.playhead == Some(index) {
-                palette.warn
-            } else {
-                palette.accent
-            };
-            painter.rect_filled(bar, egui::CornerRadius::same(1), colour);
+            draw_step_bar(&painter, bar, self.playhead == Some(index), &palette);
         }
+        draw_step_numbers(&painter, rect, count, &palette);
         changed
     }
 }
@@ -1505,8 +2121,20 @@ impl<'a> ModMatrixView<'a> {
         }
         egui::Grid::new("vn-audio-mod-matrix")
             .num_columns(3)
-            .spacing(Vec2::new(10.0, 5.0))
+            .spacing(Vec2::new(10.0, 4.0))
             .show(ui, |ui| {
+                for (heading, colour) in [
+                    ("Source", palette.text_4),
+                    ("Destination", palette.text_4),
+                    ("Amount", palette.text_4),
+                ] {
+                    ui.label(
+                        egui::RichText::new(heading)
+                            .font(FontId::new(8.5, egui::FontFamily::Monospace))
+                            .color(colour),
+                    );
+                }
+                ui.end_row();
                 for row in self.rows {
                     let source_colour = if row.highlighted {
                         palette.accent
@@ -1515,27 +2143,318 @@ impl<'a> ModMatrixView<'a> {
                     };
                     ui.label(
                         egui::RichText::new(row.source)
-                            .size(theme::CAPTION)
+                            .font(FontId::new(9.0, egui::FontFamily::Monospace))
                             .color(source_colour),
                     );
                     ui.label(
                         egui::RichText::new(row.destination)
-                            .size(theme::CAPTION)
+                            .font(FontId::new(9.0, egui::FontFamily::Monospace))
                             .color(palette.warn),
                     );
                     ui.horizontal(|ui| {
                         let width = 74.0;
-                        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 10.0), Sense::hover());
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 6.0), Sense::hover());
                         draw_signed_depth(ui.painter(), rect, row.depth, &palette);
                         ui.label(
                             egui::RichText::new(format!("{:+.2}", row.depth))
-                                .font(FontId::new(theme::CAPTION, egui::FontFamily::Monospace))
-                                .color(palette.text_3),
+                                .font(FontId::new(8.5, egui::FontFamily::Monospace))
+                                .color(palette.text_4),
                         );
                     });
                     ui.end_row();
                 }
             });
+    }
+}
+
+/// A vertical level bar bound to a parameter descriptor.
+///
+/// This is the Helm-style `LinearBarVertical` control used by the mixer: a narrow filled track
+/// whose height is the value, with a short label below. The caller owns the value; dragging
+/// anywhere on the track sets it from the pointer height. A non-finite value reads as the
+/// declared default when the bar is drawn, and out-of-range values are clamped on interaction.
+pub struct LevelBar<'a> {
+    descriptor: &'a ParameterDescriptor,
+    value: &'a mut f64,
+    label: Option<&'a str>,
+    width: f32,
+    height: f32,
+    enabled: bool,
+    modulation: Option<f64>,
+}
+
+impl<'a> LevelBar<'a> {
+    /// Bind a numeric descriptor to the caller's value.
+    #[must_use]
+    pub fn from_descriptor(descriptor: &'a ParameterDescriptor, value: &'a mut f64) -> Self {
+        Self {
+            descriptor,
+            value,
+            label: None,
+            width: 30.0,
+            height: 57.0,
+            enabled: true,
+            modulation: None,
+        }
+    }
+
+    /// Replace the short label under the bar while keeping the descriptor's name for tooltips
+    /// and accessibility.
+    #[must_use]
+    pub fn label(mut self, label: &'a str) -> Self {
+        self.label = Some(label);
+        self
+    }
+
+    /// The width of the bar cell, including its label margin.
+    ///
+    /// The mixer shrinks its bars toward the 24 px hit target before it wraps, so the four
+    /// bars keep the mockup's single row at the reference width and still fit a narrow card.
+    #[must_use]
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width.clamp(24.0, 64.0);
+        self
+    }
+
+    /// The height of the filled track.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height.clamp(24.0, 240.0);
+        self
+    }
+
+    /// Whether the bar accepts pointer and keyboard input.
+    #[must_use]
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Highlight the bar as a modulation destination with the signed route depth.
+    #[must_use]
+    pub fn modulation(mut self, depth: Option<f64>) -> Self {
+        self.modulation = depth;
+        self
+    }
+
+    /// Draw the bar and return whether the value changed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        if self.enabled {
+            self.show_enabled(ui)
+        } else {
+            ui.add_enabled_ui(false, |ui| self.show_enabled(ui)).inner
+        }
+    }
+
+    fn show_enabled(self, ui: &mut Ui) -> bool {
+        if self.descriptor.kind != ParameterKind::Number {
+            return false;
+        }
+        let palette = theme::palette(ui.ctx());
+        let min = self.descriptor.min;
+        let max = self.descriptor.max;
+        let span = max - min;
+        if !span.is_finite() || span <= 0.0 {
+            return false;
+        }
+        let width = self.width;
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(width, self.height + 14.0), Sense::click_and_drag());
+        let cursor = if response.dragged() {
+            CursorIcon::Grabbing
+        } else {
+            CursorIcon::ResizeVertical
+        };
+        let response = response.on_hover_cursor(cursor);
+        let before = *self.value;
+        let mut value = if self.value.is_finite() {
+            self.value.clamp(min, max)
+        } else {
+            self.descriptor.default.clamp(min, max)
+        };
+        let track = Rect::from_min_size(
+            pos2(rect.center().x - 4.5, rect.top() + 1.0),
+            Vec2::new(9.0, self.height),
+        );
+        let pointer = response.interact_pointer_pos();
+        if (response.clicked() || response.dragged())
+            && let Some(pointer) = pointer
+        {
+            let fraction = ((track.bottom() - pointer.y) / track.height()).clamp(0.0, 1.0);
+            let step = 10_f64.powi(-i32::from(self.descriptor.precision));
+            let raw = min + f64::from(fraction) * span;
+            value = ((raw / step).round() * step).clamp(min, max);
+        }
+        if response.has_focus() {
+            let step = span / 100.0;
+            let delta = ui.input(|input| {
+                f64::from(
+                    i32::from(
+                        input.key_pressed(egui::Key::ArrowUp) || input.key_pressed(egui::Key::ArrowRight),
+                    ) - i32::from(
+                        input.key_pressed(egui::Key::ArrowDown) || input.key_pressed(egui::Key::ArrowLeft),
+                    ),
+                )
+            });
+            if delta != 0.0 {
+                value = (value + delta * step).clamp(min, max);
+            }
+            if ui.input(|input| input.key_pressed(egui::Key::Home)) {
+                value = min;
+            }
+            if ui.input(|input| input.key_pressed(egui::Key::End)) {
+                value = max;
+            }
+        }
+        let changed = (value - before).abs() > 1e-12;
+        if changed {
+            *self.value = value;
+        }
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(track, egui::CornerRadius::same(3), palette.border);
+        if let Some(depth) = self.modulation {
+            ModulationHighlight::new(depth).paint_rect(ui, rect.shrink(1.0));
+        }
+        let fraction = (((value - min) / span).clamp(0.0, 1.0)) as f32;
+        if fraction > 0.0 {
+            let fill = Rect::from_min_size(
+                pos2(track.left(), track.bottom() - track.height() * fraction),
+                Vec2::new(track.width(), track.height() * fraction),
+            );
+            draw_step_bar(&painter, fill, false, &palette);
+        }
+        painter.text(
+            pos2(rect.center().x, rect.bottom() - 1.0),
+            Align2::CENTER_BOTTOM,
+            self.label.unwrap_or(self.descriptor.name),
+            FontId::new(7.5, egui::FontFamily::Monospace),
+            palette.text_4,
+        );
+        let shown = value_text(
+            value,
+            usize::from(self.descriptor.precision),
+            self.descriptor.unit,
+        );
+        response.widget_info(|| {
+            egui::WidgetInfo::slider(true, value, format!("{}: {shown}", self.descriptor.name))
+        });
+        if response.clicked() {
+            response.request_focus();
+        }
+        let _ = response.on_hover_text(format!("{}: {shown}", self.descriptor.name));
+        changed
+    }
+}
+
+/// A mockup-style modulation source button with its live level line.
+///
+/// The button is a compact grid cell: an uppercase main label, an optional small detail
+/// (for example `MOD` over `WHEEL`) and a two-pixel level line whose width follows the latest
+/// readback. The caller owns selection and the level; the widget never reads the engine.
+pub struct ModSourceButton<'a> {
+    label: &'a str,
+    detail: &'a str,
+    level: f64,
+    selected: bool,
+}
+
+impl<'a> ModSourceButton<'a> {
+    /// A source button with a main label, a secondary label and a `0..=1` level.
+    #[must_use]
+    pub fn new(label: &'a str, detail: &'a str, level: f64) -> Self {
+        Self {
+            label,
+            detail,
+            level,
+            selected: false,
+        }
+    }
+
+    /// Whether this source is the matrix highlight.
+    #[must_use]
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    /// Draw the button and return its response.
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width().max(48.0), 28.0), Sense::click());
+        let painter = ui.painter().with_clip_rect(rect);
+        let fill = if self.selected {
+            palette.accent_bg
+        } else {
+            palette.surface_3
+        };
+        let border = if self.selected {
+            palette.accent_border
+        } else {
+            palette.border_2
+        };
+        painter.rect_filled(rect, egui::CornerRadius::same(2), fill);
+        painter.rect_stroke(
+            rect,
+            egui::CornerRadius::same(2),
+            Stroke::new(1.0, border),
+            egui::StrokeKind::Inside,
+        );
+        let main_colour = if self.selected {
+            palette.accent_2
+        } else {
+            palette.text_2
+        };
+        let detail_colour = if self.selected {
+            palette.accent_2
+        } else {
+            palette.text_4
+        };
+        painter.text(
+            pos2(rect.left() + 6.0, rect.top() + 3.0),
+            Align2::LEFT_TOP,
+            self.label,
+            FontId::new(7.5, egui::FontFamily::Monospace),
+            main_colour,
+        );
+        if !self.detail.is_empty() {
+            painter.text(
+                pos2(rect.left() + 6.0, rect.top() + 12.0),
+                Align2::LEFT_TOP,
+                self.detail,
+                FontId::new(6.5, egui::FontFamily::Monospace),
+                detail_colour,
+            );
+        }
+        let level = if self.level.is_finite() {
+            self.level.abs().clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        let line = Rect::from_min_size(
+            pos2(rect.left() + 6.0, rect.bottom() - 5.0),
+            Vec2::new((rect.width() - 12.0).max(1.0), 2.0),
+        );
+        painter.rect_filled(line, egui::CornerRadius::same(1), palette.border);
+        if level > 0.0 {
+            painter.rect_filled(
+                Rect::from_min_size(line.min, Vec2::new(line.width() * level, 2.0)),
+                egui::CornerRadius::same(1),
+                palette.accent,
+            );
+        }
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::Role::Button,
+                true,
+                self.selected,
+                format!("{} {}", self.label, self.detail),
+            )
+        });
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        response
     }
 }
 
@@ -1662,7 +2581,7 @@ impl VoiceMeter {
             painter.rect_filled(
                 bar,
                 egui::CornerRadius::same(1),
-                if on { palette.accent } else { palette.surface_3 },
+                if on { palette.accent } else { palette.border },
             );
         }
         let peak = if self.peak_db.is_finite() {
@@ -1671,7 +2590,7 @@ impl VoiceMeter {
             0.0
         };
         let track = Rect::from_min_size(pos2(rect.left(), rect.top() + 30.0), Vec2::new(rect.width(), 5.0));
-        painter.rect_filled(track, egui::CornerRadius::same(2), palette.surface_3);
+        painter.rect_filled(track, egui::CornerRadius::same(2), palette.border);
         let filled = Rect::from_min_size(track.min, Vec2::new(track.width() * peak, track.height()));
         painter.rect_filled(filled, egui::CornerRadius::same(2), palette.accent);
         response.widget_info(|| {
@@ -1859,12 +2778,16 @@ impl<'a> KeyboardView<'a> {
             painter.rect_filled(
                 key.shrink(0.5),
                 egui::CornerRadius::same(2),
-                if on { palette.accent_2 } else { palette.surface_2 },
+                if on {
+                    palette.accent_2
+                } else {
+                    Color32::from_rgb(0xDA, 0xE3, 0xEF)
+                },
             );
             painter.rect_stroke(
                 key.shrink(0.5),
                 egui::CornerRadius::same(2),
-                Stroke::new(1.0, palette.border),
+                Stroke::new(1.0, Color32::from_rgb(0x8F, 0xA0, 0xB6)),
                 egui::StrokeKind::Inside,
             );
             let semitone = note_index % 12;
@@ -1875,8 +2798,8 @@ impl<'a> KeyboardView<'a> {
                     pos2(key.center().x, key.bottom() - 10.0),
                     Align2::CENTER_CENTER,
                     format!("C{octave}"),
-                    FontId::new(theme::CAPTION - 1.0, egui::FontFamily::Monospace),
-                    palette.text_4,
+                    FontId::new(8.5, egui::FontFamily::Monospace),
+                    Color32::from_rgb(0x2B, 0x3A, 0x4D),
                 );
             }
         }
@@ -1891,7 +2814,11 @@ impl<'a> KeyboardView<'a> {
             painter.rect_filled(
                 key,
                 egui::CornerRadius::same(2),
-                if on { palette.accent } else { palette.surface_3 },
+                if on {
+                    palette.accent
+                } else {
+                    Color32::from_rgb(0x1D, 0x29, 0x39)
+                },
             );
         }
 
@@ -2039,6 +2966,7 @@ pub struct XyPad<'a> {
     y: &'a mut f64,
     size: f32,
     enabled: bool,
+    modulation: (Option<f64>, Option<f64>),
 }
 
 impl<'a> XyPad<'a> {
@@ -2050,6 +2978,7 @@ impl<'a> XyPad<'a> {
             y,
             size: 112.0,
             enabled: true,
+            modulation: (None, None),
         }
     }
 
@@ -2067,6 +2996,13 @@ impl<'a> XyPad<'a> {
         self
     }
 
+    /// Highlight the pad's X and Y axes as modulation destinations.
+    #[must_use]
+    pub fn modulation(mut self, x: Option<f64>, y: Option<f64>) -> Self {
+        self.modulation = (x, y);
+        self
+    }
+
     /// Draw the pad and return whether either axis changed.
     pub fn show(self, ui: &mut Ui) -> bool {
         if self.enabled {
@@ -2078,8 +3014,19 @@ impl<'a> XyPad<'a> {
 
     fn show_enabled(self, ui: &mut Ui) -> bool {
         let palette = theme::palette(ui.ctx());
-        let side = self.size;
+        let available = ui.available_width();
+        let side = if available.is_finite() {
+            self.size.min(available.max(24.0))
+        } else {
+            self.size
+        };
         let (outer, response) = ui.allocate_exact_size(Vec2::new(side, side + 30.0), Sense::click_and_drag());
+        let cursor = if response.dragged() {
+            CursorIcon::Grabbing
+        } else {
+            CursorIcon::Crosshair
+        };
+        let response = response.on_hover_cursor(cursor);
         let plot = Rect::from_min_size(outer.min, Vec2::new(side, side));
         let mut x = if self.x.is_finite() {
             self.x.clamp(0.0, 1.0)
@@ -2125,6 +3072,9 @@ impl<'a> XyPad<'a> {
 
         let painter = ui.painter().with_clip_rect(outer);
         painter.rect_filled(plot, theme::radius_small(), palette.surface_2);
+        for depth in [self.modulation.0, self.modulation.1].into_iter().flatten() {
+            ModulationHighlight::new(depth).paint_rect(ui, plot);
+        }
         painter.rect_stroke(
             plot,
             theme::radius_small(),
@@ -2207,8 +3157,6 @@ impl FormantResponseView {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
-        draw_grid(&painter, rect, palette.border, palette.border);
-        draw_center_line(&painter, rect, palette.border_2);
         let sample_rate = if self.sample_rate.is_finite() && self.sample_rate > 0.0 {
             self.sample_rate
         } else {
@@ -2241,6 +3189,99 @@ impl FormantResponseView {
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Formant response preview"));
         response
+    }
+}
+
+/// The four-band formant tuner board.
+///
+/// Helm pairs the formant X/Y morph pad with a dedicated tuner board: one column per band with
+/// tune, resonance and level. This widget is that board; the caller keeps [`XyPad`] and
+/// [`FormantResponseView`] beside it. Every control stays descriptor-bound to the engine's
+/// formant declarations. At the reference width the board is four columns; a narrow card uses
+/// two before stacking to one. A slice shorter than [`FORMANT_BAND_COUNT`] draws only its bands,
+/// and a non-finite value keeps each knob's own clamp policy.
+pub struct FormantTuner<'a> {
+    tune: &'a mut [f64],
+    resonance: &'a mut [f64],
+    level: &'a mut [f64],
+}
+
+impl<'a> FormantTuner<'a> {
+    /// A tuner over the caller's four per-band control arrays.
+    pub fn new(tune: &'a mut [f64], resonance: &'a mut [f64], level: &'a mut [f64]) -> Self {
+        Self {
+            tune,
+            resonance,
+            level,
+        }
+    }
+
+    /// Draw the board and return whether any per-band value changed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        let count = self
+            .tune
+            .len()
+            .min(self.resonance.len())
+            .min(self.level.len())
+            .min(FORMANT_BAND_COUNT);
+        if count == 0 {
+            return false;
+        }
+        let palette = theme::palette(ui.ctx());
+        let width = ui.available_width();
+        let columns = if width >= 4.0 * 68.0 {
+            4
+        } else if width >= 2.0 * 88.0 {
+            2
+        } else {
+            1
+        };
+        let Self {
+            tune,
+            resonance,
+            level,
+        } = self;
+        let mut changed = false;
+        ui.columns(columns, |column_uis| {
+            for band in 0..count {
+                let ui = &mut column_uis[band % columns];
+                egui::Frame::new()
+                    .fill(palette.surface_2)
+                    .stroke(Stroke::new(1.0, palette.border))
+                    .corner_radius(egui::CornerRadius::same(4))
+                    .inner_margin(egui::Margin::symmetric(3, 3))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new(format!("BAND {}", band + 1))
+                                .font(FontId::new(8.0, egui::FontFamily::Monospace))
+                                .color(palette.text_4),
+                        );
+                        for (ids, value) in [
+                            (FORMANT_BAND_TUNE, &mut *tune),
+                            (FORMANT_BAND_RESONANCE, &mut *resonance),
+                            (FORMANT_BAND_LEVEL, &mut *level),
+                        ] {
+                            if let Some(parameter) = FORMANT_PARAMETERS
+                                .iter()
+                                .find(|parameter| parameter.id == ids[band])
+                            {
+                                let short = if ids == FORMANT_BAND_TUNE {
+                                    "Tune"
+                                } else if ids == FORMANT_BAND_RESONANCE {
+                                    "Resonance"
+                                } else {
+                                    "Level"
+                                };
+                                changed |= Knob::from_descriptor(parameter, &mut value[band])
+                                    .short_label(short)
+                                    .show(ui);
+                            }
+                        }
+                    });
+            }
+        });
+        changed
     }
 }
 
@@ -2390,6 +3431,27 @@ pub fn parameter_value_text(descriptor: &ParameterDescriptor, value: f64) -> Str
     value_text(value, usize::from(descriptor.precision), descriptor.unit)
 }
 
+fn draw_radial_dial(painter: &egui::Painter, center: Pos2, radius: f32, inner: Color32, outer: Color32) {
+    if radius <= 0.0 {
+        return;
+    }
+    let mut mesh = egui::Mesh::default();
+    let center_index = mesh.vertices.len() as u32;
+    mesh.colored_vertex(center, inner);
+    let segments = 24;
+    for index in 0..=segments {
+        let angle = std::f32::consts::TAU * index as f32 / segments as f32;
+        mesh.colored_vertex(
+            pos2(center.x + radius * angle.cos(), center.y + radius * angle.sin()),
+            outer,
+        );
+    }
+    for index in 0..segments {
+        mesh.add_triangle(center_index, center_index + 1 + index, center_index + 2 + index);
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
 fn draw_arc(painter: &egui::Painter, center: Pos2, radius: f32, start: f64, end: f64, stroke: Stroke) {
     if (end - start).abs() < 1e-4 {
         return;
@@ -2479,8 +3541,46 @@ fn draw_response_points(painter: &egui::Painter, rect: Rect, values: &[f64], col
     painter.add(Shape::line(points, Stroke::new(1.5, colour)));
 }
 
+fn draw_step_bar(painter: &egui::Painter, rect: Rect, playhead: bool, palette: &theme::Palette) {
+    if rect.height() <= 0.0 || rect.width() <= 0.0 {
+        return;
+    }
+    let (top, bottom) = if playhead {
+        (palette.warn, palette.warn.gamma_multiply(0.62))
+    } else {
+        (palette.accent, palette.accent.gamma_multiply(0.58))
+    };
+    painter.rect_filled(rect, egui::CornerRadius::same(1), bottom);
+    let highlight = Rect::from_min_size(rect.min, Vec2::new(rect.width(), (rect.height() * 0.55).max(1.0)));
+    painter.rect_filled(highlight, egui::CornerRadius::same(1), top);
+}
+
+fn draw_step_numbers(painter: &egui::Painter, rect: Rect, count: usize, palette: &theme::Palette) {
+    if count == 0 {
+        return;
+    }
+    let gap = 2.0;
+    let width = ((rect.width() - gap * (count as f32 - 1.0)) / count as f32).max(1.0);
+    let interval = if count > 16 { 8 } else { 4 };
+    let last = count - 1;
+    let mut indices: Vec<usize> = (0..count).step_by(interval).collect();
+    if !last.is_multiple_of(interval) {
+        indices.push(last);
+    }
+    for index in indices {
+        let x = rect.left() + (width + gap) * index as f32 + width * 0.5;
+        painter.text(
+            pos2(x, rect.bottom() - 1.0),
+            Align2::CENTER_BOTTOM,
+            (index + 1).to_string(),
+            FontId::new(6.5, egui::FontFamily::Monospace),
+            palette.text_4,
+        );
+    }
+}
+
 fn draw_signed_depth(painter: &egui::Painter, rect: Rect, depth: f64, palette: &theme::Palette) {
-    painter.rect_filled(rect, egui::CornerRadius::same(2), palette.surface_3);
+    painter.rect_filled(rect, egui::CornerRadius::same(2), palette.border);
     let centre = rect.center().x;
     painter.line_segment(
         [pos2(centre, rect.top()), pos2(centre, rect.bottom())],
@@ -3046,11 +4146,21 @@ mod tests {
             LfoView::new(LfoWaveform::SampleAndHold).height(50.0).show(ui);
         });
         assert!(
-            output.shapes.len() > 30,
+            output.shapes.len() > 8,
             "the views painted: {}",
             output.shapes.len()
         );
         assert!(filter_response_db(100.0, 48_000.0, 1.0, 1.0, 1_000.0, 0.71) > -1.0);
+
+        // The curve is the only mark in these plots: no filled path and no cutoff guide.
+        let filled_paths = output
+            .shapes
+            .iter()
+            .filter(
+                |clipped| matches!(&clipped.shape, Shape::Path(path) if path.fill != Color32::TRANSPARENT),
+            )
+            .count();
+        assert_eq!(filled_paths, 0, "the previews must not paint filled shadows");
     }
 
     #[test]
@@ -3107,6 +4217,56 @@ mod tests {
     }
 
     #[test]
+    fn the_envelope_release_handle_changes_only_the_release_segment() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        theme::apply(&ctx, true);
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 160.0));
+        let editor_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 88.0));
+        let mut attack = 100.0_f64;
+        let mut decay = 200.0_f64;
+        let mut sustain = 50.0_f64;
+        let mut release = 300.0_f64;
+        let press = envelope_shape(editor_rect, attack, decay, sustain, release).handles[3];
+        let mut frame = |events: Vec<egui::Event>| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(editor_rect)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    let _ = EnvelopeEditor::new(&mut attack, &mut decay, &mut sustain, &mut release)
+                        .height(88.0)
+                        .show(&mut child);
+                },
+            );
+            output.textures_delta.clear();
+            output.shapes.len()
+        };
+        let _ = frame(Vec::new());
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: press,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(vec![egui::Event::PointerMoved(pos2(press.x - 40.0, press.y))]);
+        assert!(
+            release > 300.0,
+            "dragging the release start left lengthens it: {release}"
+        );
+        assert_eq!(attack, 100.0);
+        assert_eq!(decay, 200.0);
+        assert_eq!(sustain, 50.0);
+    }
+
+    #[test]
     fn the_keyboard_paints_and_emits_note_events_for_a_press_and_release() {
         let ctx = egui::Context::default();
         theme::install(&ctx, theme::Brand::CORE);
@@ -3158,6 +4318,78 @@ mod tests {
         );
         assert_eq!(events.len(), 1, "one release, one note-off: {events:?}");
         assert!(matches!(events[0], KeyboardEvent::NoteOff { .. }));
+    }
+
+    #[test]
+    fn the_keyboard_emits_note_off_and_note_on_when_a_drag_changes_key() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx, theme::Brand::CORE);
+        theme::apply(&ctx, true);
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 160.0));
+        let held = [false; 128];
+        let key_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 80.0));
+        let press = pos2(125.7, 70.0);
+        let drag = pos2(194.3, 70.0);
+        let run = |ctx: &egui::Context, events: Vec<egui::Event>| {
+            let mut released = Vec::new();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(key_rect)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    released = KeyboardView::new(&held).height(80.0).show(&mut child);
+                },
+            );
+            output.textures_delta.clear();
+            released
+        };
+        let press_events = run(
+            &ctx,
+            vec![egui::Event::PointerButton {
+                pos: press,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        let KeyboardEvent::NoteOn { note: first, .. } = press_events[0] else {
+            panic!("expected the press to send NoteOn: {press_events:?}");
+        };
+        let drag_events = run(&ctx, vec![egui::Event::PointerMoved(drag)]);
+        assert_eq!(
+            drag_events.len(),
+            2,
+            "a drag to another key closes the old note and opens the new one: {drag_events:?}"
+        );
+        assert!(matches!(
+            drag_events[0],
+            KeyboardEvent::NoteOff { note } if note == first
+        ));
+        let KeyboardEvent::NoteOn { note: second, .. } = drag_events[1] else {
+            panic!("expected the drag to send NoteOn: {drag_events:?}");
+        };
+        assert_ne!(first, second);
+        let release_events = run(
+            &ctx,
+            vec![egui::Event::PointerButton {
+                pos: drag,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert_eq!(release_events.len(), 1, "release sends one note-off");
+        assert!(
+            matches!(release_events[0], KeyboardEvent::NoteOff { note } if note == second),
+            "release closes the dragged-to note: {release_events:?}"
+        );
     }
 
     #[test]
@@ -3223,6 +4455,99 @@ mod tests {
             empty.shapes.len() > 8,
             "the empty states painted: {}",
             empty.shapes.len()
+        );
+    }
+
+    #[test]
+    fn the_small_amber_knob_is_the_second_knob_type_and_keeps_the_same_contract() {
+        let mut value = 0.25_f64;
+        let output = run(220.0, 180.0, |ui| {
+            assert!(
+                !Knob::new("Amount", &mut value, 0.0, 1.0)
+                    .small()
+                    .amber()
+                    .default_value(0.5)
+                    .show(ui)
+            );
+        });
+        assert_eq!(value, 0.25);
+        assert!(
+            output.shapes.len() > 4,
+            "the amber knob painted: {}",
+            output.shapes.len()
+        );
+    }
+
+    #[test]
+    fn the_level_bar_binds_its_descriptor_and_paints_from_the_value() {
+        let descriptor = vn_audio::OSC_PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::OSC_LEVEL)
+            .expect("the oscillator level descriptor");
+        let mut value = 40.0_f64;
+        let output = run(160.0, 160.0, |ui| {
+            assert!(
+                !LevelBar::from_descriptor(descriptor, &mut value)
+                    .label("OSC1")
+                    .show(ui)
+            );
+        });
+        assert_eq!(value, 40.0);
+        assert!(
+            output.shapes.len() > 2,
+            "the level bar painted: {}",
+            output.shapes.len()
+        );
+    }
+
+    #[test]
+    fn the_envelope_handles_show_a_grab_cursor() {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let mut attack = 100.0_f64;
+        let mut decay = 100.0_f64;
+        let mut sustain = 50.0_f64;
+        let mut release = 100.0_f64;
+        let mut frame = |events: Vec<egui::Event>| {
+            let drawn = vn_ui_test::step_events(&context, 320.0, 120.0, events, |ui| {
+                let _ = EnvelopeEditor::new(&mut attack, &mut decay, &mut sustain, &mut release)
+                    .height(80.0)
+                    .show(ui);
+            });
+            drawn
+                .output
+                .expect("the frame output")
+                .platform_output
+                .cursor_icon
+        };
+        let _ = frame(Vec::new());
+        let horizontal = frame(vec![egui::Event::PointerMoved(pos2(74.0, 8.0))]);
+        assert_eq!(horizontal, CursorIcon::Grab);
+        let vertical = frame(vec![egui::Event::PointerMoved(pos2(187.0, 40.0))]);
+        assert_eq!(vertical, CursorIcon::Grab);
+    }
+
+    #[test]
+    fn the_step_editor_shows_a_vertical_resize_cursor() {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let mut steps = [0.25_f64; 8];
+        let mut frame = |events: Vec<egui::Event>| {
+            let drawn = vn_ui_test::step_events(&context, 320.0, 120.0, events, |ui| {
+                let _ = StepSequencerEditor::new(&mut steps).height(80.0).show(ui);
+            });
+            drawn
+                .output
+                .expect("the frame output")
+                .platform_output
+                .cursor_icon
+        };
+        let _ = frame(Vec::new());
+        assert_eq!(
+            frame(vec![egui::Event::PointerMoved(pos2(40.0, 40.0))]),
+            CursorIcon::ResizeVertical
         );
     }
 
@@ -3318,8 +4643,210 @@ mod tests {
             drawn
                 .accessible
                 .iter()
+                .any(|(role, label)| *role == egui::Role::Image && label == "Destination overlay for Cutoff"),
+            "the destination overlay is accessible: {:?}",
+            drawn.accessible
+        );
+        assert!(
+            drawn
+                .accessible
+                .iter()
                 .any(|(role, label)| *role == egui::Role::Slider && label.starts_with("Vowel XY")),
             "the pad reports its role and label: {:?}",
+            drawn.accessible
+        );
+    }
+
+    #[test]
+    fn a_tight_knob_shrinks_its_margins_before_it_exceeds_the_slot() {
+        let mut value = 50.0_f64;
+        let mut used = Rect::NOTHING;
+        let output = run(160.0, 140.0, |ui| {
+            let result = ui.allocate_ui_with_layout(
+                Vec2::new(44.0, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(44.0);
+                    let changed = Knob::new("Cutoff", &mut value, 0.0, 100.0).show(ui);
+                    assert!(!changed);
+                    ui.min_rect()
+                },
+            );
+            used = result.inner;
+        });
+        assert!(
+            used.width() <= 44.5,
+            "the compact knob stays inside its slot: {used:?}"
+        );
+        assert!(
+            used.height() >= 24.0,
+            "the compact knob keeps a 24 px hit target: {used:?}"
+        );
+        assert!(output.shapes.len() > 4, "the compact knob painted");
+    }
+
+    #[test]
+    fn a_modulation_destination_keeps_its_accessible_label_and_reports_the_depth() {
+        let mut value = 1200.0_f64;
+        let drawn = vn_ui_test::draw(220.0, 140.0, |ui| {
+            let _ = Knob::new("Cutoff", &mut value, 20.0, 20_000.0)
+                .modulation(Some(-0.4))
+                .show(ui);
+        });
+        assert_eq!(value, 1200.0, "a highlight paints and never changes the value");
+        assert!(
+            drawn.accessible.iter().any(|(role, label)| {
+                *role == egui::Role::Slider
+                    && label.starts_with("Cutoff")
+                    && label.contains("modulated -0.40")
+            }),
+            "the highlight keeps the label and exposes its depth: {:?}",
+            drawn.accessible
+        );
+    }
+
+    #[test]
+    fn the_text_slider_binds_its_descriptor_drags_and_clamps_non_finite_values() {
+        let descriptor = vn_audio::OSC_PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::OSC_UNISON)
+            .expect("the unison descriptor");
+        let mut bad = f64::NAN;
+        let drawn = vn_ui_test::draw(220.0, 80.0, |ui| {
+            let changed = TextSlider::from_descriptor(descriptor, &mut bad)
+                .width(160.0)
+                .show(ui);
+            assert!(!changed, "no gesture, no change");
+        });
+        assert_eq!(bad, descriptor.default, "a non-finite value reads as the default");
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .any(|(role, label)| *role == egui::Role::Slider && label.starts_with("Unison")),
+            "the text slider exposes its descriptor name: {:?}",
+            drawn.accessible
+        );
+        assert!(drawn.contains("Unison"));
+
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let mut value = 1.0_f64;
+        {
+            let mut frame = |events: Vec<egui::Event>| {
+                let _ = vn_ui_test::step_events(&context, 240.0, 80.0, events, |ui| {
+                    let _ = TextSlider::from_descriptor(descriptor, &mut value)
+                        .width(160.0)
+                        .show(ui);
+                });
+            };
+            frame(Vec::new());
+            let at = pos2(150.0, 23.0);
+            frame(vec![egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            frame(vec![egui::Event::PointerMoved(at)]);
+            frame(vec![egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        assert!(value > 1.0, "the drag moved the text slider: {value}");
+    }
+
+    #[test]
+    fn the_modulation_slider_is_a_signed_strip_with_keyboard_and_pointer_parity() {
+        let descriptor = vn_audio::MODULATION_PARAMETERS
+            .first()
+            .expect("the first route-depth descriptor");
+        let mut bad = f64::NAN;
+        let drawn = vn_ui_test::draw(240.0, 80.0, |ui| {
+            let _ = ModulationSlider::from_descriptor(descriptor, &mut bad)
+                .label("Depth")
+                .show(ui);
+        });
+        assert_eq!(bad, 0.0, "a non-finite route depth reads as zero");
+        assert!(drawn.contains("Depth"));
+        assert!(drawn.contains("+0.00"));
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .any(|(role, label)| *role == egui::Role::Slider && label.starts_with("Row 1 depth")),
+            "the strip exposes the descriptor role and label: {:?}",
+            drawn.accessible
+        );
+
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let mut value = 0.0_f64;
+        {
+            let mut frame = |events: Vec<egui::Event>| {
+                let _ = vn_ui_test::step_events(&context, 240.0, 80.0, events, |ui| {
+                    let _ = ModulationSlider::from_descriptor(descriptor, &mut value)
+                        .label("Depth")
+                        .width(160.0)
+                        .show(ui);
+                });
+            };
+            frame(Vec::new());
+            let at = pos2(20.0, 18.0);
+            frame(vec![egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            frame(vec![egui::Event::PointerMoved(at)]);
+            frame(vec![egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        assert!(
+            value < 0.0,
+            "clicking left of centre sets a negative depth: {value}"
+        );
+    }
+
+    #[test]
+    fn the_formant_tuner_board_keeps_all_four_bands_descriptor_bound() {
+        let mut tune = [0.0_f64; FORMANT_BAND_COUNT];
+        let mut resonance = [100.0_f64; FORMANT_BAND_COUNT];
+        let mut level = [0.0_f64; FORMANT_BAND_COUNT];
+        let drawn = vn_ui_test::draw(520.0, 360.0, |ui| {
+            let _ = FormantTuner::new(&mut tune, &mut resonance, &mut level).show(ui);
+        });
+        for band in 1..=FORMANT_BAND_COUNT {
+            for control in ["tune", "resonance", "level"] {
+                let expected = format!("Band {band} {control}");
+                assert!(
+                    drawn
+                        .accessible
+                        .iter()
+                        .any(|(role, label)| { *role == egui::Role::Slider && label.starts_with(&expected) }),
+                    "missing {expected:?}: {:?}",
+                    drawn.accessible
+                );
+            }
+        }
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .filter(|(role, label)| *role == egui::Role::Slider && label.starts_with("Band "))
+                .count()
+                == FORMANT_BAND_COUNT * 3,
+            "every band control is an accessible slider: {:?}",
             drawn.accessible
         );
     }

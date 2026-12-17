@@ -129,12 +129,12 @@ Audio subcategory detail:
 6. **The spectrum has L/R, window and smoothing controls, not a full analyser.** Mid/Side,
    dual traces, overlap/zero-padding, a window-shape choice and a calibrated measurement claim
    are not implemented. Those are extension work, not hidden behavior.
-7. **The UI test suite is headless and behavioral, not visual.** The three-tab Audio page is
-   implemented and the Signal/Analysis tab screenshots are captured from the running window in
-   [`AUDIO-UI.md`](AUDIO-UI.md); the Synth tab has a headless render test and the design
-   reference in [`mockups/audio-helm.html`](mockups/audio-helm.html), but a running-window
-   capture of it is still open. Pixel/visual-regression review and a complete accessibility
-   review of the tab strip are also open.
+7. **The UI test suite is headless and behavioral, not visual.** The Audio page now exposes
+   only the Synth tab; the Signal and Analysis views remain code-only. The Synth tab has
+   headless render tests at reference/narrow/small widths and at 100/125/150% scale, plus
+   real-window captures in `docs/screenshots/audio-synth-reference.png` and
+   `docs/screenshots/audio-synth-narrow.png`; pixel/visual-regression comparison with the
+   design reference in [`mockups/audio-helm.html`](mockups/audio-helm.html) stays manual.
 8. **Property tests are light outside audio.** The graph, parsers and codecs would benefit
    from small randomized/property suites; the existing fuzz tests are concentrated in the PDF
    reader.

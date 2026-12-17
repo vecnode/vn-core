@@ -94,9 +94,21 @@ impl Drawn {
 /// The context is fresh, so the first pass installs fonts and the last one is what a
 /// person would see.
 #[must_use]
-pub fn draw(width: f32, height: f32, mut view: impl FnMut(&mut Ui)) -> Drawn {
+pub fn draw(width: f32, height: f32, view: impl FnMut(&mut Ui)) -> Drawn {
+    draw_scaled(width, height, 1.0, view)
+}
+
+/// Run a drawing function at a physical scale, one pass per [`SETTLED`] step.
+///
+/// `pixels_per_point` is the scale a real display would report: `1.0` is 100%, `1.25` is 125%
+/// and `1.5` is 150%. The viewport rectangle is in logical points, so the same layout is
+/// exercised at each scale; the harness's point-to-pixel conversion is what changes. This is
+/// the repeatable DPI guard behind a real-window capture, not a replacement for one.
+#[must_use]
+pub fn draw_scaled(width: f32, height: f32, pixels_per_point: f32, mut view: impl FnMut(&mut Ui)) -> Drawn {
     let context = Context::default();
     context.enable_accesskit();
+    context.set_pixels_per_point(pixels_per_point.max(0.5));
     let mut drawn = Drawn::default();
     for _ in 0..SETTLED {
         let input = RawInput {

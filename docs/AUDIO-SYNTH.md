@@ -108,9 +108,10 @@ route-set change prepares a new plan and installs it at a block boundary; a dept
 on the live parameter rail. R2 target inputs on the oscillator, filter and per-voice LFO are
 enabled only when the route list names them.
 
-The Signal & mixer tab keeps its own separate two-voice prepared graph. The two graphs are
-prepared off the audio thread and installed at a block boundary; the analysis tab reads the
-bounded output tap of whichever graph is running.
+The Signal & mixer view (kept in code, not currently offered as a tab) keeps its own separate
+two-voice prepared graph. The graphs are prepared off the audio thread and installed at a
+block boundary; the Analysis view (also kept in code) reads the bounded output tap of
+whichever graph is running.
 
 ## 3. Patch documents and factory presets
 
@@ -152,6 +153,11 @@ complete step/pyramid alias table is not recorded, and no hardware MIDI capture 
 automated suite.
 
 ## 5. Current limits
+
+The Helm-specific port gaps beyond these engine limits — measured DSP deltas, MIDI learn,
+Helm patch/bank compatibility, audio-rate arpeggiation, polyphonic steal-legato, aftertouch
+fallback and host features — are collected for next versions in
+[`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md).
 
 - **The route set is fixed for a prepared plan.** R1/R2 support up to 32 voice routes from the
   catalogue; depth is live, and a changed source, target, added row or removed row prepares a

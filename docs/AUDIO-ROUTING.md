@@ -1,6 +1,8 @@
 # Live modulation routing — plan
 
-**Status: R1–R4 and F1/M1 implemented; U1 in progress (U1.6 complete).** This is the contract for the
+**Status: R1–R4, F1/M1 and U1 delivered.** The remaining Helm interface work is in
+[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md) and the full Helm port gap register is
+[`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). This is the contract for the
 synthesizer work: a source can be routed to any supported destination. R1 delivered the route
 contract, the route-aware voice matrix, version-3 patches and the route editor; R2 delivered
 the oscillator, filter and per-voice LFO targets; R3 delivered the shared matrix, the shared
@@ -362,10 +364,15 @@ skip.
 
 ## 5. Synth page
 
-The matrix card is now a route editor:
+The matrix card is now a route editor and, while a source is selected, that source's
+page-based modulation manager:
 
-- Each route is one source dropdown, one target dropdown, a signed normalized depth and a
-  remove control. The depth row shows the target's full-scale value and unit.
+- Each route is one source dropdown, one target dropdown, a signed `ModulationSlider` depth
+  strip and a remove control. The depth row shows the target's full-scale value and unit.
+- Selecting a source lists only that source's destinations with their depth strips, remove and
+  Overlay, plus an **Add destination** menu offering valid free targets; the destination
+  controls on the page paint the route depth as a translucent highlight. With no source selected
+  the full route editor remains.
 - "Add route" adds a valid, non-duplicate pair with depth zero. A voice target accepts either
   source kind; a shared target is offered only for the five mono sources. Effect targets
   require a builder with the effect chain.
@@ -459,35 +466,17 @@ it is clocked on the control side.
    zone-configuration data entry and the hardware-capture row; the keyboard remains clickable
    and the plugin host stays out of scope. Limits: one global bend range and session-only zone
    configuration.
-7. **U1 — mockup-parity pass.** Only after the routing/target and instrument slices. The
-   starting checklist is in section 8; the execution plan is in
+7. **U1 — Helm interface pass.** Delivered through U1.8, the actual Helm six-column board and
+   the control polish. Only the remaining Helm gaps are in
    [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
 
 Each slice keeps the gate green, adds tests and a benchmark where the render path changes, and
 records the current limits rather than hidden behaviour.
 
-## 8. Mockup-parity checklist (for the later U1 pass)
+## 8. Helm interface checklist — retired
 
-The Synth page shares the mockup's vocabulary but is not a pixel match. When the UI pass
-starts, treat these as the delta list:
-
-- top instrument bar: patch mark/name/meta, patch browser button, output scope, volume/BPM/
-  voices controls and the arp switch (the app currently has a patch card and master row);
-- four-column grid with the mockup's card order and grouping, against today's three
-  `ui.columns(3)` layout;
-- a separate **Extra modulation** card for source buttons and live readouts, against the
-  current source chips inside the matrix card;
-- the compact five-row effects rail, against today's full effects card;
-- the matrix presentation (table, depth bars, row highlights) joined to the new route editor;
-- the Voice · Analysis card, which the mockup does not show: decide whether it moves into an
-  analysis strip or the mockup gains a card;
-- page chrome: the mockup has no page header/tabs/footnote, while the app has three tabs and
-  the Audio page frame; decide what "exactly like the mockup" means for the frame itself;
-- the bottom 50/50 Voice · Dynamics / keyboard row (already shared), the four-octave keyboard
-  C3–B6, the Hold latch and the MIDI/MPE controls in the keyboard card;
-- palette, typography, spacing, card radii and minimum widths, plus a running-window capture
-  of the Synth tab to compare against [`mockups/audio-helm.png`](mockups/audio-helm.png).
-
-The pass is not done until the Synth tab is checked at the mockup's width, at a narrow width,
-with the headless tests and with a real-window capture. The mockup is the visual target; the
-engine remains the source of truth for every control.
+The former U1 mockup checklist is retired; the mockup work it described is delivered. The
+remaining Helm interface gaps and their order live in
+[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md), with the short open-difference table in
+[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). The engine remains the source of truth for
+every control.
