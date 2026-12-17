@@ -26,7 +26,7 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Documentation
 
-- **Final document review for the hold** — the release state now reads 0.5.5 released and
+- **Final document review for the hold** — the release state at the hold recorded 0.5.5 released and
   0.5.6 held on `dev` without a tag; the UI plan records U1.8 (Helm widget parity and
   responsive density) as planned and not started. The parity inventory now carries the
   development-plan position, the scaling/tight-width plan (including tighter knob margins
