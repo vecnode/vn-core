@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — Helm engine, DSP and UI parity (E1–E10, U1–U5, H1–H14)
+## Unreleased — Helm parity (E1–E10, U1–U5, H1–H14, C1–C4, P1–P4)
 
 ### Changed
 
@@ -76,13 +76,35 @@ The suite follows a single workspace version: every crate is released together.
   concept is more compact. The Keyboard card adds C4 octave arrows and a moving four-octave range
   label. The design reference's earlier `audio-helm`, `audio-a2`, `audio-meter`, `audio-mixer`
   and `audio-studio` mockups were retired.
-- **Docs** — `AUDIO-HELM-GAPS.md` marks E1–E10 and U1–U5 resolved and records the E6 decision;
-  `AUDIO-HELM-PARITY.md` and `AUDIO-UI-PLAN.md` record that H1–H14 are delivered;
+- **C1–C3 MIDI controls** — right-clicking any target-bearing control offers **Learn MIDI
+  Assignment**; the next CC binds to that target, replaces an older binding to the same
+  controller or target, and sets the target through its parameter descriptor (session-only
+  bindings). The MIDI selector is multi-select, the worker opens every selected input through
+  `midir` and merges their bytes into one parser, and it re-enumerates every two seconds to
+  reopen selected inputs that return and drop those that disappear. The page keeps a missing
+  selection visible for reconnect. Tests cover bindings, target families, multi-input UI and
+  hot-plug retention; a physical MIDI capture remains V1.
+- **P1–P4 Helm exchange and patch metadata** — the new application host module
+  `host/helm.rs` reads and writes `.helm` documents and `.helmbank` ZIP archives, converts the
+  common control set, maps Helm modulation amounts to this engine's normalized route depths, and
+  keeps the conversion control-side. The patch browser gains a **Helm exchange** row, user patches
+  store a folder (shown in the browser and exported as `folder_name`), and author/licence/folder
+  are editable in Patch info. The mini patch block adds **Export**; `.helmbank` import merges
+  atomically into the user bank. Conversion omissions and range clamps are recorded in
+  `AUDIO-HELM-GAPS.md`. This is a best-effort control-set exchange, not a bit-for-bit clone, and
+  no Helm asset is committed.
+- **Voice-mode round-trip** — `SynthPatch` now stores the allocator mode (`voice_mode`), so a
+  legato or mono patch saved to the bank keeps that mode; Helm's `legato`/`polyphony` fields map
+  to it. `PatchEntry` carries the user folder.
+- **Docs** — `AUDIO-HELM-GAPS.md` marks E1–E10, U1–U5, C1–C3 and P1–P4 resolved, records the E6
+  decision and lists the Helm exchange limits; `AUDIO-HELM-PARITY.md` and `AUDIO-UI-PLAN.md`
+  record that H1–H14 are delivered;
   `AUDIO-HELM-PARITY.md`, `AUDIO-UI-PLAN.md` and `AUDIO-UI.md` describe the per-control
   modulation workflow, cyclers, power button, Info panel and four-column browser;
   `AUDIO-HELM.md` carries the new vn-core measurements; `AUDIO-SYNTH.md`, `AUDIO.md`,
   `AUDIO-ROUTING.md`, `ARCHITECTURE.md` and `PLAN.md` describe the audio-rate arpeggiator,
-  the engine-generated events and the remaining control-side LFO/step sync conversion.
+  the engine-generated events, the Signal Deck and the MIDI/Helm exchange layers; the remaining
+  hardware and conversion limits are in `AUDIO-HELM-GAPS.md`.
 
 ### Upgrading
 
@@ -94,6 +116,9 @@ The suite follows a single workspace version: every crate is released together.
   now ends in the ±2.1 `HardClip`; disable it with `with_output_clip(false)`.
 - Formant, reverb, envelope, stutter and unison no longer sound like the 0.5.6 build: they
   follow the Helm measurements recorded in `AUDIO-HELM.md`.
+- `SynthPatch` adds `folder` and `voice_mode`; `PatchEntry` adds `folder`. A literal outside the
+  reference application should use `..SynthPatch::default()` / the new fields. The reference
+  application's `audio` feature now pulls the workspace `zip` crate for `.helmbank` files.
 
 ## 0.5.6 — Audio page hardening and single-tab Synth view (2026-12-17)
 

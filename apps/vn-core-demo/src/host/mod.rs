@@ -47,6 +47,8 @@ pub mod sessions;
 pub mod tools;
 
 #[cfg(feature = "audio")]
+pub mod helm;
+#[cfg(feature = "audio")]
 pub mod patches;
 
 #[cfg(feature = "pdf")]

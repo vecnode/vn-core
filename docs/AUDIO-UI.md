@@ -43,11 +43,12 @@ and label come from the same place as its target.
   covered by a light-theme render test. Scrollbars are solid 12 px theme rectangles with a 2 px
   corner radius and a 36 px minimum handle, using the `scroll`/`scroll_hover` tokens, for both
   vertical and horizontal scroll areas.
-- **Modals** — the patch browser, folder prompt, downloader rules and PDF preview all use the
-  shared modal surface. Its header is compact: 14 px title, 16 px close chip, 8 px vertical
-  padding and a 6 px gap before the body. The patch browser uses the window-sized modal variant
-  (`modal::Size::window`), so it owns nearly the whole content area instead of floating as a
-  compact dialog.
+- **Modals** — the patch browser, Helm file exchange, folder prompt, downloader rules and PDF
+  preview all use the shared modal surface. Its header is compact: 14 px title, 16 px close
+  chip, 8 px vertical padding and a 6 px gap before the body. The patch browser uses the
+  window-sized modal variant (`modal::Size::window`), so it owns nearly the whole content area
+  instead of floating as a compact dialog. The Helm file modal is a compact dialog with a path
+  field, the direction's action and Cancel; the page sends the path to the host action.
 - **ADSR drag panel** — the envelope editor records the handle and graph scale when a drag
   starts and applies per-frame pointer deltas (Shift makes it finer), so the graph does not
   jump or re-scale under the pointer. The four handles are the attack peak, decay endpoint,
@@ -64,13 +65,19 @@ and label come from the same place as its target.
   small `Synth` label; the old patch-initial mark and the separate Info/Focus text buttons were
   removed so the bar matches the Signal Deck reference. Browse opens the window-sized four-column
   patch browser; selecting a patch loads it and each row offers Delete. Save writes the current
-  `SynthPatch`; the patch document stores controls, not graph keys or audio state. "Panic · all
-  notes off" in Voice · Dynamics is the panic path.
+  `SynthPatch`; Export opens the Helm file modal for the current patch; the patch document stores
+  controls, not graph keys or audio state. "Panic · all notes off" in Voice · Dynamics is the
+  panic path.
 - **Patch browser** — a window-sized modal with Banks (Factory and User with counts), Folders
   (multi-select; any number of folders may be active), Patches (search, load and Delete) and
-  Patch info (name, bank, folder, read-only state). The 24 factory patches are grouped for
-  presentation as Pads, Leads, Bass, Keys and Rhythmic; user patches live in Saved. Author and
-  licence are shown as not stored because patch metadata remains the deferred P3 work.
+  Patch info (name, bank, folder, read-only state, editable save folder, author and licence).
+  The 24 factory patches are grouped for presentation as Pads, Leads, Bass, Keys and Rhythmic;
+  user patches are grouped by their stored folder (default Saved). A **Helm exchange** row offers
+  **Import .helm**, **Export .helm**, **Import .helmbank** and **Export .helmbank**. The file
+  modal takes a path (relative paths resolve under the user's home folder) and the host performs
+  the read or write; there is no native file picker. The 24 factory patches remain read-only.
+  The conversion is a control-set mapping, with its exclusions recorded in
+  [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md).
 - **Info panel** — the Info button opens a modal with Animate Graphics (off returns the shell to
   its quiet repaint cadence and stops pushing the live voice traces), Synth focus mode, Helm
   neutral skin, Window size (current percentage plus 100/125/150/200% presets), Audio output
@@ -262,9 +269,10 @@ spectrum's claim limits.
   skin applies only to the Audio page while vn-core remains the default. Recorded deltas that
   remain: the full engine control set makes the real page taller than the single-screen
   concept, so it scrolls; the route editor remains an expanded editor reached by **Edit
-  routes** rather than Helm's read-only rows; MIDI Learn, multiple inputs and hot-plug remain
-  C1–C3; author/licence patch metadata, Helm patch/bank import/export and mini patch
-  navigation remain P1–P4; and egui's font metrics differ from both references. The older
+  routes** rather than Helm's read-only rows; MIDI Learn, multiple inputs, hot-plug and the
+  patch metadata/Helm exchange are delivered, with hardware MIDI capture and the conversion
+  limits recorded in [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md); and egui's font metrics differ
+  from both references. The older
   Signal & mixer and Analysis views are kept in code but are not reachable from the surface.
   The Signal Deck's HTML and its dark/light captures are the current visual record; the
   H1–H14 and U1–U5 rows remain delivered in
@@ -326,13 +334,16 @@ spectrum's claim limits.
   stutter after the voice sum; formant/stutter are not per-voice placements.
 - **The arpeggiator runs at audio rate.** Its node owns the step clock and voice allocator; the
   page only sends held-note changes and control targets. The step sequencer is a route source.
-- **No hardware MIDI capture in the automated suite.** The OS input selector opens a port
-  through the worker, and the byte field uses the same parser; hardware runs are evidence
-  outside the tests.
+- **No hardware MIDI capture in the automated suite.** The OS input selector opens multiple
+  ports through the worker, MIDI Learn uses the same parser, and the page retains a missing
+  selection for hot-plug reconnect; hardware runs are evidence outside the tests. MIDI Learn
+  bindings are session-only, and C1–C3 have no physical-device verification on this machine.
 - **No plugin hosting.** VST/AU/LV2/CLAP hosting is deferred by product decision.
-- **No external patch import and no editing of factory patches.** The bank is the factory list
-  plus names saved under the application data folder. Saving under a new name is the Save As
-  path; the factory bank is read-only and its names are refused by Delete.
+- **Helm exchange is best-effort, and factory patches are read-only.** `.helm` and `.helmbank`
+  import/export are implemented as an application-level conversion layer with the limits listed
+  in [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). The native bank remains the factory list plus
+  user patches under the application data folder. Changing the patch name before Save is the
+  Save As path; the factory bank is read-only and its names are refused by Delete.
 
 ## 6. Tests
 

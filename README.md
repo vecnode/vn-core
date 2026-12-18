@@ -145,7 +145,7 @@ platform binary and no signing. Only the newest release keeps its attached zip.
 | [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md) | the live modulation-routing contract (R1–R4, F1/M1 and U1 delivered): route model, target/source inventory, patch migration and tests |
 | [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) | the Helm reference fixture set, measured pitch/harmonic/filter/envelope/effect deltas, tolerances and known differences |
 | [`docs/AUDIO-HELM-PARITY.md`](docs/AUDIO-HELM-PARITY.md) | the remaining Helm **UI** differences, H1–H14 |
-| [`docs/AUDIO-HELM-GAPS.md`](docs/AUDIO-HELM-GAPS.md) | the full Helm port gap register for next versions: engine/DSP parity, MIDI, patches, UI interactions, host gaps and verification gaps |
+| [`docs/AUDIO-HELM-GAPS.md`](docs/AUDIO-HELM-GAPS.md) | the Helm register: delivered parity rows, the Helm exchange limits, hardware/verification gaps and host deferrals |
 | [`docs/AUDIO-UI-PLAN.md`](docs/AUDIO-UI-PLAN.md) | the remaining Helm-interface plan for the Synth page; delivered phase history is in git and the changelog |
 | [`presets/README.md`](presets/README.md) | the 24 original factory Synth patches and how the reference application embeds and lists them |
 | [`docs/TESTS.md`](docs/TESTS.md) | the categorized test inventory, counts and improvement targets |

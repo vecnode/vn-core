@@ -5,11 +5,15 @@ H1–H14 interface rows are implemented on `dev`; the sound-parity fixtures are 
 `crates/vn-audio/tests/helm.rs`, and the interface captures are refreshed. The Signal Deck
 interface (signal rail, selected-source Modulation monitor, optional focus mode and the keyboard
 range arrows) is now the shipped Synth surface; the shell rail stays visible by default so the
-other pages remain reachable. C4 is delivered with it; what remains
-in this register is the control/MIDI rows (C1–C3; C5 to evaluate, C6 later), the patch rows
-(P1–P4; P5 is delivered as H12/U5), the verification gaps V1–V5 below, and the host/product
-rows X1–X3, which stay out of scope until a deliberate decision. The Helm reference remains a
-measurement and behaviour target, not a dependency. The UI difference list is closed in
+other pages remain reachable. C4 is delivered with it, and the control/MIDI rows C1–C3 are
+now implemented (C5 to evaluate, C6 later). The patch rows P1–P4 are delivered in the
+application host: `.helm`/`.helmbank` exchange, stored author/folder/licence metadata and the
+mini patch navigation. What remains in this register is the verification gaps V1–V5 below and
+the host/product rows X1–X3, which stay out of scope until a deliberate decision. C1–C3 have
+code and headless tests only: this development machine has no audio device and no MIDI input,
+so V1's hardware capture is still open and the UI says so. Helm exchange is best-effort (see
+“Helm exchange limits” below), not a claim of bit-for-bit compatibility. The Helm reference
+remains a measurement and behaviour target, not a dependency. The UI difference list is closed in
 [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md); the delivered interface plan is
 [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md). The measured-engine record is
 [`AUDIO-HELM.md`](AUDIO-HELM.md), and the current engine contract is
@@ -57,9 +61,9 @@ measurements below are in `crates/vn-audio/tests/helm.rs`; the recorded Helm val
 
 | ID | Gap | Current vn-core | Helm target | Priority |
 | --- | --- | --- | --- | --- |
-| C1 | MIDI Learn | No MIDI-controller assignment or learn state; controllers are parsed for the fixed MIDI/MPE behaviour. | Right-click a knob/slider → **Learn MIDI Assignment** → move a MIDI control to map it; then changes drive that control. [Manual, "MIDI Learn"](https://tytel.org/static/docs/helm_manual.pdf) p. 4. | Medium |
-| C2 | Multiple MIDI inputs | The worker opens one MIDI input port at a time through `midir`; the app has one selected input. | Helm can select multiple active MIDI inputs and receive from them together. [Manual, "Active MIDI Inputs"](https://tytel.org/static/docs/helm_manual.pdf) p. 28. | Medium |
-| C3 | MIDI input hot-plug/reconnect | Refresh lists ports and Connect opens the selected port; a disconnect leaves no automatic retry. | Helm's active-input list reflects current inputs; a future port layer should reconnect/re-enumerate without user action. | Low |
+| C1 | MIDI Learn | Delivered: any right-click control with a modulation target offers **Learn MIDI Assignment**; the next CC is bound to that target, replaces an older binding to the same controller or target, and drives the control through the target descriptor's range and scale. Bindings are session-only. Tests drive the same MIDI parser used by the hex field. | Right-click a knob/slider → **Learn MIDI Assignment** → move a MIDI control to map it; then changes drive that control. [Manual, "MIDI Learn"](https://tytel.org/static/docs/helm_manual.pdf) p. 4. | Done |
+| C2 | Multiple MIDI inputs | Delivered: the input selector is multi-select; the action carries port names and the worker opens them together, merging their bytes through one parser. The selected-chip UI and tests cover two or more inputs. | Helm can select multiple active MIDI inputs and receive from them together. [Manual, "Active MIDI Inputs"](https://tytel.org/static/docs/helm_manual.pdf) p. 28. | Done |
+| C3 | MIDI input hot-plug/reconnect | Delivered: the worker wakes on a two-second timeout, re-enumerates MIDI ports, reopens selected inputs that return by name and drops missing connections; the page retains a missing selection so it reconnects when the device returns. | Helm's active-input list reflects current inputs; a future port layer should reconnect/re-enumerate without user action. | Done |
 | C4 | Virtual keyboard range shift | Delivered: the Keyboard card's left/right arrows shift a fixed four-octave range from C-1–B2 through C5–B8 (default C3–B6), updating the visible range and header metadata. | Helm's left/right arrows shift the virtual keyboard. [Manual, "Virtual Keyboard"](https://tytel.org/static/docs/helm_manual.pdf) p. 31. | Done |
 | C5 | Enumerated modulation targets | The route contract deliberately exposes continuous audio-rate targets; waveform, unison count, octave, sync, filter type/form, LFO waveform, tempo/retrigger and pattern selections are control-rate and cannot be routed. | No confirmation that Helm exposes every enumerated control as a modulation target. If it does, a separate control-rate route contract is required; do not quantise an audio-rate input. [Routing contract](AUDIO-ROUTING.md) §3.3. | Evaluate |
 | C6 | MIDI 1.0 system/common messages | Notes, pressure, CC, pitch bend, RPN 0/6 and CC 74 are handled. SysEx is skipped; there is no MIDI clock/transport/MTC or full program-change/edit protocol. | Helm's published feature list and manual do not claim a MIDI clock/transport implementation; record this as a vn-core limit for future MIDI work rather than a confirmed Helm gap. | Later |
@@ -68,11 +72,47 @@ measurements below are in `crates/vn-audio/tests/helm.rs`; the recorded Helm val
 
 | ID | Gap | Current vn-core | Helm target | Priority |
 | --- | --- | --- | --- | --- |
-| P1 | Helm patch import/export | Patches are vn-core `SynthPatch` JSON (version 3). `.helm` import is not implemented and is currently an explicit non-goal in the routing contract. | Helm can export the current patch as a `.helm` file and load it later. [Manual, "Mini Patch Browser"](https://tytel.org/static/docs/helm_manual.pdf) p. 26. | Later |
-| P2 | Helm bank import/export and hierarchy | One user bank plus the embedded 24-patch factory bank; no banks/folders or `.helmbank` file. | Banks contain folders; `.helmbank` files can be imported and exported; folders can be selected for browsing. [Manual, "Patch Browser Panel"](https://tytel.org/static/docs/helm_manual.pdf) p. 29. | Later |
-| P3 | Patch metadata | No author, bank or licence fields; Save replaces by name. | Patch Info shows author, bank and licence; **Save Patch As** saves to another file. [Manual, "Patch Info"](https://tytel.org/static/docs/helm_manual.pdf) p. 29. | Later |
-| P4 | Mini patch-browser navigation | Patch name, Browse and Save only; no previous/next patch arrows and no right-click **Load Init Patch**. | Advance/back by arrows; Save, Export and Browse; right-click patch information loads the Init Patch. [Manual, "Mini Patch Browser"](https://tytel.org/static/docs/helm_manual.pdf) p. 26. | Later |
+| P1 | Helm patch import/export | Delivered: the Mini Patch Browser's **Export** and the browser's **Export .helm** write the current `SynthPatch` as a Helm JSON document; **Import .helm** loads one into the controls. The path is typed in a file modal (relative paths resolve under the user's home folder). Conversion is in the control-side host module, not the audio callback. | Helm can export the current patch as a `.helm` file and load it later. [Manual, "Mini Patch Browser"](https://tytel.org/static/docs/helm_manual.pdf) p. 26. | Done |
+| P2 | Helm bank import/export and hierarchy | Delivered: `.helmbank` is a ZIP of `.helm` documents; import parses every document before an atomic merge into the user bank and uses the entry's folder path (falling back to `folder_name`) as the stored patch folder. The browser groups user patches by their stored folder; export writes `User Patches/<folder>/<name>.helm`. | Banks contain folders; `.helmbank` files can be imported and exported; folders can be selected for browsing. [Manual, "Patch Browser Panel"](https://tytel.org/static/docs/helm_manual.pdf) p. 29. | Done |
+| P3 | Patch metadata | Delivered: author, licence and save folder are stored in `SynthPatch`, editable in Patch info, and exported as `author`, `license` and `folder_name`. The bank line distinguishes factory, user and both. Saving under a changed patch name is the Save As path. | Patch Info shows author, bank and licence; **Save Patch As** saves to another file. [Manual, "Patch Info"](https://tytel.org/static/docs/helm_manual.pdf) p. 29. | Done |
+| P4 | Mini patch-browser navigation | Delivered: previous/next patch arrows wrap through the catalogue, **Init** loads the default patch, **Export** writes a `.helm` file and the browser carries the bank/folder/meta exchange. | Advance/back by arrows; Save, Export and Browse; right-click patch information loads the Init Patch. [Manual, "Mini Patch Browser"](https://tytel.org/static/docs/helm_manual.pdf) p. 26. | Done |
 | P5 | Full-window patch browser | Delivered: the browser is window-sized with Banks, Folders, Patches and Patch info columns (H12/U5). | Delivered; the UI difference list is closed. | Done |
+
+### Helm exchange limits
+
+The Helm reader/writer is an exchange layer for the common control set; it is not a claim that
+every vn-core extra or every Helm modulation is represented. The native vn-core JSON bank remains
+the default, and no Helm source, skin, preset or other GPL asset is copied into the repository.
+
+- **Base controls:** the two oscillators, sub/noise levels, waveforms, transpose/tune, unison
+  voices/detune and harmonize, cross modulation, feedback, filter cutoff/resonance/blend/style/
+  shelf/drive/keytrack/envelope depth, envelopes, the three LFOs (waveform, rate, amplitude,
+  sync/tempo/retrigger), step sequencer, arpeggiator and the five effects are converted. Helm's
+  raw volumes and cutoff are converted to linear gain, Hz and Q; envelope seconds become
+  milliseconds; free frequencies are `2^x`; Helm's BPM (beats per second) becomes BPM.
+- **Not represented:** oscillator spread, hard sync, pulse width, oscillator saturation, the
+  secondary oscillator ratio, and the sub oscillator's waveform choices beyond Helm's five (a
+  Pulse maps to Square); the notch response is approximated by Helm's band blend; envelope
+  delay/hold/curve; the formant per-band tuner tables; DC blocker state; and the LFO phase (a
+  negative Helm amplitude becomes a 50% phase shift on import, and a phase of 50% or more is
+  exported as negative amplitude). vn-core's extra LFO shapes 11/12 (not in Helm) are omitted
+  on export. A vn-core Mono voice mode exports as Helm polyphony one; Legato maps to Helm's
+  `legato` flag.
+- **Modulation:** route amounts are converted per target from Helm's displayed units to this
+  engine's normalized depth; envelope times, cutoff, Q, LFO rates and feedback ranges use the
+  conversion constants in the host module. Sources that Helm exposes only with suffixes
+  (`*_phase`, `*_amp`, `step_sequencer_step`, `peak_meter`) and targets this engine does not
+  route (`amp_gain`, envelope delay/hold/curve, master volume, delay frequency, stutter rate and
+  resample rate) are omitted. The reverse also applies: vn-core's Gate, PitchBend, Timbre
+  sources and its `AmpGain`, delay-time and stutter-rate targets are not emitted.
+- **Ranges:** values that exceed the receiving engine's range are clamped (for example Helm's
+  64 Hz LFO range against this engine's 20 Hz, Helm's 16 Q against the 10 Q UI range, and
+  portamento above half a second). The exchange is therefore a compatible control-set mapping,
+  not a promise of sample-identical or even identical modulation response at the extremes.
+- **Files:** the UI uses a path field in a modal rather than a native file picker. A `.helmbank`
+  is read as a ZIP and merged into the single user bank; its bank-name folders are not turned
+  into separate vn-core banks. Imports are session actions: an individual `.helm` load must be
+  saved to become a user patch, while a bank import is merged and saved atomically.
 
 ## U — UI and interaction gaps (resolved)
 
@@ -91,7 +131,7 @@ chrome items are delivered in the H table as well.
 | U2 | Module power buttons | Every module header carries Helm's top-left power mark. Always-on modules paint a static on mark; the filter and the five effect cards are clickable bypass toggles, and the filter's off state uses the engine's `Off` response and restores the last response when turned back on. The arpeggiator switch is in the instrument bar. | `AudioUi::toggle_filter_power`; the page test covers the header power marks, module hover/accessibility metadata and bypass labels. |
 | U3 | Direct modulation-drag workflow | Extra modulation still selects a source and the matrix/manager still offers every route; in addition each modulatable control paints a route badge, a right-click menu connects/disconnects/removes all routes, a drag while a source is selected adjusts that source's depth instead of the control value, and a double click removes the selected source's route. X/Y formant axes carry the same menu. | `ModulationMenu`/`ModulationMenuAction` in `vn-ui`; `apply_modulation_actions` in the page; unit tests cover the menu and drag, the page test covers connect/adjust/disconnect. |
 | U4 | Info-panel extras | The Synth patch bar's Info button opens the Info panel with **Animate Graphics**, window-size percentage and 100/125/150/200% presets, audio output, sample rate/buffer, device actions and active MIDI inputs. **Check for Updates** is present but disabled: it is X2, deliberately out of scope so `vn-net` stays separate. | `synth_info_panel` page test; `AudioUi::wants_animation` returns the shell to its quiet repaint cadence when animation is off. |
-| U5 | Patch browser bank/folder columns | The browser is a window-sized four-column modal: Banks (Factory/User with counts), Folders (multi-select), Patches (search and Delete), and Patch info (name, bank, folder, read-only state). Factory folders are the presentation grouping Pads/Leads/Bass/Keys/Rhythmic; user patches live in Saved. Author and licence are shown as not stored because P3 metadata is still deferred. | `PatchEntry`/`PatchBank` and `patches::catalogue`; the host test marks factory, user and shadowed entries; the page test checks both banks and folders. |
+| U5 | Patch browser bank/folder columns | The browser is a window-sized four-column modal: Banks (Factory/User with counts), Folders (multi-select), Patches (search and Delete), and Patch info (name, bank, folder, read-only state, editable save folder, author and licence). Factory folders are the presentation grouping Pads/Leads/Bass/Keys/Rhythmic; user patches are grouped by their stored folder (default Saved). A Helm exchange row imports/exports `.helm` and `.helmbank`. | `PatchEntry`/`PatchBank` and `patches::catalogue`; the host tests mark factory, user and shadowed entries and check stored user folders; the page tests check both banks, folders, metadata and the exchange buttons. |
 
 ## X — host and product gaps (currently out of scope)
 
@@ -108,24 +148,24 @@ decisions rather than engine defects.
 
 | ID | Gap | Current coverage | Next verification |
 | --- | --- | --- | --- |
-| V1 | Hardware MIDI capture | MIDI is tested through the parser, typed RPN data entry, injected hex and unit tests; no hardware capture is in the automated suite. | Record a hardware MIDI capture outside CI and document the device/driver/date. |
+| V1 | Hardware MIDI capture | MIDI is tested through the parser, typed RPN data entry, injected hex, MIDI Learn and multi-input tests; C2/C3's port enumeration and reconnect loop are code-tested but no hardware capture is in the automated suite (this machine has no MIDI input). | Record a hardware MIDI capture outside CI and document the device/driver/date. |
 | V2 | Complete oscillator alias table | Sine, saw, square and triangle are measured at 44.1/48/96 kHz; the full step/pyramid alias table is not recorded. | Add the remaining waveform/sample-rate fixtures at the next oscillator change. |
-| V3 | Helm arpeggiator fixture | The arpeggiator has ordering/octave tests but is not in the engine-level Helm fixture set. | Add a recorded Helm arpeggiator fixture when the audio-rate arpeggiator work starts. |
+| V3 | Helm arpeggiator fixture | The arpeggiator has ordering/octave tests and an audio-rate node, but it is not in the engine-level Helm fixture set. | Add a recorded Helm arpeggiator fixture from a licensed/provenance-approved run. |
 | V4 | Physical monitor scaling | Headless 100/125/150/200% scale tests and a 150% real-window capture exist; a physical 100/125% monitor pass is not automated. | Run one manual physical-scale pass per release. |
-| V5 | Helm patch/bank compatibility | No `.helm` or `.helmbank` reader/writer exists, so no compatibility fixtures. | Add real Helm patch/bank fixtures only after the importer is approved and licensed work is possible. |
+| V5 | Helm patch/bank compatibility | The `.helm`/`.helmbank` reader/writer is implemented and tested with original synthetic fixtures and a round-trip. Real Helm patch/bank fixtures are not committed; Helm assets need licensing/provenance approval. | Add real Helm patch/bank fixtures only after approval, using the recorded checksum and attribution. |
 
 ## Recommended order for next versions
 
-1. **Verification parity first:** E1–E10 sound parity is delivered and measured. Close V2
-   (remaining oscillator/sample-rate fixtures), V3 (recorded Helm arpeggiator fixture), V4
-   (manual physical-scale pass) and V5 (Helm bank fixtures after approval); V1 needs a hardware
-   MIDI capture outside CI.
-2. **Playability parity:** C1, C2 and C3 remain (C4 is delivered), with headless tests for
-   note-on/off, aftertouch fallback, voice stealing and MIDI learn while the render path stays
-   allocation- and lock-free. Evaluate C5 and keep C6 as a later MIDI limit.
-3. **Preset parity:** P1–P4. Keep the vn-core JSON bank as the default; a Helm-compatible
-   reader/writer is a separate, explicitly tested layer. P5/U5 (the full-window patch browser)
-   is already delivered.
+1. **Verification parity:** close V1 (hardware MIDI capture; it is the only way to verify C1–C3
+   on a physical device), V2 (remaining oscillator/sample-rate fixtures), V3 (a licensed Helm
+   arpeggiator fixture) and V4 (manual physical-scale pass). V5 now has synthetic coverage; add
+   licensed Helm fixtures after approval.
+2. **Playability limits:** C1–C3 are delivered with headless tests; evaluate C5 (enumerated
+   modulation targets) and keep C6 as a later MIDI limit. The render path remains allocation-
+   and lock-free.
+3. **Preset parity:** P1–P4 are delivered through the application's Helm exchange layer and
+   stored patch metadata. The native vn-core JSON bank remains the default; the exchange layer
+   keeps its limits recorded above. P5/U5 (the full-window patch browser) is delivered.
 4. **UI parity:** H1–H14 and U1–U5 are delivered; the UI difference list is closed.
 5. **Host/product work:** X1–X3 only after a deliberate scope decision.
 

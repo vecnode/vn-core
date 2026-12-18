@@ -29,10 +29,10 @@ use vn_audio::{
 
 use crate::action::{Action, Screen};
 use crate::audio::{
-    AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, EnvelopeControls, FADE_MS, GraphTransition, LfoControls,
-    MAX_BLOCK_FRAMES, MeterReading, PatchBank, PatchEntry, SAMPLE_RATES, SPECTRUM_SMOOTHING,
-    SPECTRUM_WINDOWS, SYNTH_ROUTE_LIMIT, SYNTH_SHARED_LFOS, SYNTH_VOICES, SignalStage, SpectrumChannel,
-    SynthRoute, SynthSkin, SynthUi, SynthView,
+    AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, EnvelopeControls, FADE_MS, GraphTransition, HelmIo,
+    HelmIoKind, LfoControls, MAX_BLOCK_FRAMES, MeterReading, PatchBank, PatchEntry, SAMPLE_RATES,
+    SPECTRUM_SMOOTHING, SPECTRUM_WINDOWS, SYNTH_ROUTE_LIMIT, SYNTH_SHARED_LFOS, SYNTH_VOICES, SignalStage,
+    SpectrumChannel, SynthRoute, SynthSkin, SynthUi, SynthView,
 };
 use crate::domain::settings::Theme;
 use crate::icons::{self, Icon};
@@ -327,8 +327,13 @@ fn engine_rows(ui: &mut Ui, audio: &mut AudioUi, last: EngineRowsLast) {
 }
 
 /// Draw the Audio page and return the control changes the shell must carry out.
-pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
+pub fn show(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
+    window.audio.helm_io_dir = if world.paths.downloads.trim().is_empty() {
+        world.paths.data.clone()
+    } else {
+        world.paths.downloads.clone()
+    };
     let base_theme = theme::theme(ui.ctx());
     let helm_skin = window.audio.synth_skin == SynthSkin::Helm;
     if helm_skin {
@@ -1133,6 +1138,7 @@ fn synth_instrument_bar(
         caption(ui, notice);
     }
     synth_patch_browser(ui, audio, actions);
+    synth_helm_io(ui, audio, actions);
     synth_info_panel(ui, audio, actions);
     changed
 }
@@ -1208,10 +1214,9 @@ fn synth_patch_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 if widgets::icon_button(ui, Icon::ChevronLeft, "Previous patch", previous.is_some()).clicked()
+                    && let Some(name) = &previous
                 {
-                    if let Some(name) = &previous {
-                        actions.push(Action::AudioPatchLoad { name: name.clone() });
-                    }
+                    actions.push(Action::AudioPatchLoad { name: name.clone() });
                 }
                 ui.label(RichText::new("Synth").size(8.5).color(palette.text_4));
                 ui.add(
@@ -1220,10 +1225,10 @@ fn synth_patch_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
                         .desired_width((width - 32.0 * 2.0 - 44.0).clamp(90.0, 220.0))
                         .font(egui::FontId::proportional(13.0)),
                 );
-                if widgets::icon_button(ui, Icon::ChevronRight, "Next patch", next.is_some()).clicked() {
-                    if let Some(name) = &next {
-                        actions.push(Action::AudioPatchLoad { name: name.clone() });
-                    }
+                if widgets::icon_button(ui, Icon::ChevronRight, "Next patch", next.is_some()).clicked()
+                    && let Some(name) = &next
+                {
+                    actions.push(Action::AudioPatchLoad { name: name.clone() });
                 }
             });
             let count = audio.patch_names.len();
@@ -1247,6 +1252,9 @@ fn synth_patch_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
                 };
                 if widgets::button(ui, &browse).clicked() {
                     audio.patch_browser_open = true;
+                }
+                if widgets::button(ui, "Export").clicked() {
+                    open_helm_io(audio, HelmIoKind::ExportPatch);
                 }
                 if widgets::button(ui, "Init").clicked() {
                     audio.patch_notice = Some(match audio.load_init_patch() {
@@ -1569,6 +1577,7 @@ fn patch_catalogue(audio: &AudioUi) -> Vec<PatchEntry> {
             name: name.clone(),
             factory: true,
             user: true,
+            folder: String::new(),
         })
         .collect()
 }
@@ -1580,24 +1589,30 @@ fn patch_in_bank(entry: &PatchEntry, bank: PatchBank) -> bool {
     }
 }
 
-fn patch_folder(entry: &PatchEntry, bank: PatchBank) -> &'static str {
+fn patch_folder(entry: &PatchEntry, bank: PatchBank) -> &str {
     match bank {
         PatchBank::Factory => factory_patch_folder(&entry.name).unwrap_or("Other"),
-        PatchBank::User => "Saved",
+        PatchBank::User => {
+            if entry.folder.trim().is_empty() {
+                "Saved"
+            } else {
+                entry.folder.as_str()
+            }
+        }
     }
 }
 
-fn bank_folders(catalogue: &[PatchEntry], bank: PatchBank) -> Vec<(&'static str, usize)> {
+fn bank_folders(catalogue: &[PatchEntry], bank: PatchBank) -> Vec<(String, usize)> {
     match bank {
         PatchBank::Factory => {
-            let mut folders: Vec<(&'static str, usize)> = FACTORY_FOLDERS
+            let mut folders: Vec<(String, usize)> = FACTORY_FOLDERS
                 .iter()
                 .map(|folder| {
                     let count = catalogue
                         .iter()
                         .filter(|entry| entry.factory && factory_patch_folder(&entry.name) == Some(*folder))
                         .count();
-                    (*folder, count)
+                    ((*folder).to_owned(), count)
                 })
                 .filter(|(_, count)| *count > 0)
                 .collect();
@@ -1606,17 +1621,22 @@ fn bank_folders(catalogue: &[PatchEntry], bank: PatchBank) -> Vec<(&'static str,
                 .filter(|entry| entry.factory && factory_patch_folder(&entry.name).is_none())
                 .count();
             if other > 0 {
-                folders.push(("Other", other));
+                folders.push(("Other".to_owned(), other));
             }
             folders
         }
         PatchBank::User => {
-            let count = catalogue.iter().filter(|entry| entry.user).count();
-            if count > 0 {
-                vec![("Saved", count)]
-            } else {
-                Vec::new()
+            let mut folders: Vec<(String, usize)> = Vec::new();
+            for entry in catalogue.iter().filter(|entry| entry.user) {
+                let folder = patch_folder(entry, bank).to_owned();
+                if let Some((_, count)) = folders.iter_mut().find(|(name, _)| name == &folder) {
+                    *count += 1;
+                } else {
+                    folders.push((folder, 1));
+                }
             }
+            folders.sort_by(|left, right| left.0.cmp(&right.0));
+            folders
         }
     }
 }
@@ -1647,6 +1667,22 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
                     .desired_width(width),
             );
             ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                micro_label(ui, "Helm exchange", palette.text_4);
+                if widgets::button(ui, "Import .helm").clicked() {
+                    open_helm_io(audio, HelmIoKind::ImportPatch);
+                }
+                if widgets::button(ui, "Export .helm").clicked() {
+                    open_helm_io(audio, HelmIoKind::ExportPatch);
+                }
+                if widgets::button(ui, "Import .helmbank").clicked() {
+                    open_helm_io(audio, HelmIoKind::ImportBank);
+                }
+                if widgets::button(ui, "Export .helmbank").clicked() {
+                    open_helm_io(audio, HelmIoKind::ExportBank);
+                }
+            });
+            ui.add_space(4.0);
             let needle = audio.patch_search.trim().to_lowercase();
             ui.columns(4, |columns| {
                 // 1. Banks.
@@ -1674,12 +1710,12 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
                     audio.patch_folders.clear();
                 }
                 for (folder, count) in bank_folders(&catalogue, audio.patch_bank) {
-                    let selected = audio.patch_folders.iter().any(|name| name == folder);
+                    let selected = audio.patch_folders.iter().any(|name| name == &folder);
                     if widgets::chip(&mut columns[1], selected, &format!("{folder} ({count})")).clicked() {
-                        if let Some(position) = audio.patch_folders.iter().position(|name| name == folder) {
+                        if let Some(position) = audio.patch_folders.iter().position(|name| name == &folder) {
                             audio.patch_folders.remove(position);
                         } else {
-                            audio.patch_folders.push(folder.to_owned());
+                            audio.patch_folders.push(folder);
                         }
                     }
                 }
@@ -1695,7 +1731,7 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
                             || audio
                                 .patch_folders
                                 .iter()
-                                .any(|folder| folder == patch_folder(entry, audio.patch_bank))
+                                .any(|folder| folder.as_str() == patch_folder(entry, audio.patch_bank))
                     })
                     .filter(|entry| needle.is_empty() || entry.name.to_lowercase().contains(&needle))
                     .collect();
@@ -1741,16 +1777,18 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
                             (false, false) => "Unlisted",
                         },
                     );
-                    if entry.factory {
-                        caption(
-                            &mut columns[3],
-                            &format!("Folder: {}", factory_patch_folder(&entry.name).unwrap_or("Other")),
-                        );
-                    }
-                    if entry.user {
-                        caption(&mut columns[3], "Folder: Saved");
-                    }
+                    caption(
+                        &mut columns[3],
+                        &format!("Folder: {}", patch_folder(entry, audio.patch_bank)),
+                    );
                     let field_width = (columns[3].available_width() - 8.0).max(90.0);
+                    columns[3].label(RichText::new("Save folder").size(9.0).color(palette.text_3));
+                    columns[3].add(
+                        egui::TextEdit::singleline(&mut audio.patch_folder)
+                            .hint_text("Saved")
+                            .desired_width(field_width)
+                            .font(egui::FontId::proportional(11.0)),
+                    );
                     columns[3].label(RichText::new("Author").size(9.0).color(palette.text_3));
                     columns[3].add(
                         egui::TextEdit::singleline(&mut audio.patch_author)
@@ -1776,6 +1814,127 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
     );
     if shown.closed {
         audio.patch_browser_open = false;
+    }
+}
+
+fn helm_safe_stem(name: &str) -> String {
+    let mut stem = String::new();
+    for character in name.trim().chars() {
+        if character.is_alphanumeric() || matches!(character, ' ' | '-' | '_') {
+            stem.push(character);
+        } else {
+            stem.push('_');
+        }
+    }
+    let stem = stem.trim();
+    if stem.is_empty() {
+        "patch".to_owned()
+    } else {
+        stem.to_owned()
+    }
+}
+
+fn helm_default_path(audio: &AudioUi, kind: HelmIoKind) -> String {
+    let file = match kind {
+        HelmIoKind::ImportPatch => "patch.helm".to_owned(),
+        HelmIoKind::ExportPatch => format!("{}.helm", helm_safe_stem(&audio.patch_name)),
+        HelmIoKind::ImportBank | HelmIoKind::ExportBank => "user.helmbank".to_owned(),
+    };
+    let dir = audio.helm_io_dir.trim();
+    if dir.is_empty() {
+        file
+    } else {
+        std::path::Path::new(dir).join(file).display().to_string()
+    }
+}
+
+fn open_helm_io(audio: &mut AudioUi, kind: HelmIoKind) {
+    let path = helm_default_path(audio, kind);
+    audio.helm_io = Some(HelmIo { kind, path });
+    audio.patch_browser_open = false;
+}
+
+fn synth_helm_io(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
+    let Some(io) = audio.helm_io.clone() else {
+        return;
+    };
+    let (title, description, action_label) = match io.kind {
+        HelmIoKind::ImportPatch => (
+            "Import Helm patch",
+            "Load a .helm document into the Synth controls. Save the patch to keep it in the user bank.",
+            "Import",
+        ),
+        HelmIoKind::ExportPatch => (
+            "Export Helm patch",
+            "Write the current Synth patch as a .helm document.",
+            "Export",
+        ),
+        HelmIoKind::ImportBank => (
+            "Import Helm bank",
+            "Merge every .helm document in a .helmbank ZIP into the user bank, preserving its folder paths.",
+            "Import",
+        ),
+        HelmIoKind::ExportBank => (
+            "Export Helm bank",
+            "Write the user bank as a .helmbank ZIP, preserving its folder hierarchy.",
+            "Export",
+        ),
+    };
+    let labels = vn_ui::labels::Labels::ENGLISH;
+    let mut path = io.path.clone();
+    let mut submit = false;
+    let mut cancel = false;
+    let mut error: Option<&'static str> = None;
+    let shown = vn_ui::modal::show_with(
+        ui.ctx(),
+        "audio-helm-io",
+        title,
+        vn_ui::modal::Size::fixed(560.0, 210.0),
+        &labels,
+        |ui| {
+            caption(ui, description);
+            ui.add_space(4.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut path)
+                    .hint_text("file path")
+                    .desired_width(ui.available_width())
+                    .font(egui::FontId::proportional(12.0)),
+            );
+            caption(ui, "Relative paths resolve under your home folder.");
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if widgets::button(ui, action_label).clicked() {
+                    if path.trim().is_empty() {
+                        error = Some("Enter a file path.");
+                    } else {
+                        submit = true;
+                    }
+                }
+                if widgets::button(ui, "Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+            if let Some(message) = error {
+                caption(ui, message);
+            }
+        },
+    );
+    if let Some(state) = audio.helm_io.as_mut() {
+        state.path = path.clone();
+    }
+    if shown.closed || cancel {
+        audio.helm_io = None;
+        return;
+    }
+    if submit {
+        let path = path.trim().to_owned();
+        actions.push(match io.kind {
+            HelmIoKind::ImportPatch => Action::AudioHelmPatchImport { path },
+            HelmIoKind::ExportPatch => Action::AudioHelmPatchExport { path },
+            HelmIoKind::ImportBank => Action::AudioHelmBankImport { path },
+            HelmIoKind::ExportBank => Action::AudioHelmBankExport { path },
+        });
+        audio.helm_io = None;
     }
 }
 
@@ -7740,11 +7899,13 @@ mod tests {
                     name: "Glass Horizon".to_owned(),
                     factory: true,
                     user: false,
+                    folder: String::new(),
                 },
                 PatchEntry {
                     name: "Init".to_owned(),
                     factory: false,
                     user: true,
+                    folder: String::new(),
                 },
             ];
             window.audio.patch_name = "Glass Horizon".to_owned();
@@ -7764,6 +7925,11 @@ mod tests {
             "Author",
             "License",
             "not stored",
+            "HELM EXCHANGE",
+            "Import .helm",
+            "Export .helm",
+            "Import .helmbank",
+            "Export .helmbank",
         ] {
             assert!(
                 factory.contains(expected),
@@ -7779,11 +7945,13 @@ mod tests {
                     name: "Glass Horizon".to_owned(),
                     factory: true,
                     user: false,
+                    folder: String::new(),
                 },
                 PatchEntry {
                     name: "Init".to_owned(),
                     factory: false,
                     user: true,
+                    folder: String::new(),
                 },
             ];
             window.audio.patch_bank = PatchBank::User;
@@ -8054,16 +8222,19 @@ mod tests {
                 name: "Glass Horizon".to_owned(),
                 factory: true,
                 user: false,
+                folder: String::new(),
             },
             PatchEntry {
                 name: "Neon Reed".to_owned(),
                 factory: true,
                 user: false,
+                folder: String::new(),
             },
             PatchEntry {
                 name: "Saved Lead".to_owned(),
                 factory: false,
                 user: true,
+                folder: String::new(),
             },
         ];
         assert_eq!(
@@ -8116,11 +8287,12 @@ mod tests {
                 name: "Glass Horizon".to_owned(),
                 factory: true,
                 user: false,
+                folder: String::new(),
             }]);
             window.audio.patch_name = "Glass Horizon".to_owned();
             let _ = show(&mut window, ui, &world);
         });
-        for expected in ["Previous patch", "Next patch"] {
+        for expected in ["Previous patch", "Next patch", "Export"] {
             assert!(
                 drawn.accessible.iter().any(|(_, label)| label == expected),
                 "missing {expected:?} in the patch bar: {:?}",
@@ -8217,6 +8389,64 @@ mod tests {
                 drawn.accessible.iter().any(|(_, label)| label == expected),
                 "missing {expected:?} in the instrument bar actions: {:?}",
                 drawn.accessible
+            );
+        }
+    }
+
+    #[test]
+    fn the_helm_exchange_opens_a_file_modal_and_closes_the_browser() {
+        let mut audio = AudioUi::default();
+        audio.patch_name = "Glass/Horizon".to_owned();
+        audio.helm_io_dir = "downloads".to_owned();
+        audio.patch_browser_open = true;
+        open_helm_io(&mut audio, HelmIoKind::ExportPatch);
+        assert!(!audio.patch_browser_open);
+        let expected = std::path::Path::new("downloads")
+            .join("Glass_Horizon.helm")
+            .display()
+            .to_string();
+        assert_eq!(
+            audio.helm_io,
+            Some(HelmIo {
+                kind: HelmIoKind::ExportPatch,
+                path: expected,
+            })
+        );
+        open_helm_io(&mut audio, HelmIoKind::ExportBank);
+        assert_eq!(
+            audio.helm_io.as_ref().map(|io| io.kind),
+            Some(HelmIoKind::ExportBank)
+        );
+        assert!(
+            audio
+                .helm_io
+                .as_ref()
+                .is_some_and(|io| io.path.ends_with("user.helmbank"))
+        );
+    }
+
+    #[test]
+    fn the_helm_file_modal_shows_the_path_field_and_the_import_actions() {
+        let drawn = vn_ui_test::draw(1400.0, 1600.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.helm_io = Some(HelmIo {
+                kind: HelmIoKind::ImportPatch,
+                path: "sample.helm".to_owned(),
+            });
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in [
+            "Import Helm patch",
+            "Load a .helm document into the Synth controls.",
+            "Relative paths resolve under your home folder.",
+            "Import",
+            "Cancel",
+        ] {
+            assert!(
+                drawn.contains(expected),
+                "missing {expected:?} in the Helm file modal: {}",
+                drawn.transcript()
             );
         }
     }

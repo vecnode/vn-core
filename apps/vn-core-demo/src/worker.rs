@@ -705,7 +705,11 @@ impl State {
             #[cfg(feature = "audio")]
             Action::AudioPatchSave { .. }
             | Action::AudioPatchLoad { .. }
-            | Action::AudioPatchDelete { .. } => {}
+            | Action::AudioPatchDelete { .. }
+            | Action::AudioHelmPatchImport { .. }
+            | Action::AudioHelmPatchExport { .. }
+            | Action::AudioHelmBankImport { .. }
+            | Action::AudioHelmBankExport { .. } => {}
             #[cfg(feature = "audio")]
             Action::AudioMidiRefresh => self.refresh_midi_devices(),
             #[cfg(feature = "audio")]

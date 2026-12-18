@@ -1,8 +1,9 @@
 # Live modulation routing — plan
 
 **Status: R1–R4, F1/M1 and U1 delivered.** The Helm interface rows H1–H14 and U1–U5 are
-also delivered and the UI difference list is closed; the full Helm port gap register for next
-versions is [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). This is the contract for the
+also delivered and the UI difference list is closed; C1–C3, P1–P4 and the Signal Deck are
+implemented in the reference application, with hardware MIDI capture and the remaining
+verification rows still recorded in [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). This is the contract for the
 synthesizer work: a source can be routed to any supported destination. R1 delivered the route
 contract, the route-aware voice matrix, version-3 patches and the route editor; R2 delivered
 the oscillator, filter and per-voice LFO targets; R3 delivered the shared matrix, the shared
@@ -14,9 +15,13 @@ zone/timbre handling and the hardware-capture row. The later slices remain liste
 
 Agreed boundaries:
 
-- **No Helm patch compatibility.** Patches are vn-core's own `SynthPatch` documents; the
-  factory bank is the 24 original patches in [`presets/factory.json`](../presets/factory.json).
-  `.helm` import is not a goal.
+- **Helm patch exchange is an application-level compatibility layer.** vn-core's native patches
+  remain its own `SynthPatch` documents and the factory bank remains the 24 original patches in
+  [`presets/factory.json`](../presets/factory.json). The reference application's host module
+  reads and writes Helm `.helm`/`.helmbank` files as an explicitly tested, best-effort exchange;
+  it is not an engine contract and Helm remains a behaviour/measurement reference, not a
+  dependency. Its control and modulation limits are recorded in
+  [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md).
 - **No plugin hosting.** VST/AU/LV2/CLAP hosts stay out of scope. The clickable keyboard and
   MIDI input remain first-class.
 - **Helm is a measurement reference only.** The pinned Helm engine may be built out-of-tree
@@ -469,6 +474,12 @@ has engine-level timing tests and a no-allocation guard; its Helm fixture remain
 7. **U1 — Helm interface pass.** Delivered through U1.8, the actual Helm six-column board, the
    control polish and the H1–H14 interface rows. The UI difference list is closed; the
    delivered plan is [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
+8. **C/P — control and preset exchange.** The application's worker and host now implement MIDI
+   Learn, multiple MIDI inputs with hot-plug reconciliation, `.helm` patch import/export, and
+   `.helmbank` import/export with user folders and patch metadata. The Signal Deck surface and
+   optional focus mode are the shipped Synth page. The remaining limits are the headless-only
+   MIDI evidence (V1) and the Helm conversion limits recorded in
+   [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md).
 
 Each slice keeps the gate green, adds tests and a benchmark where the render path changes, and
 records the current limits rather than hidden behaviour.

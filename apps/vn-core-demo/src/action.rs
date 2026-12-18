@@ -436,6 +436,30 @@ pub enum Action {
     /// Close the MIDI input port.
     #[cfg(feature = "audio")]
     AudioMidiStop,
+    /// Load one `.helm` file into the Synth controls.
+    #[cfg(feature = "audio")]
+    AudioHelmPatchImport {
+        /// The path typed in the file modal.
+        path: String,
+    },
+    /// Write the current Synth patch as a `.helm` file.
+    #[cfg(feature = "audio")]
+    AudioHelmPatchExport {
+        /// The path typed in the file modal.
+        path: String,
+    },
+    /// Merge one `.helmbank` archive into the user bank.
+    #[cfg(feature = "audio")]
+    AudioHelmBankImport {
+        /// The path typed in the file modal.
+        path: String,
+    },
+    /// Write the user bank as a `.helmbank` archive.
+    #[cfg(feature = "audio")]
+    AudioHelmBankExport {
+        /// The path typed in the file modal.
+        path: String,
+    },
 }
 
 #[cfg(test)]

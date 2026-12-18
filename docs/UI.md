@@ -241,10 +241,14 @@ and feedback amount/transpose/tune), envelopes (with delay/hold/curve and dragga
 per-voice filter (with 12/24 dB and shelf types, pass blend, shelf gain, drive, invertible
 keytrack and envelope depth), aftertouch, pitch bend and range, the five-node effects chain,
 the tempo-synced step sequencer, the arpeggiator, the version-3 route patch strip over the local
-bank and an embedded 24-patch original factory bank, the MIDI/MPE byte parser/router, MIDI
-input selector, selected-voice envelope analysis and output scope are live; the selector opens
-an operating-system MIDI port on the worker, and a hardware capture is not part of the
-automated tests. The footer splits 2/6 Voice · Dynamics, 3/6 Keyboard and 1/6 Portamento; the
+bank and an embedded 24-patch original factory bank, the MIDI/MPE byte parser/router, the
+multi-select MIDI input list with MIDI Learn, selected-voice envelope analysis and output
+scope are live; the worker opens every selected operating-system MIDI port and re-enumerates
+them, while a hardware capture is not part of the automated tests. The Signal Deck rail and
+optional focus mode are the current Synth surface (the shell rail remains visible by default),
+and the patch browser exchanges `.helm`/`.helmbank` files and edits author, licence and folder
+metadata; the conversion limits are in [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). The footer
+splits 2/6 Voice · Dynamics, 3/6 Keyboard and 1/6 Portamento; the
 keyboard carries a Hold latch that shares the sustain state. The knob's margins are density-aware: a
 tight row reduces its top/side padding and label/value depth before stepping the dial down, and
 the 24 px hit target, descriptor label and accessible value survive at every size. The U1.8

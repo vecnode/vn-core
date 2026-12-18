@@ -639,6 +639,12 @@ pub struct SynthPatch {
     /// The patch licence text, empty when the document does not record one.
     #[serde(default)]
     pub license: String,
+    /// The patch folder name, empty for the default folder.
+    #[serde(default)]
+    pub folder: String,
+    /// The allocator mode code; see [`VoiceMode::code`].
+    #[serde(default)]
+    pub voice_mode: f64,
     /// Oscillator-stack controls.
     pub osc: OscControls,
     /// Amplitude-envelope controls.
@@ -703,6 +709,8 @@ impl Default for SynthPatch {
             name: "Init".to_owned(),
             author: String::new(),
             license: String::new(),
+            folder: String::new(),
+            voice_mode: VoiceMode::Poly.code(),
             osc: OscControls::default(),
             envelope: EnvelopeControls::default(),
             filter_envelope: EnvelopeControls::default(),
@@ -1108,6 +1116,30 @@ pub struct PatchEntry {
     pub factory: bool,
     /// Whether the user's on-disk bank contains this name.
     pub user: bool,
+    /// The user patch's folder name, empty when it lives in the default folder.
+    pub folder: String,
+}
+
+/// Which Helm exchange the page's file modal is preparing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelmIoKind {
+    /// Load a `.helm` document into the Synth controls.
+    ImportPatch,
+    /// Write the current Synth patch as a `.helm` document.
+    ExportPatch,
+    /// Merge a `.helmbank` archive into the user bank.
+    ImportBank,
+    /// Write the user bank as a `.helmbank` archive.
+    ExportBank,
+}
+
+/// The open Helm file modal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelmIo {
+    /// Which direction and format the modal is preparing.
+    pub kind: HelmIoKind,
+    /// The path the modal will send when it is submitted.
+    pub path: String,
 }
 
 /// The MIDI controller assignment for one modulation target.
@@ -1640,6 +1672,8 @@ pub struct AudioUi {
     pub patch_author: String,
     /// The licence saved with the current patch, editable in the patch browser.
     pub patch_license: String,
+    /// The folder saved with the current patch, editable in the patch browser.
+    pub patch_folder: String,
     /// The patch names found in the bank.
     pub patch_names: Vec<String>,
     /// The patch catalogue with its bank membership.
@@ -1670,6 +1704,10 @@ pub struct AudioUi {
     pub midi_learn_target: Option<ModulationTarget>,
     /// The session's learned controller-to-control assignments.
     pub midi_learn_bindings: Vec<MidiLearnBinding>,
+    /// The open Helm patch or bank file modal.
+    pub helm_io: Option<HelmIo>,
+    /// The folder new Helm file paths start in, filled from the suite's Downloads view.
+    pub helm_io_dir: String,
     /// Whether the page has asked the worker for the port list.
     pub midi_devices_requested: bool,
     /// The running MIDI byte parser.
@@ -1758,6 +1796,7 @@ impl Default for AudioUi {
             patch_name: "Init".to_owned(),
             patch_author: String::new(),
             patch_license: String::new(),
+            patch_folder: String::new(),
             patch_names: Vec::new(),
             patch_entries: Vec::new(),
             patch_bank: PatchBank::Factory,
@@ -1773,6 +1812,8 @@ impl Default for AudioUi {
             midi_connected: Vec::new(),
             midi_learn_target: None,
             midi_learn_bindings: Vec::new(),
+            helm_io: None,
+            helm_io_dir: String::new(),
             midi_devices_requested: false,
             midi_parser: MidiParser::new(),
             midi_channel_notes: [None; 16],
@@ -3440,6 +3481,8 @@ impl AudioUi {
             name: self.patch_name.trim().to_owned(),
             author: self.patch_author.clone(),
             license: self.patch_license.clone(),
+            folder: self.patch_folder.clone(),
+            voice_mode: self.synth.mode.code(),
             osc: self.synth.osc,
             envelope: self.synth.envelope,
             filter_envelope: self.synth.filter_envelope,
@@ -3500,6 +3543,7 @@ impl AudioUi {
             self.set_synth_arp(patch.arp.enabled);
         }
         self.set_synth_polyphony(patch.polyphony);
+        self.set_synth_mode(VoiceMode::from_code(patch.voice_mode).unwrap_or(VoiceMode::Poly));
         self.synth.osc = patch.osc;
         self.synth.envelope = patch.envelope;
         self.synth.filter_envelope = patch.filter_envelope;
@@ -3531,6 +3575,7 @@ impl AudioUi {
         self.patch_name = patch.name.clone();
         self.patch_author = patch.author.clone();
         self.patch_license = patch.license.clone();
+        self.patch_folder = patch.folder.clone();
         self.push_parameters();
         Ok(())
     }
@@ -4567,9 +4612,23 @@ mod tests {
     }
 
     #[test]
-    fn midi_learn_binds_each_cc_to_its_target_and_rebinds_cleanly() {
+    fn a_patch_round_trips_the_voice_mode() {
+        let patch = SynthPatch {
+            voice_mode: VoiceMode::Legato.code(),
+            ..SynthPatch::default()
+        };
         let mut audio = AudioUi::default();
-        audio.midi_learn_target = Some(ModulationTarget::Cutoff);
+        audio.apply_synth_patch(&patch).expect("the legato patch applies");
+        assert_eq!(audio.synth.mode, VoiceMode::Legato);
+        assert_eq!(audio.synth_patch().voice_mode, VoiceMode::Legato.code());
+    }
+
+    #[test]
+    fn midi_learn_binds_each_cc_to_its_target_and_rebinds_cleanly() {
+        let mut audio = AudioUi {
+            midi_learn_target: Some(ModulationTarget::Cutoff),
+            ..AudioUi::default()
+        };
         audio.handle_midi_bytes(&[0xB0, 20, 64]);
         assert_eq!(audio.midi_learn_target, None);
         assert_eq!(

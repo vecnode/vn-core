@@ -42,6 +42,7 @@ impl PatchBank {
         self.version <= BANK_VERSION
     }
 
+    #[cfg(test)]
     fn names(&self) -> Vec<String> {
         let mut names: Vec<String> = self
             .patches
@@ -124,23 +125,39 @@ fn read_bank(paths: &Paths) -> Result<PatchBank, String> {
 pub fn catalogue(paths: &Paths) -> Vec<PatchEntry> {
     let mut entries: BTreeMap<String, PatchEntry> = BTreeMap::new();
     if let Ok(factory) = read_factory() {
-        for name in factory.names() {
+        for patch in factory.patches {
+            let name = patch.name.trim().to_owned();
+            if name.is_empty() {
+                continue;
+            }
+            let folder = patch.folder;
             let entry = entries.entry(name.clone()).or_insert_with(|| PatchEntry {
                 name,
                 factory: false,
                 user: false,
+                folder: folder.clone(),
             });
             entry.factory = true;
+            if entry.folder.is_empty() {
+                entry.folder = folder;
+            }
         }
     }
     if let Ok(user) = read_bank(paths) {
-        for name in user.names() {
+        for patch in user.patches {
+            let name = patch.name.trim().to_owned();
+            if name.is_empty() {
+                continue;
+            }
+            let folder = patch.folder.trim().to_owned();
             let entry = entries.entry(name.clone()).or_insert_with(|| PatchEntry {
                 name,
                 factory: false,
                 user: false,
+                folder: folder.clone(),
             });
             entry.user = true;
+            entry.folder = folder;
         }
     }
     entries.into_values().collect()
@@ -231,6 +248,59 @@ pub fn save(paths: &Paths, mut patch: SynthPatch) -> Result<(), String> {
         .map_err(|error| format!("could not make the patches folder: {error}"))?;
     vn_platform::store::write_atomic(&bank_path(paths), json.as_bytes())
         .map_err(|error| format!("could not write the patch bank: {error}"))
+}
+
+/// Merge a group of patches into the user bank in one atomic write.
+///
+/// Later documents with the same name replace earlier ones. Empty names are skipped, and the
+/// returned count is how many documents were written.
+///
+/// # Errors
+///
+/// Returns a sentence when the bank is damaged, the folder cannot be created, or the file
+/// cannot be written.
+pub fn merge(paths: &Paths, patches: Vec<SynthPatch>) -> Result<usize, String> {
+    let mut bank = read_bank(paths)?;
+    bank.version = BANK_VERSION;
+    let mut written = 0;
+    for mut patch in patches {
+        let name = patch.name.trim().to_owned();
+        if name.is_empty() {
+            continue;
+        }
+        patch.name = name.clone();
+        patch.upgrade();
+        if let Some(existing) = bank
+            .patches
+            .iter_mut()
+            .find(|existing| existing.name.trim() == name)
+        {
+            *existing = patch;
+        } else {
+            bank.patches.push(patch);
+        }
+        written += 1;
+    }
+    if written == 0 {
+        return Ok(0);
+    }
+    bank.patches.sort_by(|left, right| left.name.cmp(&right.name));
+    let json = serde_json::to_string_pretty(&bank)
+        .map_err(|error| format!("could not write the patch bank: {error}"))?;
+    std::fs::create_dir_all(dir(paths))
+        .map_err(|error| format!("could not make the patches folder: {error}"))?;
+    vn_platform::store::write_atomic(&bank_path(paths), json.as_bytes())
+        .map_err(|error| format!("could not write the patch bank: {error}"))?;
+    Ok(written)
+}
+
+/// Every patch in the user's on-disk bank, or an empty list when no bank exists yet.
+///
+/// # Errors
+///
+/// Returns a sentence when the user bank is damaged or unreadable.
+pub fn user_patches(paths: &Paths) -> Result<Vec<SynthPatch>, String> {
+    Ok(read_bank(paths)?.patches)
 }
 
 /// Delete one user patch by name.
