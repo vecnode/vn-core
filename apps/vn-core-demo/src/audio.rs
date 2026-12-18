@@ -29,13 +29,13 @@ use vn_audio::{
     OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION,
     OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE,
     OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN, PATTERN_BPM, PERFORMANCE_MOD_WHEEL, PERFORMANCE_PITCH_WHEEL,
-    ParameterDescriptor, ParameterId, PortamentoType, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED,
-    REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, RPN_MPE_CONFIGURATION, RPN_PITCH_BEND_SENSITIVITY,
-    STEP_PARAMETERS, STEP_RESET, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS, STEPS_PER_BEAT,
-    STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN,
-    ScheduledEvent, Signal, Source, StepPositionReadback, Tail, TempoSync, VoiceAllocator, VoiceAssignment,
-    VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, VoiceTraceReadback, WAVEFORM, Waveform,
-    step_timing, synced_hz, synced_ms, tracked_velocity,
+    ParameterDescriptor, ParameterId, ParameterScale, PortamentoType, Q, RELEASE, REVERB_DAMPING,
+    REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, RPN_MPE_CONFIGURATION,
+    RPN_PITCH_BEND_SENSITIVITY, STEP_PARAMETERS, STEP_RESET, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS,
+    STEPS_PER_BEAT, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE,
+    STUTTER_SOFTNESS, SUSTAIN, ScheduledEvent, Signal, Source, StepPositionReadback, Tail, TempoSync,
+    VoiceAllocator, VoiceAssignment, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase,
+    VoiceTraceReadback, WAVEFORM, Waveform, step_timing, synced_hz, synced_ms, tracked_velocity,
 };
 use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
 use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
@@ -1110,6 +1110,15 @@ pub struct PatchEntry {
     pub user: bool,
 }
 
+/// The MIDI controller assignment for one modulation target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MidiLearnBinding {
+    /// The controller number, `0..=127`.
+    pub controller: u8,
+    /// The control the controller drives.
+    pub target: ModulationTarget,
+}
+
 /// The bank selected in the patch browser.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PatchBank {
@@ -1337,6 +1346,20 @@ fn default_of(parameters: &'static [ParameterDescriptor], id: ParameterId) -> f6
         .iter()
         .find(|parameter| parameter.id == id)
         .map_or(0.0, |parameter| parameter.default)
+}
+
+/// A normalized controller value mapped through the target's own range and scale.
+fn midi_scaled(parameters: &'static [ParameterDescriptor], id: ParameterId, normalized: f64) -> f64 {
+    let Some(parameter) = parameters.iter().find(|parameter| parameter.id == id) else {
+        return normalized;
+    };
+    let n = normalized.clamp(0.0, 1.0);
+    if parameter.scale == ParameterScale::Logarithmic && parameter.min > 0.0 && parameter.max > parameter.min
+    {
+        parameter.min * (parameter.max / parameter.min).powf(n)
+    } else {
+        parameter.min + (parameter.max - parameter.min) * n
+    }
 }
 
 fn connect_stereo(builder: &mut EngineBuilder, target: NodeId, source: NodeId) -> Result<(), String> {
@@ -1639,10 +1662,14 @@ pub struct AudioUi {
     pub midi_notice: Option<String>,
     /// The MIDI input ports the worker last listed.
     pub midi_devices: Vec<String>,
-    /// The selected MIDI port index.
-    pub midi_port: usize,
-    /// The open MIDI input's name, when one is connected.
-    pub midi_connected: Option<String>,
+    /// The MIDI input names the user selected; several may be active together.
+    pub midi_selected: Vec<String>,
+    /// The open MIDI input names, when connections are open.
+    pub midi_connected: Vec<String>,
+    /// The control waiting for the next MIDI controller while learn is armed.
+    pub midi_learn_target: Option<ModulationTarget>,
+    /// The session's learned controller-to-control assignments.
+    pub midi_learn_bindings: Vec<MidiLearnBinding>,
     /// Whether the page has asked the worker for the port list.
     pub midi_devices_requested: bool,
     /// The running MIDI byte parser.
@@ -1742,8 +1769,10 @@ impl Default for AudioUi {
             midi_hex: String::new(),
             midi_notice: None,
             midi_devices: Vec::new(),
-            midi_port: 0,
-            midi_connected: None,
+            midi_selected: Vec::new(),
+            midi_connected: Vec::new(),
+            midi_learn_target: None,
+            midi_learn_bindings: Vec::new(),
             midi_devices_requested: false,
             midi_parser: MidiParser::new(),
             midi_channel_notes: [None; 16],
@@ -2569,6 +2598,24 @@ impl AudioUi {
                 value,
             } => {
                 let channel = usize::from(channel.min(15));
+                let normalized = f64::from(value) / 127.0;
+                let learned = if let Some(target) = self.midi_learn_target.take() {
+                    self.midi_learn_bindings
+                        .retain(|binding| binding.controller != controller && binding.target != target);
+                    self.midi_learn_bindings
+                        .push(MidiLearnBinding { controller, target });
+                    self.midi_notice = Some(format!("MIDI CC {controller} assigned to {}.", target.label()));
+                    Some(target)
+                } else {
+                    self.midi_learn_bindings
+                        .iter()
+                        .find(|binding| binding.controller == controller)
+                        .map(|binding| binding.target)
+                };
+                if let Some(target) = learned {
+                    self.set_midi_target_value(target, normalized);
+                    self.push_parameters();
+                }
                 match controller {
                     1 => {
                         let mod_wheel = f64::from(value) / 127.0;
@@ -2749,26 +2796,230 @@ impl AudioUi {
         })
     }
 
-    /// Replace the listed MIDI input ports and keep the selection in range.
+    /// Replace the listed MIDI input ports.
+    ///
+    /// Selected names are kept when a device disappears: the worker's hot-plug reconciliation
+    /// reopens it by name when it returns, so a refresh must not clear the user's choice.
     pub fn set_midi_devices(&mut self, devices: Vec<String>) {
         self.midi_devices = devices;
-        if self.midi_devices.is_empty() {
-            self.midi_port = 0;
-        } else if self.midi_port >= self.midi_devices.len() {
-            self.midi_port = self.midi_devices.len() - 1;
-        }
     }
 
     /// Record the worker's MIDI connection answer.
-    pub fn set_midi_status(&mut self, connected: Option<String>, error: Option<String>) {
-        let was_connected = self.midi_connected.is_some();
+    pub fn set_midi_status(&mut self, connected: Vec<String>, error: Option<String>) {
+        let was_connected = !self.midi_connected.is_empty();
         self.midi_connected = connected;
         if let Some(error) = error {
             self.midi_notice = Some(error);
-        } else if let Some(name) = &self.midi_connected {
-            self.midi_notice = Some(format!("MIDI input: {name}."));
+        } else if !self.midi_connected.is_empty() {
+            self.midi_notice = Some(format!("MIDI inputs: {}.", self.midi_connected.join(", ")));
         } else if was_connected {
-            self.midi_notice = Some("MIDI input closed.".to_owned());
+            self.midi_notice = Some("MIDI inputs closed.".to_owned());
+        }
+    }
+
+    /// Apply a normalized MIDI controller value to one of the page's modulation targets.
+    ///
+    /// The range and scale come from the same descriptor the control's knob uses, so a CC maps
+    /// to the same span the mouse would. `AmpGain` is the one target without a numeric
+    /// descriptor; it spans the velocity-track amount, `-1..=1`.
+    fn set_midi_target_value(&mut self, target: ModulationTarget, normalized: f64) {
+        use ModulationTarget as T;
+        let n = if normalized.is_finite() {
+            normalized.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        match target {
+            T::AmpGain => self.synth.velocity_track = -1.0 + 2.0 * n,
+            T::Cutoff => self.filter_cutoff_hz = midi_scaled(Filter::PARAMETERS, CUTOFF, n),
+            T::AmpAttack => {
+                self.synth.envelope.attack_ms = midi_scaled(Envelope::PARAMETERS, ATTACK, n);
+            }
+            T::AmpDecay => {
+                self.synth.envelope.decay_ms = midi_scaled(Envelope::PARAMETERS, DECAY, n);
+            }
+            T::AmpSustain => {
+                self.synth.envelope.sustain_percent = midi_scaled(Envelope::PARAMETERS, SUSTAIN, n);
+            }
+            T::AmpRelease => {
+                self.synth.envelope.release_ms = midi_scaled(Envelope::PARAMETERS, RELEASE, n);
+            }
+            T::AmpDelay => {
+                self.synth.envelope.delay_ms = midi_scaled(Envelope::PARAMETERS, DELAY, n);
+            }
+            T::AmpHold => {
+                self.synth.envelope.hold_ms = midi_scaled(Envelope::PARAMETERS, HOLD, n);
+            }
+            T::AmpCurve => {
+                self.synth.envelope.curve_percent = midi_scaled(Envelope::PARAMETERS, CURVE, n);
+            }
+            T::FilterAttack => {
+                self.synth.filter_envelope.attack_ms = midi_scaled(Envelope::PARAMETERS, ATTACK, n);
+            }
+            T::FilterDecay => {
+                self.synth.filter_envelope.decay_ms = midi_scaled(Envelope::PARAMETERS, DECAY, n);
+            }
+            T::FilterSustain => {
+                self.synth.filter_envelope.sustain_percent = midi_scaled(Envelope::PARAMETERS, SUSTAIN, n);
+            }
+            T::FilterRelease => {
+                self.synth.filter_envelope.release_ms = midi_scaled(Envelope::PARAMETERS, RELEASE, n);
+            }
+            T::FilterDelay => {
+                self.synth.filter_envelope.delay_ms = midi_scaled(Envelope::PARAMETERS, DELAY, n);
+            }
+            T::FilterHold => {
+                self.synth.filter_envelope.hold_ms = midi_scaled(Envelope::PARAMETERS, HOLD, n);
+            }
+            T::FilterCurve => {
+                self.synth.filter_envelope.curve_percent = midi_scaled(Envelope::PARAMETERS, CURVE, n);
+            }
+            T::ModAttack => {
+                self.synth.mod_envelope.attack_ms = midi_scaled(Envelope::PARAMETERS, ATTACK, n);
+            }
+            T::ModDecay => {
+                self.synth.mod_envelope.decay_ms = midi_scaled(Envelope::PARAMETERS, DECAY, n);
+            }
+            T::ModSustain => {
+                self.synth.mod_envelope.sustain_percent = midi_scaled(Envelope::PARAMETERS, SUSTAIN, n);
+            }
+            T::ModRelease => {
+                self.synth.mod_envelope.release_ms = midi_scaled(Envelope::PARAMETERS, RELEASE, n);
+            }
+            T::ModDelay => {
+                self.synth.mod_envelope.delay_ms = midi_scaled(Envelope::PARAMETERS, DELAY, n);
+            }
+            T::ModHold => {
+                self.synth.mod_envelope.hold_ms = midi_scaled(Envelope::PARAMETERS, HOLD, n);
+            }
+            T::ModCurve => {
+                self.synth.mod_envelope.curve_percent = midi_scaled(Envelope::PARAMETERS, CURVE, n);
+            }
+            T::Osc1Transpose => {
+                self.synth.osc.a_transpose = midi_scaled(OSC_PARAMETERS, OSC_TRANSPOSE, n);
+            }
+            T::Osc1Tune => {
+                self.synth.osc.a_tune = midi_scaled(OSC_PARAMETERS, OSC_TUNE, n);
+            }
+            T::Osc2Transpose => {
+                self.synth.osc.b_transpose = midi_scaled(OSC_PARAMETERS, OSC_B_TRANSPOSE, n);
+            }
+            T::Osc2Tune => {
+                self.synth.osc.b_tune = midi_scaled(OSC_PARAMETERS, OSC_B_TUNE, n);
+            }
+            T::OscFeedbackTranspose => {
+                self.synth.osc.feedback_transpose = midi_scaled(OSC_PARAMETERS, OSC_FEEDBACK_TRANSPOSE, n);
+            }
+            T::OscFeedbackTune => {
+                self.synth.osc.feedback_tune = midi_scaled(OSC_PARAMETERS, OSC_FEEDBACK_TUNE, n);
+            }
+            T::Osc1Level => {
+                self.synth.osc.level = midi_scaled(OSC_PARAMETERS, OSC_LEVEL, n);
+            }
+            T::Osc2Level => {
+                self.synth.osc.b_level = midi_scaled(OSC_PARAMETERS, OSC_B_LEVEL, n);
+            }
+            T::SubLevel => {
+                self.synth.osc.sub_level = midi_scaled(OSC_PARAMETERS, OSC_SUB_LEVEL, n);
+            }
+            T::NoiseLevel => {
+                self.synth.osc.noise_level = midi_scaled(OSC_PARAMETERS, OSC_NOISE_LEVEL, n);
+            }
+            T::CrossModulation => {
+                self.synth.osc.fm_amount = midi_scaled(OSC_PARAMETERS, OSC_FM_AMOUNT, n);
+            }
+            T::OscFeedbackAmount => {
+                self.synth.osc.feedback = midi_scaled(OSC_PARAMETERS, OSC_FEEDBACK, n);
+            }
+            T::Saturation => {
+                self.synth.osc.saturation = midi_scaled(OSC_PARAMETERS, OSC_SATURATION, n);
+            }
+            T::PulseWidth => {
+                self.synth.osc.pulse_width = midi_scaled(OSC_PARAMETERS, OSC_PULSE_WIDTH, n);
+            }
+            T::SubShuffle => {
+                self.synth.osc.sub_shuffle = midi_scaled(OSC_PARAMETERS, OSC_SUB_SHUFFLE, n);
+            }
+            T::Osc1UnisonDetune => {
+                self.synth.osc.detune = midi_scaled(OSC_PARAMETERS, OSC_DETUNE, n);
+            }
+            T::Osc2UnisonDetune => {
+                self.synth.osc.b_detune = midi_scaled(OSC_PARAMETERS, OSC_B_DETUNE, n);
+            }
+            T::Resonance => self.filter_q = midi_scaled(Filter::PARAMETERS, Q, n),
+            T::FilterBlend => {
+                self.filter_blend = midi_scaled(Filter::PARAMETERS, FILTER_BLEND, n);
+            }
+            T::FilterDrive => {
+                self.filter_drive = midi_scaled(Filter::PARAMETERS, FILTER_DRIVE, n);
+            }
+            T::Keytrack => {
+                self.filter_keytrack = midi_scaled(Filter::PARAMETERS, FILTER_KEYTRACK, n);
+            }
+            T::FilterEnvDepth => {
+                self.filter_env_depth = midi_scaled(Filter::PARAMETERS, FILTER_ENV_DEPTH, n);
+            }
+            T::PolyLfoFrequency => {
+                self.synth.lfos[2].rate_hz = midi_scaled(LFO_PARAMETERS, LFO_RATE, n);
+            }
+            T::PolyLfoAmplitude => {
+                self.synth.lfos[2].depth_percent = midi_scaled(LFO_PARAMETERS, LFO_DEPTH, n);
+            }
+            T::MonoLfo1Frequency => {
+                self.synth.lfos[0].rate_hz = midi_scaled(LFO_PARAMETERS, LFO_RATE, n);
+            }
+            T::MonoLfo2Frequency => {
+                self.synth.lfos[1].rate_hz = midi_scaled(LFO_PARAMETERS, LFO_RATE, n);
+            }
+            T::MonoLfo1Amplitude => {
+                self.synth.lfos[0].depth_percent = midi_scaled(LFO_PARAMETERS, LFO_DEPTH, n);
+            }
+            T::MonoLfo2Amplitude => {
+                self.synth.lfos[1].depth_percent = midi_scaled(LFO_PARAMETERS, LFO_DEPTH, n);
+            }
+            T::MasterGain => {
+                self.master_gain_db = midi_scaled(Mixer::PARAMETERS, MASTER_GAIN_DB, n);
+            }
+            T::DistortionDrive => {
+                self.synth.effects.distortion_drive = midi_scaled(DISTORTION_PARAMETERS, DISTORTION_DRIVE, n);
+            }
+            T::DistortionMix => {
+                self.synth.effects.distortion_mix = midi_scaled(DISTORTION_PARAMETERS, DISTORTION_MIX, n);
+            }
+            T::DelayTime => {
+                self.synth.effects.delay_time_ms = midi_scaled(DELAY_PARAMETERS, DELAY_TIME_MS, n);
+            }
+            T::DelayFeedback => {
+                self.synth.effects.delay_feedback = midi_scaled(DELAY_PARAMETERS, DELAY_FEEDBACK, n);
+            }
+            T::DelayMix => {
+                self.synth.effects.delay_mix = midi_scaled(DELAY_PARAMETERS, DELAY_MIX, n);
+            }
+            T::ReverbDamping => {
+                self.synth.effects.reverb_damping = midi_scaled(REVERB_PARAMETERS, REVERB_DAMPING, n);
+            }
+            T::ReverbFeedback => {
+                self.synth.effects.reverb_feedback = midi_scaled(REVERB_PARAMETERS, REVERB_FEEDBACK, n);
+            }
+            T::ReverbMix => {
+                self.synth.effects.reverb_mix = midi_scaled(REVERB_PARAMETERS, REVERB_MIX, n);
+            }
+            T::FormantX => {
+                self.synth.effects.formant_x = midi_scaled(FORMANT_PARAMETERS, FORMANT_X, n);
+            }
+            T::FormantY => {
+                self.synth.effects.formant_y = midi_scaled(FORMANT_PARAMETERS, FORMANT_Y, n);
+            }
+            T::StutterRate => {
+                self.synth.effects.stutter_rate = midi_scaled(STUTTER_PARAMETERS, STUTTER_RATE, n);
+            }
+            T::StutterResampleRate => {
+                self.synth.effects.stutter_resample_rate =
+                    midi_scaled(STUTTER_PARAMETERS, STUTTER_RESAMPLE_RATE, n);
+            }
+            T::StutterSoftness => {
+                self.synth.effects.stutter_softness = midi_scaled(STUTTER_PARAMETERS, STUTTER_SOFTNESS, n);
+            }
         }
     }
 
@@ -4312,6 +4563,62 @@ mod tests {
         assert!(
             !audio.wants_animation(),
             "the Info-panel toggle stops the live trace"
+        );
+    }
+
+    #[test]
+    fn midi_learn_binds_each_cc_to_its_target_and_rebinds_cleanly() {
+        let mut audio = AudioUi::default();
+        audio.midi_learn_target = Some(ModulationTarget::Cutoff);
+        audio.handle_midi_bytes(&[0xB0, 20, 64]);
+        assert_eq!(audio.midi_learn_target, None);
+        assert_eq!(
+            audio.midi_learn_bindings,
+            vec![MidiLearnBinding {
+                controller: 20,
+                target: ModulationTarget::Cutoff,
+            }]
+        );
+        let expected = midi_scaled(Filter::PARAMETERS, CUTOFF, 64.0 / 127.0);
+        assert!((audio.filter_cutoff_hz - expected).abs() < 1e-9);
+
+        let cutoff = audio.filter_cutoff_hz;
+        audio.midi_learn_target = Some(ModulationTarget::Resonance);
+        audio.handle_midi_bytes(&[0xB0, 20, 0]);
+        assert_eq!(
+            audio.midi_learn_bindings,
+            vec![MidiLearnBinding {
+                controller: 20,
+                target: ModulationTarget::Resonance,
+            }]
+        );
+        assert_eq!(audio.filter_cutoff_hz, cutoff, "the old assignment is gone");
+        assert_eq!(audio.filter_q, midi_scaled(Filter::PARAMETERS, Q, 0.0));
+
+        audio.handle_midi_bytes(&[0xB0, 21, 127]);
+        assert_eq!(
+            audio.midi_learn_bindings.len(),
+            1,
+            "an unlearned controller changes no target"
+        );
+    }
+
+    #[test]
+    fn midi_learn_drives_several_target_families() {
+        let mut audio = AudioUi::default();
+        audio.synth.lfos[0].depth_percent = 0.0;
+        audio.midi_learn_target = Some(ModulationTarget::MonoLfo1Amplitude);
+        audio.handle_midi_bytes(&[0xB1, 22, 64]);
+        assert!(audio.synth.lfos[0].depth_percent > 0.0);
+        audio.midi_learn_target = Some(ModulationTarget::DistortionDrive);
+        audio.handle_midi_bytes(&[0xB2, 23, 127]);
+        assert!(
+            audio.synth.effects.distortion_drive
+                >= DISTORTION_PARAMETERS
+                    .iter()
+                    .find(|parameter| parameter.id == DISTORTION_DRIVE)
+                    .map_or(0.0, |parameter| parameter.max)
+                    - 1e-9
         );
     }
 }

@@ -427,11 +427,11 @@ pub enum Action {
     /// Ask the worker to list the machine's MIDI input ports.
     #[cfg(feature = "audio")]
     AudioMidiRefresh,
-    /// Open one MIDI input port by its current list index.
+    /// Open the selected MIDI input ports by name.
     #[cfg(feature = "audio")]
     AudioMidiStart {
-        /// The index in the last device list.
-        port: usize,
+        /// The port names to open together; an empty list closes every input.
+        ports: Vec<String>,
     },
     /// Close the MIDI input port.
     #[cfg(feature = "audio")]

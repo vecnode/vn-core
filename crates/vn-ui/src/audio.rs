@@ -166,6 +166,11 @@ pub enum ModulationMenuAction {
         /// The signed depth change in route units.
         delta: f64,
     },
+    /// Arm MIDI learn for this control; the next controller change is assigned to it.
+    LearnMidi {
+        /// The control that waits for the next MIDI controller.
+        target: ModulationTarget,
+    },
 }
 
 /// The per-control modulation menu and badge for one modulatable control.
@@ -301,6 +306,11 @@ fn modulation_menu_items(ui: &mut Ui, menu: ModulationMenu<'_>) {
             .clicked()
     {
         queue_modulation_action(ui, ModulationMenuAction::DisconnectAll { target: menu.target });
+        ui.close();
+    }
+    ui.separator();
+    if ui.button(format!("Learn MIDI Assignment for {target}")).clicked() {
+        queue_modulation_action(ui, ModulationMenuAction::LearnMidi { target: menu.target });
         ui.close();
     }
 }

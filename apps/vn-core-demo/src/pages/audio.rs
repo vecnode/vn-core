@@ -32,7 +32,7 @@ use crate::audio::{
     AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, EnvelopeControls, FADE_MS, GraphTransition, LfoControls,
     MAX_BLOCK_FRAMES, MeterReading, PatchBank, PatchEntry, SAMPLE_RATES, SPECTRUM_SMOOTHING,
     SPECTRUM_WINDOWS, SYNTH_ROUTE_LIMIT, SYNTH_SHARED_LFOS, SYNTH_VOICES, SignalStage, SpectrumChannel,
-    SynthPatch, SynthRoute, SynthSkin, SynthUi, SynthView,
+    SynthRoute, SynthSkin, SynthUi, SynthView,
 };
 use crate::domain::settings::Theme;
 use crate::icons::{self, Icon};
@@ -3042,6 +3042,13 @@ fn apply_modulation_actions(audio: &mut AudioUi, actions: Vec<ModulationMenuActi
                     ));
                 }
             }
+            ModulationMenuAction::LearnMidi { target } => {
+                audio.midi_learn_target = Some(target);
+                audio.midi_notice = Some(format!(
+                    "MIDI learn armed for {}; move a controller.",
+                    target.label()
+                ));
+            }
         }
     }
     if let Some(refusal) = refusal {
@@ -3670,45 +3677,84 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
 }
 
 /// The active MIDI input selector, shared by the keyboard card and the Info panel.
+///
+/// Several inputs may be active together. The chips are a multi-select; the worker keeps the
+/// selected names as its reconnect list, so a hot-plugged device returns without a new click.
 fn midi_input_row(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>, id: &str) {
     let palette = theme::palette(ui.ctx());
-    ui.horizontal_wrapped(|ui| {
-        micro_label(ui, "MIDI input", palette.text_4);
-        let options: Vec<(usize, String)> = audio
-            .midi_devices
-            .iter()
-            .enumerate()
-            .map(|(index, name)| (index, name.clone()))
-            .collect();
-        if options.is_empty() {
-            caption(ui, "No MIDI inputs found.");
-        } else {
-            compact_dropdown(ui, id, &mut audio.midi_port, &options, 210.0);
-        }
-        let connected = audio.midi_connected.is_some();
-        if connected {
-            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Stop), "Disconnect", true).clicked() {
+    ui.push_id(id, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            micro_label(ui, "MIDI inputs", palette.text_4);
+            if audio.midi_devices.is_empty() {
+                caption(ui, "No MIDI inputs found.");
+            } else {
+                for name in audio.midi_devices.clone() {
+                    let selected = audio.midi_selected.iter().any(|picked| picked == &name);
+                    if widgets::chip(ui, selected, &name).clicked() {
+                        if let Some(position) = audio.midi_selected.iter().position(|picked| picked == &name)
+                        {
+                            audio.midi_selected.remove(position);
+                        } else {
+                            audio.midi_selected.push(name);
+                        }
+                    }
+                }
+            }
+            let connected = !audio.midi_connected.is_empty();
+            if connected
+                && widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Stop), "Disconnect", true).clicked()
+            {
                 actions.push(Action::AudioMidiStop);
             }
-        } else if widgets::button_with(
-            ui,
-            ButtonKind::Ghost,
-            None,
-            "Connect",
-            !audio.midi_devices.is_empty(),
-        )
-        .clicked()
-        {
-            actions.push(Action::AudioMidiStart {
-                port: audio.midi_port,
-            });
-        }
-        if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Refresh), "MIDI inputs", true).clicked() {
-            actions.push(Action::AudioMidiRefresh);
-        }
-        if let Some(name) = &audio.midi_connected {
-            caption(ui, &format!("Connected to {name}."));
-        }
+            if !audio.midi_selected.is_empty() {
+                let label = if connected { "Apply" } else { "Connect" };
+                if widgets::button_with(ui, ButtonKind::Ghost, None, label, true).clicked() {
+                    actions.push(Action::AudioMidiStart {
+                        ports: audio.midi_selected.clone(),
+                    });
+                }
+            }
+            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Refresh), "MIDI inputs", true).clicked()
+            {
+                actions.push(Action::AudioMidiRefresh);
+            }
+            if connected {
+                caption(ui, &format!("Connected: {}.", audio.midi_connected.join(", ")));
+            }
+            let waiting: Vec<&str> = audio
+                .midi_selected
+                .iter()
+                .filter(|name| !audio.midi_devices.iter().any(|device| device == *name))
+                .map(String::as_str)
+                .collect();
+            if !waiting.is_empty() {
+                caption(ui, &format!("Waiting for: {}.", waiting.join(", ")));
+            }
+            if let Some(target) = audio.midi_learn_target {
+                caption(
+                    ui,
+                    &format!("MIDI learn armed for {}; move a controller.", target.label()),
+                );
+                if widgets::button(ui, "Cancel").clicked() {
+                    audio.midi_learn_target = None;
+                    audio.midi_notice = Some("MIDI learn cancelled.".to_owned());
+                }
+            }
+            if !audio.midi_learn_bindings.is_empty() {
+                caption(
+                    ui,
+                    &format!("{} learned MIDI assignment(s).", audio.midi_learn_bindings.len()),
+                );
+                if id == "info-midi-port" {
+                    for binding in &audio.midi_learn_bindings {
+                        caption(
+                            ui,
+                            &format!("CC {} → {}", binding.controller, binding.target.label()),
+                        );
+                    }
+                }
+            }
+        });
     });
 }
 
@@ -3809,12 +3855,16 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
         });
         ui.horizontal_wrapped(|ui| {
             micro_label(ui, "Hardware capture", palette.text_4);
-            match &audio.midi_connected {
-                Some(name) => caption(
+            if audio.midi_connected.is_empty() {
+                caption(ui, "no port connected; the hex field exercises the same parser.");
+            } else {
+                caption(
                     ui,
-                    &format!("connected to {name}; the port runs on the worker and shares the parser."),
-                ),
-                None => caption(ui, "no port connected; the hex field exercises the same parser."),
+                    &format!(
+                        "connected to {}; the ports run on the worker and share the parser.",
+                        audio.midi_connected.join(", ")
+                    ),
+                );
             }
         });
         ui.horizontal(|ui| {
@@ -8051,7 +8101,10 @@ mod tests {
         audio.load_init_patch().expect("the Init patch applies");
         assert_eq!(audio.patch_name, "Init");
         assert_ne!(audio.filter_cutoff_hz, 12_345.0);
-        assert_eq!(audio.filter_cutoff_hz, SynthPatch::default().filter_cutoff_hz);
+        assert_eq!(
+            audio.filter_cutoff_hz,
+            crate::audio::SynthPatch::default().filter_cutoff_hz
+        );
     }
 
     #[test]
@@ -8084,6 +8137,70 @@ mod tests {
         assert!(
             !window.audio.synth_focus_mode,
             "focus mode must be opt-in so the shell rail keeps the other pages reachable"
+        );
+    }
+
+    #[test]
+    fn the_midi_row_shows_several_selected_inputs_and_a_missing_one() {
+        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.midi_devices = vec!["Keys".to_owned(), "Pads".to_owned()];
+            window.audio.midi_selected = vec!["Keys".to_owned(), "Pads".to_owned(), "Unplugged".to_owned()];
+            window.audio.midi_connected = vec!["Keys".to_owned()];
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in [
+            "MIDI inputs",
+            "Keys",
+            "Pads",
+            "Connected: Keys.",
+            "Waiting for: Unplugged.",
+            "Apply",
+            "Disconnect",
+        ] {
+            assert!(
+                drawn.contains(expected) || drawn.accessible.iter().any(|(_, label)| label == expected),
+                "missing {expected:?} in the multi-input MIDI row: {}",
+                drawn.transcript()
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_midi_device_keeps_its_selection_for_hot_plug() {
+        let mut audio = AudioUi::default();
+        audio.midi_selected = vec!["Keys".to_owned()];
+        audio.set_midi_devices(Vec::new());
+        assert_eq!(audio.midi_selected, vec!["Keys".to_owned()]);
+        audio.set_midi_status(vec!["Keys".to_owned()], None);
+        assert_eq!(audio.midi_connected, vec!["Keys".to_owned()]);
+        assert!(
+            audio
+                .midi_notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("Keys")),
+            "the connection notice should name the open input"
+        );
+    }
+
+    #[test]
+    fn a_learn_midi_menu_action_arms_the_control_for_the_next_controller() {
+        let mut audio = AudioUi::default();
+        let changed = apply_modulation_actions(
+            &mut audio,
+            vec![ModulationMenuAction::LearnMidi {
+                target: ModulationTarget::Cutoff,
+            }],
+        );
+        assert!(!changed, "arming learn does not change the route list");
+        assert_eq!(audio.midi_learn_target, Some(ModulationTarget::Cutoff));
+        assert!(
+            audio
+                .midi_notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("Cutoff")),
+            "the notice should name the armed control"
         );
     }
 

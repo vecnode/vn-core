@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-#[cfg(feature = "net")]
 use std::time::Duration;
 
 #[cfg(feature = "doc")]
@@ -206,11 +205,11 @@ pub enum Event {
     /// The MIDI input ports the machine currently lists.
     #[cfg(feature = "audio")]
     AudioMidiDevices(Vec<String>),
-    /// The open MIDI input's name, or the refusal that stopped it.
+    /// The currently open MIDI input names, or the refusal that stopped an open.
     #[cfg(feature = "audio")]
     AudioMidiStatus {
-        /// The connected port's name, when a connection is open.
-        connected: Option<String>,
+        /// The connected port names, when connections are open.
+        connected: Vec<String>,
         /// Why opening or listing failed, when it did.
         error: Option<String>,
     },
@@ -289,7 +288,15 @@ struct State {
     #[cfg(feature = "audio")]
     audio: Option<Output>,
     #[cfg(feature = "audio")]
-    midi: Option<MidiInputConnection<()>>,
+    midi: Vec<(String, MidiInputConnection<()>)>,
+    #[cfg(feature = "audio")]
+    midi_wanted: Vec<String>,
+    #[cfg(feature = "audio")]
+    midi_devices: Vec<String>,
+    #[cfg(feature = "audio")]
+    midi_last_connected: Vec<String>,
+    #[cfg(feature = "audio")]
+    midi_last_error: Option<String>,
 }
 
 /// How long one tool call may run before the card says it timed out.
@@ -363,7 +370,15 @@ fn run(
         #[cfg(feature = "audio")]
         audio: None,
         #[cfg(feature = "audio")]
-        midi: None,
+        midi: Vec::new(),
+        #[cfg(feature = "audio")]
+        midi_wanted: Vec::new(),
+        #[cfg(feature = "audio")]
+        midi_devices: Vec::new(),
+        #[cfg(feature = "audio")]
+        midi_last_connected: Vec::new(),
+        #[cfg(feature = "audio")]
+        midi_last_error: None,
     };
     let mut state = state;
     #[cfg(feature = "net")]
@@ -376,12 +391,61 @@ fn run(
     state.refresh_static();
     state.refresh_async();
 
-    while let Ok(action) = actions.recv() {
-        state.handle(action);
+    loop {
+        match actions.recv_timeout(Duration::from_secs(2)) {
+            Ok(action) => state.handle(action),
+            Err(mpsc::RecvTimeoutError::Timeout) => state.tick(),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
     }
 }
 
+/// The input ports the machine currently lists.
+#[cfg(feature = "audio")]
+fn list_midi_ports() -> Result<Vec<String>, String> {
+    let input = MidiInput::new("vn-core-demo MIDI input")
+        .map_err(|error| format!("could not open MIDI support: {error}"))?;
+    let mut names = Vec::new();
+    for port in input.ports() {
+        match input.port_name(&port) {
+            Ok(name) => names.push(name),
+            Err(error) => names.push(format!("unreadable MIDI port: {error}")),
+        }
+    }
+    Ok(names)
+}
+
+/// Open one named port; each port owns its connection so several can stay active together.
+#[cfg(feature = "audio")]
+fn open_midi_port(events: mpsc::Sender<Event>, name: &str) -> Result<MidiInputConnection<()>, String> {
+    let mut input = MidiInput::new("vn-core-demo MIDI input")
+        .map_err(|error| format!("could not open MIDI support: {error}"))?;
+    input.ignore(Ignore::None);
+    let port = input
+        .ports()
+        .into_iter()
+        .find(|port| input.port_name(port).is_ok_and(|candidate| candidate == name))
+        .ok_or_else(|| format!("MIDI input {name:?} is no longer available"))?;
+    let sender = events.clone();
+    input
+        .connect(
+            &port,
+            "vn-core-demo input",
+            move |_timestamp, message, _| {
+                let _ = sender.send(Event::AudioMidiBytes(message.to_vec()));
+            },
+            (),
+        )
+        .map_err(|error| format!("could not open MIDI input {name:?}: {error}"))
+}
+
 impl State {
+    /// The periodic worker work that does not come from an action.
+    fn tick(&mut self) {
+        #[cfg(feature = "audio")]
+        self.poll_midi();
+    }
+
     fn line(&self, entry: LogEntry) {
         let _ = store::append_log(&self.paths, entry.text());
         let _ = self.events.send(Event::Line(entry));
@@ -477,90 +541,98 @@ impl State {
     }
 
     #[cfg(feature = "audio")]
-    fn refresh_midi_devices(&self) {
-        let devices = match MidiInput::new("vn-core-demo MIDI input") {
-            Ok(input) => {
-                let mut names = Vec::new();
-                for port in input.ports() {
-                    match input.port_name(&port) {
-                        Ok(name) => names.push(name),
-                        Err(error) => names.push(format!("unreadable MIDI port: {error}")),
-                    }
-                }
-                names
+    fn refresh_midi_devices(&mut self) {
+        match list_midi_ports() {
+            Ok(devices) => {
+                self.midi_devices = devices.clone();
+                let _ = self.events.send(Event::AudioMidiDevices(devices));
+                self.reconcile_midi();
             }
             Err(error) => {
                 self.notice(format!("Could not list MIDI inputs: {error}"), Tone::Warn);
-                Vec::new()
-            }
-        };
-        let _ = self.events.send(Event::AudioMidiDevices(devices));
-    }
-
-    #[cfg(feature = "audio")]
-    fn start_midi(&mut self, index: usize) {
-        self.midi = None;
-        let mut input = match MidiInput::new("vn-core-demo MIDI input") {
-            Ok(input) => input,
-            Err(error) => {
-                let _ = self.events.send(Event::AudioMidiStatus {
-                    connected: None,
-                    error: Some(format!("could not open MIDI support: {error}")),
-                });
-                return;
-            }
-        };
-        input.ignore(Ignore::None);
-        let ports = input.ports();
-        let Some(port) = ports.get(index).cloned() else {
-            let _ = self.events.send(Event::AudioMidiStatus {
-                connected: None,
-                error: Some("that MIDI input is no longer available".to_owned()),
-            });
-            return;
-        };
-        let name = match input.port_name(&port) {
-            Ok(name) => name,
-            Err(error) => {
-                let _ = self.events.send(Event::AudioMidiStatus {
-                    connected: None,
-                    error: Some(format!("could not name the MIDI input: {error}")),
-                });
-                return;
-            }
-        };
-        let events = self.events.clone();
-        match input.connect(
-            &port,
-            "vn-core-demo input",
-            move |_timestamp, message, _| {
-                let _ = events.send(Event::AudioMidiBytes(message.to_vec()));
-            },
-            (),
-        ) {
-            Ok(connection) => {
-                self.midi = Some(connection);
-                let _ = self.events.send(Event::AudioMidiStatus {
-                    connected: Some(name),
-                    error: None,
-                });
-            }
-            Err(error) => {
-                let _ = self.events.send(Event::AudioMidiStatus {
-                    connected: None,
-                    error: Some(format!("could not open the MIDI input: {error}")),
-                });
+                self.midi_devices.clear();
+                let _ = self.events.send(Event::AudioMidiDevices(Vec::new()));
             }
         }
     }
 
     #[cfg(feature = "audio")]
+    fn start_midi(&mut self, ports: Vec<String>) {
+        let mut wanted = Vec::new();
+        for name in ports {
+            let name = name.trim().to_owned();
+            if !name.is_empty() && !wanted.contains(&name) {
+                wanted.push(name);
+            }
+        }
+        self.midi_wanted = wanted;
+        self.midi.clear();
+        self.reconcile_midi();
+    }
+
+    #[cfg(feature = "audio")]
     fn stop_midi(&mut self) {
-        self.midi = None;
-        let _ = self.events.send(Event::AudioMidiStatus {
-            connected: None,
-            error: None,
-        });
+        self.midi.clear();
+        self.midi_wanted.clear();
+        self.publish_midi_status(Vec::new(), None);
+    }
+
+    /// Refresh the available inputs and re-open any selected input that came back.
+    #[cfg(feature = "audio")]
+    fn poll_midi(&mut self) {
+        if let Ok(devices) = list_midi_ports()
+            && devices != self.midi_devices
+        {
+            self.midi_devices = devices.clone();
+            let _ = self.events.send(Event::AudioMidiDevices(devices));
+        }
+        if !self.midi_wanted.is_empty() || !self.midi.is_empty() {
+            self.reconcile_midi();
+        }
+    }
+
+    /// Match the open connections to the selected names and the currently listed ports.
+    ///
+    /// A missing selected input is not an error: it stays in the wanted list so the next
+    /// reconciliation after a hot-plug opens it without any user action. An open refusal is
+    /// reported once, then retried on later ticks.
+    #[cfg(feature = "audio")]
+    fn reconcile_midi(&mut self) {
+        let ports = match list_midi_ports() {
+            Ok(ports) => ports,
+            Err(error) => {
+                self.publish_midi_status(self.midi_connected_names(), Some(error));
+                return;
+            }
+        };
+        self.midi
+            .retain(|(name, _)| self.midi_wanted.contains(name) && ports.contains(name));
+        let mut error = None;
+        for name in self.midi_wanted.clone() {
+            if self.midi.iter().any(|(open, _)| open == &name) || !ports.contains(&name) {
+                continue;
+            }
+            match open_midi_port(self.events.clone(), &name) {
+                Ok(connection) => self.midi.push((name, connection)),
+                Err(refusal) => error = Some(refusal),
+            }
+        }
+        self.publish_midi_status(self.midi_connected_names(), error);
+    }
+
+    #[cfg(feature = "audio")]
+    fn midi_connected_names(&self) -> Vec<String> {
+        self.midi.iter().map(|(name, _)| name.clone()).collect()
+    }
+
+    /// Send the connection answer only when the open set or the error changed.
+    #[cfg(feature = "audio")]
+    fn publish_midi_status(&mut self, connected: Vec<String>, error: Option<String>) {
+        if connected != self.midi_last_connected || error != self.midi_last_error {
+            self.midi_last_connected = connected.clone();
+            self.midi_last_error = error.clone();
+            let _ = self.events.send(Event::AudioMidiStatus { connected, error });
+        }
     }
 
     #[cfg(feature = "audio")]
@@ -637,7 +709,7 @@ impl State {
             #[cfg(feature = "audio")]
             Action::AudioMidiRefresh => self.refresh_midi_devices(),
             #[cfg(feature = "audio")]
-            Action::AudioMidiStart { port } => self.start_midi(port),
+            Action::AudioMidiStart { ports } => self.start_midi(ports),
             #[cfg(feature = "audio")]
             Action::AudioMidiStop => self.stop_midi(),
             Action::SetPage(page) => {
