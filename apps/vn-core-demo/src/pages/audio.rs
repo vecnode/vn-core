@@ -30,8 +30,9 @@ use vn_audio::{
 use crate::action::{Action, Screen};
 use crate::audio::{
     AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, EnvelopeControls, FADE_MS, GraphTransition, LfoControls,
-    MAX_BLOCK_FRAMES, MeterReading, SAMPLE_RATES, SPECTRUM_SMOOTHING, SPECTRUM_WINDOWS, SYNTH_ROUTE_LIMIT,
-    SYNTH_SHARED_LFOS, SYNTH_VOICES, SpectrumChannel, SynthRoute, SynthUi,
+    MAX_BLOCK_FRAMES, MeterReading, PatchBank, PatchEntry, SAMPLE_RATES, SPECTRUM_SMOOTHING,
+    SPECTRUM_WINDOWS, SYNTH_ROUTE_LIMIT, SYNTH_SHARED_LFOS, SYNTH_VOICES, SpectrumChannel, SynthRoute,
+    SynthUi,
 };
 use crate::icons::Icon;
 use crate::theme;
@@ -40,9 +41,10 @@ use crate::window::Window;
 use crate::world::World;
 use vn_ui::audio::{
     EnvelopeEditor, FilterResponseView, FormantResponseView, FormantTuner, KeyboardEvent, KeyboardView, Knob,
-    KnobTone, LevelBar, LfoView, ModMatrixRow, ModMatrixView, ModSourceButton, ModulationOverlay,
-    ModulationOverlayRow, ModulationSlider, ParameterSelector, ParameterSlider, ParameterSwitch, ScopeView,
-    StepSequencerEditor, TextSlider, WaveView, XyPad, parameter_value_text,
+    KnobTone, LevelBar, LfoView, ModMatrixRow, ModMatrixView, ModSourceButton, ModulationMenu,
+    ModulationMenuAction, ModulationOverlay, ModulationOverlayRow, ModulationSlider, ParameterCycler,
+    ParameterSelector, ParameterSlider, ParameterSwitch, ScopeView, StepSequencerEditor, TextSlider,
+    WaveView, XyPad, parameter_value_text,
 };
 use vn_ui::chart::{ChartStyle, SpectrumChart};
 
@@ -341,7 +343,9 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
         audio.reclaim_retired();
         audio.pump_spectrum();
         audio.advance_patterns();
-        audio.pump_synth_analysis();
+        if audio.animate_graphics {
+            audio.pump_synth_analysis();
+        }
         if !audio.devices_requested {
             audio.devices_requested = true;
             audio.refreshing = true;
@@ -502,6 +506,9 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
          Analysis views are kept in the code for a later tab and are not offered here for now.",
             );
         });
+    if apply_modulation_menu_actions(ui, audio) {
+        changed = true;
+    }
     if changed {
         audio.push_parameters();
     }
@@ -642,6 +649,7 @@ fn synth_instrument_bar(
         caption(ui, notice);
     }
     synth_patch_browser(ui, audio, actions);
+    synth_info_panel(ui, audio, actions);
     changed
 }
 
@@ -703,6 +711,9 @@ fn synth_patch_bar(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) 
                     if widgets::button(ui, &browse).clicked() {
                         audio.patch_browser_open = true;
                     }
+                    if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Info), "Info", true).clicked() {
+                        audio.info_open = true;
+                    }
                 });
             });
             ui.add_space(1.0);
@@ -763,11 +774,11 @@ fn synth_top_controls(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
             ui.spacing_mut().item_spacing.x = if ui.available_width() < 280.0 { 4.0 } else { 6.0 };
             ui.horizontal(|ui| {
                 if let Some(description) = descriptor(Mixer::PARAMETERS, MASTER_GAIN_DB) {
-                    *changed |= Knob::from_descriptor(description, &mut audio.master_gain_db)
+                    let volume = Knob::from_descriptor(description, &mut audio.master_gain_db)
                         .label("Volume")
-                        .small()
-                        .modulation(mod_depth(ui, ModulationTarget::MasterGain))
-                        .show(ui);
+                        .small();
+                    *changed |=
+                        attach_modulation_menu(volume, ui, Some(ModulationTarget::MasterGain)).show(ui);
                 }
                 if let Some(description) = descriptor(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM) {
                     *changed |= Knob::from_descriptor(description, &mut audio.synth.tempo_bpm)
@@ -792,6 +803,92 @@ fn synth_top_controls(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
         });
 }
 
+const FACTORY_FOLDERS: &[&str] = &["Pads", "Leads", "Bass", "Keys", "Rhythmic"];
+
+/// The Helm-like folder this factory patch belongs to, when it is one of the shipped names.
+fn factory_patch_folder(name: &str) -> Option<&'static str> {
+    match name {
+        "Glass Horizon" | "Glass Choir" | "Tape String" | "PWM Drift" | "Formant Ghost" | "Deep Pad" => {
+            Some("Pads")
+        }
+        "Neon Reed" | "Copper Flute" | "Shimmer Lead" | "Hard Sync" | "Soft Horn" | "Air Synth" => {
+            Some("Leads")
+        }
+        "Rubber Bass" | "Submerge" | "Drop Bass" => Some("Bass"),
+        "Bellwether" | "Pluck Circuit" | "Velocity Keys" | "Arcade Stairs" => Some("Keys"),
+        "Stutter Machine" | "Random Walk" | "Sequencer Pulse" | "Night Arp" | "Metal Scrape" => {
+            Some("Rhythmic")
+        }
+        _ => None,
+    }
+}
+
+/// The catalogue the browser draws: the host's bank entries, or a name-only fallback for tests.
+fn patch_catalogue(audio: &AudioUi) -> Vec<PatchEntry> {
+    if !audio.patch_entries.is_empty() {
+        let mut entries = audio.patch_entries.clone();
+        entries.sort_by(|left, right| left.name.cmp(&right.name));
+        return entries;
+    }
+    audio
+        .patch_names
+        .iter()
+        .map(|name| PatchEntry {
+            name: name.clone(),
+            factory: true,
+            user: true,
+        })
+        .collect()
+}
+
+fn patch_in_bank(entry: &PatchEntry, bank: PatchBank) -> bool {
+    match bank {
+        PatchBank::Factory => entry.factory,
+        PatchBank::User => entry.user,
+    }
+}
+
+fn patch_folder(entry: &PatchEntry, bank: PatchBank) -> &'static str {
+    match bank {
+        PatchBank::Factory => factory_patch_folder(&entry.name).unwrap_or("Other"),
+        PatchBank::User => "Saved",
+    }
+}
+
+fn bank_folders(catalogue: &[PatchEntry], bank: PatchBank) -> Vec<(&'static str, usize)> {
+    match bank {
+        PatchBank::Factory => {
+            let mut folders: Vec<(&'static str, usize)> = FACTORY_FOLDERS
+                .iter()
+                .map(|folder| {
+                    let count = catalogue
+                        .iter()
+                        .filter(|entry| entry.factory && factory_patch_folder(&entry.name) == Some(*folder))
+                        .count();
+                    (*folder, count)
+                })
+                .filter(|(_, count)| *count > 0)
+                .collect();
+            let other = catalogue
+                .iter()
+                .filter(|entry| entry.factory && factory_patch_folder(&entry.name).is_none())
+                .count();
+            if other > 0 {
+                folders.push(("Other", other));
+            }
+            folders
+        }
+        PatchBank::User => {
+            let count = catalogue.iter().filter(|entry| entry.user).count();
+            if count > 0 {
+                vec![("Saved", count)]
+            } else {
+                Vec::new()
+            }
+        }
+    }
+}
+
 fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     if !audio.patch_browser_open {
         return;
@@ -801,13 +898,15 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
         ui.ctx(),
         "audio-patch-browser",
         "Patch browser",
-        vn_ui::modal::Size::width(380.0),
+        vn_ui::modal::Size::fixed(720.0, 420.0),
         &labels,
         |ui| {
-            if audio.patch_names.is_empty() {
+            let catalogue = patch_catalogue(audio);
+            if catalogue.is_empty() {
                 caption(ui, "No patches in the bank; name this one and press Save.");
                 return;
             }
+            let palette = theme::palette(ui.ctx());
             let width = ui.available_width();
             ui.add(
                 egui::TextEdit::singleline(&mut audio.patch_search)
@@ -816,32 +915,209 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
             );
             ui.add_space(4.0);
             let needle = audio.patch_search.trim().to_lowercase();
-            let matches: Vec<&String> = audio
-                .patch_names
-                .iter()
-                .filter(|name| needle.is_empty() || name.to_lowercase().contains(&needle))
-                .collect();
-            if matches.is_empty() {
-                caption(ui, "No patches match that search.");
-                return;
-            }
-            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                for name in matches {
-                    let selected = audio.patch_name.trim() == name;
-                    ui.horizontal_wrapped(|ui| {
-                        if widgets::chip(ui, selected, name).clicked() {
-                            actions.push(Action::AudioPatchLoad { name: name.clone() });
+            ui.columns(4, |columns| {
+                // 1. Banks.
+                columns[0].set_width(columns[0].available_width());
+                micro_label(&mut columns[0], "Banks", palette.text_4);
+                for bank in [PatchBank::Factory, PatchBank::User] {
+                    let count = catalogue
+                        .iter()
+                        .filter(|entry| patch_in_bank(entry, bank))
+                        .count();
+                    let selected = audio.patch_bank == bank;
+                    if widgets::chip(&mut columns[0], selected, &format!("{} ({count})", bank.label()))
+                        .clicked()
+                        && audio.patch_bank != bank
+                    {
+                        audio.patch_bank = bank;
+                        audio.patch_folders.clear();
+                    }
+                }
+
+                // 2. Folders in the selected bank; any number may be selected.
+                columns[1].set_width(columns[1].available_width());
+                micro_label(&mut columns[1], "Folders", palette.text_4);
+                if widgets::chip(&mut columns[1], audio.patch_folders.is_empty(), "All").clicked() {
+                    audio.patch_folders.clear();
+                }
+                for (folder, count) in bank_folders(&catalogue, audio.patch_bank) {
+                    let selected = audio.patch_folders.iter().any(|name| name == folder);
+                    if widgets::chip(&mut columns[1], selected, &format!("{folder} ({count})")).clicked() {
+                        if let Some(position) = audio.patch_folders.iter().position(|name| name == folder) {
+                            audio.patch_folders.remove(position);
+                        } else {
+                            audio.patch_folders.push(folder.to_owned());
                         }
-                        if widgets::button_with(ui, ButtonKind::Ghost, None, "Delete", true).clicked() {
-                            actions.push(Action::AudioPatchDelete { name: name.clone() });
+                    }
+                }
+
+                // 3. Patches matching the bank, folders and search.
+                columns[2].set_width(columns[2].available_width());
+                micro_label(&mut columns[2], "Patches", palette.text_4);
+                let matches: Vec<&PatchEntry> = catalogue
+                    .iter()
+                    .filter(|entry| patch_in_bank(entry, audio.patch_bank))
+                    .filter(|entry| {
+                        audio.patch_folders.is_empty()
+                            || audio
+                                .patch_folders
+                                .iter()
+                                .any(|folder| folder == patch_folder(entry, audio.patch_bank))
+                    })
+                    .filter(|entry| needle.is_empty() || entry.name.to_lowercase().contains(&needle))
+                    .collect();
+                if matches.is_empty() {
+                    caption(&mut columns[2], "No patches match that search.");
+                }
+                egui::ScrollArea::vertical()
+                    .id_salt("patch-browser-list")
+                    .max_height(280.0)
+                    .show(&mut columns[2], |ui| {
+                        for entry in matches {
+                            let selected = audio.patch_name.trim() == entry.name;
+                            ui.horizontal_wrapped(|ui| {
+                                if widgets::chip(ui, selected, &entry.name).clicked() {
+                                    actions.push(Action::AudioPatchLoad {
+                                        name: entry.name.clone(),
+                                    });
+                                }
+                                if widgets::button_with(ui, ButtonKind::Ghost, None, "Delete", true).clicked()
+                                {
+                                    actions.push(Action::AudioPatchDelete {
+                                        name: entry.name.clone(),
+                                    });
+                                }
+                            });
                         }
                     });
+
+                // 4. Info for the currently loaded patch.
+                columns[3].set_width(columns[3].available_width());
+                micro_label(&mut columns[3], "Patch info", palette.text_4);
+                if let Some(entry) = catalogue
+                    .iter()
+                    .find(|entry| entry.name.trim() == audio.patch_name.trim())
+                {
+                    caption(&mut columns[3], &entry.name);
+                    caption(
+                        &mut columns[3],
+                        match (entry.factory, entry.user) {
+                            (true, true) => "Factory + user copy",
+                            (true, false) => "Factory bank (read-only)",
+                            (false, true) => "User bank",
+                            (false, false) => "Unlisted",
+                        },
+                    );
+                    if entry.factory {
+                        caption(
+                            &mut columns[3],
+                            &format!("Folder: {}", factory_patch_folder(&entry.name).unwrap_or("Other")),
+                        );
+                    }
+                    if entry.user {
+                        caption(&mut columns[3], "Folder: Saved");
+                    }
+                    caption(&mut columns[3], "Author: not stored");
+                    caption(&mut columns[3], "License: not stored");
+                } else {
+                    caption(
+                        &mut columns[3],
+                        "Load or save a patch to see its bank and folder.",
+                    );
                 }
             });
         },
     );
     if shown.closed {
         audio.patch_browser_open = false;
+    }
+}
+
+/// Helm's Info panel: global audio, MIDI and presentation settings.
+fn synth_info_panel(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
+    if !audio.info_open {
+        return;
+    }
+    let labels = vn_ui::labels::Labels::ENGLISH;
+    let shown = vn_ui::modal::show_with(
+        ui.ctx(),
+        "audio-info",
+        "Info",
+        vn_ui::modal::Size::fixed(540.0, 560.0),
+        &labels,
+        |ui| {
+            let palette = theme::palette(ui.ctx());
+            egui::ScrollArea::vertical()
+                .max_height(520.0)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    micro_label(ui, "Settings", palette.text_3);
+                    let animate = audio.animate_graphics;
+                    if widgets::switch(ui, animate, "Animate Graphics") {
+                        audio.animate_graphics = !animate;
+                    }
+                    caption(
+                        ui,
+                        "Animate the oscilloscope, envelopes, LFOs and modulation meters.",
+                    );
+                    ui.add_space(4.0);
+                    let default = crate::look::BRAND.geometry.window_start;
+                    let current = ui
+                        .ctx()
+                        .input(|input| input.viewport().inner_rect.map(|rect| rect.size()))
+                        .unwrap_or_else(|| ui.ctx().content_rect().size());
+                    let percent = if default[0] > 0.0 && default[1] > 0.0 {
+                        (((current.x / default[0]) + (current.y / default[1])) * 50.0).round() as i32
+                    } else {
+                        100
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        micro_label(ui, "Window size", palette.text_3);
+                        caption(ui, &format!("{percent}% · {:.0} × {:.0}", current.x, current.y));
+                        for option in [100, 125, 150, 200] {
+                            if widgets::chip(ui, false, &format!("{option}%")).clicked() {
+                                let size = egui::Vec2::new(
+                                    default[0] * option as f32 / 100.0,
+                                    default[1] * option as f32 / 100.0,
+                                );
+                                ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                            }
+                        }
+                    });
+                    caption(ui, "Sets the window to a percentage of its default size.");
+                    ui.add_space(6.0);
+                    micro_label(ui, "Audio output", palette.text_3);
+                    engine_device_row(ui, audio);
+                    engine_rate_row(ui, audio);
+                    ui.horizontal_wrapped(|ui| {
+                        engine_action_buttons(ui, audio, actions);
+                    });
+                    ui.add_space(6.0);
+                    micro_label(ui, "Active MIDI inputs", palette.text_3);
+                    midi_input_row(ui, audio, actions, "info-midi-port");
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        micro_label(ui, "Updates", palette.text_3);
+                        let _ = widgets::button_with(
+                            ui,
+                            ButtonKind::Ghost,
+                            Some(Icon::Refresh),
+                            "Check for Updates",
+                            false,
+                        );
+                    });
+                    caption(
+                        ui,
+                        "Update checks are not part of this build; vn-net stays separate.",
+                    );
+                    ui.add_space(4.0);
+                    caption(ui, &format!("vn-core {}", env!("CARGO_PKG_VERSION")));
+                });
+        },
+    );
+    if shown.closed {
+        audio.info_open = false;
     }
 }
 
@@ -884,7 +1160,7 @@ fn synth_oscillators_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) 
                 *changed = true;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                *changed |= parameter_selector_width(
+                *changed |= parameter_cycler_width(
                     ui,
                     OSC_PARAMETERS,
                     OSC_WAVEFORM,
@@ -941,7 +1217,7 @@ fn synth_oscillators_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) 
                 *changed = true;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                *changed |= parameter_selector_width(
+                *changed |= parameter_cycler_width(
                     ui,
                     OSC_PARAMETERS,
                     OSC_B_WAVEFORM,
@@ -1105,12 +1381,13 @@ fn synth_sub_controls(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     ui.horizontal(|ui| {
         micro_label(ui, "SUB", palette.text_3);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            *changed |= parameter_selector(
+            *changed |= parameter_cycler_width(
                 ui,
                 OSC_PARAMETERS,
                 OSC_SUB_WAVEFORM,
                 &mut synth.osc.sub_waveform,
                 "synth-sub-wave",
+                120.0,
             );
         });
     });
@@ -1334,6 +1611,7 @@ fn synth_mod_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool)
 fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed: &mut bool) {
     synth_card(ui, |ui| {
         ui.set_width(ui.available_width());
+        let powered = audio.filter_type != 0.0;
         let filter_meta = match (
             descriptor(Filter::PARAMETERS, FILTER_TYPE),
             descriptor(Filter::PARAMETERS, FILTER_FORM),
@@ -1345,16 +1623,21 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
             ),
             _ => "per voice".to_owned(),
         };
-        card_header_info(
+        let toggled = card_header_info_power(
             ui,
             "Filter",
             &filter_meta,
             "The Synth graph has a filter in every voice. Choose the response and whether it is \
-             a 1-pole or biquad form, then set cutoff, Q, drive, keytrack and blend. Shelf gain \
-             and the DC blocker live in the menu beside the knobs. Env depth is the dedicated \
-             filter envelope amount in semitones. The prepared-node swap controls belong to the \
-             older Signal view, which is not offered here for now.",
+             a 1-pole or biquad form, then set cutoff, Q, drive, keytrack and blend. The power \
+             button in the header turns the filter off and restores the last response. Shelf \
+             gain and the DC blocker live in the menu beside the knobs. Env depth is the \
+             dedicated filter envelope amount in semitones. The prepared-node swap controls \
+             belong to the older Signal view, which is not offered here for now.",
+            powered,
         );
+        if toggled && audio.toggle_filter_power() {
+            *changed = true;
+        }
         FilterResponseView::new(
             audio.filter_type,
             audio.filter_form,
@@ -1398,13 +1681,18 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
         });
         ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
-            *changed |= parameter_choice(
+            if parameter_choice(
                 ui,
                 Filter::PARAMETERS,
                 FILTER_TYPE,
                 &mut audio.filter_type,
                 "synth-filter-type",
-            );
+            ) {
+                *changed = true;
+                if audio.filter_type > 0.0 {
+                    audio.filter_power_previous = audio.filter_type;
+                }
+            }
             *changed |= parameter_choice(
                 ui,
                 Filter::PARAMETERS,
@@ -1514,7 +1802,7 @@ fn synth_lfo_subcard(
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     compact_menu_button(ui, "…", |ui| {
                         ui.set_min_width(180.0);
-                        *changed |= parameter_choice(
+                        *changed |= parameter_cycler_choice(
                             ui,
                             LFO_PARAMETERS,
                             LFO_WAVEFORM,
@@ -2013,6 +2301,140 @@ fn can_add_route(routes: &[SynthRoute], source: ModulationSource, target: Modula
         depth: 0.0,
     });
     validate_voice_routes(&existing, route_features()).is_ok()
+}
+
+/// The depth a per-control connection starts at before the user drags it.
+const MOD_CONNECT_DEPTH: f64 = 0.5;
+
+fn modulation_source_label(label: &str) -> Option<ModulationSource> {
+    ModulationSource::ALL
+        .iter()
+        .copied()
+        .find(|source| source.label() == label)
+}
+
+/// Apply the modulation actions a per-control menu or modulation drag queued this frame.
+///
+/// The widget only names a source and target; this is where the page validates the route,
+/// starts a connection at [`MOD_CONNECT_DEPTH`], adjusts an existing depth or removes a route.
+/// A route-shape change rebuilds and installs the plan exactly as the matrix editor does, and
+/// a depth-only change stays on the live parameter rail.
+fn apply_modulation_menu_actions(ui: &Ui, audio: &mut AudioUi) -> bool {
+    let actions = vn_ui::audio::take_modulation_menu_actions(ui.ctx());
+    apply_modulation_actions(audio, actions)
+}
+
+/// Apply already-collected per-control modulation actions to the Synth routes.
+fn apply_modulation_actions(audio: &mut AudioUi, actions: Vec<ModulationMenuAction>) -> bool {
+    if actions.is_empty() {
+        return false;
+    }
+    let mut routes = audio.synth.routes.clone();
+    let mut structural = false;
+    let mut depth_changed = false;
+    let mut refusal = None;
+    for action in actions {
+        match action {
+            ModulationMenuAction::Connect { target, source } => {
+                let Some(source) = modulation_source_label(&source) else {
+                    continue;
+                };
+                if routes
+                    .iter()
+                    .any(|route| route.source_enum() == Some(source) && route.target_enum() == Some(target))
+                {
+                    continue;
+                }
+                if routes.len() >= SYNTH_ROUTE_LIMIT || !can_add_route(&routes, source, target) {
+                    refusal = Some(format!(
+                        "cannot add a modulation route from {} to {}",
+                        source.label(),
+                        target.label()
+                    ));
+                    continue;
+                }
+                routes.push(SynthRoute::new(source, target, MOD_CONNECT_DEPTH));
+                structural = true;
+            }
+            ModulationMenuAction::Disconnect { target, source } => {
+                let Some(source) = modulation_source_label(&source) else {
+                    continue;
+                };
+                let before = routes.len();
+                routes.retain(|route| {
+                    !(route.source_enum() == Some(source) && route.target_enum() == Some(target))
+                });
+                if routes.len() != before {
+                    structural = true;
+                }
+            }
+            ModulationMenuAction::DisconnectAll { target } => {
+                let before = routes.len();
+                routes.retain(|route| route.target_enum() != Some(target));
+                if routes.len() != before {
+                    structural = true;
+                }
+            }
+            ModulationMenuAction::Adjust {
+                target,
+                source,
+                delta,
+            } => {
+                let Some(source) = modulation_source_label(&source) else {
+                    continue;
+                };
+                let delta = if delta.is_finite() { delta } else { 0.0 };
+                if let Some(route) = routes
+                    .iter_mut()
+                    .find(|route| route.source_enum() == Some(source) && route.target_enum() == Some(target))
+                {
+                    let next = (route.depth + delta).clamp(-1.0, 1.0);
+                    if (next - route.depth).abs() > 1e-12 {
+                        route.depth = next;
+                        depth_changed = true;
+                    }
+                } else if routes.len() < SYNTH_ROUTE_LIMIT && can_add_route(&routes, source, target) {
+                    routes.push(SynthRoute::new(
+                        source,
+                        target,
+                        (MOD_CONNECT_DEPTH + delta).clamp(-1.0, 1.0),
+                    ));
+                    structural = true;
+                } else {
+                    refusal = Some(format!(
+                        "cannot add a modulation route from {} to {}",
+                        source.label(),
+                        target.label()
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(refusal) = refusal {
+        audio.synth_error = Some(refusal);
+    }
+    let sounding = audio.synth_active() && audio.synth.allocator.active_voices() > 0;
+    if structural {
+        match audio.apply_synth_routes(routes) {
+            Ok(()) => {
+                if sounding {
+                    audio.patch_notice =
+                        Some("Voice graph reloaded; sounding notes were released.".to_owned());
+                }
+                audio.synth_error = None;
+                true
+            }
+            Err(error) => {
+                audio.synth_error = Some(error);
+                false
+            }
+        }
+    } else if depth_changed {
+        audio.synth.routes = routes;
+        true
+    } else {
+        false
+    }
 }
 
 /// The matrix row index for a route: voice routes and shared routes each have their own
@@ -2585,6 +3007,49 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
     });
 }
 
+/// The active MIDI input selector, shared by the keyboard card and the Info panel.
+fn midi_input_row(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>, id: &str) {
+    let palette = theme::palette(ui.ctx());
+    ui.horizontal_wrapped(|ui| {
+        micro_label(ui, "MIDI input", palette.text_4);
+        let options: Vec<(usize, String)> = audio
+            .midi_devices
+            .iter()
+            .enumerate()
+            .map(|(index, name)| (index, name.clone()))
+            .collect();
+        if options.is_empty() {
+            caption(ui, "No MIDI inputs found.");
+        } else {
+            compact_dropdown(ui, id, &mut audio.midi_port, &options, 210.0);
+        }
+        let connected = audio.midi_connected.is_some();
+        if connected {
+            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Stop), "Disconnect", true).clicked() {
+                actions.push(Action::AudioMidiStop);
+            }
+        } else if widgets::button_with(
+            ui,
+            ButtonKind::Ghost,
+            None,
+            "Connect",
+            !audio.midi_devices.is_empty(),
+        )
+        .clicked()
+        {
+            actions.push(Action::AudioMidiStart {
+                port: audio.midi_port,
+            });
+        }
+        if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Refresh), "MIDI inputs", true).clicked() {
+            actions.push(Action::AudioMidiRefresh);
+        }
+        if let Some(name) = &audio.midi_connected {
+            caption(ui, &format!("Connected to {name}."));
+        }
+    });
+}
+
 fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     synth_card(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -2634,46 +3099,7 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
             caption(ui, "Open output to hear the synthesizer keyboard.");
         }
         ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            micro_label(ui, "MIDI input", palette.text_4);
-            let options: Vec<(usize, String)> = audio
-                .midi_devices
-                .iter()
-                .enumerate()
-                .map(|(index, name)| (index, name.clone()))
-                .collect();
-            if options.is_empty() {
-                caption(ui, "No MIDI inputs found.");
-            } else {
-                compact_dropdown(ui, "synth-midi-port", &mut audio.midi_port, &options, 210.0);
-            }
-            let connected = audio.midi_connected.is_some();
-            if connected {
-                if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Stop), "Disconnect", true).clicked()
-                {
-                    actions.push(Action::AudioMidiStop);
-                }
-            } else if widgets::button_with(
-                ui,
-                ButtonKind::Ghost,
-                None,
-                "Connect",
-                !audio.midi_devices.is_empty(),
-            )
-            .clicked()
-            {
-                actions.push(Action::AudioMidiStart {
-                    port: audio.midi_port,
-                });
-            }
-            if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Refresh), "MIDI inputs", true).clicked()
-            {
-                actions.push(Action::AudioMidiRefresh);
-            }
-            if let Some(name) = &audio.midi_connected {
-                caption(ui, &format!("Connected to {name}."));
-            }
-        });
+        midi_input_row(ui, audio, actions, "synth-midi-port");
         ui.horizontal_wrapped(|ui| {
             micro_label(ui, "MPE zones", palette.text_4);
             caption(
@@ -2729,11 +3155,12 @@ fn synth_extra_modulation_card(ui: &mut Ui, synth: &mut SynthUi) {
             "Extra modulation",
             "sources · live readback",
             "Click a source to highlight its matrix rows and every destination control it reaches; \
-             the line under each button is the latest block-rate readback. The matrix card becomes \
-             that source's modulation manager while one is selected, with a depth strip per route \
-             and the valid free destinations in its add menu. Selecting a route's Overlay shows \
-             every route that reaches that destination, with a signed bar for each contributing \
-             source.",
+             the line under each button is the latest block-rate readback. While a source is \
+             selected, drag a compatible control to set its route depth, right-click the control \
+             to connect or disconnect it, or use the control's modulation badge; the matrix card \
+             becomes that source's modulation manager with a depth strip per route and the valid \
+             free destinations in its add menu. Selecting a route's Overlay shows every route \
+             that reaches that destination, with a signed bar for each contributing source.",
         );
         let selected = synth.selected_mod_source;
         let readback = synth.modulation.clone();
@@ -2947,6 +3374,10 @@ fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool, samp
                             mod_depth(ui, ModulationTarget::FormantX),
                             mod_depth(ui, ModulationTarget::FormantY),
                         )
+                        .modulation_menus(
+                            modulation_menu_for(ui, ModulationTarget::FormantX),
+                            modulation_menu_for(ui, ModulationTarget::FormantY),
+                        )
                         .show(ui);
                     ui.vertical(|ui| {
                         FormantResponseView::new(controls.formant_x, controls.formant_y, tuning, sample_rate)
@@ -3151,6 +3582,84 @@ fn card_header_info(ui: &mut Ui, title: &str, meta: &str, info: &str) {
         egui::Stroke::new(1.0, palette.border),
     );
     ui.add_space(4.0);
+}
+
+/// The Helm-style power symbol in a module header: on uses the accent, off the muted border.
+fn power_button(ui: &mut Ui, on: bool, label: &str) -> bool {
+    let palette = theme::palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let (fill, border, colour) = if on {
+        (palette.accent_bg, palette.accent_border, palette.accent)
+    } else {
+        (palette.surface_3, palette.border_2, palette.text_4)
+    };
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.rect_filled(rect, egui::CornerRadius::same(2), fill);
+    painter.rect_stroke(
+        rect,
+        egui::CornerRadius::same(2),
+        egui::Stroke::new(1.0, border),
+        egui::StrokeKind::Inside,
+    );
+    let center = rect.center();
+    let start = -std::f32::consts::FRAC_PI_2 + 0.65;
+    let end = start + std::f32::consts::TAU - 1.3;
+    let points: Vec<egui::Pos2> = (0..=16)
+        .map(|step| {
+            let angle = start + (end - start) * (step as f32 / 16.0);
+            egui::pos2(center.x + 5.0 * angle.cos(), center.y + 5.0 * angle.sin())
+        })
+        .collect();
+    painter.add(egui::Shape::line(points, egui::Stroke::new(1.3, colour)));
+    painter.line_segment(
+        [
+            egui::pos2(center.x, center.y - 6.0),
+            egui::pos2(center.x, center.y - 1.0),
+        ],
+        egui::Stroke::new(1.3, colour),
+    );
+    let clicked = response.clicked();
+    let state = if on { "on" } else { "off" };
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{label} power: {state}"))
+    });
+    let _ = response.on_hover_text(format!("{label} power: {state}"));
+    clicked
+}
+
+/// A card header with Helm's top-left power control and the usual title, meta and info mark.
+fn card_header_info_power(ui: &mut Ui, title: &str, meta: &str, info: &str, on: bool) -> bool {
+    let palette = theme::palette(ui.ctx());
+    let mut toggled = false;
+    let row = ui.horizontal(|ui| {
+        toggled = power_button(ui, on, title);
+        micro_label(ui, title, palette.text_2);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if !info.is_empty() {
+                info_button(ui, info);
+            }
+            if !meta.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(meta)
+                            .font(egui::FontId::new(8.5, egui::FontFamily::Monospace))
+                            .color(palette.text_4),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(meta);
+            }
+        });
+    });
+    let rect = row.response.rect;
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() + 2.0,
+        egui::Stroke::new(1.0, palette.border),
+    );
+    ui.add_space(4.0);
+    toggled
 }
 
 fn spectrum_card(ui: &mut Ui, audio: &mut AudioUi) {
@@ -4310,42 +4819,95 @@ fn descriptor(
     parameters.iter().find(|parameter| parameter.id == id)
 }
 
-/// The frame-scoped route depths for the selected modulation source.
+/// The frame-scoped modulation view of the Synth page.
 ///
-/// The page publishes this once per Synth frame and each descriptor-bound control asks whether
-/// its engine target is in it. That keeps the highlight a projection over the route list: it
-/// never changes a value and adds no engine state. A source selection is a two-state UI toggle,
-/// matching the Extra modulation buttons.
+/// The page publishes this once per Synth frame: the selected source's route depths (used for
+/// the highlight), the number of routes from every source (used for the control badge), and
+/// which targets the selected source could still connect to (used for the per-control menu and
+/// modulation drag). It is a projection over the route list; it never changes a value or adds
+/// engine state. A source selection is a two-state UI toggle, matching the Extra modulation
+/// buttons. Other Audio tabs publish the default, which carries no active Synth modulation
+/// context, so their controls do not show the menu.
 const MOD_DEPTHS_KEY: &str = "vn-core-synth-modulation-depths";
 
 #[derive(Clone, Default)]
-struct ModDepths(Vec<(ModulationTarget, f64)>);
+struct ModDepths {
+    active: bool,
+    selected: Option<&'static str>,
+    selected_routes: Vec<(ModulationTarget, f64)>,
+    route_counts: Vec<(ModulationTarget, usize)>,
+    connectable: Vec<ModulationTarget>,
+}
 
 impl ModDepths {
     fn from_synth(synth: &SynthUi) -> Self {
-        let Some(selected) = synth.selected_mod_source else {
-            return Self::default();
-        };
-        Self(
-            synth
-                .routes
+        let selected = synth.selected_mod_source;
+        let selected_routes = synth
+            .routes
+            .iter()
+            .filter_map(|route| {
+                let source = route.source_enum()?;
+                if Some(source.label()) != selected {
+                    return None;
+                }
+                Some((route.target_enum()?, route.depth))
+            })
+            .collect();
+        let route_counts = ModulationTarget::ALL
+            .iter()
+            .filter_map(|target| {
+                let count = synth
+                    .routes
+                    .iter()
+                    .filter(|route| route.target_enum() == Some(*target))
+                    .count();
+                (count > 0).then_some((*target, count))
+            })
+            .collect();
+        let connectable = match (
+            selected,
+            ModulationSource::ALL
                 .iter()
-                .filter_map(|route| {
-                    let source = route.source_enum()?;
-                    if source.label() != selected {
-                        return None;
-                    }
-                    Some((route.target_enum()?, route.depth))
+                .copied()
+                .find(|source| Some(source.label()) == selected),
+        ) {
+            (Some(_), Some(source)) => ModulationTarget::ALL
+                .iter()
+                .copied()
+                .filter(|target| {
+                    synth.routes.iter().any(|route| {
+                        route.source_enum() == Some(source) && route.target_enum() == Some(*target)
+                    }) || (synth.routes.len() < SYNTH_ROUTE_LIMIT
+                        && can_add_route(&synth.routes, source, *target))
                 })
                 .collect(),
-        )
+            _ => Vec::new(),
+        };
+        Self {
+            active: true,
+            selected,
+            selected_routes,
+            route_counts,
+            connectable,
+        }
     }
 
     fn depth(&self, target: ModulationTarget) -> Option<f64> {
-        self.0
+        self.selected_routes
             .iter()
             .find(|(candidate, _)| *candidate == target)
             .map(|(_, depth)| *depth)
+    }
+
+    fn route_count(&self, target: ModulationTarget) -> usize {
+        self.route_counts
+            .iter()
+            .find(|(candidate, _)| *candidate == target)
+            .map_or(0, |(_, count)| *count)
+    }
+
+    fn connectable(&self, target: ModulationTarget) -> bool {
+        self.connectable.contains(&target)
     }
 }
 
@@ -4359,6 +4921,32 @@ fn mod_depth(ui: &Ui, target: ModulationTarget) -> Option<f64> {
         data.get_temp::<ModDepths>(egui::Id::unique(MOD_DEPTHS_KEY))
             .and_then(|depths| depths.depth(target))
     })
+}
+
+fn modulation_menu_for(ui: &Ui, target: ModulationTarget) -> Option<ModulationMenu<'static>> {
+    let depths = ui
+        .ctx()
+        .data(|data| data.get_temp::<ModDepths>(egui::Id::unique(MOD_DEPTHS_KEY)))?;
+    if !depths.active {
+        return None;
+    }
+    Some(ModulationMenu::new(
+        target,
+        depths.selected,
+        depths.depth(target).is_some(),
+        depths.route_count(target),
+        depths.connectable(target),
+    ))
+}
+
+fn attach_modulation_menu<'a>(knob: Knob<'a>, ui: &Ui, target: Option<ModulationTarget>) -> Knob<'a> {
+    match target {
+        Some(target) => match modulation_menu_for(ui, target) {
+            Some(menu) => knob.modulation(mod_depth(ui, target)).modulation_menu(menu),
+            None => knob.modulation(mod_depth(ui, target)),
+        },
+        None => knob,
+    }
 }
 
 /// The engine target a descriptor-bound control edits, when it has one.
@@ -4512,17 +5100,7 @@ fn envelope_target(family: EnvelopeFamily, id: ParameterId) -> Option<Modulation
     }
 }
 
-fn parameter_selector(
-    ui: &mut Ui,
-    parameters: &'static [ParameterDescriptor],
-    id: ParameterId,
-    value: &mut f64,
-    salt: &str,
-) -> bool {
-    parameter_selector_width(ui, parameters, id, value, salt, 120.0)
-}
-
-fn parameter_selector_width(
+fn parameter_cycler_width(
     ui: &mut Ui,
     parameters: &'static [ParameterDescriptor],
     id: ParameterId,
@@ -4533,9 +5111,37 @@ fn parameter_selector_width(
     let Some(description) = descriptor(parameters, id) else {
         return false;
     };
-    ParameterSelector::from_descriptor(description, value, salt)
+    ParameterCycler::from_descriptor(description, value, salt)
         .width(width)
         .show(ui)
+}
+
+fn parameter_cycler_choice(
+    ui: &mut Ui,
+    parameters: &'static [ParameterDescriptor],
+    id: ParameterId,
+    value: &mut f64,
+    salt: &str,
+) -> bool {
+    let Some(description) = descriptor(parameters, id) else {
+        return false;
+    };
+    if description.kind != ParameterKind::Choice || description.choices.is_empty() {
+        return false;
+    }
+    let palette = theme::palette(ui.ctx());
+    if ui.available_width() < 220.0 {
+        micro_label(ui, description.name, palette.text_4);
+        ParameterCycler::from_descriptor(description, value, salt)
+            .width(ui.available_width())
+            .show(ui)
+    } else {
+        ui.horizontal(|ui| {
+            micro_label(ui, description.name, palette.text_4);
+            ParameterCycler::from_descriptor(description, value, salt).show(ui)
+        })
+        .inner
+    }
 }
 
 fn parameter_choice(
@@ -4602,9 +5208,7 @@ fn parameter_knob_with_target(
     if let Some(label) = knob_short_label(parameters, id) {
         knob = knob.short_label(label);
     }
-    if let Some(target) = target {
-        knob = knob.modulation(mod_depth(ui, target));
-    }
+    knob = attach_modulation_menu(knob, ui, target);
     knob.show(ui)
 }
 
@@ -4616,9 +5220,7 @@ fn parameter_envelope_knob(ui: &mut Ui, family: EnvelopeFamily, id: ParameterId,
         return false;
     }
     let mut knob = Knob::from_descriptor(description, value).width(52.0);
-    if let Some(target) = envelope_target(family, id) {
-        knob = knob.modulation(mod_depth(ui, target));
-    }
+    knob = attach_modulation_menu(knob, ui, envelope_target(family, id));
     knob.show(ui)
 }
 
@@ -4681,9 +5283,7 @@ fn parameter_knob_small_with_target(
     if let Some(label) = knob_short_label(parameters, id) {
         knob = knob.short_label(label);
     }
-    if let Some(target) = target {
-        knob = knob.modulation(mod_depth(ui, target));
-    }
+    knob = attach_modulation_menu(knob, ui, target);
     knob.show(ui)
 }
 
@@ -4708,9 +5308,7 @@ fn parameter_knob_narrow(
     if let Some(label) = knob_short_label(parameters, id) {
         knob = knob.short_label(label);
     }
-    if let Some(target) = target {
-        knob = knob.modulation(mod_depth(ui, target));
-    }
+    knob = attach_modulation_menu(knob, ui, target);
     knob.show(ui)
 }
 
@@ -4758,6 +5356,9 @@ fn parameter_level_bar(
         .width(width);
     if let Some(target) = modulation_target_for(parameters, id) {
         bar = bar.modulation(mod_depth(ui, target));
+        if let Some(menu) = modulation_menu_for(ui, target) {
+            bar = bar.modulation_menu(menu);
+        }
     }
     bar.show(ui)
 }
@@ -6133,6 +6734,201 @@ mod tests {
         assert_eq!(candidate.depth, 0.0);
         assert!(candidate.source_enum().is_some());
         assert!(candidate.target_enum().is_some());
+    }
+
+    #[test]
+    fn the_waveform_selectors_are_accessible_click_cyclers() {
+        let drawn = vn_ui_test::draw(1400.0, 3900.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            let _ = show(&mut window, ui, &world);
+        });
+        let waveforms = drawn
+            .accessible
+            .iter()
+            .filter(|(role, label)| {
+                *role == egui::Role::ComboBox && label.to_lowercase().contains("waveform:")
+            })
+            .count();
+        assert!(
+            waveforms >= 3,
+            "the oscillator, sub and LFO waveform selectors are click cyclers: {:?}",
+            drawn.accessible
+        );
+    }
+
+    #[test]
+    fn the_filter_power_button_bypasses_and_restores_the_response() {
+        let context = egui::Context::default();
+        let world = World::default();
+        let mut window = Window::new(&context, &world);
+        let original = window.audio.filter_type;
+        assert!(original > 0.0, "the default filter is on");
+        assert!(window.audio.toggle_filter_power());
+        assert_eq!(
+            window.audio.filter_type, 0.0,
+            "the engine's off response bypasses it"
+        );
+        let drawn = vn_ui_test::step(&context, 1400.0, 3900.0, |ui| {
+            let _ = show(&mut window, ui, &world);
+        });
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .any(|(role, label)| *role == egui::Role::Button && label == "Filter power: off"),
+            "the header power button exposes its off state: {:?}",
+            drawn.accessible
+        );
+        assert!(window.audio.toggle_filter_power());
+        assert_eq!(
+            window.audio.filter_type, original,
+            "power restores the last response"
+        );
+    }
+
+    #[test]
+    fn per_control_modulation_actions_connect_adjust_and_disconnect_routes() {
+        let context = egui::Context::default();
+        let world = World::default();
+        let mut window = Window::new(&context, &world);
+        let target = ModulationTarget::Cutoff;
+        let source_label = "LFO 1".to_owned();
+        let changed = apply_modulation_actions(
+            &mut window.audio,
+            vec![
+                ModulationMenuAction::Connect {
+                    target,
+                    source: source_label.clone(),
+                },
+                ModulationMenuAction::Adjust {
+                    target,
+                    source: source_label.clone(),
+                    delta: 0.25,
+                },
+            ],
+        );
+        assert!(changed);
+        let route = window
+            .audio
+            .synth
+            .routes
+            .iter()
+            .find(|route| {
+                route.source_enum() == Some(ModulationSource::MonoLfo1) && route.target_enum() == Some(target)
+            })
+            .expect("the per-control connection created a route");
+        assert!(
+            (route.depth - (MOD_CONNECT_DEPTH + 0.25)).abs() < 1e-9,
+            "the drag adjustment moved the new route: {}",
+            route.depth
+        );
+        let changed = apply_modulation_actions(
+            &mut window.audio,
+            vec![ModulationMenuAction::Disconnect {
+                target,
+                source: source_label.clone(),
+            }],
+        );
+        assert!(changed);
+        assert!(
+            !window.audio.synth.routes.iter().any(|route| {
+                route.source_enum() == Some(ModulationSource::MonoLfo1) && route.target_enum() == Some(target)
+            }),
+            "the disconnect removed the selected source's route"
+        );
+    }
+
+    #[test]
+    fn the_synth_info_panel_shows_the_helm_settings() {
+        let drawn = vn_ui_test::draw(1400.0, 3900.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.info_open = true;
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in [
+            "Animate Graphics",
+            "WINDOW SIZE",
+            "AUDIO OUTPUT",
+            "ACTIVE MIDI INPUTS",
+            "Check for Updates",
+            "vn-core",
+        ] {
+            assert!(
+                drawn.contains(expected),
+                "missing Info-panel text {expected:?}: {}",
+                drawn.transcript()
+            );
+        }
+    }
+
+    #[test]
+    fn the_patch_browser_shows_banks_folders_and_patch_info() {
+        let factory = vn_ui_test::draw(1400.0, 2400.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.patch_entries = vec![
+                PatchEntry {
+                    name: "Glass Horizon".to_owned(),
+                    factory: true,
+                    user: false,
+                },
+                PatchEntry {
+                    name: "Init".to_owned(),
+                    factory: false,
+                    user: true,
+                },
+            ];
+            window.audio.patch_name = "Glass Horizon".to_owned();
+            window.audio.patch_browser_open = true;
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in [
+            "BANKS",
+            "FOLDERS",
+            "PATCHES",
+            "PATCH INFO",
+            "Factory (1)",
+            "User (1)",
+            "Pads (1)",
+            "Glass Horizon",
+            "Folder: Pads",
+            "Author: not stored",
+        ] {
+            assert!(
+                factory.contains(expected),
+                "missing patch-browser text {expected:?}: {}",
+                factory.transcript()
+            );
+        }
+        let user = vn_ui_test::draw(1400.0, 2400.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.patch_entries = vec![
+                PatchEntry {
+                    name: "Glass Horizon".to_owned(),
+                    factory: true,
+                    user: false,
+                },
+                PatchEntry {
+                    name: "Init".to_owned(),
+                    factory: false,
+                    user: true,
+                },
+            ];
+            window.audio.patch_bank = PatchBank::User;
+            window.audio.patch_name = "Init".to_owned();
+            window.audio.patch_browser_open = true;
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in ["Saved (1)", "Init", "Folder: Saved", "User bank"] {
+            assert!(
+                user.contains(expected),
+                "missing user-bank text {expected:?}: {}",
+                user.transcript()
+            );
+        }
     }
 
     #[test]

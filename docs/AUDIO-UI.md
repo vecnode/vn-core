@@ -42,13 +42,22 @@ and label come from the same place as its target.
   jump or re-scale under the pointer. The four handles are the attack peak, decay endpoint,
   sustain midpoint and release start; the release handle sits where the sustain plateau ends and
   dragging it horizontally changes the release time.
-- **Instrument bar** — patch mark, editable patch name and bank meta, Browse and Save; a second
-  row with the rate/stereo/output-state chips and the device actions; an output scope with the
-  current dBFS peak; Volume, BPM, Voices and ARP controls. Browse opens the searchable patch
-  modal listing the factory and local bank names; selecting one loads it and each row offers
-  Delete for user patches. Save writes the current `SynthPatch`; the patch document stores
-  controls, not graph keys or audio state. "Panic · all notes off" in Voice · Dynamics is the
-  panic path.
+- **Instrument bar** — patch mark, editable patch name and bank meta, Browse, Save and an Info
+  button; a second row with the rate/stereo/output-state chips and the device actions; an
+  output scope with the current dBFS peak; Volume, BPM, Voices and ARP controls. Browse opens the
+  four-column patch browser; selecting a patch loads it and each row offers Delete. Save writes
+  the current `SynthPatch`; the patch document stores controls, not graph keys or audio state.
+  "Panic · all notes off" in Voice · Dynamics is the panic path.
+- **Patch browser** — Banks (Factory and User with counts), Folders (multi-select; any number of
+  folders may be active), Patches (search, load and Delete) and Patch info (name, bank, folder,
+  read-only state). The 24 factory patches are grouped for presentation as Pads, Leads, Bass,
+  Keys and Rhythmic; user patches live in Saved. Author and licence are shown as not stored
+  because patch metadata remains the deferred P3 work.
+- **Info panel** — the Info button opens a modal with Animate Graphics (off returns the shell to
+  its quiet repaint cadence and stops pushing the live voice traces), Window size (current
+  percentage plus 100/125/150/200% presets), Audio output (device, rate/buffer and device
+  actions) and Active MIDI inputs. **Check for Updates** is visible but disabled: update checks
+  stay out of scope (X2) so `vn-net` remains separate.
 - **Helm board** — the top band is the actual Helm six-column measure split into three
   2-column groups: oscillators above a split Sub/Mixer pair; feedback above filter with the
   modulation matrix filling the middle group; and effects above extra modulation and the
@@ -68,8 +77,11 @@ and label come from the same place as its target.
   spread and harmonize, plus cross-modulation, sync, pulse width and saturation. Each
   oscillator is laid out like the mockup: its header carries the waveform and harmonize
   controls, the wave preview sits at left and the controls wrap in the right-hand column. The
-  unison count is the compact stacked `TextSlider`; the shared row shows cross-mod and the two
-  spreads, with Sync, Pulse width, Saturation and OSC 2 ratio in its menu.
+  waveform selector cycles on a primary click and rewinds on a secondary click (wrapping at both
+  ends; arrow/Home/End keys work when focused); the same cycler is on OSC 2, the Sub waveform
+  and each LFO's waveform menu. The unison count is the compact stacked `TextSlider`; the shared
+  row shows cross-mod and the two spreads, with Sync, Pulse width, Saturation and OSC 2 ratio in
+  its menu.
 - **Sub and Mixer cards** — the Helm-side pair: Sub owns waveform, octave and shuffle; Mixer
   owns the four levels as vertical `LevelBar`s for OSC 1, OSC 2, SUB and NOISE. The fallback
   layout still combines them in one card below 1,050 px.
@@ -83,7 +95,9 @@ and label come from the same place as its target.
   and curve menu; narrow layouts keep the four knobs below the graph.
 - **Filter** — response view, cutoff, Q, drive, keytrack, pass blend and filter-envelope depth,
   then the 1-pole/biquad type and form selectors; shelf gain and the DC blocker sit in the menu
-  beside the knobs. The response view is drawn from the same parameters.
+  beside the knobs. The response view is drawn from the same parameters. The header's top-left
+  power button turns the filter off with the engine's `Off` response and restores the last
+  response when turned back on.
 - **Effects** — the five-node master tail: Distortion, Delay, Reverb, Formant and Stutter. A
   compact rail carries each node as a bypass toggle and an uppercase name cell; clicking a name
   opens or closes the inspector with that node's full parameters. Delay time, stutter repeat and stutter
@@ -113,10 +127,14 @@ and label come from the same place as its target.
   source highlights its matrix rows and every descriptor-bound destination control elsewhere on
   the page (`ModulationHighlight`, with the signed depth in the accessible label). The buttons
   cover every source the engine declares, including the amplitude envelope, the shared and
-  polyphonic LFOs, the step sequencer, the performance sources and MPE timbre. Selecting a
-  route's Overlay shows the destination overlay: every route that reaches that destination,
-  with a signed bar per source. The overlay remains a second view beside the per-control
-  highlight.
+  polyphonic LFOs, the step sequencer, the performance sources and MPE timbre.
+- **Per-control modulation** — every modulatable control paints a route badge when any source
+  reaches it. While a source is selected, dragging a compatible control (or pushing a level bar)
+  adjusts that source's depth instead of the control's own value, a plain click connects it, and
+  a double click removes it. The right-click menu offers Connect, Disconnect, Remove all
+  modulation from this control, and Reset to default. The X/Y formant pad carries the same
+  per-axis menu. The matrix and manager still list and edit every route; selecting a route's
+  Overlay still shows the destination overlay with a signed bar per source.
 - **Step sequencer** — a signed 32-step pattern, active-step count, tempo/division, smoothing
   and retrigger; the editor shows the active steps with step numbers, the primary knobs are
   Steps/Smoothing/Tempo, and a menu holds sync, division/free rate and trigger. Its value is a
@@ -281,17 +299,19 @@ spectrum's claim limits.
   matrix, modulation meter, voice meter and playable keyboard. Preview helpers are pure and
   deterministic.
 - **Reference application** — the Synth tab and the code-only Signal/Analysis views draw without a device; the Synth tab's instrument
-  bar, Helm six-column bands, split oscillator/sub/mixer/feedback cards, filter form, effects
-  rail and inspector, aftertouch, two shared LFOs plus the per-voice LFO, route editor and
-  extra-modulation source buttons/meters with the R1/R2 target catalogue, three envelope editors,
-  allocator policy, Hold latch, MIDI/MPE byte parser, RPN bend range and MPE zone routing, the
-  formant XY pad/four-band tuner/response, the destination overlay, the per-voice waveform and
-  LFO traces, step editor, patch browser, patch search and delete, patch round-trip, route
-  migration, factory bank, selected-voice envelope history, reference/narrow/tight/small-width
-  layouts, the 100/125/150/200% scale guard, the single-tab Audio page, the modulation
-  manager/highlight and accessible primary controls are covered headlessly. The patch bank has
-  its own host tests with a temporary data
-  folder, including the factory-delete refusal.
+  bar, Helm six-column bands, split oscillator/sub/mixer/feedback cards, filter form and header
+  power toggle, effects rail and inspector, aftertouch, two shared LFOs plus the per-voice LFO,
+  route editor and extra-modulation source buttons/meters with the R1/R2 target catalogue,
+  waveform click cyclers, per-control modulation badge/menu/drag and the page-side route actions,
+  three envelope editors, allocator policy, Hold latch, MIDI/MPE byte parser, RPN bend range and
+  MPE zone routing, the formant XY pad/four-band tuner/response, the destination overlay, the
+  per-voice waveform and LFO traces, step editor, Info panel, four-column patch browser with
+  bank/folder/patch info, patch search and delete, patch round-trip, route migration, factory
+  bank, selected-voice envelope history, reference/narrow/tight/small-width layouts, the
+  100/125/150/200% scale guard, the single-tab Audio page, the modulation manager/highlight and
+  accessible primary controls are covered headlessly. The patch bank has its own host tests with
+  a temporary data folder, including the factory-delete refusal and the factory/user/shadowed
+  catalogue membership.
 - **Spectrum** — `vn-audio-analysis` tests sine/two-tone/DC calibration, streaming parity,
   window sizes, smoothing, reset, allocation-free `push`, malformed configuration and
   non-finite input; the chart and tap have their own tests.

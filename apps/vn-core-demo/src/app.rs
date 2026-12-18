@@ -139,7 +139,7 @@ impl App {
             _guard: guard,
         };
         #[cfg(feature = "audio")]
-        app.pages.audio.set_patch_names(patches::list(&app.paths));
+        app.pages.audio.set_patch_entries(patches::catalogue(&app.paths));
         if let Some(warning) = app.prefs.warning() {
             app.notice = Some(Notice::warn(warning.to_owned()));
         } else if let Some(warning) = app.geometry.warning() {
@@ -241,8 +241,8 @@ impl App {
         patch.version = crate::audio::PATCH_VERSION;
         match patches::save(&self.paths, patch) {
             Ok(()) => {
-                let names = patches::list(&self.paths);
-                self.pages.audio.set_patch_names(names);
+                let entries = patches::catalogue(&self.paths);
+                self.pages.audio.set_patch_entries(entries);
                 self.pages.audio.patch_name = name.to_owned();
                 self.pages.audio.patch_notice = Some(format!("Saved {name:?}."));
             }
@@ -262,8 +262,8 @@ impl App {
         }
         match patches::delete(&self.paths, name) {
             Ok(()) => {
-                let names = patches::list(&self.paths);
-                self.pages.audio.set_patch_names(names);
+                let entries = patches::catalogue(&self.paths);
+                self.pages.audio.set_patch_entries(entries);
                 self.pages.audio.patch_notice = Some(format!("Deleted {name:?}."));
             }
             Err(error) => {
@@ -816,7 +816,7 @@ impl App {
         // The audio meter is the one live view; while a stream runs the page asks for frames
         // often enough to move, and when it stops the window returns to its quiet cadence.
         #[cfg(feature = "audio")]
-        let audio_active = self.pages.audio.is_active();
+        let audio_active = self.pages.audio.wants_animation();
         #[cfg(not(feature = "audio"))]
         let audio_active = false;
         let interval = if audio_active || self.world.ai.chat.is_writing() {

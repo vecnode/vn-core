@@ -1088,6 +1088,39 @@ impl GraphSummary {
     }
 }
 
+/// Where one patch is stored: the embedded factory bank, the user bank, or both when a user
+/// patch shadows a factory name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatchEntry {
+    /// The patch name shown in the browser.
+    pub name: String,
+    /// Whether the embedded factory bank contains this name.
+    pub factory: bool,
+    /// Whether the user's on-disk bank contains this name.
+    pub user: bool,
+}
+
+/// The bank selected in the patch browser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PatchBank {
+    /// The embedded read-only factory bank.
+    #[default]
+    Factory,
+    /// The user's saved patches.
+    User,
+}
+
+impl PatchBank {
+    /// The bank's label in the browser.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Factory => "Factory",
+            Self::User => "User",
+        }
+    }
+}
+
 /// The filter node settings of a replacement plan.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FilterSettings {
@@ -1427,6 +1460,8 @@ pub struct AudioUi {
     pub sample_rate: u32,
     /// The requested fixed buffer, or the host's default.
     pub buffer_frames: Option<u32>,
+    /// Whether the live Synth readbacks and meters animate; off keeps the last drawn frame.
+    pub animate_graphics: bool,
     /// Channel A's source, voice and strip controls.
     pub channel_a: ChannelUi,
     /// Channel B's source, voice and strip controls.
@@ -1463,6 +1498,8 @@ pub struct AudioUi {
     pub filter_shelf_gain: f64,
     /// The filter-envelope depth in semitones.
     pub filter_env_depth: f64,
+    /// The filter response the power toggle restores when it turns the filter back on.
+    pub filter_power_previous: f64,
     /// Whether the page's explicit signal control is sounding. The stream can be open while
     /// this is false; then both voice gates are closed.
     pub signal_on: bool,
@@ -1478,12 +1515,20 @@ pub struct AudioUi {
     pub patch_name: String,
     /// The patch names found in the bank.
     pub patch_names: Vec<String>,
+    /// The patch catalogue with its bank membership.
+    pub patch_entries: Vec<PatchEntry>,
+    /// The bank selected in the patch browser.
+    pub patch_bank: PatchBank,
+    /// The folders selected in the patch browser; empty selects every folder in the bank.
+    pub patch_folders: Vec<String>,
     /// The text filtering the patch-browser list.
     pub patch_search: String,
     /// The last patch save/load message.
     pub patch_notice: Option<String>,
     /// Whether the Synth page's patch browser popup is open.
     pub patch_browser_open: bool,
+    /// Whether the Synth page's Info panel is open.
+    pub info_open: bool,
     /// Raw bytes typed into the page's MIDI/MPE field.
     pub midi_hex: String,
     /// The last MIDI/MPE message.
@@ -1551,6 +1596,7 @@ impl Default for AudioUi {
             starting: false,
             sample_rate: 48_000,
             buffer_frames: None,
+            animate_graphics: true,
             channel_a: ChannelUi::default(),
             channel_b: ChannelUi::default(),
             master_gain_db: default_of(Mixer::PARAMETERS, MASTER_GAIN_DB),
@@ -1569,6 +1615,7 @@ impl Default for AudioUi {
             filter_blend: default_of(Filter::PARAMETERS, FILTER_BLEND),
             filter_shelf_gain: default_of(Filter::PARAMETERS, FILTER_SHELF_GAIN),
             filter_env_depth: default_of(Filter::PARAMETERS, FILTER_ENV_DEPTH),
+            filter_power_previous: default_of(Filter::PARAMETERS, FILTER_TYPE),
             signal_on: false,
             handle: None,
             synth,
@@ -1576,9 +1623,13 @@ impl Default for AudioUi {
             synth_error: None,
             patch_name: "Init".to_owned(),
             patch_names: Vec::new(),
+            patch_entries: Vec::new(),
+            patch_bank: PatchBank::Factory,
+            patch_folders: Vec::new(),
             patch_search: String::new(),
             patch_notice: None,
             patch_browser_open: false,
+            info_open: false,
             midi_hex: String::new(),
             midi_notice: None,
             midi_devices: Vec::new(),
@@ -1622,6 +1673,15 @@ impl AudioUi {
     #[must_use]
     pub fn is_active(&self) -> bool {
         self.handle.is_some() || self.starting
+    }
+
+    /// Whether the live Synth meters and readbacks should animate this frame.
+    ///
+    /// A stream that is open still runs when this is false; the page simply keeps its last
+    /// drawn trace and the shell returns to its quiet repaint cadence.
+    #[must_use]
+    pub fn wants_animation(&self) -> bool {
+        self.is_active() && self.animate_graphics
     }
 
     /// Remember the device list and drop a selection the list no longer contains.
@@ -3092,6 +3152,11 @@ impl AudioUi {
         self.master_gain_db = patch.master_gain_db;
         self.dc_enabled = patch.dc_enabled;
         self.filter_type = patch.filter_type;
+        self.filter_power_previous = if patch.filter_type > 0.0 {
+            patch.filter_type
+        } else {
+            default_of(Filter::PARAMETERS, FILTER_TYPE)
+        };
         self.filter_form = patch.filter_form;
         self.filter_cutoff_hz = patch.filter_cutoff_hz;
         self.filter_q = patch.filter_q;
@@ -3106,9 +3171,34 @@ impl AudioUi {
         Ok(())
     }
 
-    /// Replace the browser's patch names.
-    pub fn set_patch_names(&mut self, names: Vec<String>) {
-        self.patch_names = names;
+    /// Turn the filter module off or restore the response it had before.
+    ///
+    /// The engine's response code zero is the filter's bypass, so the power toggle uses that
+    /// code and remembers the last non-zero response for the next power-on. Returns whether the
+    /// response changed.
+    pub fn toggle_filter_power(&mut self) -> bool {
+        if self.filter_type != 0.0 {
+            if self.filter_type > 0.0 {
+                self.filter_power_previous = self.filter_type;
+            }
+            self.filter_type = 0.0;
+        } else {
+            self.filter_type = if self.filter_power_previous > 0.0 {
+                self.filter_power_previous
+            } else {
+                default_of(Filter::PARAMETERS, FILTER_TYPE)
+            };
+        }
+        true
+    }
+
+    /// Replace the browser's patch names with a catalogue that marks each bank.
+    ///
+    /// The derived name list keeps the existing patch-bar count and save/delete paths reading
+    /// the same ordered set the browser shows.
+    pub fn set_patch_entries(&mut self, entries: Vec<PatchEntry>) {
+        self.patch_names = entries.iter().map(|entry| entry.name.clone()).collect();
+        self.patch_entries = entries;
     }
 
     /// Sample the selected voice's envelope readback for the control-side trace.
@@ -4085,5 +4175,18 @@ mod tests {
             .expect("the offline route plan");
         assert_eq!(audio.synth.routes, routes);
         assert!(audio.synth.layout.is_some());
+    }
+
+    #[test]
+    fn animation_off_returns_the_shell_to_the_quiet_cadence() {
+        let mut audio = AudioUi::default();
+        assert!(!audio.wants_animation(), "no stream, no animation");
+        audio.starting = true;
+        assert!(audio.wants_animation(), "a starting stream animates by default");
+        audio.animate_graphics = false;
+        assert!(
+            !audio.wants_animation(),
+            "the Info-panel toggle stops the live trace"
+        );
     }
 }

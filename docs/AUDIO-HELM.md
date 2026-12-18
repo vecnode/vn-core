@@ -304,8 +304,8 @@ update this document and explain the change.
   Helm parity numbers for those additions.
 - No Helm patch import is implied. The factory bank remains vn-core's original 24 patches.
 
-The UI-side remaining gaps — separate effect and LFO cards, Keyboard Mod, per-control modulation
-icons, envelope/oscillator presentation and the optional focus/skin work — are in
+The UI-side remaining gaps — separate effect and LFO cards, Keyboard Mod, envelope/oscillator
+presentation, the full-window browser and the optional focus/skin work — are in
 [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md); the execution order is in
 [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md). The full port gap register for next versions (the
 measured DSP deltas in this file plus MIDI, patch/bank, host and verification gaps) is

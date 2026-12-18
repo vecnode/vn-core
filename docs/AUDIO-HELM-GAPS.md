@@ -1,13 +1,14 @@
 # Helm port gap register
 
-**Status (2026-12-17):** E1–E10 are implemented on `dev` after the 0.5.6 release and are
-guarded by `crates/vn-audio/tests/helm.rs`; the remaining register starts at the control,
-patch, UI and host rows. The Helm reference remains a measurement and behaviour target, not a
-dependency. This file is the complete register of what Helm has or does that the pure safe
-real-time Rust port does not yet implement or does not yet match. The UI-only remaining list is
-[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md); the execution order for those UI rows is
-[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md). The measured-engine record is
-[`AUDIO-HELM.md`](AUDIO-HELM.md), and the current engine contract is
+**Status (2026-12-18):** E1–E10 are implemented on `dev` after the 0.5.6 release and are
+guarded by `crates/vn-audio/tests/helm.rs`; U1–U5 (the remaining UI and interaction rows) are
+now delivered as well, except the update check that X2 keeps deliberately out of scope. The
+remaining register starts at the control, patch and host rows. The Helm reference remains a
+measurement and behaviour target, not a dependency. This file is the complete register of what
+Helm has or does that the pure safe real-time Rust port does not yet implement or does not yet
+match. The UI-only remaining list is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md); the
+execution order for those UI rows is [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md). The measured-engine
+record is [`AUDIO-HELM.md`](AUDIO-HELM.md), and the current engine contract is
 [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
 
 Sources checked for this register: the Helm feature list in the
@@ -69,22 +70,24 @@ measurements below are in `crates/vn-audio/tests/helm.rs`; the recorded Helm val
 | P4 | Mini patch-browser navigation | Patch name, Browse and Save only; no previous/next patch arrows and no right-click **Load Init Patch**. | Advance/back by arrows; Save, Export and Browse; right-click patch information loads the Init Patch. [Manual, "Mini Patch Browser"](https://tytel.org/static/docs/helm_manual.pdf) p. 26. | Later |
 | P5 | Full-window patch browser | A compact centered modal (recently moved to the shared modal header); no bank/folder columns or patch info. | A large patch-browser panel; this is UI row H12 in [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). | UI plan |
 
-## U — remaining UI and interaction gaps
+## U — UI and interaction gaps (resolved)
 
 The ordered H1–H14 table is in [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md) and
 [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md): separate effect/LFO cards, Keyboard Mod, per-control
 modulation, envelope shape, oscillator display, top bar, centered headers, footer split,
 secondary extras, full-window browser, focus mode and a neutral skin.
 
-The following Helm interactions are not in that H table and are still missing:
+U1–U5 were the remaining interaction rows after the E1–E10 engine work. Their delivered
+behaviour and evidence are below; the full-window browser layout (H12) and the neutral/focus
+chrome items still belong to the H table.
 
-| ID | Gap | Current vn-core | Helm target | Priority |
-| --- | --- | --- | --- | --- |
-| U1 | Waveform selector gesture | Waveform is a dropdown field. | Left click advances the waveform and right click goes to the previous waveform. [Manual, "Waveform selector"](https://tytel.org/static/docs/helm_manual.pdf) p. 6. | Low |
-| U2 | Module power buttons | Effect bypass switches exist; not every Helm module that has a power toggle exposes one. | Some modules have a power button in their top-left that turns the module off/on. [Manual, "Turn a Module On and Off"](https://tytel.org/static/docs/helm_manual.pdf) p. 4. | Medium |
-| U3 | Direct modulation-drag workflow | The page uses the matrix/source manager; per-control mapping is a planned H4 item. | Click the modulation-source logo, see the green compatible-control overlay, click/drag to map, double-click to remove, right-click for the removal menu. [Manual, "How to Map Modulation"](https://tytel.org/static/docs/helm_manual.pdf) p. 19. | UI plan H4 |
-| U4 | Info-panel extras | Device, sample-rate, buffer and MIDI input controls exist. No graphics-animation toggle, window-size percentage or update check. | Info panel has **Animate Graphics**, **Check for Updates**, a window-size percentage, audio output, sample rate/buffer and active MIDI inputs. [Manual, "Info Panel"](https://tytel.org/static/docs/helm_manual.pdf) pp. 27–28. | Low |
-| U5 | Patch browser bank/folder columns | Single searchable list, with delete; no banks, folders or patch info. | Banks → folders → patches with patch info. [Manual, "Patch Browser Panel"](https://tytel.org/static/docs/helm_manual.pdf) p. 29. | UI plan H12 |
+| ID | Gap | Delivered behaviour (vn-core now) | Evidence |
+| --- | --- | --- | --- |
+| U1 | Waveform selector gesture | Oscillator 1, oscillator 2, sub and LFO waveform selectors are two-gesture controls: a primary click advances, a secondary click goes back, both wrap; arrow/Home/End work when focused. | `ParameterCycler` in `vn-ui`; its unit test covers advance, rewind and wrap; the page test finds the three drawn waveform selectors as accessible controls. |
+| U2 | Module power buttons | The filter card has Helm's top-left power button; off uses the engine's `Off` response, on restores the last response. The five effect bypass switches and the arpeggiator switch were already exposed. | `AudioUi::toggle_filter_power` and the filter-header power button; page test checks the off state and restoration. |
+| U3 | Direct modulation-drag workflow | Extra modulation still selects a source and the matrix/manager still offers every route; in addition each modulatable control paints a route badge, a right-click menu connects/disconnects/removes all routes, a drag while a source is selected adjusts that source's depth instead of the control value, and a double click removes the selected source's route. X/Y formant axes carry the same menu. | `ModulationMenu`/`ModulationMenuAction` in `vn-ui`; `apply_modulation_actions` in the page; unit tests cover the menu and drag, the page test covers connect/adjust/disconnect. |
+| U4 | Info-panel extras | The Synth patch bar's Info button opens the Info panel with **Animate Graphics**, window-size percentage and 100/125/150/200% presets, audio output, sample rate/buffer, device actions and active MIDI inputs. **Check for Updates** is present but disabled: it is X2, deliberately out of scope so `vn-net` stays separate. | `synth_info_panel` page test; `AudioUi::wants_animation` returns the shell to its quiet repaint cadence when animation is off. |
+| U5 | Patch browser bank/folder columns | The browser is a four-column modal: Banks (Factory/User with counts), Folders (multi-select), Patches (search and Delete), and Patch info (name, bank, folder, read-only state). Factory folders are the presentation grouping Pads/Leads/Bass/Keys/Rhythmic; user patches live in Saved. Author and licence are shown as not stored because P3 metadata is still deferred. | `PatchEntry`/`PatchBank` and `patches::catalogue`; the host test marks factory, user and shadowed entries; the page test checks both banks and folders. |
 
 ## X — host and product gaps (currently out of scope)
 
@@ -116,7 +119,7 @@ decisions rather than engine defects.
    and lock-free.
 3. **Preset parity:** P1–P4, then the full-window browser P5/U5. Keep the vn-core JSON bank as
    the default; a Helm-compatible reader/writer is a separate, explicitly tested layer.
-4. **UI parity:** complete H1–H14 and the remaining interaction rows U1–U4.
+4. **UI parity:** complete H1–H14; the U1–U5 interaction rows are now delivered.
 5. **Host/product work:** X1–X3 only after a deliberate scope decision.
 
 ## Non-negotiable boundaries for the Rust port

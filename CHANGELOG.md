@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — Helm engine/DSP parity (E1–E10)
+## Unreleased — Helm engine, DSP and UI parity (E1–E10, U1–U5)
 
 ### Changed
 
@@ -45,7 +45,18 @@ The suite follows a single workspace version: every crate is released together.
 - **Helm fixture guards** — `crates/vn-audio/tests/helm.rs` measures the E1–E7 engine fixtures
   against the recorded Helm values; the no-allocation test drives the arpeggiator node in a
   block.
-- **Docs** — `AUDIO-HELM-GAPS.md` marks E1–E10 resolved and records the E6 decision;
+- **Helm UI/interaction parity U1–U5** — `ParameterCycler` makes oscillator, sub and LFO
+  waveform selectors cycle on primary/secondary click; the filter card has a top-left power
+  button (`AudioUi::toggle_filter_power`); modulatable controls carry route badges, a
+  right-click connect/disconnect/remove-all menu, drag-to-adjust modulation and double-click
+  removal (`ModulationMenu`, `ModulationMenuAction`, `take_modulation_menu_actions`); the Info
+  panel adds Animate Graphics and window-size presets plus the audio/MIDI settings; and the
+  patch browser has Banks, Folders, Patches and Patch info columns (`PatchEntry`, `PatchBank`,
+  `patches::catalogue`). The update check in the Info panel stays disabled under X2 so `vn-net`
+  remains separate.
+- **Docs** — `AUDIO-HELM-GAPS.md` marks E1–E10 and U1–U5 resolved and records the E6 decision;
+  `AUDIO-HELM-PARITY.md`, `AUDIO-UI-PLAN.md` and `AUDIO-UI.md` describe the per-control
+  modulation workflow, cyclers, power button, Info panel and four-column browser;
   `AUDIO-HELM.md` carries the new vn-core measurements; `AUDIO-SYNTH.md`, `AUDIO.md`,
   `AUDIO-ROUTING.md`, `ARCHITECTURE.md` and `PLAN.md` describe the audio-rate arpeggiator,
   the engine-generated events and the remaining control-side LFO/step sync conversion.

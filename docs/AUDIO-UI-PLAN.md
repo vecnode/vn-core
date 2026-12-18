@@ -1,8 +1,10 @@
 # Helm interface — remaining plan
 
-**Status (2026-12-17):** U1.1a–U1.8, the actual Helm six-column board and the control/theme
-polish are delivered on `dev`. This file keeps only what is still open; the historical phase
-log is in `CHANGELOG.md` and git history. The widget/panel inventory is
+**Status (2026-12-18):** U1.1a–U1.8, the actual Helm six-column board, the control/theme
+polish and the U1–U5 interaction rows are delivered on `dev`: per-control modulation (item 4),
+the waveform selectors, the filter header power toggle, the Info-panel extras and the
+four-column patch browser are in place. This file keeps only what is still open; the historical
+phase log is in `CHANGELOG.md` and git history. The widget/panel inventory is
 [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md), the full non-UI port gap register is
 [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md), current behavior is
 [`AUDIO-UI.md`](AUDIO-UI.md), and the engine reference is [`AUDIO-HELM.md`](AUDIO-HELM.md).
@@ -19,6 +21,10 @@ log is in `CHANGELOG.md` and git history. The widget/panel inventory is
   modulation slider, formant tuner and text sliders; the control polish added the grab-hand
   ADSR editor, curve-only visualisations, light-theme contrast, larger `…` triggers and themed
   scrollbars.
+- U1–U5 added the click-cycling waveform selectors, the filter header power toggle, per-control
+  modulation badges/menus/drag, the Info panel with Animate Graphics and window size, and the
+  four-column bank/folder/patch/info patch browser. Item 4 below is delivered; the remaining
+  numbers are kept stable so earlier references stay readable.
 
 ## What is left
 
@@ -35,13 +41,16 @@ log is in `CHANGELOG.md` and git history. The widget/panel inventory is
 
 ### H2 — Helm's control model
 
-4. **Per-control modulation icons.** A small source badge on modulatable controls and a
-   right-click connect/disconnect menu, in addition to the page manager and matrix.
+4. ~~**Per-control modulation icons.**~~ Delivered in U3: a source badge, a right-click
+   connect/disconnect/remove-all menu, a drag-to-adjust gesture and double-click removal, in
+   addition to the page manager and matrix.
 5. **Envelope shape.** A larger envelope graph with A/D/S/R bar controls beside it instead of
    the 2×2 rotary knob cluster.
 6. **Oscillator display.** One combined display for both oscillator shapes, with the MOD
    control between them, and aligned control rows below.
-7. **Power toggles in module headers** for effects and other bypassable modules.
+7. **Power toggles in module headers** for the separate effect cards and other bypassable
+   modules. The filter header toggle is delivered; the five effects already expose bypass
+   switches in the rail, and those become header toggles when H1 separates the cards.
 
 ### H3 — Helm chrome and proportions
 
@@ -54,8 +63,8 @@ log is in `CHANGELOG.md` and git history. The widget/panel inventory is
 11. **Move non-Helm extras out of the main board.** The standalone ARP card, Voice · Analysis
     and the matrix table should become secondary views/tabs or drawers.
 12. **Full-window patch browser.** Helm's browser owns most of the window rather than a compact
-    centered modal. The page already uses the shared modal header; the remaining work is the
-    larger browser layout.
+    centered modal. The four-column bank/folder/patch/info layout is delivered in U5; the
+    remaining work is the window-sized layout rather than a centered dialog.
 
 ### H4 — Presentation options
 
