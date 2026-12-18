@@ -2,8 +2,11 @@
 
 **Status (2026-12-18):** the Helm port is closing. E1–E10 (sound/DSP parity), U1–U5 and the
 H1–H14 interface rows are implemented on `dev`; the sound-parity fixtures are in
-`crates/vn-audio/tests/helm.rs`, and the interface captures are refreshed. What remains in
-this register is the control/MIDI rows (C1–C4; C5 to evaluate, C6 later), the patch rows
+`crates/vn-audio/tests/helm.rs`, and the interface captures are refreshed. The Signal Deck
+interface (signal rail, selected-source Modulation monitor, optional focus mode and the keyboard
+range arrows) is now the shipped Synth surface; the shell rail stays visible by default so the
+other pages remain reachable. C4 is delivered with it; what remains
+in this register is the control/MIDI rows (C1–C3; C5 to evaluate, C6 later), the patch rows
 (P1–P4; P5 is delivered as H12/U5), the verification gaps V1–V5 below, and the host/product
 rows X1–X3, which stay out of scope until a deliberate decision. The Helm reference remains a
 measurement and behaviour target, not a dependency. The UI difference list is closed in
@@ -57,7 +60,7 @@ measurements below are in `crates/vn-audio/tests/helm.rs`; the recorded Helm val
 | C1 | MIDI Learn | No MIDI-controller assignment or learn state; controllers are parsed for the fixed MIDI/MPE behaviour. | Right-click a knob/slider → **Learn MIDI Assignment** → move a MIDI control to map it; then changes drive that control. [Manual, "MIDI Learn"](https://tytel.org/static/docs/helm_manual.pdf) p. 4. | Medium |
 | C2 | Multiple MIDI inputs | The worker opens one MIDI input port at a time through `midir`; the app has one selected input. | Helm can select multiple active MIDI inputs and receive from them together. [Manual, "Active MIDI Inputs"](https://tytel.org/static/docs/helm_manual.pdf) p. 28. | Medium |
 | C3 | MIDI input hot-plug/reconnect | Refresh lists ports and Connect opens the selected port; a disconnect leaves no automatic retry. | Helm's active-input list reflects current inputs; a future port layer should reconnect/re-enumerate without user action. | Low |
-| C4 | Virtual keyboard range shift | Fixed four-octave C3–B6 keyboard; no range arrows. | Helm's left/right arrows shift the virtual keyboard. [Manual, "Virtual Keyboard"](https://tytel.org/static/docs/helm_manual.pdf) p. 31. | Low |
+| C4 | Virtual keyboard range shift | Delivered: the Keyboard card's left/right arrows shift a fixed four-octave range from C-1–B2 through C5–B8 (default C3–B6), updating the visible range and header metadata. | Helm's left/right arrows shift the virtual keyboard. [Manual, "Virtual Keyboard"](https://tytel.org/static/docs/helm_manual.pdf) p. 31. | Done |
 | C5 | Enumerated modulation targets | The route contract deliberately exposes continuous audio-rate targets; waveform, unison count, octave, sync, filter type/form, LFO waveform, tempo/retrigger and pattern selections are control-rate and cannot be routed. | No confirmation that Helm exposes every enumerated control as a modulation target. If it does, a separate control-rate route contract is required; do not quantise an audio-rate input. [Routing contract](AUDIO-ROUTING.md) §3.3. | Evaluate |
 | C6 | MIDI 1.0 system/common messages | Notes, pressure, CC, pitch bend, RPN 0/6 and CC 74 are handled. SysEx is skipped; there is no MIDI clock/transport/MTC or full program-change/edit protocol. | Helm's published feature list and manual do not claim a MIDI clock/transport implementation; record this as a vn-core limit for future MIDI work rather than a confirmed Helm gap. | Later |
 
@@ -117,9 +120,9 @@ decisions rather than engine defects.
    (remaining oscillator/sample-rate fixtures), V3 (recorded Helm arpeggiator fixture), V4
    (manual physical-scale pass) and V5 (Helm bank fixtures after approval); V1 needs a hardware
    MIDI capture outside CI.
-2. **Playability parity:** C1, C2, C4 and C3, with headless tests for note-on/off, aftertouch
-   fallback, voice stealing and MIDI learn while the render path stays allocation- and
-   lock-free. Evaluate C5 and keep C6 as a later MIDI limit.
+2. **Playability parity:** C1, C2 and C3 remain (C4 is delivered), with headless tests for
+   note-on/off, aftertouch fallback, voice stealing and MIDI learn while the render path stays
+   allocation- and lock-free. Evaluate C5 and keep C6 as a later MIDI limit.
 3. **Preset parity:** P1–P4. Keep the vn-core JSON bank as the default; a Helm-compatible
    reader/writer is a separate, explicitly tested layer. P5/U5 (the full-window patch browser)
    is already delivered.

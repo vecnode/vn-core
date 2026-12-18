@@ -252,15 +252,14 @@ parity widgets (`ModulationHighlight`, `ModulationSlider`, `FormantTuner`, `Text
 refreshed captures are recorded in [`AUDIO-UI.md`](AUDIO-UI.md) and
 [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). Plugin hosting is deferred. [`AUDIO-UI.md`](AUDIO-UI.md) records
 the implementation, the design
-reference is [`mockups/audio-helm.html`](mockups/audio-helm.html); the next-iteration concept is
-[`mockups/audio-signal-deck.html`](mockups/audio-signal-deck.html) with its dark and light
-captures, and the Signal and Analysis screenshots are in
+reference is [`mockups/audio-signal-deck.html`](mockups/audio-signal-deck.html) with its dark
+and light captures, and the Signal and Analysis screenshots are in
 [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
-[`screenshots/audio-analysis.png`](screenshots/audio-analysis.png). The page uses compact
-summary rows for the engine facts, the mockup's two-line tab strip, signal lane, voice/level
-columns and analysis cards; the rows stay readable at narrow widths where four large cards
-would have pushed the page sideways. The older two-tab mockup is
-[`mockups/audio-studio.html`](mockups/audio-studio.html).
+[`screenshots/audio-analysis.png`](screenshots/audio-analysis.png). The older `audio-helm` and
+`audio-studio` mockups were retired when the Signal Deck became the Audio design reference. The
+page uses compact summary rows for the engine facts, the mockup's two-line tab strip, signal
+lane, voice/level columns and analysis cards; the rows stay readable at narrow widths where
+four large cards would have pushed the page sideways.
 The spectrum is drawn by the new `vn_ui::chart::SpectrumChart` widget from `vn-audio-analysis`
 bins, fed by a bounded `vn-audio-io` output tap; `vn-audio` still has no FFT API. The page
 follows the same palette, type and table rules as the rest of the kit, uses a slightly smaller

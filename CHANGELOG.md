@@ -65,11 +65,17 @@ The suite follows a single workspace version: every crate is released together.
   2/6 voice, 3/6 keyboard, 1/6 Portamento; and the patch browser is window-sized.
   `Chrome::set_focus_mode` hides the shell rail/top bar for Synth focus mode, and the optional
   neutral grey Helm skin is local to the Audio page.
-- **Concept mockup** — `docs/mockups/audio-signal-deck.html` with dark and light captures
-  explores the next Audio page: a focus-mode single-screen board, a clickable signal-path rail,
-  a compact selected-source modulation monitor, interactive Board/Routes/Voice views, theme
-  switching and the window-sized patch browser. It is a proposal, not the shipped page; the
-  implemented H1–H14 surface remains described in `AUDIO-UI.md`.
+- **Signal Deck implementation** — the Synth page now follows `docs/mockups/audio-signal-deck.html`
+  with its dark and light captures. The shell rail stays visible by default so the other pages
+  remain reachable; Focus mode is optional, off by default, and adds the vn-core brand block when
+  active. The instrument bar carries Info and focus actions, with theme added in focus mode; a
+  signal rail focuses OSC/MIX/FILTER/AMP/FX/OUT and holds the Board/Routes/Voice views and the
+  selected-source chip; Feedback moved under the left oscillator group; the Modulation monitor
+  lists the selected source's routes with signed depth bars; and focused cards carry the accent
+  ring. The full engine control set remains, so the board scrolls where the single-screen
+  concept is more compact. The Keyboard card adds C4 octave arrows and a moving four-octave range
+  label. The design reference's earlier `audio-helm`, `audio-a2`, `audio-meter`, `audio-mixer`
+  and `audio-studio` mockups were retired.
 - **Docs** — `AUDIO-HELM-GAPS.md` marks E1–E10 and U1–U5 resolved and records the E6 decision;
   `AUDIO-HELM-PARITY.md` and `AUDIO-UI-PLAN.md` record that H1–H14 are delivered;
   `AUDIO-HELM-PARITY.md`, `AUDIO-UI-PLAN.md` and `AUDIO-UI.md` describe the per-control
@@ -377,10 +383,10 @@ The suite follows a single workspace version: every crate is released together.
   the keyboard toolbar, and its oscillator rows now use a narrower, taller wave viewer with
   the four knobs in a 2×2 block. Stale "matrix row 16"/"sixteen-row" references were corrected
   to matrix row 19 and nineteen rows.
-- **Synth mockup refresh** — `docs/mockups/audio-helm.html` is a four-column instrument
-  reference with a neutral iron palette, a factory patch header, the extra modulation source
-  buttons, LFO/step/matrix columns, a vertical effects rail and the keyboard. The header now
-  names the original factory preset, and `audio-helm.png` was regenerated.
+- **Synth mockup refresh** — the former `audio-helm` mockup (now retired) was a four-column
+  instrument reference with a neutral iron palette, a factory patch header, the extra modulation
+  source buttons, LFO/step/matrix columns, a vertical effects rail and the keyboard. The header
+  named the original factory preset, and its PNG was regenerated.
 - **Helm modulation sources** — `VoiceSignal` gains mod-wheel, raw pitch-wheel and per-voice
   random channels. `ModulationReadback` gains slots for all three (source count 15), the default
   synth template grows to 19 matrix rows with the raw pitch wheel, mod wheel and random routed
@@ -588,9 +594,10 @@ The suite follows a single workspace version: every crate is released together.
 - **Helm front-end study and Audio page proposal** — `docs/AUDIO-HELM.md`
   records what Helm's 992 × 734 editor is made of, what `vn-core` already has, the visualisation
   inventory, the pure-Rust custom widget plan and the H0–H5 path to Helm parity. The design
-  reference is [`docs/mockups/audio-helm.html`](docs/mockups/audio-helm.html): a top patch bar,
+  reference was the former `audio-helm` mockup (now retired; the current reference is
+  [`docs/mockups/audio-signal-deck.html`](docs/mockups/audio-signal-deck.html)): a top patch bar,
   three-column oscillator/filter/modulation/effects surface, keyboard and the existing
-  Analysis tab. This is a proposal; no engine or page code is changed by it.
+  Analysis tab. This was a proposal; no engine or page code was changed by it.
 - **A7.4 oscillator shapes and sub shuffle** — `OscStack` now declares twelve periodic
   waveforms: the original sine, triangle, square, sawtooth, saw down and pulse, plus the Helm
   waveform families three/four/eight step and three/five/nine pyramid. The step shapes use
@@ -672,9 +679,9 @@ The suite follows a single workspace version: every crate is released together.
   whose callback only copies engine output; `vn-ui` adds `chart::SpectrumChart`; and the demo
   drains the tap on the control side, analyzes both channels and offers L/R selection,
   512–4096-frame Hann windows and 0/50/75/90% power smoothing. [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md)
-  and [`docs/mockups/audio-studio.html`](docs/mockups/audio-studio.html) are updated with the
-  implementation status and renders. No hardware measurement is claimed, and the spectrum
-  still does not enter `Engine::process`.
+  and the former (now retired) `audio-studio` mockup were updated with the implementation status
+  and renders. No hardware measurement is claimed, and the spectrum still does not enter
+  `Engine::process`.
 
 ### Changed
 
@@ -909,7 +916,7 @@ The suite follows a single workspace version: every crate is released together.
   decade tick labels, pointer and keyboard control, and the same palette and value badge. The
   Audio page's filter cutoff uses it so the audible low end gets more than a pixel of travel.
 - **The Audio screen's stereo output meter** — the page now draws the widget designed in
-  `docs/mockups/audio-meter.html` (the files remain as the design reference): a −60 to 0 dBFS
+  the former `audio-meter` mockup (now retired): a −60 to 0 dBFS
   scale for each channel, a peak hold that falls at 20 dB/s, a state pill for closed, silent,
   playing and clip, and a latched clip count with a `limpar` link. The hold and the latch live
   on the UI side; the callback adds only the peak atomics.

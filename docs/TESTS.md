@@ -134,7 +134,7 @@ Audio subcategory detail:
    headless render tests at reference/narrow/small widths and at 100/125/150% scale, plus
    real-window captures in `docs/screenshots/audio-synth-reference.png` and
    `docs/screenshots/audio-synth-narrow.png`; pixel/visual-regression comparison with the
-   design reference in [`mockups/audio-helm.html`](mockups/audio-helm.html) stays manual.
+   design reference in [`mockups/audio-signal-deck.html`](mockups/audio-signal-deck.html) stays manual.
 8. **Property tests are light outside audio.** The graph, parsers and codecs would benefit
    from small randomized/property suites; the existing fuzz tests are concentrated in the PDF
    reader.

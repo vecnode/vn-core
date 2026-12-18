@@ -6,16 +6,15 @@ non-Helm controls off the main board. The older **Signal & mixer** test page and
 **Analysis** spectrum page remain in the code and their tests, but they are not reachable from
 the page for now. This note describes what the page actually does. The engine contract is in
 [`AUDIO.md`](AUDIO.md) and [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md);
-the current Synth design reference is [`mockups/audio-helm.html`](mockups/audio-helm.html)
-(values are illustrative) with [`mockups/audio-helm.png`](mockups/audio-helm.png) beside it.
-The execution plan for the mockup-parity pass and the widget hardening is
-[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md). The closed Helm UI difference list is
-[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). A next-iteration **Signal Deck** concept is
-[`mockups/audio-signal-deck.html`](mockups/audio-signal-deck.html)
+the current Synth design reference is [`mockups/audio-signal-deck.html`](mockups/audio-signal-deck.html)
 ([dark](mockups/audio-signal-deck.png), [light](mockups/audio-signal-deck-light.png)): a
-focus-mode single-screen board with a clickable signal-path rail and a compact selected-source
-modulation monitor. It is a proposal, not the shipped page; this note describes the implemented
-Helm surface unless it says otherwise.
+focus-mode board with a clickable signal-path rail and a compact selected-source modulation
+monitor. It is now implemented by the Synth page; the reference's illustrative patch data is
+not baked into the app. The execution plan for the parity pass and the widget hardening is
+[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md). The closed Helm UI difference list is
+[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). The earlier `audio-helm`, `audio-a2`,
+`audio-meter`, `audio-mixer` and `audio-studio` mockup files were retired when the Signal Deck
+became the design reference.
 
 ## 1. Synth tab
 
@@ -27,9 +26,11 @@ and label come from the same place as its target.
   heading above it and there is no one-tab strip. On Synth the instrument bar is the only top
   bar: it carries the patch block, output level bar and scope, the device-status popover,
   Volume/BPM and the ARP strip. The older Signal and Analysis tabs keep the separate compact
-  status bar. The host rail and application top bar remain; **Synth focus mode** (Info panel or
-  the patch block's Focus/Exit focus button) hides them through `Chrome::set_focus_mode` so the
-  Audio page gets Helm-like full-window proportions. The screen fills the available content
+  status bar. **Synth focus mode** is optional and off by default: the host rail and application
+  top bar remain, so the other pages stay reachable while Audio is open. The instrument bar's
+  eye button, or the Info panel switch, toggles the mode; when active it hides the host rail and
+  top bar through `Chrome::set_focus_mode` and the instrument bar shows the vn-core / Audio ·
+  Synth brand block in the space the suite chrome leaves. The screen fills the available content
   width, the top bars stay fixed, and the instrument surface below them scrolls in its own
   vertical area.
 - **Themed interactions** — menu triggers (including the compact `…` buttons and Add
@@ -52,15 +53,19 @@ and label come from the same place as its target.
   jump or re-scale under the pointer. The four handles are the attack peak, decay endpoint,
   sustain midpoint and release start; the release handle sits where the sustain plateau ends and
   dragging it horizontally changes the release time.
-- **Instrument bar** — one compact bar (one row above 1,060 px of content, two rows below): the
-  patch mark, editable patch name and bank meta with Save, Browse, Info and Focus; a level bar
-  and scope at the patch block's height with the current dBFS peak; a device-status popover
-  showing the live rate/buffer/state and holding Refresh, Close output and Open/Restart output;
-  Volume and BPM knobs; and the ARP strip (power, pattern, sync, division/free rate, Gate,
-  Octaves and trigger). Browse opens the window-sized four-column patch browser; selecting a
-  patch loads it and each row offers Delete. Save writes the current `SynthPatch`; the patch
-  document stores controls, not graph keys or audio state. "Panic · all notes off" in Voice ·
-  Dynamics is the panic path.
+- **Instrument bar** — one compact bar (one row at 1,060 px of content, or 1,216 px with the
+  focus-mode brand, and two rows below): the editable patch name and bank meta with Save and
+  Browse; a level bar and scope at the patch block's height with the current dBFS peak; a
+  device-status popover showing the live rate/buffer/state and holding Refresh, Close output and
+  Open/Restart output; Volume and BPM knobs; the ARP strip (power, pattern, sync, division/free
+  rate, Gate, Octaves and trigger); and an action group with Info and focus buttons. In focus
+  mode the group also carries the theme button, because the suite top bar is hidden there; when
+  the rail is visible the shell's own theme switch is the theme control. The patch block keeps a
+  small `Synth` label; the old patch-initial mark and the separate Info/Focus text buttons were
+  removed so the bar matches the Signal Deck reference. Browse opens the window-sized four-column
+  patch browser; selecting a patch loads it and each row offers Delete. Save writes the current
+  `SynthPatch`; the patch document stores controls, not graph keys or audio state. "Panic · all
+  notes off" in Voice · Dynamics is the panic path.
 - **Patch browser** — a window-sized modal with Banks (Factory and User with counts), Folders
   (multi-select; any number of folders may be active), Patches (search, load and Delete) and
   Patch info (name, bank, folder, read-only state). The 24 factory patches are grouped for
@@ -71,16 +76,28 @@ and label come from the same place as its target.
   neutral skin, Window size (current percentage plus 100/125/150/200% presets), Audio output
   (device, rate/buffer and device actions) and Active MIDI inputs. **Check for Updates** is
   visible but disabled: update checks stay out of scope (X2) so `vn-net` remains separate.
-- **Helm board** — the top band is split into three groups: oscillators above split Sub/Mixer;
-  feedback, filter and the Keyboard Mod card in the middle; Distortion, Delay, Reverb, Formant
-  and Stutter as separate cards in the right group. The next band holds the three envelopes
+- **Signal rail** — a compact strip between the instrument bar and the scrolling board lists
+  `OSC`, `MIX`, `FILTER`, `AMP`, `FX` and `OUT` with live summaries (oscillator waves, source
+  count, filter type/cutoff, envelope count, effects-on count and peak dB). Clicking a stage
+  marks it active and accents the matching card; the filter is the initial stage. The strip also
+  shows the selected modulation source and the Board / Routes / Voice views. The source chip is
+  a button that cycles the selected source; the Keyboard Mod card remains the direct per-source
+  selector. Board is the Helm surface, Routes holds the modulation matrix, destination overlay
+  and all-source drawer, and Voice holds the per-voice analysis. The rail and view tabs replace
+  the old separate View row, and both wrap on narrow widths.
+- **Helm board** — the top band is split into three groups: oscillators over the split Sub/Mixer
+  cards and the Feedback card on the left; Filter, Keyboard Mod and the Modulation monitor in the
+  middle; Distortion, Delay, Reverb, Formant and Stutter as separate cards in the right group.
+  The Modulation monitor lists the selected source's routes with signed depth bars and a count,
+  with an empty-state prompt when no source is selected. The next band holds the three envelopes
   with wide graphs and A/D/S/R bars; below them, `MONO LFO 1`, `MONO LFO 2`, `POLY LFO` and the
   step sequencer share a four-column row. The footer is 2/6 Voice · Dynamics, 3/6 Keyboard and
   1/6 Portamento. At 1,050 px and below the responsive grid (two columns, then one) keeps the
-  same reachability. The Board/Routes/Voice selector sits above the scrolling board: Board is
-  the Helm surface, Routes holds the modulation matrix, destination overlay and all-source
-  drawer, and Voice holds the per-voice analysis. The arpeggiator is not a board card; its strip
-  lives in the instrument bar.
+  same reachability. The arpeggiator is not a board card; its strip lives in the instrument bar.
+  The Keyboard card's left/right arrows shift the four-octave range one octave at a time, from
+  C-1–B2 through C5–B8, and update its header metadata and range label; the default range is
+  C3–B6. In focus mode the instrument-bar action group switches palette; outside it the shell
+  top bar's theme switch does.
 - **Panel headers and the info button** — every module header has Helm's top-left power mark, a
   centered uppercase title and, where there is an explanation or metadata, an **i** circle on
   the right. Always-on modules paint the on mark as a static indicator; filter and the five
@@ -218,33 +235,40 @@ spectrum's claim limits.
 ## 4. Visual verification, DPI and performance (U1.7)
 
 - **Real-window captures.** The Synth page was captured from the running `vn-core-demo` window
-  on 2026-12-18 (Windows, host scale 150%) at the reference content width and at a narrow
-  content width: [`screenshots/audio-synth-reference.png`](screenshots/audio-synth-reference.png)
+  (Windows, host scale 150%) at the reference content width and at a narrow content width:
+  [`screenshots/audio-synth-reference.png`](screenshots/audio-synth-reference.png)
   and [`screenshots/audio-synth-narrow.png`](screenshots/audio-synth-narrow.png); the same
   board in the light theme is
-  [`screenshots/audio-synth-light.png`](screenshots/audio-synth-light.png). The captures were
-  refreshed after the H1–H14 pass and show the compact instrument bar, separate effect and LFO
-  cards, centered headers with power marks, and the Board/Routes/Voice selector. The reference
-  window is 1684 px wide (about 1360 px of content after the shell rail); the narrow window is
-  1440 px (about 1100 px of content) and uses the Helm-shaped six-column board. The captures
-  are the window's own painted output, not a composited mockup.
-- **Helm comparison.** The actual Helm screenshot (tytel.org) uses a six-column board: three
-  groups at the top, three envelopes across, then LFO/step modules and a voice/keyboard/
-  portamento footer. The page now follows that measure: separate Sub and Mixer cards, feedback,
-  filter and Keyboard Mod in the middle group, five separate effect cards in the right group,
-  envelope A/D/S/R bars beside the graphs, three LFO cards plus the step sequencer, and the
-  2/6 + 3/6 + 1/6 footer. The instrument bar shares the patch, output meter/scope, device status
-  popover, Volume/BPM and ARP strip; the matrix and Voice · Analysis are the Routes and Voice
-  secondary views. The supplied mockup remains the source for the vn-core palette and compact
-  instrument-bar treatment. **Synth focus mode** hides the shell rail/top bar for Helm-like
-  window proportions, and the optional neutral grey Helm skin applies only to the Audio page
-  while vn-core remains the default. Recorded deltas that remain: the default shell shows its
-  rail and top bar unless focus mode is on; the route editor remains an expanded editor reached
-  by **Edit routes** rather than Helm's read-only rows; author/licence patch metadata and
-  Helmbank import/export remain P2/P3; and egui's font metrics differ from both references. The
-  older Signal & mixer and Analysis views are kept in code but are not reachable from the
-  surface. No H1–H14 UI difference remains open in
-  [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md); the delivered plan is
+  [`screenshots/audio-synth-light.png`](screenshots/audio-synth-light.png). The captures show
+  the Signal Deck as the Audio page: the shell rail with the other pages, the host top bar, the
+  instrument bar's Info/focus actions, the signal rail, Modulation monitor, Feedback under the
+  left oscillator group, compact effect and LFO cards, centered headers with power marks and the
+  Board/Routes/Voice tabs inside the rail. The reference window is 1684 px wide; the narrow
+  window is 1440 px (about 1100 px of content) and still uses the Helm-shaped board, so the
+  two-column and one-column fallbacks are covered by the headless layout tests rather than this
+  capture set. The captures are the window's own painted output, not a composited mockup. Focus
+  mode is an opt-in view toggled by the instrument bar's eye; the Signal Deck mockup itself
+  shows that focus-mode composition.
+- **Signal Deck comparison.** The Helm board and the Signal Deck concept share three top
+  groups, three envelopes, three LFOs plus the step sequencer and the 2/6 + 3/6 + 1/6 footer.
+  The Rust page now follows the Signal Deck arrangement: the shell rail remains visible by
+  default so other pages stay reachable; the action group carries Info and focus, with the theme
+  button added in focus mode; the rail focuses the matching card; Feedback sits in the left
+  group; the Modulation monitor sits under Keyboard Mod; and the Keyboard card shifts its
+  four-octave range. The instrument bar shares the patch name/meta, output meter and scope,
+  device status popover, Volume/BPM, ARP strip and the action group. The matrix and Voice ·
+  Analysis remain the Routes and Voice secondary views. **Synth focus mode** is optional and
+  hides the shell rail/top bar for Helm-like window proportions; the optional neutral grey Helm
+  skin applies only to the Audio page while vn-core remains the default. Recorded deltas that
+  remain: the full engine control set makes the real page taller than the single-screen
+  concept, so it scrolls; the route editor remains an expanded editor reached by **Edit
+  routes** rather than Helm's read-only rows; MIDI Learn, multiple inputs and hot-plug remain
+  C1–C3; author/licence patch metadata, Helm patch/bank import/export and mini patch
+  navigation remain P1–P4; and egui's font metrics differ from both references. The older
+  Signal & mixer and Analysis views are kept in code but are not reachable from the surface.
+  The Signal Deck's HTML and its dark/light captures are the current visual record; the
+  H1–H14 and U1–U5 rows remain delivered in
+  [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md) and
   [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
 - **DPI guard.** `vn_ui_test::draw_scaled` runs the Synth page at 100%, 125%, 150% and 200%
   pixels per point and checks the primary cards still paint; a tight-width geometry test and
