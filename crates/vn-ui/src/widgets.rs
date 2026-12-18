@@ -970,12 +970,28 @@ where
             &mut widgets.active,
             &mut widgets.open,
         ] {
-            widget.corner_radius = egui::CornerRadius::same(2);
+            widget.corner_radius = egui::CornerRadius::same(4);
         }
+        let chevron = palette.text_4;
         egui::ComboBox::from_id_salt(id)
             .width(ui.available_width())
             .truncate()
             .selected_text(RichText::new(selected_text).size(text_size).color(palette.text_2))
+            .icon(move |ui, rect, _visuals, _open| {
+                let center = rect.center();
+                let half_width = 4.0;
+                let half_height = 2.2;
+                let stroke = Stroke::new(1.0, chevron);
+                let bottom = egui::pos2(center.x, center.y + half_height);
+                ui.painter().line_segment(
+                    [egui::pos2(center.x - half_width, center.y - half_height), bottom],
+                    stroke,
+                );
+                ui.painter().line_segment(
+                    [bottom, egui::pos2(center.x + half_width, center.y - half_height)],
+                    stroke,
+                );
+            })
             .show_ui(ui, |ui| {
                 for (value, label) in options {
                     changed |= ui
@@ -1979,6 +1995,70 @@ pub fn icon_toggle(ui: &mut Ui, icon: Icon, selected: bool, tooltip: &str, enabl
     }
 }
 
+/// A selected icon action at the instrument bar's compact 27 px size.
+///
+/// The Signal Deck shows its light-theme action as a bordered accent tile while the dark-theme
+/// action is plain; this is the selected-state counterpart to [`icon_button_sized`] for that
+/// small target. The fill, border and ink follow the mockup's action tile rather than the
+/// larger generic toggle.
+pub fn icon_toggle_sized(
+    ui: &mut Ui,
+    icon: Icon,
+    selected: bool,
+    tooltip: &str,
+    enabled: bool,
+    size: f32,
+) -> egui::Response {
+    let size = size.clamp(24.0, 64.0);
+    let theme = theme::theme(ui.ctx());
+    let palette = theme.palette;
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
+
+    if ui.is_rect_visible(rect) {
+        if selected {
+            ui.painter()
+                .rect_filled(rect, theme.radii.corner_medium(), palette.accent_bg);
+            ui.painter().rect_stroke(
+                rect,
+                theme.radii.corner_medium(),
+                Stroke::new(1.0, palette.accent_border),
+                egui::StrokeKind::Inside,
+            );
+        } else if enabled && (response.is_pointer_button_down_on() || response.hovered()) {
+            let fill = if response.is_pointer_button_down_on() {
+                palette.surface_3
+            } else {
+                palette.surface_2
+            };
+            ui.painter().rect_filled(rect, theme.radii.corner_medium(), fill);
+        }
+        let colour = if selected {
+            palette.accent_2
+        } else if !enabled {
+            palette.text_3
+        } else if response.hovered() {
+            palette.text
+        } else {
+            palette.text_2
+        };
+        icons::draw(ui.painter(), rect.shrink(size * 0.25), colour, icon);
+    }
+
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, tooltip));
+
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    if tooltip.is_empty() {
+        response
+    } else {
+        response.on_hover_text(tooltip)
+    }
+}
+
 /// A text field for filtering a list, sized for the right-hand end of a page header.
 pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> egui::Response {
     let theme = theme::theme(ui.ctx());
@@ -2671,6 +2751,7 @@ mod tests {
                 ui.horizontal(|ui| {
                     let _ = icon_button(ui, Icon::Refresh, "Check again", true);
                     let _ = icon_toggle(ui, Icon::Grid, true, "Grid", true);
+                    let _ = icon_toggle_sized(ui, Icon::Moon, true, "Switch to dark theme", true, 27.0);
                     let _ = search_field(ui, &mut query, "Search", 220.0);
                 });
                 separator(ui);

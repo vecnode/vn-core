@@ -62,14 +62,19 @@ and label come from the same place as its target.
   Browse and Save; it no longer holds Export or Init, so the name and meta centre against the
   monitor header. The output **monitor** is a nested card: a bare scope (a centre line when
   there are no samples), two channel rows with their own bars and true dBFS peaks, and a
-  LIVE/OFFLINE state dot. The flat device-status popover shows the live rate/state with a dot
-  and opens the rate/buffer chips plus Refresh, Close output and Open/Restart output. Volume
+  LIVE/OFFLINE state dot. The flat device-status line says `open`/`closed` and the popover keeps
+  the detailed `sounding`/`silent` state with a dot; the popover opens the rate/buffer chips
+  plus Refresh, Close output and Open/Restart output. The page makes one automatic attempt to
+  open the default output when it is first shown; a failed attempt leaves the page offline
+  without retrying, and the manual actions remain in the popover. Volume
   and BPM knobs sit between the mockup's two wider rules, and BPM prints the tempo without
   repeating its label. The ARP strip keeps the power switch, pattern, sync and division/free-
   rate dropdowns on its first line; Gate, Octaves or Free and the trigger sit on the second as
   compact monospace readouts (drag horizontally or use the arrow keys) so the strip is two
   short lines instead of dials. The right side follows the mockup closely: 8 px text in 20 px
-  select boxes, the compact ON/OFF switch, a 110 px master strip, and 27 px Info/theme actions.
+  select boxes with 4 px corners and the thin line chevron, the compact ON/OFF switch, a 110 px
+  master strip, and 27 px Info/theme actions; the theme action shows the mockup's selected
+  accent tile while the light theme is active.
   Focus mode is toggled from the Info panel, not from an eye in the bar. The patch block
   carries no separate `Synth` label. Browse opens the window-sized four-column patch browser;
   selecting a patch loads it and each row offers Delete, and the browser's search row also

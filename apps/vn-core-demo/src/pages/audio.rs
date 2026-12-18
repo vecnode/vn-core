@@ -449,6 +449,17 @@ pub fn show(window: &mut Window, ui: &mut Ui, world: &World) -> Vec<Action> {
             audio.midi_devices_requested = true;
             actions.push(Action::AudioMidiRefresh);
         }
+        if !audio.auto_open_attempted {
+            audio.auto_open_attempted = true;
+            if !audio.is_active() {
+                audio.starting = true;
+                actions.push(Action::AudioStart {
+                    device: audio.device.clone(),
+                    sample_rate: audio.sample_rate,
+                    buffer_frames: audio.buffer_frames,
+                });
+            }
+        }
     }
 
     if window.audio.tab != AudioTab::Synth {
@@ -1354,7 +1365,7 @@ fn synth_bar_actions(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
             } else {
                 (Icon::Moon, "Switch to dark theme", Theme::Dark)
             };
-            if widgets::icon_button_sized(ui, theme_icon, theme_tooltip, true, 27.0).clicked() {
+            if widgets::icon_toggle_sized(ui, theme_icon, !dark, theme_tooltip, true, 27.0).clicked() {
                 actions.push(Action::SetTheme(next_theme));
             }
         },
@@ -1775,13 +1786,7 @@ fn synth_transport_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Act
     } else {
         format!("{sample_rate} Hz")
     };
-    let state = if !open {
-        "closed"
-    } else if sounding {
-        "sounding"
-    } else {
-        "silent"
-    };
+    let state = if open { "open" } else { "closed" };
     let value = format!("{rate} · {state}");
     let status = if open { palette.ok } else { palette.text_4 };
     let (rect, response) = ui.allocate_exact_size(
@@ -8138,6 +8143,37 @@ mod tests {
                 drawn.transcript()
             );
         }
+        let theme_action = drawn
+            .accessible
+            .iter()
+            .position(|(_, label)| label == "Switch to dark theme")
+            .expect("the light-theme action is exposed");
+        assert!(
+            drawn.accessible_selected[theme_action],
+            "the theme action is selected in the light theme"
+        );
+    }
+
+    #[test]
+    fn the_audio_page_asks_for_one_initial_output_open() {
+        let context = egui::Context::default();
+        let world = World::default();
+        let mut window = Window::new(&context, &world);
+        let mut actions = Vec::new();
+        for _ in 0..vn_ui_test::SETTLED {
+            let _ = vn_ui_test::step(&context, 1400.0, 4200.0, |ui| {
+                actions.extend(show(&mut window, ui, &world));
+            });
+        }
+        let starts = actions
+            .iter()
+            .filter(|action| matches!(action, Action::AudioStart { .. }))
+            .count();
+        assert_eq!(
+            starts, 1,
+            "the page should request exactly one initial output open: {actions:?}"
+        );
+        assert!(window.audio.auto_open_attempted);
     }
 
     #[test]

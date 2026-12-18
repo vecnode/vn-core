@@ -17,9 +17,15 @@ The suite follows a single workspace version: every crate is released together.
   callback timestamps against the previous block's duration and counts noticeable gaps; the
   Analysis diagnostics show the count and the largest gap so a device starvation can be told
   apart from a controlled click.
-- **Command bar right side** — the ARP selects use the mockup's 8 px text and 20 px boxes, the
-  power switch is the compact uppercase ON/OFF control, the Volume/BPM pair carries the
-  mockup's wider master strip and rules, and Info/theme use the 27 px top actions.
+- **Command bar right side** — the selects use the mockup's 4 px corners and thin line chevron,
+  the ARP selects keep the 8 px text and 20 px boxes, the power switch is the compact uppercase
+  ON/OFF control, the Volume/BPM pair carries the mockup's wider master strip and rules, and
+  Info/theme use the 27 px top actions. The theme action shows the mockup's selected accent
+  tile while the light theme is active, and the device line says `open`/`closed` while the
+  popover keeps the detailed `sounding`/`silent` state.
+- **Audio output opens on the first visit** — the Audio page makes one automatic attempt to
+  open the default output when it is first shown; a failed attempt leaves it offline without
+  retrying, and the explicit Open/Restart and Close controls remain in the device popover.
 - **Development audio builds** — `vn-audio` and `vn-audio-io` are compiled at opt-level 3 in
   the dev profile (still 0 in the CI profile), so `cargo run` keeps up with the Synth graph.
 
@@ -31,6 +37,11 @@ The suite follows a single workspace version: every crate is released together.
   WAV to downloads (or the data folder), so a vn-core render can be compared with the same
   patch or tone played in Helm. The patch export holds C4 for 1.5 s with a 2 s tail; the test
   tone is two seconds of 440 Hz with short edge fades and uses the same engine block path.
+- **Signal-quality and Helm fixture tests** — `crates/vn-audio/tests/quality.rs` guards the
+  sine residual, the band-limited waveform non-harmonic floor and steady DC; the Helm fixture
+  tests now cover oscillator H1–H10 profiles, sub/noise levels, distortion, delay, LFO/step
+  modulation and the amp-envelope-to-cutoff centroid windows. The quality baseline and the
+  remaining saw/square alias gap are recorded in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
 
 ## 0.5.7 — Helm parity and the Signal Deck command bar (2026-12-18)
 

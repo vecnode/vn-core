@@ -8,12 +8,15 @@
 
 mod common;
 
-use common::{SAMPLE_RATE, dft_amplitude, peak, rms};
+use common::{SAMPLE_RATE, dft_amplitude, mean, peak, power_spectrum, rms};
 use vn_audio::{
-    ATTACK, DECAY, DELAY_ENABLED, DISTORTION_ENABLED, FILTER_TYPE, FORMANT_ENABLED, FORMANT_X, FORMANT_Y,
-    GAIN_DB, OSC_DETUNE, OSC_LEVEL, OSC_UNISON, OSC_WAVEFORM, OscWaveform, RELEASE, REVERB_DAMPING,
-    REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, STUTTER_ENABLED, STUTTER_RATE, STUTTER_RESAMPLE_RATE,
-    STUTTER_SOFTNESS, SUSTAIN, ScheduledEvent, VoiceAllocator, VoiceAtlas, VoiceBuilder, VoiceGraph,
+    ATTACK, CUTOFF, DECAY, DELAY_ENABLED, DELAY_FEEDBACK, DELAY_MIX, DELAY_TIME_MS, DISTORTION_DRIVE,
+    DISTORTION_ENABLED, DISTORTION_MIX, DISTORTION_TYPE, FILTER_TYPE, FORMANT_ENABLED, FORMANT_X, FORMANT_Y,
+    GAIN_DB, LFO_DEPTH, LFO_RATE, LFO_WAVEFORM, ModulationRoute, NUM_STEPS, OSC_DETUNE, OSC_LEVEL,
+    OSC_NOISE_LEVEL, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_WAVEFORM, OSC_UNISON, OSC_WAVEFORM, OscWaveform,
+    PATTERN_BPM, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, STEP_PARAMETERS,
+    STEPS_PER_BEAT, STUTTER_ENABLED, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN,
+    ScheduledEvent, VoiceAllocator, VoiceAtlas, VoiceBuilder, VoiceGraph,
 };
 
 const RATE: f64 = SAMPLE_RATE;
@@ -59,8 +62,10 @@ fn common_events(atlas: &VoiceAtlas, events: &mut Vec<ScheduledEvent>, envelope:
     push_event(events, voice.oscillator, OSC_LEVEL, 0, 100.0);
 }
 
-fn render_fixture(effects: bool, configure: impl FnOnce(&VoiceAtlas, &mut Vec<ScheduledEvent>)) -> Vec<f64> {
-    let graph = fixture_graph(effects);
+fn render_graph(
+    graph: VoiceGraph,
+    configure: impl FnOnce(&VoiceAtlas, &mut Vec<ScheduledEvent>),
+) -> Vec<f64> {
     let atlas = graph.atlas.clone();
     let mut events = Vec::new();
     common_events(&atlas, &mut events, [0.0, 0.0, 100.0, 0.0]);
@@ -73,6 +78,60 @@ fn render_fixture(effects: bool, configure: impl FnOnce(&VoiceAtlas, &mut Vec<Sc
     let mut engine = vn_audio::Engine::new(graph.plan);
     let rendered = common::render_engine(&mut engine, &[], PRE_ROLL_FRAMES + WINDOW_FRAMES, 64, &events);
     rendered[0].clone()
+}
+
+fn render_fixture(effects: bool, configure: impl FnOnce(&VoiceAtlas, &mut Vec<ScheduledEvent>)) -> Vec<f64> {
+    render_graph(fixture_graph(effects), configure)
+}
+
+fn routed_fixture_graph(uses_lfo: bool, uses_step: bool, uses_amp_env: bool) -> VoiceGraph {
+    let mut routes =
+        vec![ModulationRoute::from_keys("velocity", "amp_gain", 1.0).expect("the velocity gain route")];
+    if uses_lfo {
+        routes.push(ModulationRoute::from_keys("mono_lfo_1", "cutoff", 0.2).expect("the lfo cutoff route"));
+    }
+    if uses_step {
+        routes.push(
+            ModulationRoute::from_keys("step_sequencer", "cutoff", 0.2).expect("the step cutoff route"),
+        );
+    }
+    if uses_amp_env {
+        routes.push(
+            ModulationRoute::from_keys("amp_envelope", "cutoff", 0.2).expect("the amp envelope cutoff route"),
+        );
+    }
+    VoiceBuilder::new(1, RATE, 64)
+        .with_master_gain_db(0.0)
+        .with_shared_lfo(uses_lfo)
+        .with_step_sequencer(uses_step)
+        .with_output_clip(true)
+        .build_routed(&routes)
+        .expect("the routed Helm fixture graph")
+}
+
+fn set_saw(atlas: &VoiceAtlas, events: &mut Vec<ScheduledEvent>) {
+    let oscillator = atlas.voice(0).expect("the fixture voice").oscillator;
+    push_event(events, oscillator, OSC_WAVEFORM, 0, OscWaveform::Sawtooth.code());
+}
+
+fn set_24db_filter(atlas: &VoiceAtlas, events: &mut Vec<ScheduledEvent>, kind: f64) {
+    let filter = atlas
+        .voice(0)
+        .expect("the fixture voice")
+        .filter
+        .expect("the filter");
+    push_event(events, filter, FILTER_TYPE, 0, kind);
+    push_event(events, filter, CUTOFF, 0, 880.0);
+    push_event(events, filter, Q, 0, 0.71);
+}
+
+fn render_routed_fixture(
+    uses_lfo: bool,
+    uses_step: bool,
+    uses_amp_env: bool,
+    configure: impl FnOnce(&VoiceAtlas, &mut Vec<ScheduledEvent>),
+) -> Vec<f64> {
+    render_graph(routed_fixture_graph(uses_lfo, uses_step, uses_amp_env), configure)
 }
 
 fn steady_window(samples: &[f64]) -> &[f64] {
@@ -352,7 +411,17 @@ fn the_formant_uses_helms_vowel_gain_and_partials() {
     });
     let reference = steady_window(&saw);
     let wet = steady_window(&formant);
-    println!("formant peak {:.4} rms {:.4}", peak(wet), rms(wet));
+    println!(
+        "formant peak {:.4} rms {:.4} dc {:.4}",
+        peak(wet),
+        rms(wet),
+        mean(wet)
+    );
+    assert!(
+        mean(wet).abs() < 0.025,
+        "formant DC offset {} (Helm's is about +0.017)",
+        mean(wet)
+    );
     let h1 = dft_amplitude(wet, 440.0, RATE);
     for (harmonic, helm) in [(2, -40.1), (3, -13.1), (5, -26.7), (6, -27.3), (8, -27.5)] {
         let measured = db_ratio(dft_amplitude(wet, 440.0 * harmonic as f64, RATE), h1);
@@ -408,4 +477,298 @@ fn rms_envelope(samples: &[f64], sample_rate: f64, window_seconds: f64) -> Vec<f
         start += window;
     }
     out
+}
+
+const CENTROID_WINDOW: usize = 2_048;
+const CENTROID_HOP: usize = 512;
+
+fn centroid_series(samples: &[f64]) -> Vec<f64> {
+    let mut centroids = Vec::new();
+    let mut start = 0;
+    while start + CENTROID_WINDOW <= samples.len() {
+        let power = power_spectrum(&samples[start..start + CENTROID_WINDOW]);
+        let mut total = 0.0;
+        let mut weighted = 0.0;
+        for (bin, value) in power.iter().enumerate() {
+            let frequency = bin as f64 * RATE / CENTROID_WINDOW as f64;
+            total += *value;
+            weighted += frequency * *value;
+        }
+        centroids.push(if total > 0.0 { weighted / total } else { 0.0 });
+        start += CENTROID_HOP;
+    }
+    centroids
+}
+
+fn modulation_measurement(samples: &[f64]) -> (f64, f64, f64, f64) {
+    let centroids = centroid_series(samples);
+    let mean = centroids.iter().sum::<f64>() / centroids.len() as f64;
+    let low = centroids.iter().copied().fold(f64::INFINITY, f64::min);
+    let high = centroids.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let series_rate = RATE / CENTROID_HOP as f64;
+    let mut best_power = -1.0;
+    let mut best_frequency = 0.0;
+    let mut frequency = 0.5;
+    while frequency <= 10.0 {
+        let mut real = 0.0;
+        let mut imaginary = 0.0;
+        for (index, value) in centroids.iter().enumerate() {
+            let angle = std::f64::consts::TAU * frequency * index as f64 / series_rate;
+            let centred = value - mean;
+            real += centred * angle.cos();
+            imaginary -= centred * angle.sin();
+        }
+        let power = real * real + imaginary * imaginary;
+        if power > best_power {
+            best_power = power;
+            best_frequency = frequency;
+        }
+        frequency += 0.001;
+    }
+    (best_frequency, mean, low, high)
+}
+
+fn centroid_mean_in(times: &[f64], centroids: &[f64], low: f64, high: f64) -> f64 {
+    let mut sum = 0.0;
+    let mut count = 0;
+    for (time, value) in times.iter().zip(centroids) {
+        if *time >= low && *time < high {
+            sum += *value;
+            count += 1;
+        }
+    }
+    sum / count.max(1) as f64
+}
+
+#[test]
+fn oscillator_spectral_profiles_match_the_recorded_helm_reference() {
+    let cases: [(OscWaveform, f64, [f64; 10]); 4] = [
+        (
+            OscWaveform::Sine,
+            0.7073,
+            [1.0002, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        ),
+        (
+            OscWaveform::Triangle,
+            0.5775,
+            [0.8107, 0.0, 0.0901, 0.0, 0.0324, 0.0, 0.0165, 0.0, 0.0100, 0.0],
+        ),
+        (
+            OscWaveform::Square,
+            0.9964,
+            [1.2735, 0.0, 0.4245, 0.0, 0.2547, 0.0, 0.1819, 0.0, 0.1415, 0.0],
+        ),
+        (
+            OscWaveform::Sawtooth,
+            0.5742,
+            [
+                0.6368, 0.3184, 0.2123, 0.1592, 0.1273, 0.1061, 0.0910, 0.0796, 0.0708, 0.0637,
+            ],
+        ),
+    ];
+    for (shape, helm_rms, helm_harmonics) in cases {
+        let rendered = render_fixture(false, |atlas, events| {
+            push_event(
+                events,
+                atlas.voice(0).expect("the fixture voice").oscillator,
+                OSC_WAVEFORM,
+                0,
+                shape.code(),
+            );
+        });
+        let window = steady_window(&rendered);
+        let level = db_ratio(rms(window), helm_rms);
+        println!("{shape:?} RMS delta {level:+.3} dB");
+        assert!(
+            level.abs() < 0.5,
+            "{shape:?} RMS {:.4} differed from Helm {helm_rms} by {level:.2} dB",
+            rms(window)
+        );
+        for (index, reference) in helm_harmonics.iter().enumerate() {
+            let harmonic = index + 1;
+            let measured = dft_amplitude(window, 440.0 * harmonic as f64, RATE);
+            if *reference > 1e-4 {
+                let delta = db_ratio(measured, *reference);
+                let tolerance = if harmonic <= 5 { 0.5 } else { 1.0 };
+                assert!(
+                    delta.abs() < tolerance,
+                    "{shape:?} H{harmonic} measured {measured:.4} vs Helm {reference:.4} ({delta:+.2} dB)"
+                );
+            } else {
+                assert!(
+                    measured < 1e-4,
+                    "{shape:?} H{harmonic} should be absent, measured {measured:.6}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn sub_oscillator_and_noise_match_the_recorded_levels() {
+    let sub = render_fixture(false, |atlas, events| {
+        let oscillator = atlas.voice(0).expect("the fixture voice").oscillator;
+        push_event(events, oscillator, OSC_LEVEL, 0, 50.0);
+        push_event(events, oscillator, OSC_SUB_LEVEL, 0, 50.0);
+        push_event(events, oscillator, OSC_SUB_WAVEFORM, 0, OscWaveform::Sine.code());
+        push_event(events, oscillator, OSC_SUB_OCTAVE, 0, 0.0);
+    });
+    let sub_window = steady_window(&sub);
+    let primary = dft_amplitude(sub_window, 440.0, RATE);
+    let octave = dft_amplitude(sub_window, 220.0, RATE);
+    println!(
+        "sub: primary {primary:.4} octave {octave:.4} rms {:.4}",
+        rms(sub_window)
+    );
+    assert!((primary - 0.5).abs() < 0.02, "sub primary {primary}");
+    assert!((octave - 0.5).abs() < 0.02, "sub octave {octave}");
+    assert!((rms(sub_window) - 0.5).abs() < 0.02);
+
+    let noise = render_fixture(false, |atlas, events| {
+        let oscillator = atlas.voice(0).expect("the fixture voice").oscillator;
+        push_event(events, oscillator, OSC_LEVEL, 0, 0.0);
+        push_event(events, oscillator, OSC_NOISE_LEVEL, 0, 100.0);
+    });
+    let noise_window = steady_window(&noise);
+    println!("noise: rms {:.4}", rms(noise_window));
+    assert!(
+        (rms(noise_window) - 0.577).abs() < 0.05,
+        "noise RMS {}",
+        rms(noise_window)
+    );
+    assert!(
+        dft_amplitude(noise_window, 440.0, RATE) < 0.02,
+        "noise should not carry a tone"
+    );
+}
+
+#[test]
+fn distortion_and_delay_match_the_recorded_fixtures() {
+    let distortion = render_fixture(true, |atlas, events| {
+        let effects = atlas.effects().expect("the effects chain");
+        push_event(events, effects.distortion, DISTORTION_ENABLED, 0, 1.0);
+        push_event(events, effects.distortion, DISTORTION_TYPE, 0, 0.0);
+        push_event(events, effects.distortion, DISTORTION_DRIVE, 0, 12.0);
+        push_event(events, effects.distortion, DISTORTION_MIX, 0, 1.0);
+    });
+    let distortion_window = steady_window(&distortion);
+    let fundamental = dft_amplitude(distortion_window, 440.0, RATE);
+    let third = dft_amplitude(distortion_window, 1_320.0, RATE);
+    let fifth = dft_amplitude(distortion_window, 2_200.0, RATE);
+    println!(
+        "distortion: peak {:.4} rms {:.4} H1 {fundamental:.4} H3 {third:.4} H5 {fifth:.4}",
+        peak(distortion_window),
+        rms(distortion_window)
+    );
+    assert!((peak(distortion_window) - 1.0031).abs() < 0.02);
+    assert!((rms(distortion_window) - 0.9140).abs() < 0.01);
+    for (measured, helm, name) in [
+        (fundamental, 1.2382, "H1"),
+        (third, 0.3357, "H3"),
+        (fifth, 0.1411, "H5"),
+    ] {
+        assert!(
+            db_ratio(measured, helm).abs() < 0.1,
+            "distortion {name} measured {measured:.4} vs Helm {helm:.4}"
+        );
+    }
+
+    let delay = render_fixture(true, |atlas, events| {
+        let effects = atlas.effects().expect("the effects chain");
+        push_event(events, effects.delay, DELAY_ENABLED, 0, 1.0);
+        push_event(events, effects.delay, DELAY_TIME_MS, 0, 250.0);
+        push_event(events, effects.delay, DELAY_FEEDBACK, 0, 0.0);
+        push_event(events, effects.delay, DELAY_MIX, 0, 1.0);
+        push_event(events, effects.reverb, REVERB_ENABLED, 0, 0.0);
+        push_event(events, effects.distortion, DISTORTION_ENABLED, 0, 0.0);
+        push_event(events, effects.formant, FORMANT_ENABLED, 0, 0.0);
+        push_event(events, effects.stutter, STUTTER_ENABLED, 0, 0.0);
+        push_event(
+            events,
+            atlas.voice(0).expect("the fixture voice").envelope,
+            RELEASE,
+            0,
+            5.0,
+        );
+        let off = atlas.gate_off(0, PRE_ROLL_FRAMES as u64 + 3_072);
+        events.extend_from_slice(off.as_slice());
+    });
+    let delay_window = &delay[PRE_ROLL_FRAMES..PRE_ROLL_FRAMES + WINDOW_FRAMES];
+    let echo = rms(&delay_window[12_000..13_920]);
+    let tail = rms(&delay_window[24_000..25_920]);
+    println!(
+        "delay: peak {:.4} echo {echo:.4} tail {tail:.3e}",
+        peak(delay_window)
+    );
+    assert!((echo - 0.7044).abs() < 0.02, "delay echo {echo}");
+    assert!(tail < 1.0e-3, "delay dry tail {tail}");
+}
+
+#[test]
+fn lfo_and_step_modulation_match_the_recorded_reference() {
+    let lfo = render_routed_fixture(true, false, false, |atlas, events| {
+        set_saw(atlas, events);
+        set_24db_filter(atlas, events, 5.0);
+        let lfo_node = atlas.shared_lfo().expect("the shared lfo");
+        push_event(events, lfo_node, LFO_RATE, 0, 2.0);
+        push_event(events, lfo_node, LFO_WAVEFORM, 0, 0.0);
+        push_event(events, lfo_node, LFO_DEPTH, 0, 100.0);
+    });
+    let lfo_window = &lfo[PRE_ROLL_FRAMES..PRE_ROLL_FRAMES + WINDOW_FRAMES];
+    let (lfo_rate, lfo_mean, lfo_low, lfo_high) = modulation_measurement(lfo_window);
+    println!("lfo: rate {lfo_rate:.4} centroid {lfo_low:.1}-{lfo_high:.1} mean {lfo_mean:.1}");
+    assert!((lfo_rate - 2.0).abs() < 0.05, "lfo rate {lfo_rate}");
+    assert!(
+        (lfo_mean - 499.8).abs() / 499.8 < 0.05,
+        "lfo centroid mean {lfo_mean} vs Helm 499.8"
+    );
+
+    let step = render_routed_fixture(false, true, false, |atlas, events| {
+        set_saw(atlas, events);
+        set_24db_filter(atlas, events, 5.0);
+        let step_node = atlas.step_sequencer().expect("the step sequencer");
+        push_event(events, step_node, NUM_STEPS, 0, 4.0);
+        push_event(events, step_node, PATTERN_BPM, 0, 120.0);
+        push_event(events, step_node, STEPS_PER_BEAT, 0, 4.0);
+        for (index, value) in [-1.0, 1.0, -1.0, 1.0].iter().enumerate() {
+            push_event(events, step_node, STEP_PARAMETERS[index], 0, *value);
+        }
+    });
+    let step_window = &step[PRE_ROLL_FRAMES..PRE_ROLL_FRAMES + WINDOW_FRAMES];
+    let (step_rate, step_mean, step_low, step_high) = modulation_measurement(step_window);
+    println!("step: rate {step_rate:.4} centroid {step_low:.1}-{step_high:.1} mean {step_mean:.1}");
+    assert!((step_rate - 4.0).abs() < 0.05, "step rate {step_rate}");
+    assert!(
+        (step_mean - 520.2).abs() / 520.2 < 0.05,
+        "step centroid mean {step_mean} vs Helm 520.2"
+    );
+}
+
+#[test]
+fn amp_envelope_cutoff_matches_the_recorded_centroid_windows() {
+    let rendered = render_routed_fixture(false, false, true, |atlas, events| {
+        set_saw(atlas, events);
+        set_24db_filter(atlas, events, 5.0);
+        let envelope = atlas.voice(0).expect("the fixture voice").envelope;
+        push_event(events, envelope, ATTACK, 0, 50.0);
+        push_event(events, envelope, DECAY, 0, 200.0);
+        push_event(events, envelope, SUSTAIN, 0, 50.0);
+        push_event(events, envelope, RELEASE, 0, 150.0);
+        let off = atlas.gate_off(0, PRE_ROLL_FRAMES as u64 + 28_800);
+        events.extend_from_slice(off.as_slice());
+    });
+    let window = &rendered[PRE_ROLL_FRAMES..PRE_ROLL_FRAMES + WINDOW_FRAMES];
+    println!("amp envelope peak {:.4} rms {:.4}", peak(window), rms(window));
+    let centroids = centroid_series(window);
+    let times: Vec<f64> = (0..centroids.len())
+        .map(|index| index as f64 * CENTROID_HOP as f64 / RATE)
+        .collect();
+    for (low, high, helm) in [(0.05, 0.15, 545.4), (0.45, 0.55, 534.4), (0.65, 0.75, 469.4)] {
+        let measured = centroid_mean_in(&times, &centroids, low, high);
+        println!("amp envelope centroid {low:.2}-{high:.2} s: {measured:.1} (Helm {helm:.1})");
+        assert!(
+            (measured - helm).abs() / helm < 0.05,
+            "centroid {measured} vs Helm {helm} in {low}-{high} s"
+        );
+    }
 }

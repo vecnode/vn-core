@@ -1735,6 +1735,8 @@ pub struct AudioUi {
     pub refreshing: bool,
     /// A start was asked for and the ready/failure event has not arrived.
     pub starting: bool,
+    /// Whether the page has made its one automatic attempt to open the default output.
+    pub auto_open_attempted: bool,
     /// The requested sample rate.
     pub sample_rate: u32,
     /// The requested fixed buffer, or the host's default.
@@ -1893,6 +1895,7 @@ impl Default for AudioUi {
             devices_requested: false,
             refreshing: false,
             starting: false,
+            auto_open_attempted: false,
             sample_rate: 48_000,
             buffer_frames: None,
             animate_graphics: true,

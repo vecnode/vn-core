@@ -37,6 +37,8 @@ pub struct Drawn {
     pub text_clips: Vec<Rect>,
     /// The role and label of every accessible node that has a label.
     pub accessible: Vec<(egui::Role, String)>,
+    /// The selected state of each accessible node, parallel to [`Drawn::accessible`].
+    pub accessible_selected: Vec<bool>,
     /// How many meshes were painted.
     pub meshes: usize,
     /// The full output, for a test that needs more than the summary.
@@ -193,6 +195,10 @@ pub fn summarise(output: &FullOutput) -> Drawn {
         for (_, node) in &update.nodes {
             if let Some(label) = node.label() {
                 drawn.accessible.push((node.role(), label.to_owned()));
+                let toggled = matches!(node.toggled(), Some(egui::accesskit::Toggled::True));
+                drawn
+                    .accessible_selected
+                    .push(node.is_selected().unwrap_or(false) || toggled);
             }
         }
     }
