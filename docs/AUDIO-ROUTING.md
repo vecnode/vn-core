@@ -1,8 +1,8 @@
 # Live modulation routing — plan
 
-**Status: R1–R4, F1/M1 and U1 delivered.** The remaining Helm interface work is in
-[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md) and the full Helm port gap register is
-[`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). This is the contract for the
+**Status: R1–R4, F1/M1 and U1 delivered.** The Helm interface rows H1–H14 and U1–U5 are
+also delivered and the UI difference list is closed; the full Helm port gap register for next
+versions is [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). This is the contract for the
 synthesizer work: a source can be routed to any supported destination. R1 delivered the route
 contract, the route-aware voice matrix, version-3 patches and the route editor; R2 delivered
 the oscillator, filter and per-voice LFO targets; R3 delivered the shared matrix, the shared
@@ -466,17 +466,18 @@ has engine-level timing tests and a no-allocation guard; its Helm fixture remain
    zone-configuration data entry and the hardware-capture row; the keyboard remains clickable
    and the plugin host stays out of scope. Limits: one global bend range and session-only zone
    configuration.
-7. **U1 — Helm interface pass.** Delivered through U1.8, the actual Helm six-column board and
-   the control polish. Only the remaining Helm gaps are in
-   [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
+7. **U1 — Helm interface pass.** Delivered through U1.8, the actual Helm six-column board, the
+   control polish and the H1–H14 interface rows. The UI difference list is closed; the
+   delivered plan is [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
 
 Each slice keeps the gate green, adds tests and a benchmark where the render path changes, and
 records the current limits rather than hidden behaviour.
 
 ## 8. Helm interface checklist — retired
 
-The former U1 mockup checklist is retired; the mockup work it described is delivered. The
-remaining Helm interface gaps and their order live in
-[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md), with the short open-difference table in
-[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). The engine remains the source of truth for
-every control.
+The former U1 mockup checklist is retired; the mockup work it described, including H1–H14, is
+delivered. The delivered UI plan is [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md), the closed
+difference list is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md), and the remaining port
+gaps for next versions (control, preset and verification rows) are in
+[`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). The engine remains the source of truth for every
+control.

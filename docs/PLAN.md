@@ -2,11 +2,12 @@
 
 **Status:** 0.5.6 is released; the Helm engine/DSP parity gaps E1–E10 are implemented on
 `dev` after that tag and are guarded by `crates/vn-audio/tests/helm.rs`. The Synth page follows
-the actual Helm six-column board; the remaining Helm interface work is the short plan in
-[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md) with the open UI difference table in
-[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md) and the full port gap register for next versions
-in [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). The Audio page exposes the Synth instrument
-without a page heading or tab strip; the older Signal and Analysis views remain in code. The Synth tab runs a 32-voice
+the actual Helm six-column board and delivers H1–H14 and U1–U5; the UI difference list is
+closed. The delivered interface plan is [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md), the closed
+difference list is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md), and the full port gap
+register for next versions is in [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). The Audio page
+exposes the Synth instrument without a page heading or tab strip; the older Signal and Analysis
+views remain in code. The Synth tab runs a 32-voice
 prepared graph with two shared LFOs, a per-voice LFO, three envelopes, a route-based matrix
 with a source/target/depth editor and the R1–R4 targets, a five-node effects chain, a tempo-synced step
 sequencer, an audio-rate arpeggiator node, MIDI/MPE input and an embedded factory bank of original

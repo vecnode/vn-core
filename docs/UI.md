@@ -244,8 +244,8 @@ the tempo-synced step sequencer, the arpeggiator, the version-3 route patch stri
 bank and an embedded 24-patch original factory bank, the MIDI/MPE byte parser/router, MIDI
 input selector, selected-voice envelope analysis and output scope are live; the selector opens
 an operating-system MIDI port on the worker, and a hardware capture is not part of the
-automated tests. The bottom row splits 50/50 between Voice · Dynamics and the keyboard, which
-carries a Hold latch that shares the sustain state. The knob's margins are density-aware: a
+automated tests. The footer splits 2/6 Voice · Dynamics, 3/6 Keyboard and 1/6 Portamento; the
+keyboard carries a Hold latch that shares the sustain state. The knob's margins are density-aware: a
 tight row reduces its top/side padding and label/value depth before stepping the dial down, and
 the 24 px hit target, descriptor label and accessible value survive at every size. The U1.8
 parity widgets (`ModulationHighlight`, `ModulationSlider`, `FormantTuner`, `TextSlider`) and the
