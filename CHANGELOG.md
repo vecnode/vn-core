@@ -6,6 +6,9 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Changed
 
+- **Audio and UI source layout** — the Audio page, reference-app audio state, worker, Helm
+  exchange, `vn-audio` effects/graph/voice and `vn-ui` audio/widgets were split into focused
+  modules with module-level documentation. The public paths are unchanged.
 - **Audio: idle voices sleep** — the built-in voice chain now shares a per-voice activity flag.
   The voice signal raises it on a gate, the amplitude envelope lowers it when its release
   reaches silence, and the oscillator, filter, gain, channel strip, matrix, per-voice LFO and
