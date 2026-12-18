@@ -880,6 +880,10 @@ pub struct SynthUi {
     pub routes: Vec<SynthRoute>,
     /// The modulation source whose matrix rows and meter are highlighted.
     pub selected_mod_source: Option<&'static str>,
+    /// The Signal Deck stage selected in the signal-path rail.
+    pub focus_stage: SignalStage,
+    /// The lowest MIDI note of the fixed four-octave on-screen keyboard.
+    pub keyboard_lowest: u8,
     /// The target key whose destination overlay is shown, when one is selected.
     pub selected_mod_target: Option<String>,
     /// Whether the modulation matrix's full route editor is expanded when no source manager
@@ -951,6 +955,8 @@ impl Default for SynthUi {
             lfos: [LfoControls::default(); SYNTH_LFOS],
             routes: default_synth_routes(),
             selected_mod_source: None,
+            focus_stage: SignalStage::Filter,
+            keyboard_lowest: 48,
             selected_mod_target: None,
             routes_editor_open: false,
             more_sources_open: false,
@@ -1161,6 +1167,42 @@ impl SynthSkin {
         match self {
             Self::VnCore => "vn-core",
             Self::Helm => "Helm neutral",
+        }
+    }
+}
+
+/// The Signal Deck's six focusable stages, in the signal-path rail's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SignalStage {
+    /// The oscillator stack.
+    Osc,
+    /// The mixer, sub oscillator and feedback group.
+    Mix,
+    /// The filter.
+    #[default]
+    Filter,
+    /// The amplitude envelope that shapes the voice output.
+    Amp,
+    /// The five-node master effects rack.
+    Fx,
+    /// The output monitor in the instrument bar.
+    Out,
+}
+
+impl SignalStage {
+    /// Every stage in rail order.
+    pub const ALL: [Self; 6] = [Self::Osc, Self::Mix, Self::Filter, Self::Amp, Self::Fx, Self::Out];
+
+    /// The rail's label for this stage.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Osc => "OSC",
+            Self::Mix => "MIX",
+            Self::Filter => "FILTER",
+            Self::Amp => "AMP",
+            Self::Fx => "FX",
+            Self::Out => "OUT",
         }
     }
 }

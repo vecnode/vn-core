@@ -31,10 +31,11 @@ use crate::action::{Action, Screen};
 use crate::audio::{
     AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, EnvelopeControls, FADE_MS, GraphTransition, LfoControls,
     MAX_BLOCK_FRAMES, MeterReading, PatchBank, PatchEntry, SAMPLE_RATES, SPECTRUM_SMOOTHING,
-    SPECTRUM_WINDOWS, SYNTH_ROUTE_LIMIT, SYNTH_SHARED_LFOS, SYNTH_VOICES, SpectrumChannel, SynthRoute,
-    SynthSkin, SynthUi, SynthView,
+    SPECTRUM_WINDOWS, SYNTH_ROUTE_LIMIT, SYNTH_SHARED_LFOS, SYNTH_VOICES, SignalStage, SpectrumChannel,
+    SynthRoute, SynthSkin, SynthUi, SynthView,
 };
-use crate::icons::Icon;
+use crate::domain::settings::Theme;
+use crate::icons::{self, Icon};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, Tone};
 use crate::window::Window;
@@ -152,6 +153,11 @@ fn audio_section(ui: &mut Ui, title: &str, hint: Option<&str>, lead: Option<&str
 /// A narrow card tightens its own padding before its controls wrap or stack, so the mockup's
 /// shape is kept at the reference width and a narrow page degrades gracefully.
 fn synth_card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    synth_card_focus(ui, false, add)
+}
+
+/// A Synth card, optionally carrying the Signal Deck's accent focus ring.
+fn synth_card_focus<R>(ui: &mut Ui, focused: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
     let palette = theme::palette(ui.ctx());
     let width = ui.available_width();
     // The mockup's cards keep a readable inset even when the Helm bands narrow; only an
@@ -161,9 +167,14 @@ fn synth_card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     } else {
         (8, 6)
     };
+    let border = if focused {
+        palette.accent_border
+    } else {
+        palette.border
+    };
     egui::Frame::new()
         .fill(palette.surface)
-        .stroke(egui::Stroke::new(1.0, palette.border))
+        .stroke(egui::Stroke::new(1.0, border))
         .corner_radius(egui::CornerRadius::same(2))
         .inner_margin(egui::Margin::symmetric(pad, vertical))
         .show(ui, |ui| {
@@ -479,9 +490,9 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     if let Some(error) = audio.synth_error.clone() {
         caption(ui, &format!("Synth graph: {error}"));
     }
-    ui.add_space(2.0);
-    synth_view_tabs(ui, audio);
-    ui.add_space(2.0);
+    ui.add_space(4.0);
+    synth_signal_rail(ui, audio);
+    ui.add_space(4.0);
     // The instrument bar stays fixed like the mockup; only the instrument surface scrolls.
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -563,27 +574,340 @@ fn synth_helm_top_band(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, chang
             synth_sub_card(&mut cells[0], &mut audio.synth, changed);
             synth_mixer_card(&mut cells[1], &mut audio.synth, changed);
         });
+        columns[0].add_space(8.0);
+        synth_feedback_card(&mut columns[0], &mut audio.synth, changed);
 
-        synth_feedback_card(&mut columns[1], &mut audio.synth, changed);
-        columns[1].add_space(8.0);
         synth_filter_card(&mut columns[1], audio, sample_rate, changed);
         columns[1].add_space(8.0);
         synth_extra_modulation_card(&mut columns[1], &mut audio.synth);
+        columns[1].add_space(8.0);
+        synth_modulation_monitor_card(&mut columns[1], &audio.synth);
 
         synth_effects_card(&mut columns[2], &mut audio.synth, changed, sample_rate_f64);
     });
 }
 
-fn synth_view_tabs(ui: &mut Ui, audio: &mut AudioUi) {
+/// The Signal Deck rail: six focusable signal stages, the selected modulation source and the
+/// Board / Routes / Voice views in one compact strip under the instrument bar.
+fn synth_signal_rail(ui: &mut Ui, audio: &mut AudioUi) {
     let palette = theme::palette(ui.ctx());
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        micro_label(ui, "View", palette.text_4);
-        for view in SynthView::ALL {
-            if widgets::chip(ui, audio.synth_view == view, view.label()).clicked() {
-                audio.synth_view = view;
+    egui::Frame::new()
+        .fill(palette.surface_2)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(theme::radius_small())
+        .inner_margin(egui::Margin::symmetric(8, 5))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if ui.available_width() >= 980.0 {
+                ui.horizontal(|ui| {
+                    signal_rail_leading(ui, audio);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        for view in SynthView::ALL.iter().rev() {
+                            if widgets::chip(ui, audio.synth_view == *view, view.label()).clicked() {
+                                audio.synth_view = *view;
+                            }
+                        }
+                        signal_mod_status(ui, &mut audio.synth);
+                    });
+                });
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    signal_rail_leading(ui, audio);
+                    signal_mod_status(ui, &mut audio.synth);
+                    for view in SynthView::ALL {
+                        if widgets::chip(ui, audio.synth_view == view, view.label()).clicked() {
+                            audio.synth_view = view;
+                        }
+                    }
+                });
+            }
+        });
+}
+
+fn signal_rail_leading(ui: &mut Ui, audio: &mut AudioUi) {
+    let palette = theme::palette(ui.ctx());
+    micro_label(ui, "Signal", palette.text_4);
+    for (index, stage) in SignalStage::ALL.into_iter().enumerate() {
+        if index > 0 {
+            let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(10.0, 32.0), egui::Sense::hover());
+            icons::draw(
+                ui.painter(),
+                egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(10.0)),
+                palette.border_2,
+                Icon::ChevronRight,
+            );
+        }
+        let value = signal_stage_value(audio, stage);
+        if signal_rail_node(ui, stage, &value, audio.synth.focus_stage == stage) {
+            audio.synth.focus_stage = stage;
+        }
+    }
+}
+
+fn signal_rail_node(ui: &mut Ui, stage: SignalStage, value: &str, active: bool) -> bool {
+    let palette = theme::palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::new(82.0, 32.0), egui::Sense::click());
+    let hovered = response.hovered();
+    if active || hovered {
+        let fill = if active {
+            palette.accent_bg
+        } else {
+            palette.surface_3
+        };
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(3), fill);
+    }
+    if active {
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(3),
+            egui::Stroke::new(1.0, palette.accent_border),
+            egui::StrokeKind::Inside,
+        );
+    }
+    ui.painter().text(
+        egui::pos2(rect.left() + 6.0, rect.top() + 4.0),
+        egui::Align2::LEFT_TOP,
+        stage.label(),
+        egui::FontId::new(7.0, egui::FontFamily::Monospace),
+        if active { palette.accent_2 } else { palette.text_4 },
+    );
+    ui.painter().text(
+        egui::pos2(rect.left() + 6.0, rect.top() + 15.0),
+        egui::Align2::LEFT_TOP,
+        value,
+        egui::FontId::new(8.0, egui::FontFamily::Monospace),
+        if active { palette.text } else { palette.text_3 },
+    );
+    if hovered {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let label = format!("{}: {value}", stage.label());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, label.clone()));
+    response.clicked()
+}
+
+fn signal_mod_status(ui: &mut Ui, synth: &mut SynthUi) {
+    let palette = theme::palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::new(84.0, 22.0), egui::Sense::click());
+    let selected = synth.selected_mod_source;
+    let colour = if selected.is_some() {
+        palette.warn
+    } else {
+        palette.text_4
+    };
+    let label = selected.unwrap_or("No mod source");
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(3), palette.surface_3);
+    }
+    ui.painter()
+        .circle_filled(egui::pos2(rect.left() + 4.0, rect.center().y), 2.2, colour);
+    ui.painter().text(
+        egui::pos2(rect.left() + 11.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::new(8.0, egui::FontFamily::Monospace),
+        if selected.is_some() {
+            palette.text_3
+        } else {
+            palette.text_4
+        },
+    );
+    if response.clicked() {
+        let labels: Vec<&'static str> = MOD_SOURCES.iter().map(|(label, _)| *label).collect();
+        let next = selected
+            .and_then(|current| labels.iter().position(|label| *label == current))
+            .map_or(0, |index| (index + 1) % labels.len());
+        if let Some(label) = labels.get(next) {
+            synth.selected_mod_source = Some(label);
+        }
+    }
+    let accessible = format!("Modulation source: {label}; click to cycle");
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, accessible.clone()));
+}
+
+fn signal_stage_value(audio: &mut AudioUi, stage: SignalStage) -> String {
+    match stage {
+        SignalStage::Osc => {
+            let primary = OscWaveform::from_code(audio.synth.osc.waveform).unwrap_or(OscWaveform::Sine);
+            let secondary = OscWaveform::from_code(audio.synth.osc.b_waveform).unwrap_or(OscWaveform::Sine);
+            format!("{}/{}", short_osc_wave(primary), short_osc_wave(secondary))
+        }
+        SignalStage::Mix => "4 sources".to_owned(),
+        SignalStage::Filter => {
+            let label = descriptor(Filter::PARAMETERS, FILTER_TYPE)
+                .map(|description| parameter_value_text(description, audio.filter_type))
+                .unwrap_or_default();
+            let short = if label.starts_with("Low-pass 24") {
+                "LP24"
+            } else if label.starts_with("High-pass 24") {
+                "HP24"
+            } else if label.starts_with("Band-pass 24") {
+                "BP24"
+            } else if label.starts_with("Low-pass") {
+                "LP"
+            } else if label.starts_with("High-pass") {
+                "HP"
+            } else if label.starts_with("Band-pass") {
+                "BP"
+            } else if label == "Low shelf" {
+                "LS"
+            } else if label == "Band shelf" {
+                "BS"
+            } else if label == "High shelf" {
+                "HS"
+            } else if label == "Notch" {
+                "Notch"
+            } else if label == "Off" {
+                "Off"
+            } else {
+                "Filter"
+            };
+            if short == "Off" || !audio.filter_cutoff_hz.is_finite() {
+                short.to_owned()
+            } else if audio.filter_cutoff_hz >= 1000.0 {
+                format!("{short} · {:.1} kHz", audio.filter_cutoff_hz / 1000.0)
+            } else {
+                format!("{short} · {:.0} Hz", audio.filter_cutoff_hz)
             }
         }
+        SignalStage::Amp => "3 env".to_owned(),
+        SignalStage::Fx => {
+            let effects = &audio.synth.effects;
+            let enabled = [
+                effects.distortion_enabled,
+                effects.delay_enabled,
+                effects.reverb_enabled,
+                effects.formant_enabled,
+                effects.stutter_enabled,
+            ]
+            .into_iter()
+            .filter(|on| *on)
+            .count();
+            format!("{enabled} / 5 on")
+        }
+        SignalStage::Out => {
+            let peak = audio
+                .meter_reading()
+                .map_or(0.0, |meter| meter.left.max(meter.right));
+            format!("{} dB", format_db(peak))
+        }
+    }
+}
+
+fn short_osc_wave(waveform: OscWaveform) -> &'static str {
+    match waveform {
+        OscWaveform::Sine => "Sin",
+        OscWaveform::Triangle => "Tri",
+        OscWaveform::Square => "Sqr",
+        OscWaveform::Sawtooth => "Saw",
+        OscWaveform::SawDown => "SwD",
+        OscWaveform::Pulse => "Pls",
+        OscWaveform::ThreeStep => "3St",
+        OscWaveform::FourStep => "4St",
+        OscWaveform::EightStep => "8St",
+        OscWaveform::ThreePyramid => "3Py",
+        OscWaveform::FivePyramid => "5Py",
+        OscWaveform::NinePyramid => "9Py",
+    }
+}
+
+/// The selected source's routes on the main board, under Keyboard mod.
+///
+/// This is the compact read-only companion to the Routes view: it keeps the selected source's
+/// destinations and signed depths visible while patching without leaving the Helm board.
+fn synth_modulation_monitor_card(ui: &mut Ui, synth: &SynthUi) {
+    synth_card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header_info(
+            ui,
+            "Modulation",
+            "selected source routes",
+            "The selected Keyboard Mod source's destinations and signed depth bars. Select a \
+             source in Keyboard mod to change this card and the route badges on the controls; \
+             the full matrix and every engine source stay in the Routes view.",
+        );
+        let palette = theme::palette(ui.ctx());
+        let Some(selected) = synth.selected_mod_source else {
+            caption(ui, "Select a source in Keyboard mod to see its routes here.");
+            return;
+        };
+        let routes: Vec<&SynthRoute> = synth
+            .routes
+            .iter()
+            .filter(|route| route_source_label(route) == selected)
+            .collect();
+        ui.horizontal(|ui| {
+            let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(5.0), egui::Sense::hover());
+            ui.painter().circle_filled(dot.center(), 2.4, palette.warn);
+            ui.label(
+                RichText::new(selected.to_uppercase())
+                    .font(egui::FontId::new(8.5, egui::FontFamily::Monospace))
+                    .color(palette.warn),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let count = routes.len();
+                mono_caption(
+                    ui,
+                    &format!("{count} {}", if count == 1 { "route" } else { "routes" }),
+                    palette.text_3,
+                );
+            });
+        });
+        ui.add_space(3.0);
+        if routes.is_empty() {
+            caption(ui, "No routes from this source yet.");
+            return;
+        }
+        for route in routes.iter().take(4) {
+            synth_modulation_monitor_row(ui, route_target_label(route), route.depth);
+        }
+        if routes.len() > 4 {
+            caption(ui, &format!("{} more in Routes.", routes.len() - 4));
+        }
+    });
+}
+
+fn synth_modulation_monitor_row(ui: &mut Ui, label: &str, depth: f64) {
+    let palette = theme::palette(ui.ctx());
+    let total = ui.available_width();
+    let bar_width = (total - 112.0 - 44.0 - 8.0).max(36.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.allocate_ui_with_layout(
+            egui::Vec2::new(112.0, 14.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.add(egui::Label::new(RichText::new(label).size(9.0).color(palette.text_2)).truncate());
+            },
+        );
+        let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(bar_width, 4.0), egui::Sense::hover());
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(2), palette.surface_3);
+        let clamped = if depth.is_finite() {
+            depth.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        let filled = rect.width() * clamped.abs() as f32;
+        if filled > 0.0 {
+            let fill = if clamped >= 0.0 {
+                egui::Rect::from_min_size(rect.min, egui::Vec2::new(filled, rect.height()))
+            } else {
+                egui::Rect::from_min_max(egui::pos2(rect.right() - filled, rect.top()), rect.max)
+            };
+            ui.painter()
+                .rect_filled(fill, egui::CornerRadius::same(2), palette.warn);
+        }
+        ui.label(
+            RichText::new(format!("{clamped:+.2}"))
+                .font(egui::FontId::new(8.0, egui::FontFamily::Monospace))
+                .color(palette.warn),
+        );
     });
 }
 
@@ -675,12 +999,12 @@ fn synth_column_one(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
     ui.add_space(8.0);
     synth_sub_mixer_card(ui, &mut audio.synth, changed);
     ui.add_space(8.0);
+    synth_feedback_card(ui, &mut audio.synth, changed);
+    ui.add_space(8.0);
     synth_envelope_card(ui, &mut audio.synth, changed);
 }
 
 fn synth_column_two(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed: &mut bool) {
-    synth_feedback_card(ui, &mut audio.synth, changed);
-    ui.add_space(8.0);
     synth_filter_card(ui, audio, sample_rate, changed);
     ui.add_space(8.0);
     synth_filter_envelope_card(ui, &mut audio.synth, changed);
@@ -703,6 +1027,8 @@ fn synth_column_four(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
     synth_effects_card(ui, &mut audio.synth, changed, sample_rate);
     ui.add_space(8.0);
     synth_extra_modulation_card(ui, &mut audio.synth);
+    ui.add_space(8.0);
+    synth_modulation_monitor_card(ui, &audio.synth);
 }
 
 /// The Voice view: the per-voice trace and waveform readback, moved off the main board.
@@ -731,6 +1057,7 @@ fn synth_instrument_bar(
 ) -> bool {
     let mut changed = false;
     let palette = theme::palette(ui.ctx());
+    let show_brand = audio.synth_focus_mode;
     egui::Frame::new()
         .fill(palette.surface_2)
         .stroke(egui::Stroke::new(1.0, palette.border))
@@ -739,28 +1066,44 @@ fn synth_instrument_bar(
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let width = ui.available_width();
-            if width >= 1_060.0 {
+            let actions_width = if show_brand { 104.0 } else { 68.0 };
+            let wide_threshold = 1_060.0 + if show_brand { 156.0 } else { 0.0 };
+            if width >= wide_threshold {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    let patch_width = 310.0_f32.min(width * 0.30);
-                    let output_width = 210.0_f32.min(width * 0.20);
-                    let transport_width = 116.0;
-                    let master_width = 92.0;
-                    let arp_width =
-                        (width - patch_width - output_width - transport_width - master_width - 32.0)
-                            .max(240.0);
+                    let brand_width = if show_brand { 112.0 } else { 0.0 };
+                    let patch_width = 270.0_f32.min(width * 0.28);
+                    let output_width = 190.0_f32.min(width * 0.18);
+                    let transport_width = 110.0;
+                    let master_width = 86.0;
+                    let gaps = if show_brand { 48.0 } else { 40.0 };
+                    let arp_width = (width
+                        - brand_width
+                        - patch_width
+                        - output_width
+                        - transport_width
+                        - master_width
+                        - actions_width
+                        - gaps)
+                        .max(296.0);
+                    if show_brand {
+                        synth_brand_block(ui, brand_width);
+                    }
                     synth_patch_block(ui, audio, actions, patch_width);
                     synth_output_block(ui, audio, meter, output_width);
                     synth_transport_block(ui, audio, actions, transport_width);
                     synth_master_block(ui, audio, &mut changed, master_width);
                     synth_arp_strip(ui, audio, &mut changed, arp_width);
+                    synth_bar_actions(ui, audio, actions, actions_width);
                 });
             } else if width >= 760.0 {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    let transport_width = 130.0_f32.min(width * 0.5);
-                    synth_patch_block(ui, audio, actions, (width - transport_width - 8.0).max(0.0));
+                    let transport_width = 130.0_f32.min(width * 0.4);
+                    let patch_width = (width - transport_width - actions_width - 16.0).max(180.0);
+                    synth_patch_block(ui, audio, actions, patch_width);
                     synth_transport_block(ui, audio, actions, transport_width);
+                    synth_bar_actions(ui, audio, actions, actions_width);
                 });
                 ui.add_space(4.0);
                 ui.horizontal_top(|ui| {
@@ -782,6 +1125,8 @@ fn synth_instrument_bar(
                 synth_master_block(ui, audio, &mut changed, width);
                 ui.add_space(4.0);
                 synth_arp_strip(ui, audio, &mut changed, width);
+                ui.add_space(4.0);
+                synth_bar_actions(ui, audio, actions, width);
             }
         });
     if let Some(notice) = &audio.patch_notice {
@@ -790,6 +1135,60 @@ fn synth_instrument_bar(
     synth_patch_browser(ui, audio, actions);
     synth_info_panel(ui, audio, actions);
     changed
+}
+
+/// The focus-mode brand block in the instrument bar. It fills the place the suite chrome
+/// leaves when the Synth page hides the rail and host top bar.
+fn synth_brand_block(ui: &mut Ui, width: f32) {
+    let palette = theme::palette(ui.ctx());
+    ui.allocate_ui_with_layout(
+        egui::Vec2::new(width, INSTRUMENT_BLOCK_HEIGHT),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.x = 6.0;
+            crate::brand::tile_inline(ui, 26.0, &crate::look::BRAND.mark);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.label(RichText::new("vn-core").size(12.0).strong().color(palette.text));
+                ui.label(RichText::new("Audio · Synth").size(8.5).color(palette.text_3));
+            });
+        },
+    );
+}
+
+/// The instrument bar's Info, focus and (in focus mode) theme buttons.
+fn synth_bar_actions(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>, width: f32) {
+    let dark = theme::is_dark(ui.ctx());
+    ui.allocate_ui_with_layout(
+        egui::Vec2::new(width, INSTRUMENT_BLOCK_HEIGHT),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.x = 2.0;
+            if widgets::icon_button(ui, Icon::Info, "Info", true).clicked() {
+                audio.info_open = true;
+            }
+            let focus_tooltip = if audio.synth_focus_mode {
+                "Exit focus mode"
+            } else {
+                "Focus mode"
+            };
+            if widgets::icon_button(ui, Icon::Eye, focus_tooltip, true).clicked() {
+                audio.synth_focus_mode = !audio.synth_focus_mode;
+            }
+            if audio.synth_focus_mode {
+                let (theme_icon, theme_tooltip, next_theme) = if dark {
+                    (Icon::Sun, "Switch to light theme", Theme::Light)
+                } else {
+                    (Icon::Moon, "Switch to dark theme", Theme::Dark)
+                };
+                if widgets::icon_button(ui, theme_icon, theme_tooltip, true).clicked() {
+                    actions.push(Action::SetTheme(next_theme));
+                }
+            }
+        },
+    );
 }
 
 /// The instrument bar's fixed height for the modules that share its row.
@@ -807,34 +1206,20 @@ fn synth_patch_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 ui.label(RichText::new("Synth").size(8.5).color(palette.text_4));
-                egui::Frame::new()
-                    .fill(palette.surface_3)
-                    .stroke(egui::Stroke::new(1.0, palette.border_2))
-                    .corner_radius(theme::radius_small())
-                    .inner_margin(egui::Margin::symmetric(6, 4))
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(patch_initials(&audio.patch_name))
-                                .font(egui::FontId::new(11.0, egui::FontFamily::Monospace))
-                                .color(palette.text_2),
-                        );
-                    });
-                ui.vertical(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut audio.patch_name)
-                            .hint_text("patch name")
-                            .desired_width((width - 86.0).clamp(100.0, 220.0))
-                            .font(egui::FontId::proportional(12.0)),
-                    );
-                    let count = audio.patch_names.len();
-                    let meta = if count == 0 {
-                        "vn-core bank · no patches yet".to_owned()
-                    } else {
-                        format!("vn-core bank · {count} patches")
-                    };
-                    caption(ui, &meta);
-                });
+                ui.add(
+                    egui::TextEdit::singleline(&mut audio.patch_name)
+                        .hint_text("patch name")
+                        .desired_width((width - 52.0).clamp(120.0, 240.0))
+                        .font(egui::FontId::proportional(13.0)),
+                );
             });
+            let count = audio.patch_names.len();
+            let meta = if count == 0 {
+                "vn-core bank · no patches yet".to_owned()
+            } else {
+                format!("vn-core bank · {count} patches")
+            };
+            caption(ui, &meta);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 if widgets::button(ui, "Save").clicked() {
@@ -849,17 +1234,6 @@ fn synth_patch_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
                 };
                 if widgets::button(ui, &browse).clicked() {
                     audio.patch_browser_open = true;
-                }
-                if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Info), "Info", true).clicked() {
-                    audio.info_open = true;
-                }
-                let focus_label = if audio.synth_focus_mode {
-                    "Exit focus"
-                } else {
-                    "Focus"
-                };
-                if widgets::button_with(ui, ButtonKind::Ghost, None, focus_label, true).clicked() {
-                    audio.synth_focus_mode = !audio.synth_focus_mode;
                 }
             });
         },
@@ -1390,7 +1764,7 @@ fn synth_info_panel(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>)
                     caption(
                         ui,
                         "Hide the shell rail and top bar for Helm-like full-window proportions. The \
-                         patch block's Focus button toggles the same mode from the instrument bar.",
+                         instrument bar's eye button toggles the same mode.",
                     );
                     let neutral = audio.synth_skin == SynthSkin::Helm;
                     if widgets::switch(ui, neutral, "Helm neutral skin") {
@@ -1468,24 +1842,8 @@ fn synth_info_panel(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>)
     }
 }
 
-fn patch_initials(name: &str) -> String {
-    let mut words = name
-        .split(|character: char| !character.is_alphanumeric())
-        .filter(|word| !word.is_empty());
-    let first = words.next().and_then(|word| word.chars().next()).unwrap_or('V');
-    let second = words
-        .next()
-        .and_then(|word| word.chars().next())
-        .or_else(|| name.chars().nth(1))
-        .unwrap_or('N');
-    let mut initials = String::with_capacity(2);
-    initials.push(first.to_ascii_uppercase());
-    initials.push(second.to_ascii_uppercase());
-    initials
-}
-
 fn synth_oscillators_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
-    synth_card(ui, |ui| {
+    synth_card_focus(ui, synth.focus_stage == SignalStage::Osc, |ui| {
         ui.set_width(ui.available_width());
         card_header_info(
             ui,
@@ -1650,7 +2008,7 @@ fn synth_oscillator_column(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool,
 }
 
 fn synth_sub_mixer_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
-    synth_card(ui, |ui| {
+    synth_card_focus(ui, synth.focus_stage == SignalStage::Mix, |ui| {
         ui.set_width(ui.available_width());
         card_header_info(
             ui,
@@ -1692,7 +2050,7 @@ fn synth_sub_mixer_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
 }
 
 fn synth_sub_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
-    synth_card(ui, |ui| {
+    synth_card_focus(ui, synth.focus_stage == SignalStage::Mix, |ui| {
         ui.set_width(ui.available_width());
         card_header_info(
             ui,
@@ -1706,7 +2064,7 @@ fn synth_sub_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
 }
 
 fn synth_mixer_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
-    synth_card(ui, |ui| {
+    synth_card_focus(ui, synth.focus_stage == SignalStage::Mix, |ui| {
         ui.set_width(ui.available_width());
         card_header_info(
             ui,
@@ -1791,7 +2149,7 @@ fn synth_mixer_bars(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
 }
 
 fn synth_feedback_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
-    synth_card(ui, |ui| {
+    synth_card_focus(ui, synth.focus_stage == SignalStage::Mix, |ui| {
         ui.set_width(ui.available_width());
         card_header_info(
             ui,
@@ -1819,6 +2177,7 @@ fn synth_feedback_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
 }
 
 fn synth_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+    let focused = synth.focus_stage == SignalStage::Amp;
     synth_envelope_panel(
         ui,
         EnvelopeFamily::Amplitude,
@@ -1830,6 +2189,7 @@ fn synth_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
          can drive the amplitude-envelope time rows.",
         &mut synth.envelope,
         changed,
+        focused,
     );
 }
 
@@ -1844,6 +2204,7 @@ fn synth_filter_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bo
          the filter card, to hear it in the cutoff.",
         &mut synth.filter_envelope,
         changed,
+        false,
     );
 }
 
@@ -1857,8 +2218,9 @@ fn synth_envelope_panel(
     info: &str,
     envelope: &mut EnvelopeControls,
     changed: &mut bool,
+    focused: bool,
 ) {
-    synth_card(ui, |ui| {
+    synth_card_focus(ui, focused, |ui| {
         ui.set_width(ui.available_width());
         card_header_info(ui, title, meta, info);
         if ui.available_width() >= 300.0 {
@@ -1946,11 +2308,12 @@ fn synth_mod_envelope_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool)
          decay routes in the matrix to use it.",
         &mut synth.mod_envelope,
         changed,
+        false,
     );
 }
 
 fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed: &mut bool) {
-    synth_card(ui, |ui| {
+    synth_card_focus(ui, audio.synth.focus_stage == SignalStage::Filter, |ui| {
         ui.set_width(ui.available_width());
         let powered = audio.filter_type != 0.0;
         let filter_meta = match (
@@ -3303,24 +3666,48 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
     synth_card(ui, |ui| {
         ui.set_width(ui.available_width());
         let palette = theme::palette(ui.ctx());
+        let lowest = audio.synth.keyboard_lowest - audio.synth.keyboard_lowest % 12;
+        let low_octave = i32::from(lowest) / 12 - 1;
+        let range_meta = format!("4 octaves · C{low_octave}–B{}", low_octave + 3);
+        let range_short = format!("C{low_octave}–B{}", low_octave + 3);
         card_header_info(
             ui,
             "Keyboard",
-            "4 octaves · C3–B6",
+            &range_meta,
             "Keeps released notes sounding until Hold is cleared; the Voice · Dynamics sustain \
              pedal shares this latch. Click or drag the keys; notes are scheduled a block ahead \
-             and the allocator steals released voices before held ones. Aftertouch and bend are \
-             channel values sent to sounding voices and applied to the next note-on. The parser \
-             accepts raw MIDI 1.0 bytes, running status, SysEx skipping, RPN selection and data \
-             entry. Channel 1 applies bend, pressure, mod wheel and timbre to every voice; \
-             without a configured zone channels 2–16 act as member channels for the note each \
-             holds. RPN 6 configures the lower and upper member counts, a configured zone owns \
-             only its declared members, and RPN 0 sets the global bend range. The open port and \
-             the hex field use the same parser and router; the port runs on the worker, not the \
-             audio callback.",
+             and the allocator steals released voices before held ones. The arrows shift the \
+             four-octave range one octave at a time without changing the allocator or the held \
+             notes. Aftertouch and bend are channel values sent to sounding voices and applied \
+             to the next note-on. The parser accepts raw MIDI 1.0 bytes, running status, SysEx \
+             skipping, RPN selection and data entry. Channel 1 applies bend, pressure, mod wheel \
+             and timbre to every voice; without a configured zone channels 2–16 act as member \
+             channels for the note each holds. RPN 6 configures the lower and upper member \
+             counts, a configured zone owns only its declared members, and RPN 0 sets the global \
+             bend range. The open port and the hex field use the same parser and router; the \
+             port runs on the worker, not the audio callback.",
         );
         ui.add_space(2.0);
         ui.horizontal(|ui| {
+            let lowest = audio.synth.keyboard_lowest - audio.synth.keyboard_lowest % 12;
+            if widgets::icon_button(ui, Icon::ChevronLeft, "Shift keyboard down an octave", lowest > 0)
+                .clicked()
+                && lowest > 0
+            {
+                audio.synth.keyboard_lowest = lowest - 12;
+            }
+            ui.label(
+                RichText::new(&range_short)
+                    .font(egui::FontId::new(8.5, egui::FontFamily::Monospace))
+                    .color(palette.text_2),
+            );
+            if widgets::icon_button(ui, Icon::ChevronRight, "Shift keyboard up an octave", lowest < 72)
+                .clicked()
+                && lowest < 72
+            {
+                audio.synth.keyboard_lowest = lowest + 12;
+            }
+            ui.add_space(4.0);
             let held = audio.synth.sustain;
             if widgets::switch(ui, held, "Hold") {
                 audio.set_synth_sustain(!held);
@@ -3328,6 +3715,7 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
         });
         ui.add_space(2.0);
         let events = KeyboardView::new(&audio.synth.pressed)
+            .lowest(audio.synth.keyboard_lowest)
             .octaves(4)
             .height(96.0)
             .velocity(audio.synth.velocity)
@@ -3532,7 +3920,7 @@ fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool, samp
 }
 
 fn synth_distortion_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
-    synth_card(ui, |ui| {
+    synth_card_focus(ui, synth.focus_stage == SignalStage::Fx, |ui| {
         let effects = &mut synth.effects;
         let title = descriptor(DISTORTION_PARAMETERS, DISTORTION_ENABLED)
             .map_or("Distortion", |description| description.name);
@@ -3572,7 +3960,7 @@ fn synth_distortion_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
 }
 
 fn synth_delay_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
-    synth_card(ui, |ui| {
+    synth_card_focus(ui, synth.focus_stage == SignalStage::Fx, |ui| {
         let palette = theme::palette(ui.ctx());
         let effects = &mut synth.effects;
         let sync_options = tempo_sync_options();
@@ -3618,7 +4006,7 @@ fn synth_delay_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
 }
 
 fn synth_reverb_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
-    synth_card(ui, |ui| {
+    synth_card_focus(ui, synth.focus_stage == SignalStage::Fx, |ui| {
         let effects = &mut synth.effects;
         let title =
             descriptor(REVERB_PARAMETERS, REVERB_ENABLED).map_or("Reverb", |description| description.name);
@@ -3646,7 +4034,7 @@ fn synth_reverb_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
 }
 
 fn synth_formant_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool, sample_rate: f64) {
-    synth_card(ui, |ui| {
+    synth_card_focus(ui, synth.focus_stage == SignalStage::Fx, |ui| {
         let effects = &mut synth.effects;
         let title =
             descriptor(FORMANT_PARAMETERS, FORMANT_ENABLED).map_or("Formant", |description| description.name);
@@ -3697,7 +4085,7 @@ fn synth_formant_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool, samp
 }
 
 fn synth_stutter_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
-    synth_card(ui, |ui| {
+    synth_card_focus(ui, synth.focus_stage == SignalStage::Fx, |ui| {
         let palette = theme::palette(ui.ctx());
         let effects = &mut synth.effects;
         let sync_options = tempo_sync_options();
@@ -6277,9 +6665,17 @@ mod tests {
             let mut window = Window::new(ui.ctx(), &world);
             let _ = show(&mut window, ui, &world);
         });
+        let oscillator = drawn.rect_of("OSCILLATOR").expect("oscillator card");
+        let filter = drawn
+            .text
+            .iter()
+            .zip(&drawn.text_rects)
+            .filter_map(|(text, rect)| (text.as_str() == "FILTER").then_some(*rect))
+            .find(|rect| rect.top() >= oscillator.top() - 4.0)
+            .expect("filter card");
         let top = [
-            drawn.rect_of("OSCILLATOR").expect("oscillator card"),
-            drawn.rect_of("FEEDBACK").expect("feedback card"),
+            oscillator,
+            filter,
             drawn.rect_of("DISTORTION").expect("effects card"),
         ];
         for pair in top.windows(2) {
@@ -6302,11 +6698,14 @@ mod tests {
             "Sub and Mixer share a row: {sub:?} {mixer:?}"
         );
         assert!(sub.left() < mixer.left(), "Sub sits left of Mixer");
-        let filter = drawn.rect_of("FILTER").expect("filter card");
-        let keyboard_mod = drawn.rect_of("KEYBOARD MOD").expect("keyboard mod card");
-        assert!(filter.top() > top[1].top(), "Filter sits below Feedback");
+        let feedback = drawn.rect_of("FEEDBACK").expect("feedback card");
         assert!(
-            keyboard_mod.top() > filter.top(),
+            feedback.top() > sub.top(),
+            "Feedback sits below Sub/Mixer in the left group"
+        );
+        let keyboard_mod = drawn.rect_of("KEYBOARD MOD").expect("keyboard mod card");
+        assert!(
+            keyboard_mod.top() > top[1].top(),
             "Keyboard Mod sits under Filter in the middle group"
         );
         assert!(
@@ -6941,13 +7340,6 @@ mod tests {
     }
 
     #[test]
-    fn the_patch_mark_takes_two_word_or_letter_initials() {
-        assert_eq!(patch_initials("Glass Horizon"), "GH");
-        assert_eq!(patch_initials("Init"), "IN");
-        assert_eq!(patch_initials(""), "VN");
-    }
-
-    #[test]
     fn the_audio_header_chips_show_the_live_rate_buffer_and_state() {
         let drawn = vn_ui_test::draw(700.0, 120.0, |ui| {
             header_chips(ui, 48_000, Some(64), true, true);
@@ -7443,7 +7835,7 @@ mod tests {
             let mut window = Window::new(ui.ctx(), &world);
             let _ = show(&mut window, ui, &world);
         });
-        let patch = drawn.rect_of("Synth").expect("patch label");
+        let patch = drawn.rect_of("Init").expect("patch name");
         let output = drawn.rect_of("OUTPUT").expect("output label");
         assert!(patch.left() < output.left(), "the patch is left of the output");
         assert!(
@@ -7493,6 +7885,90 @@ mod tests {
             }
             let milliseconds = start.elapsed().as_secs_f64() * 1_000.0 / f64::from(frames);
             println!("synth draw loop at {width:.0} x {height:.0}: {milliseconds:.3} ms/frame");
+        }
+    }
+
+    #[test]
+    fn the_signal_rail_and_modulation_monitor_follow_the_selected_source() {
+        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.synth.selected_mod_source = Some("Step seq");
+            window.audio.synth.focus_stage = SignalStage::Osc;
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in [
+            "SIGNAL", "OSC", "MIX", "FILTER", "AMP", "FX", "OUT", "STEP SEQ", "Cutoff", "+0.50",
+        ] {
+            assert!(
+                drawn.contains(expected),
+                "missing {expected:?} on the Signal Deck rail or modulation monitor: {}",
+                drawn.transcript()
+            );
+        }
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .any(|(role, label)| *role == egui::Role::Button && label.starts_with("OSC:")),
+            "the OSC rail node should expose its stage and value to accessibility: {:?}",
+            drawn.accessible
+        );
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .any(|(_, label)| label.contains("Modulation source: Step seq")),
+            "the rail's modulation source should be named for accessibility: {:?}",
+            drawn.accessible
+        );
+    }
+
+    #[test]
+    fn the_keyboard_octave_shift_moves_the_four_octave_range() {
+        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.synth.keyboard_lowest = 60;
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in [
+            "C4–B7",
+            "Shift keyboard down an octave",
+            "Shift keyboard up an octave",
+        ] {
+            assert!(
+                drawn.contains(expected) || drawn.accessible.iter().any(|(_, label)| label == expected),
+                "missing {expected:?} for the shifted keyboard: {}",
+                drawn.transcript()
+            );
+        }
+    }
+
+    #[test]
+    fn the_synth_page_keeps_the_shell_navigation_by_default() {
+        let world = World::default();
+        let window = Window::new(&egui::Context::default(), &world);
+        assert!(
+            !window.audio.synth_focus_mode,
+            "focus mode must be opt-in so the shell rail keeps the other pages reachable"
+        );
+    }
+
+    #[test]
+    fn the_unified_bar_exposes_info_focus_and_theme_controls() {
+        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.synth_focus_mode = true;
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in ["Info", "Exit focus mode", "Switch to dark theme"] {
+            assert!(
+                drawn.accessible.iter().any(|(_, label)| label == expected),
+                "missing {expected:?} in the instrument bar actions: {:?}",
+                drawn.accessible
+            );
         }
     }
 }
