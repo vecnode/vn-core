@@ -1,8 +1,57 @@
 //! The unit of audio work: one stateful block processor.
 
 use crate::block::{InputBlock, OutputBlock};
-use crate::event::{Event, ParameterId};
+use crate::event::{Event, GeneratedEvent, ParameterId};
 use crate::parameter::ParameterDescriptor;
+
+/// The bounded sink a processor writes generated events into.
+///
+/// The engine creates one of these for a node after its [`Processor::process`] call. Pushing
+/// past the preallocated capacity drops the event and is counted by the engine as a dropped
+/// event; the buffer never grows on the audio thread.
+pub struct GeneratedEvents<'a> {
+    events: &'a mut Vec<GeneratedEvent>,
+    capacity: usize,
+    dropped: u64,
+}
+
+impl GeneratedEvents<'_> {
+    /// Wrap the plan's preallocated event list.
+    pub(crate) fn new(events: &mut Vec<GeneratedEvent>, capacity: usize) -> GeneratedEvents<'_> {
+        GeneratedEvents {
+            events,
+            capacity,
+            dropped: 0,
+        }
+    }
+
+    /// Add one event for a later node in this block, or count it as dropped when full.
+    pub fn push(&mut self, event: GeneratedEvent) {
+        if self.events.len() < self.capacity {
+            self.events.push(event);
+        } else {
+            self.dropped = self.dropped.saturating_add(1);
+        }
+    }
+
+    /// How many events this call dropped because the preallocated capacity was full.
+    #[must_use]
+    pub fn dropped(&self) -> u64 {
+        self.dropped
+    }
+
+    /// How many events the plan is holding for later nodes, including earlier generators.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.events.len()
+    }
+
+    /// Whether the plan's generated-event list is empty.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+}
 
 /// How long a node may keep producing after its declared inputs become silent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -132,4 +181,12 @@ pub trait Processor: Send {
         outputs: OutputBlock<'_>,
         events: &[Event],
     );
+
+    /// Move the parameter events this node generated for later nodes into `out`.
+    ///
+    /// The engine calls this once after [`process`](Self::process) and delivers the events to
+    /// nodes that have not run yet in the same block. The default emits nothing, so an ordinary
+    /// processor needs no implementation. A node that generates events must not allocate here:
+    /// preallocate its queue in [`prepare`](Self::prepare) and copy from it.
+    fn drain_generated_events(&mut self, _out: &mut GeneratedEvents<'_>) {}
 }

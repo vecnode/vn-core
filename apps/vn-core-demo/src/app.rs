@@ -24,6 +24,8 @@ use crate::action::{Action, Screen};
 use crate::domain::settings::AppConfig;
 use crate::graph::GraphSession;
 #[cfg(feature = "audio")]
+use crate::host::helm;
+#[cfg(feature = "audio")]
 use crate::host::patches;
 use crate::host::paths::Paths as HostPaths;
 use crate::pages::{self, DemoState};
@@ -139,7 +141,7 @@ impl App {
             _guard: guard,
         };
         #[cfg(feature = "audio")]
-        app.pages.audio.set_patch_names(patches::list(&app.paths));
+        app.pages.audio.set_patch_entries(patches::catalogue(&app.paths));
         if let Some(warning) = app.prefs.warning() {
             app.notice = Some(Notice::warn(warning.to_owned()));
         } else if let Some(warning) = app.geometry.warning() {
@@ -241,8 +243,8 @@ impl App {
         patch.version = crate::audio::PATCH_VERSION;
         match patches::save(&self.paths, patch) {
             Ok(()) => {
-                let names = patches::list(&self.paths);
-                self.pages.audio.set_patch_names(names);
+                let entries = patches::catalogue(&self.paths);
+                self.pages.audio.set_patch_entries(entries);
                 self.pages.audio.patch_name = name.to_owned();
                 self.pages.audio.patch_notice = Some(format!("Saved {name:?}."));
             }
@@ -262,8 +264,8 @@ impl App {
         }
         match patches::delete(&self.paths, name) {
             Ok(()) => {
-                let names = patches::list(&self.paths);
-                self.pages.audio.set_patch_names(names);
+                let entries = patches::catalogue(&self.paths);
+                self.pages.audio.set_patch_entries(entries);
                 self.pages.audio.patch_notice = Some(format!("Deleted {name:?}."));
             }
             Err(error) => {
@@ -284,6 +286,95 @@ impl App {
                     self.pages.audio.patch_notice = Some(error);
                 }
             },
+            Err(error) => {
+                self.pages.audio.patch_notice = Some(error);
+            }
+        }
+    }
+
+    /// Resolve a path typed in the page against the suite's home folder.
+    #[cfg(feature = "audio")]
+    fn helm_path(&mut self, requested: &str) -> Option<std::path::PathBuf> {
+        match helm::resolve_path(&self.paths, requested) {
+            Ok(path) => Some(path),
+            Err(error) => {
+                self.pages.audio.patch_notice = Some(error);
+                None
+            }
+        }
+    }
+
+    #[cfg(feature = "audio")]
+    fn import_helm_patch(&mut self, requested: &str) {
+        let Some(path) = self.helm_path(requested) else {
+            return;
+        };
+        match helm::read_patch_file(&path) {
+            Ok(patch) => {
+                let name = patch.name.clone();
+                match self.pages.audio.apply_synth_patch(&patch) {
+                    Ok(()) => {
+                        self.pages.audio.patch_notice = Some(format!(
+                            "Imported Helm patch {name:?}. Save it to keep it in the user bank."
+                        ));
+                    }
+                    Err(error) => {
+                        self.pages.audio.patch_notice = Some(error);
+                    }
+                }
+            }
+            Err(error) => {
+                self.pages.audio.patch_notice = Some(error);
+            }
+        }
+    }
+
+    #[cfg(feature = "audio")]
+    fn export_helm_patch(&mut self, requested: &str) {
+        let Some(path) = self.helm_path(requested) else {
+            return;
+        };
+        let patch = self.pages.audio.synth_patch();
+        match helm::write_patch_file(&path, &patch) {
+            Ok(()) => {
+                self.pages.audio.patch_notice =
+                    Some(format!("Exported {:?} to {}.", patch.name, path.display()));
+            }
+            Err(error) => {
+                self.pages.audio.patch_notice = Some(error);
+            }
+        }
+    }
+
+    #[cfg(feature = "audio")]
+    fn import_helm_bank(&mut self, requested: &str) {
+        let Some(path) = self.helm_path(requested) else {
+            return;
+        };
+        match helm::import_bank_file(&path, &self.paths) {
+            Ok(count) => {
+                let entries = patches::catalogue(&self.paths);
+                self.pages.audio.set_patch_entries(entries);
+                self.pages.audio.patch_bank = crate::audio::PatchBank::User;
+                self.pages.audio.patch_notice =
+                    Some(format!("Imported {count} Helm patch(es) into the user bank."));
+            }
+            Err(error) => {
+                self.pages.audio.patch_notice = Some(error);
+            }
+        }
+    }
+
+    #[cfg(feature = "audio")]
+    fn export_helm_bank(&mut self, requested: &str) {
+        let Some(path) = self.helm_path(requested) else {
+            return;
+        };
+        match helm::export_bank_file(&path, &self.paths) {
+            Ok(count) => {
+                self.pages.audio.patch_notice =
+                    Some(format!("Exported {count} Helm patch(es) to {}.", path.display()));
+            }
             Err(error) => {
                 self.pages.audio.patch_notice = Some(error);
             }
@@ -656,6 +747,14 @@ impl App {
             Action::AudioPatchLoad { name } => self.load_synth_patch(&name),
             #[cfg(feature = "audio")]
             Action::AudioPatchDelete { name } => self.delete_synth_patch(&name),
+            #[cfg(feature = "audio")]
+            Action::AudioHelmPatchImport { path } => self.import_helm_patch(&path),
+            #[cfg(feature = "audio")]
+            Action::AudioHelmPatchExport { path } => self.export_helm_patch(&path),
+            #[cfg(feature = "audio")]
+            Action::AudioHelmBankImport { path } => self.import_helm_bank(&path),
+            #[cfg(feature = "audio")]
+            Action::AudioHelmBankExport { path } => self.export_helm_bank(&path),
             Action::SetPage(screen) => {
                 self.pages.set_page(screen);
                 self.chrome.set_screen(screen);
@@ -735,6 +834,9 @@ impl App {
         // layout, buffer and state. The closure reads copies, so it never borrows `self`.
         #[cfg(feature = "audio")]
         let audio_header_active = self.chrome.screen_slug() == Screen::Audio.slug();
+        #[cfg(feature = "audio")]
+        self.chrome
+            .set_focus_mode(audio_header_active && self.pages.audio.synth_focus_mode);
         #[cfg(feature = "audio")]
         let audio_header_values = (
             self.pages.audio.sample_rate,
@@ -816,7 +918,7 @@ impl App {
         // The audio meter is the one live view; while a stream runs the page asks for frames
         // often enough to move, and when it stops the window returns to its quiet cadence.
         #[cfg(feature = "audio")]
-        let audio_active = self.pages.audio.is_active();
+        let audio_active = self.pages.audio.wants_animation();
         #[cfg(not(feature = "audio"))]
         let audio_active = false;
         let interval = if audio_active || self.world.ai.chat.is_writing() {

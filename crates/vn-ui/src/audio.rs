@@ -15,8 +15,8 @@ use egui::{
 };
 use vn_audio::{
     FORMANT_BAND_COUNT, FORMANT_BAND_LEVEL, FORMANT_BAND_RESONANCE, FORMANT_BAND_TUNE, FORMANT_PARAMETERS,
-    FormantTuning, LfoWaveform, OscWaveform, ParameterDescriptor, ParameterFormat, ParameterKind,
-    ParameterScale, Waveform, filter_response_db_with, formant_bands, formant_response_db,
+    FormantTuning, LfoWaveform, ModulationTarget, OscWaveform, ParameterDescriptor, ParameterFormat,
+    ParameterKind, ParameterScale, Waveform, filter_response_db_with, formant_bands, formant_response_db,
 };
 
 use crate::theme::{self, TextRole};
@@ -38,6 +38,7 @@ pub struct Knob<'a> {
     max: f64,
     unit: &'a str,
     decimals: usize,
+    display_value: Option<&'a str>,
     logarithmic: bool,
     size: f32,
     width: Option<f32>,
@@ -46,6 +47,7 @@ pub struct Knob<'a> {
     enabled: bool,
     tone: KnobTone,
     modulation: Option<f64>,
+    modulation_menu: Option<ModulationMenu<'a>>,
 }
 
 /// The colour family of a knob's value ring.
@@ -130,6 +132,237 @@ fn highlight_colours(depth: f64, palette: &theme::Palette) -> (Color32, Color32)
     )
 }
 
+/// One action a control's modulation menu reported.
+///
+/// The kit never owns the route list. A menu item or a modulation drag queues one of these and
+/// the page applies it to its routes after drawing, so the widget stays a pure view over the
+/// caller's values and never prepares a graph or touches the engine.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModulationMenuAction {
+    /// Connect the named source to the target.
+    Connect {
+        /// The destination control's engine target.
+        target: ModulationTarget,
+        /// The selected source's display label.
+        source: String,
+    },
+    /// Remove the named source's route to the target.
+    Disconnect {
+        /// The destination control's engine target.
+        target: ModulationTarget,
+        /// The selected source's display label.
+        source: String,
+    },
+    /// Remove every route that reaches the target.
+    DisconnectAll {
+        /// The destination control's engine target.
+        target: ModulationTarget,
+    },
+    /// Add `delta` to the named source's route depth, creating the route when absent.
+    Adjust {
+        /// The destination control's engine target.
+        target: ModulationTarget,
+        /// The selected source's display label.
+        source: String,
+        /// The signed depth change in route units.
+        delta: f64,
+    },
+    /// Arm MIDI learn for this control; the next controller change is assigned to it.
+    LearnMidi {
+        /// The control that waits for the next MIDI controller.
+        target: ModulationTarget,
+    },
+}
+
+/// The per-control modulation menu and badge for one modulatable control.
+///
+/// The caller supplies the selected source, whether it already reaches the control, how many
+/// routes reach it and whether the pair may be connected. The widget paints a small badge when
+/// any route reaches the control, offers connect/disconnect items in the right-click menu and
+/// turns a drag into a depth adjustment while a compatible source is selected. It queues a
+/// [`ModulationMenuAction`] instead of editing routes itself.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModulationMenu<'a> {
+    target: ModulationTarget,
+    source: Option<&'a str>,
+    connected: bool,
+    routes: usize,
+    compatible: bool,
+}
+
+impl<'a> ModulationMenu<'a> {
+    /// Describe the menu for `target` with the currently selected source.
+    ///
+    /// `connected` is whether the selected source already reaches the target, `routes` is the
+    /// number of routes from every source, and `compatible` says whether a new route from the
+    /// selected source to this target would be accepted by the page.
+    #[must_use]
+    pub fn new(
+        target: ModulationTarget,
+        source: Option<&'a str>,
+        connected: bool,
+        routes: usize,
+        compatible: bool,
+    ) -> Self {
+        Self {
+            target,
+            source,
+            connected,
+            routes,
+            compatible,
+        }
+    }
+}
+
+fn modulation_actions_id() -> egui::Id {
+    egui::Id::unique("vn-ui-audio-modulation-actions")
+}
+
+fn queue_modulation_action(ui: &Ui, action: ModulationMenuAction) {
+    ui.ctx().data_mut(|data| {
+        data.get_temp_mut_or_default::<Vec<ModulationMenuAction>>(modulation_actions_id())
+            .push(action);
+    });
+}
+
+/// Take the modulation actions the controls queued since the last call.
+///
+/// The page calls this once after drawing its controls and applies each action to its route
+/// list. Widgets never allocate a route, prepare a graph or touch the engine.
+#[must_use]
+pub fn take_modulation_menu_actions(ctx: &egui::Context) -> Vec<ModulationMenuAction> {
+    ctx.data_mut(|data| {
+        data.remove_temp::<Vec<ModulationMenuAction>>(modulation_actions_id())
+            .unwrap_or_default()
+    })
+}
+
+fn paint_modulation_badge(ui: &Ui, rect: Rect, menu: Option<ModulationMenu<'_>>) {
+    let Some(menu) = menu else {
+        return;
+    };
+    if menu.routes == 0 {
+        return;
+    }
+    let palette = theme::palette(ui.ctx());
+    let center = pos2(rect.right() - 5.0, rect.top() + 5.0);
+    let fill = if menu.connected {
+        palette.accent
+    } else {
+        palette.text_4
+    };
+    ui.painter().circle_filled(center, 3.0, fill);
+    ui.painter()
+        .circle_stroke(center, 3.0, Stroke::new(1.0, palette.surface));
+}
+
+fn modulation_badge_note(menu: Option<ModulationMenu<'_>>, selected_depth: Option<f64>) -> String {
+    let Some(menu) = menu else {
+        return String::new();
+    };
+    if menu.routes == 0 || selected_depth.is_some() {
+        return String::new();
+    }
+    format!(
+        " ({} modulation {})",
+        menu.routes,
+        if menu.routes == 1 { "route" } else { "routes" }
+    )
+}
+
+fn modulation_menu_items(ui: &mut Ui, menu: ModulationMenu<'_>) {
+    let target = menu.target.label();
+    if let Some(source) = menu.source {
+        if menu.connected {
+            if ui.button(format!("Disconnect {source} from {target}")).clicked() {
+                queue_modulation_action(
+                    ui,
+                    ModulationMenuAction::Disconnect {
+                        target: menu.target,
+                        source: source.to_owned(),
+                    },
+                );
+                ui.close();
+            }
+        } else if menu.compatible {
+            if ui.button(format!("Connect {source} to {target}")).clicked() {
+                queue_modulation_action(
+                    ui,
+                    ModulationMenuAction::Connect {
+                        target: menu.target,
+                        source: source.to_owned(),
+                    },
+                );
+                ui.close();
+            }
+        } else {
+            ui.label(format!("{source} cannot modulate {target}."));
+        }
+    } else {
+        ui.label("Select a modulation source first.");
+    }
+    if menu.routes > 0
+        && ui
+            .button(format!("Remove all modulation from {target}"))
+            .clicked()
+    {
+        queue_modulation_action(ui, ModulationMenuAction::DisconnectAll { target: menu.target });
+        ui.close();
+    }
+    ui.separator();
+    if ui.button(format!("Learn MIDI Assignment for {target}")).clicked() {
+        queue_modulation_action(ui, ModulationMenuAction::LearnMidi { target: menu.target });
+        ui.close();
+    }
+}
+
+/// The shared right-click menu for a parameter control.
+///
+/// It offers the per-control modulation items when a menu was attached and the reset item
+/// when a finite default was supplied. The modulation items queue a [`ModulationMenuAction`];
+/// the reset result is returned for the caller to apply to its own value.
+fn control_popup(response: &Response, default: Option<f64>, menu: Option<ModulationMenu<'_>>) -> bool {
+    let mut reset = false;
+    response.context_menu(|ui| {
+        if let Some(menu) = menu {
+            modulation_menu_items(ui, menu);
+            if default.is_some() {
+                ui.separator();
+            }
+        }
+        if default.is_some_and(|default| default.is_finite()) && ui.button("Reset to default").clicked() {
+            reset = true;
+            ui.close();
+        }
+    });
+    reset
+}
+
+/// The right-click menu for a two-axis pad: one section per modulation target, then a reset.
+fn xy_control_popup(
+    response: &Response,
+    x: Option<ModulationMenu<'_>>,
+    y: Option<ModulationMenu<'_>>,
+    default: Option<f64>,
+) -> bool {
+    let mut reset = false;
+    response.context_menu(|ui| {
+        let mut any = false;
+        for menu in [x, y].into_iter().flatten() {
+            modulation_menu_items(ui, menu);
+            any = true;
+        }
+        if any && default.is_some() {
+            ui.separator();
+        }
+        if default.is_some_and(|default| default.is_finite()) && ui.button("Reset to default").clicked() {
+            reset = true;
+            ui.close();
+        }
+    });
+    reset
+}
+
 impl<'a> Knob<'a> {
     /// A knob over `min..=max` with no unit and no default-reset value.
     pub fn new(label: &'a str, value: &'a mut f64, min: f64, max: f64) -> Self {
@@ -140,6 +373,7 @@ impl<'a> Knob<'a> {
             max,
             unit: "",
             decimals: 0,
+            display_value: None,
             logarithmic: false,
             size: 30.0,
             width: None,
@@ -148,6 +382,7 @@ impl<'a> Knob<'a> {
             enabled: true,
             tone: KnobTone::Accent,
             modulation: None,
+            modulation_menu: None,
         }
     }
 
@@ -191,6 +426,15 @@ impl<'a> Knob<'a> {
     #[must_use]
     pub fn decimals(mut self, decimals: usize) -> Self {
         self.decimals = decimals;
+        self
+    }
+
+    /// Show a caller-provided value text, for a knob whose numeric value is an index into a
+    /// named list. The range, drag/keyboard behaviour and accessible value still use the real
+    /// number.
+    #[must_use]
+    pub fn display_value(mut self, text: &'a str) -> Self {
+        self.display_value = Some(text);
         self
     }
 
@@ -262,6 +506,17 @@ impl<'a> Knob<'a> {
         self
     }
 
+    /// Attach the per-control modulation menu, badge and drag gesture.
+    ///
+    /// While the menu names a compatible selected source, a drag adjusts that source's route
+    /// depth instead of the knob's own value, a plain click connects it and a double click
+    /// removes it. The right-click menu offers the same connect/disconnect items explicitly.
+    #[must_use]
+    pub fn modulation_menu(mut self, menu: ModulationMenu<'a>) -> Self {
+        self.modulation_menu = Some(menu);
+        self
+    }
+
     /// Draw the knob and return whether the caller's value changed.
     pub fn show(self, ui: &mut Ui) -> bool {
         if self.enabled {
@@ -276,7 +531,7 @@ impl<'a> Knob<'a> {
         // A tight row absorbs the knob's margins before the wrapped layout pushes it to the
         // next line: first the top/side padding and label/value depth shrink, then the dial
         // steps down, never below the 24 px hit target.
-        let normal_width = self.width.unwrap_or_else(|| self.size.max(60.0));
+        let normal_width = self.width.unwrap_or_else(|| self.size.max(48.0));
         let available = ui.available_width();
         let compact = available.is_finite() && available < normal_width;
         let width = if compact {
@@ -285,7 +540,7 @@ impl<'a> Knob<'a> {
             normal_width
         };
         let top_pad = if compact { 1.0 } else { 2.0 };
-        let label_depth = if compact { 24.0 } else { 28.0 };
+        let label_depth = if compact { 20.0 } else { 24.0 };
         let dial_size = if compact {
             self.size.min((width - 4.0).max(24.0))
         } else {
@@ -306,26 +561,68 @@ impl<'a> Knob<'a> {
         } else {
             1.0
         };
+        let menu = self.modulation_menu;
+        let modulating = menu.is_some_and(|menu| menu.source.is_some() && menu.compatible);
         let mut fraction = value_fraction(value, self.min, self.max, self.logarithmic);
         let mut changed = false;
 
         if response.dragged() {
             let delta = -f64::from(response.drag_delta().y) * fine / 160.0;
             if delta != 0.0 {
-                fraction = (fraction + delta).clamp(0.0, 1.0);
-                changed = true;
+                if modulating {
+                    if let Some(menu) = menu
+                        && let Some(source) = menu.source
+                    {
+                        queue_modulation_action(
+                            ui,
+                            ModulationMenuAction::Adjust {
+                                target: menu.target,
+                                source: source.to_owned(),
+                                delta,
+                            },
+                        );
+                    }
+                } else {
+                    fraction = (fraction + delta).clamp(0.0, 1.0);
+                    changed = true;
+                }
             }
         }
-        if response.double_clicked()
-            && let Some(default) = self.default_value
+        if response.double_clicked() {
+            if modulating
+                && let Some(menu) = menu
+                && menu.connected
+                && let Some(source) = menu.source
+            {
+                queue_modulation_action(
+                    ui,
+                    ModulationMenuAction::Disconnect {
+                        target: menu.target,
+                        source: source.to_owned(),
+                    },
+                );
+            } else if let Some(default) = self.default_value {
+                value = if default.is_finite() {
+                    default.clamp(self.min, self.max)
+                } else {
+                    value
+                };
+                fraction = value_fraction(value, self.min, self.max, self.logarithmic);
+                changed = true;
+            }
+        } else if response.clicked()
+            && modulating
+            && let Some(menu) = menu
+            && !menu.connected
+            && let Some(source) = menu.source
         {
-            value = if default.is_finite() {
-                default.clamp(self.min, self.max)
-            } else {
-                value
-            };
-            fraction = value_fraction(value, self.min, self.max, self.logarithmic);
-            changed = true;
+            queue_modulation_action(
+                ui,
+                ModulationMenuAction::Connect {
+                    target: menu.target,
+                    source: source.to_owned(),
+                },
+            );
         }
         if response.has_focus() {
             let step = if fine < 1.0 { 0.002 } else { 0.01 };
@@ -348,13 +645,16 @@ impl<'a> Knob<'a> {
             value = value_from_fraction(fraction, self.min, self.max, self.logarithmic);
         }
         *self.value = value;
-        let text = value_text(value, self.decimals, self.unit);
+        let text = self
+            .display_value
+            .map_or_else(|| value_text(value, self.decimals, self.unit), str::to_owned);
         let center = pos2(rect.center().x, rect.top() + top_pad + dial_size * 0.5);
         let radius = dial_size * 0.5;
         let painter = ui.painter().with_clip_rect(rect);
         if let Some(depth) = self.modulation {
             ModulationHighlight::new(depth).paint_ellipse(ui, center, radius + 4.0);
         }
+        paint_modulation_badge(ui, rect, menu);
         let ring_colour = match self.tone {
             KnobTone::Accent => palette.accent,
             KnobTone::Amber => palette.warn,
@@ -389,29 +689,34 @@ impl<'a> Knob<'a> {
         );
         painter.circle_stroke(center, dial_radius, Stroke::new(1.0, palette.border_2));
         let angle = start_angle + sweep * fraction;
-        let tip = pos2(
-            center.x + radius * 0.62 * angle.cos() as f32,
-            center.y + radius * 0.62 * angle.sin() as f32,
+        // The mockup marks the direction with a small dot near the centre and a fixed centre
+        // pin; there is no radial line. Keeping the same geometry preserves the 24 px hit target
+        // and the existing drag/keyboard semantics.
+        painter.circle_filled(center, 2.5, palette.border_2);
+        let marker = pos2(
+            center.x + dial_size * 0.38 * angle.cos() as f32,
+            center.y + dial_size * 0.38 * angle.sin() as f32,
         );
-        painter.line_segment([center, tip], Stroke::new(2.0, palette.text));
+        painter.circle_filled(marker, 2.0, ring_colour);
 
         let (label_font, value_font) = if compact {
             (
+                FontId::new(6.5, egui::FontFamily::Proportional),
                 FontId::new(7.5, egui::FontFamily::Monospace),
-                FontId::new(8.0, egui::FontFamily::Monospace),
             )
         } else {
             (
+                FontId::new(7.0, egui::FontFamily::Proportional),
                 FontId::new(8.0, egui::FontFamily::Monospace),
-                FontId::new(8.5, egui::FontFamily::Monospace),
             )
         };
         let label_gap = if compact { 1.0 } else { 2.0 };
         let value_gap = 1.0;
+        let label = self.display_label.unwrap_or(self.label).to_uppercase();
         ui.painter().text(
             pos2(rect.center().x, rect.top() + top_pad + dial_size + label_gap),
             Align2::CENTER_TOP,
-            self.display_label.unwrap_or(self.label),
+            &label,
             label_font,
             palette.text_3,
         );
@@ -420,7 +725,7 @@ impl<'a> Knob<'a> {
             Align2::CENTER_BOTTOM,
             &text,
             value_font,
-            palette.text_2,
+            palette.text,
         );
         if response.hovered() || response.dragged() {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
@@ -428,7 +733,7 @@ impl<'a> Knob<'a> {
         if response.clicked() {
             response.request_focus();
         }
-        let reset = reset_popup(&response, self.default_value);
+        let reset = control_popup(&response, self.default_value, menu);
         if reset && let Some(default) = self.default_value {
             *self.value = default.clamp(self.min, self.max);
             changed = true;
@@ -437,10 +742,15 @@ impl<'a> Knob<'a> {
             .modulation
             .filter(|depth| depth.is_finite())
             .map_or_else(String::new, |depth| format!(" (modulated {depth:+.2})"));
+        let badge_note = modulation_badge_note(menu, self.modulation);
         response.widget_info(|| {
-            egui::WidgetInfo::slider(true, value, format!("{}: {text}{modulation_note}", self.label))
+            egui::WidgetInfo::slider(
+                true,
+                value,
+                format!("{}: {text}{modulation_note}{badge_note}", self.label),
+            )
         });
-        response.on_hover_text(format!("{}: {text}{modulation_note}", self.label));
+        response.on_hover_text(format!("{}: {text}{modulation_note}{badge_note}", self.label));
         changed
     }
 }
@@ -601,6 +911,150 @@ impl<'a> ParameterSelector<'a> {
     }
 }
 
+/// A choice control that cycles instead of opening a list.
+///
+/// Helm's waveform selectors use a two-gesture button: a primary click advances to the next
+/// choice and a secondary click goes back, wrapping at both ends. The selected label and the
+/// choices still come from the engine descriptor; the caller owns the value and the widget
+/// returns whether it changed. A descriptor that is not a choice, or has no labelled choices,
+/// draws nothing and returns `false`.
+pub struct ParameterCycler<'a> {
+    descriptor: &'a ParameterDescriptor,
+    value: &'a mut f64,
+    salt: &'a str,
+    enabled: bool,
+    width: f32,
+}
+
+impl<'a> ParameterCycler<'a> {
+    /// Bind a choice descriptor to the caller's value.
+    #[must_use]
+    pub fn from_descriptor(descriptor: &'a ParameterDescriptor, value: &'a mut f64, salt: &'a str) -> Self {
+        Self {
+            descriptor,
+            value,
+            salt,
+            enabled: true,
+            width: 96.0,
+        }
+    }
+
+    /// The widest the button may be, in pixels.
+    #[must_use]
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width.clamp(64.0, 320.0);
+        self
+    }
+
+    /// Whether the button accepts pointer and keyboard input.
+    #[must_use]
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Draw the current choice and return whether it changed.
+    pub fn show(self, ui: &mut Ui) -> bool {
+        if self.enabled {
+            self.show_enabled(ui)
+        } else {
+            ui.add_enabled_ui(false, |ui| self.show_enabled(ui)).inner
+        }
+    }
+
+    fn show_enabled(self, ui: &mut Ui) -> bool {
+        if self.descriptor.kind != ParameterKind::Choice || self.descriptor.choices.is_empty() {
+            return false;
+        }
+        let palette = theme::palette(ui.ctx());
+        let len = self.descriptor.choices.len();
+        let mut current = self
+            .descriptor
+            .choices
+            .iter()
+            .position(|choice| (choice.value - *self.value).abs() < 1e-9)
+            .unwrap_or(0);
+        let width = ui.available_width().min(self.width).max(0.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 18.0), Sense::hover());
+        let response = ui.interact(rect, ui.make_persistent_id(self.salt), Sense::click());
+        let hovered = response.hovered() || response.has_focus();
+        let fill = if hovered {
+            palette.accent_bg
+        } else {
+            palette.surface_3
+        };
+        let stroke = if hovered {
+            palette.accent_border
+        } else {
+            palette.border_2
+        };
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, egui::CornerRadius::same(2), fill);
+        painter.rect_stroke(
+            rect,
+            egui::CornerRadius::same(2),
+            Stroke::new(1.0, stroke),
+            egui::StrokeKind::Inside,
+        );
+        let selected = self.descriptor.choices[current].label;
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            selected,
+            FontId::new(9.5, egui::FontFamily::Monospace),
+            palette.text_2,
+        );
+        let mut changed = false;
+        if ui.is_enabled() {
+            let mut target = None;
+            if response.clicked() {
+                target = Some((current + 1) % len);
+                response.request_focus();
+            } else if response.secondary_clicked() {
+                target = Some((current + len - 1) % len);
+                response.request_focus();
+            }
+            if response.has_focus() {
+                ui.input(|input| {
+                    if input.key_pressed(egui::Key::ArrowRight) || input.key_pressed(egui::Key::ArrowDown) {
+                        target = Some((current + 1) % len);
+                    }
+                    if input.key_pressed(egui::Key::ArrowLeft) || input.key_pressed(egui::Key::ArrowUp) {
+                        target = Some((current + len - 1) % len);
+                    }
+                    if input.key_pressed(egui::Key::Home) {
+                        target = Some(0);
+                    }
+                    if input.key_pressed(egui::Key::End) {
+                        target = Some(len - 1);
+                    }
+                });
+            }
+            if let Some(index) = target
+                && let Some(choice) = self.descriptor.choices.get(index)
+                && (choice.value - *self.value).abs() > 1e-9
+            {
+                *self.value = choice.value;
+                current = index;
+                changed = true;
+            }
+        }
+        let shown = self.descriptor.choices[current].label;
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::ComboBox,
+                true,
+                format!("{}: {shown}", self.descriptor.name),
+            )
+        });
+        response.on_hover_text(format!(
+            "{}: {shown} - click for the next choice, right-click for the previous",
+            self.descriptor.name
+        ));
+        changed
+    }
+}
+
 /// A binary control bound to an engine parameter descriptor.
 ///
 /// The switch label comes from the descriptor and the caller owns the state. A descriptor
@@ -739,8 +1193,10 @@ pub struct TextSlider<'a> {
     width: f32,
     display_label: Option<&'a str>,
     stacked: bool,
+    compact: bool,
     enabled: bool,
     modulation: Option<f64>,
+    modulation_menu: Option<ModulationMenu<'a>>,
 }
 
 impl<'a> TextSlider<'a> {
@@ -753,8 +1209,10 @@ impl<'a> TextSlider<'a> {
             width: 138.0,
             display_label: None,
             stacked: false,
+            compact: false,
             enabled: true,
             modulation: None,
+            modulation_menu: None,
         }
     }
 
@@ -772,6 +1230,15 @@ impl<'a> TextSlider<'a> {
         self
     }
 
+    /// Draw one dense envelope-bar row: the label at left, a thin amber fill and the value at
+    /// right, matching the Signal Deck's A/D/S/R rows. Dragging, reset, focus and modulation
+    /// gestures remain available on the row.
+    #[must_use]
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+
     /// Stack the label, track and value for a narrow cell beside another knob.
     #[must_use]
     pub fn stacked(mut self) -> Self {
@@ -783,6 +1250,17 @@ impl<'a> TextSlider<'a> {
     #[must_use]
     pub fn modulation(mut self, depth: Option<f64>) -> Self {
         self.modulation = depth;
+        self
+    }
+
+    /// Attach the per-control modulation menu, badge and drag gesture.
+    ///
+    /// The gesture rules match the knob: while a compatible source is selected, a vertical drag
+    /// adjusts that source's route depth, a plain click connects it, a double click removes it
+    /// and the right-click menu offers the same items plus reset.
+    #[must_use]
+    pub fn modulation_menu(mut self, menu: ModulationMenu<'a>) -> Self {
+        self.modulation_menu = Some(menu);
         self
     }
 
@@ -818,7 +1296,13 @@ impl<'a> TextSlider<'a> {
         } else {
             self.width
         };
-        let height = if self.stacked { 42.0 } else { 30.0 };
+        let height = if self.compact {
+            14.0
+        } else if self.stacked {
+            42.0
+        } else {
+            30.0
+        };
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
         let start = *self.value;
         let mut value = if start.is_finite() {
@@ -829,17 +1313,45 @@ impl<'a> TextSlider<'a> {
         let logarithmic = self.descriptor.scale == ParameterScale::Logarithmic;
         let mut fraction = value_fraction(value, min, max, logarithmic);
         let mut changed = false;
-        let track = Rect::from_min_max(
-            pos2(
-                rect.left() + 2.0,
-                rect.top() + if self.stacked { 18.0 } else { 20.0 },
-            ),
-            pos2(
-                rect.right() - 2.0,
-                rect.top() + if self.stacked { 24.0 } else { 26.0 },
-            ),
-        );
-        if (response.clicked() || response.dragged())
+        let track = if self.compact {
+            let left = rect.left() + 32.0;
+            let right = (rect.right() - 48.0).max(left + 4.0);
+            Rect::from_min_max(
+                pos2(left, rect.center().y - 2.0),
+                pos2(right, rect.center().y + 2.0),
+            )
+        } else {
+            Rect::from_min_max(
+                pos2(
+                    rect.left() + 2.0,
+                    rect.top() + if self.stacked { 18.0 } else { 20.0 },
+                ),
+                pos2(
+                    rect.right() - 2.0,
+                    rect.top() + if self.stacked { 24.0 } else { 26.0 },
+                ),
+            )
+        };
+        let menu = self.modulation_menu;
+        let modulating = menu.is_some_and(|menu| menu.source.is_some() && menu.compatible);
+        if modulating && response.dragged() {
+            let delta = -f64::from(response.drag_delta().y) / 120.0;
+            if delta != 0.0
+                && let Some(menu) = menu
+                && let Some(source) = menu.source
+            {
+                queue_modulation_action(
+                    ui,
+                    ModulationMenuAction::Adjust {
+                        target: menu.target,
+                        source: source.to_owned(),
+                        delta,
+                    },
+                );
+            }
+        }
+        if !modulating
+            && (response.clicked() || response.dragged())
             && let Some(pointer) = response.interact_pointer_pos()
         {
             fraction = f64::from(((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0));
@@ -862,7 +1374,40 @@ impl<'a> TextSlider<'a> {
                 changed = true;
             }
         }
-        if response.double_clicked() && self.descriptor.default.is_finite() {
+        if response.double_clicked() {
+            if modulating
+                && let Some(menu) = menu
+                && menu.connected
+                && let Some(source) = menu.source
+            {
+                queue_modulation_action(
+                    ui,
+                    ModulationMenuAction::Disconnect {
+                        target: menu.target,
+                        source: source.to_owned(),
+                    },
+                );
+            } else if self.descriptor.default.is_finite() {
+                value = self.descriptor.default.clamp(min, max);
+                fraction = value_fraction(value, min, max, logarithmic);
+                changed = true;
+            }
+        } else if response.clicked()
+            && modulating
+            && let Some(menu) = menu
+            && !menu.connected
+            && let Some(source) = menu.source
+        {
+            queue_modulation_action(
+                ui,
+                ModulationMenuAction::Connect {
+                    target: menu.target,
+                    source: source.to_owned(),
+                },
+            );
+        }
+        let reset = control_popup(&response, Some(self.descriptor.default), menu);
+        if reset && self.descriptor.default.is_finite() {
             value = self.descriptor.default.clamp(min, max);
             fraction = value_fraction(value, min, max, logarithmic);
             changed = true;
@@ -880,12 +1425,32 @@ impl<'a> TextSlider<'a> {
         if let Some(depth) = self.modulation {
             ModulationHighlight::new(depth).paint_rect(ui, rect.shrink(1.0));
         }
-        let label = self.display_label.unwrap_or(self.descriptor.name);
-        if self.stacked {
+        paint_modulation_badge(ui, rect, menu);
+        let label = if self.compact {
+            self.display_label.unwrap_or(self.descriptor.name).to_uppercase()
+        } else {
+            self.display_label.unwrap_or(self.descriptor.name).to_owned()
+        };
+        if self.compact {
+            painter.text(
+                pos2(rect.left(), rect.center().y),
+                Align2::LEFT_CENTER,
+                &label,
+                FontId::new(6.5, egui::FontFamily::Proportional),
+                palette.text_3,
+            );
+            painter.text(
+                pos2(rect.right() - 2.0, rect.center().y),
+                Align2::RIGHT_CENTER,
+                &text,
+                FontId::new(7.5, egui::FontFamily::Monospace),
+                palette.text_2,
+            );
+        } else if self.stacked {
             painter.text(
                 pos2(rect.center().x, rect.top() + 1.0),
                 Align2::CENTER_TOP,
-                label,
+                &label,
                 FontId::new(8.0, egui::FontFamily::Monospace),
                 palette.text_3,
             );
@@ -900,7 +1465,7 @@ impl<'a> TextSlider<'a> {
             painter.text(
                 pos2(rect.left(), rect.top() + 1.0),
                 Align2::LEFT_TOP,
-                label,
+                &label,
                 FontId::new(8.5, egui::FontFamily::Monospace),
                 palette.text_3,
             );
@@ -912,21 +1477,27 @@ impl<'a> TextSlider<'a> {
                 palette.text_2,
             );
         }
-        painter.rect_filled(track, egui::CornerRadius::same(3), palette.border);
+        painter.rect_filled(track, egui::CornerRadius::same(2), palette.border);
         let handle_x = track.left() + track.width() * fraction as f32;
         if fraction > 0.0 {
             painter.rect_filled(
                 Rect::from_min_max(track.min, pos2(handle_x, track.max.y)),
-                egui::CornerRadius::same(3),
-                palette.accent,
+                egui::CornerRadius::same(2),
+                if self.compact {
+                    palette.warn
+                } else {
+                    palette.accent
+                },
             );
         }
-        painter.circle_filled(pos2(handle_x, track.center().y), 5.0, palette.text);
-        painter.circle_stroke(
-            pos2(handle_x, track.center().y),
-            5.0,
-            Stroke::new(1.0, palette.accent_2),
-        );
+        if !self.compact {
+            painter.circle_filled(pos2(handle_x, track.center().y), 5.0, palette.text);
+            painter.circle_stroke(
+                pos2(handle_x, track.center().y),
+                5.0,
+                Stroke::new(1.0, palette.accent_2),
+            );
+        }
         if response.clicked() {
             response.request_focus();
         }
@@ -934,10 +1505,15 @@ impl<'a> TextSlider<'a> {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
         let note = modulation_suffix(self.modulation);
+        let badge_note = modulation_badge_note(menu, self.modulation);
         response.widget_info(|| {
-            egui::WidgetInfo::slider(true, value, format!("{}: {text}{note}", self.descriptor.name))
+            egui::WidgetInfo::slider(
+                true,
+                value,
+                format!("{}: {text}{note}{badge_note}", self.descriptor.name),
+            )
         });
-        response.on_hover_text(format!("{}: {text}{note}", self.descriptor.name));
+        response.on_hover_text(format!("{}: {text}{note}{badge_note}", self.descriptor.name));
         changed
     }
 }
@@ -1361,7 +1937,7 @@ impl<'a> WaveView<'a> {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_graph_panel(&painter, rect, &palette);
 
         let points = if let WaveShape::Samples(samples) = self.shape {
             samples
@@ -1454,7 +2030,7 @@ impl FilterResponseView {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_graph_panel(&painter, rect, &palette);
 
         let sample_rate = if self.sample_rate.is_finite() && self.sample_rate > 0.0 {
             self.sample_rate
@@ -1524,7 +2100,7 @@ impl EnvelopeView {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_graph_panel(&painter, rect, &palette);
 
         let attack = finite_time(self.attack_ms);
         let decay = finite_time(self.decay_ms);
@@ -1715,7 +2291,7 @@ impl<'a> EnvelopeEditor<'a> {
         }
 
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_graph_panel(&painter, rect, &palette);
         painter.add(Shape::line(shape.points.to_vec(), Stroke::new(1.7, palette.warn)));
         let hover_handle = pointer.and_then(|position| nearest_handle(&shape.handles, position, 22.0));
         let active_handle = drag.map(|state| state.handle);
@@ -1810,7 +2386,7 @@ impl LfoView {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_graph_panel(&painter, rect, &palette);
         let depth = self.depth_percent / 100.0;
         let points: Vec<f64> = (0..PLOT_POINTS)
             .map(|index| {
@@ -1818,7 +2394,7 @@ impl LfoView {
                 self.waveform.preview(phase) * depth
             })
             .collect();
-        draw_wave_points(&painter, rect, &points, palette.tool);
+        draw_wave_points(&painter, rect, &points, palette.warn);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "LFO preview"));
         response
     }
@@ -1828,6 +2404,7 @@ impl LfoView {
 pub struct ScopeView<'a> {
     samples: &'a [f64],
     height: f32,
+    bare: bool,
 }
 
 impl<'a> ScopeView<'a> {
@@ -1837,7 +2414,19 @@ impl<'a> ScopeView<'a> {
         Self {
             samples,
             height: 72.0,
+            bare: false,
         }
+    }
+
+    /// Draw only the trace, on the caller's surface.
+    ///
+    /// The instrument bar's output monitor draws its own surface, so a second card and a
+    /// centred empty-state word there would read as a nested box. Without samples the bare
+    /// scope paints the centre line, which is also the honest picture of a closed output.
+    #[must_use]
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
     }
 
     /// The height of the plot.
@@ -1854,15 +2443,25 @@ impl<'a> ScopeView<'a> {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Output scope"));
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        if !self.bare {
+            draw_graph_panel(&painter, rect, &palette);
+        }
         if self.samples.is_empty() {
-            painter.text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                "No samples yet",
-                FontId::proportional(theme::CAPTION),
-                palette.text_4,
-            );
+            if self.bare {
+                painter.hline(
+                    rect.x_range(),
+                    rect.center().y,
+                    Stroke::new(1.0, palette.border_2),
+                );
+            } else {
+                painter.text(
+                    rect.center(),
+                    Align2::CENTER_CENTER,
+                    "No samples yet",
+                    FontId::proportional(theme::CAPTION),
+                    palette.text_4,
+                );
+            }
             return response;
         }
         let columns = rect.width().max(1.0).floor() as usize;
@@ -1928,7 +2527,7 @@ impl<'a> StepSequencerView<'a> {
     /// The height of the plot.
     #[must_use]
     pub fn height(mut self, height: f32) -> Self {
-        self.height = height.clamp(32.0, 240.0);
+        self.height = height.clamp(24.0, 240.0);
         self
     }
 
@@ -1939,7 +2538,7 @@ impl<'a> StepSequencerView<'a> {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Step sequencer pattern"));
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_graph_panel(&painter, rect, &palette);
         if self.steps.is_empty() {
             painter.text(
                 rect.center(),
@@ -2006,7 +2605,7 @@ impl<'a> StepSequencerEditor<'a> {
     /// The height of the plot.
     #[must_use]
     pub fn height(mut self, height: f32) -> Self {
-        self.height = height.clamp(32.0, 240.0);
+        self.height = height.clamp(24.0, 240.0);
         self
     }
 
@@ -2032,7 +2631,7 @@ impl<'a> StepSequencerEditor<'a> {
         };
         let response = response.on_hover_cursor(cursor);
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_graph_panel(&painter, rect, &palette);
         if self.steps.is_empty() {
             painter.text(
                 rect.center(),
@@ -2181,6 +2780,7 @@ pub struct LevelBar<'a> {
     height: f32,
     enabled: bool,
     modulation: Option<f64>,
+    modulation_menu: Option<ModulationMenu<'a>>,
 }
 
 impl<'a> LevelBar<'a> {
@@ -2195,6 +2795,7 @@ impl<'a> LevelBar<'a> {
             height: 57.0,
             enabled: true,
             modulation: None,
+            modulation_menu: None,
         }
     }
 
@@ -2234,6 +2835,17 @@ impl<'a> LevelBar<'a> {
     #[must_use]
     pub fn modulation(mut self, depth: Option<f64>) -> Self {
         self.modulation = depth;
+        self
+    }
+
+    /// Attach the per-control modulation menu, badge and drag gesture.
+    ///
+    /// The gesture rules are the knob's: while a compatible source is selected, a vertical drag
+    /// adjusts that source's route depth, a plain click connects it and a double click removes
+    /// it. The right-click menu offers connect, disconnect and default-reset items.
+    #[must_use]
+    pub fn modulation_menu(mut self, menu: ModulationMenu<'a>) -> Self {
+        self.modulation_menu = Some(menu);
         self
     }
 
@@ -2277,7 +2889,26 @@ impl<'a> LevelBar<'a> {
             Vec2::new(9.0, self.height),
         );
         let pointer = response.interact_pointer_pos();
-        if (response.clicked() || response.dragged())
+        let menu = self.modulation_menu;
+        let modulating = menu.is_some_and(|menu| menu.source.is_some() && menu.compatible);
+        if response.dragged() && modulating {
+            let delta = -f64::from(response.drag_delta().y) / 120.0;
+            if delta != 0.0
+                && let Some(menu) = menu
+                && let Some(source) = menu.source
+            {
+                queue_modulation_action(
+                    ui,
+                    ModulationMenuAction::Adjust {
+                        target: menu.target,
+                        source: source.to_owned(),
+                        delta,
+                    },
+                );
+            }
+        }
+        if !modulating
+            && (response.clicked() || response.dragged())
             && let Some(pointer) = pointer
         {
             let fraction = ((track.bottom() - pointer.y) / track.height()).clamp(0.0, 1.0);
@@ -2306,6 +2937,40 @@ impl<'a> LevelBar<'a> {
                 value = max;
             }
         }
+        if response.double_clicked() {
+            if modulating
+                && let Some(menu) = menu
+                && menu.connected
+                && let Some(source) = menu.source
+            {
+                queue_modulation_action(
+                    ui,
+                    ModulationMenuAction::Disconnect {
+                        target: menu.target,
+                        source: source.to_owned(),
+                    },
+                );
+            } else if self.descriptor.default.is_finite() {
+                value = self.descriptor.default.clamp(min, max);
+            }
+        } else if response.clicked()
+            && modulating
+            && let Some(menu) = menu
+            && !menu.connected
+            && let Some(source) = menu.source
+        {
+            queue_modulation_action(
+                ui,
+                ModulationMenuAction::Connect {
+                    target: menu.target,
+                    source: source.to_owned(),
+                },
+            );
+        }
+        let reset = control_popup(&response, Some(self.descriptor.default), menu);
+        if reset && self.descriptor.default.is_finite() {
+            value = self.descriptor.default.clamp(min, max);
+        }
         let changed = (value - before).abs() > 1e-12;
         if changed {
             *self.value = value;
@@ -2315,6 +2980,7 @@ impl<'a> LevelBar<'a> {
         if let Some(depth) = self.modulation {
             ModulationHighlight::new(depth).paint_rect(ui, rect.shrink(1.0));
         }
+        paint_modulation_badge(ui, rect, menu);
         let fraction = (((value - min) / span).clamp(0.0, 1.0)) as f32;
         if fraction > 0.0 {
             let fill = Rect::from_min_size(
@@ -2335,13 +3001,18 @@ impl<'a> LevelBar<'a> {
             usize::from(self.descriptor.precision),
             self.descriptor.unit,
         );
+        let badge_note = modulation_badge_note(menu, self.modulation);
         response.widget_info(|| {
-            egui::WidgetInfo::slider(true, value, format!("{}: {shown}", self.descriptor.name))
+            egui::WidgetInfo::slider(
+                true,
+                value,
+                format!("{}: {shown}{badge_note}", self.descriptor.name),
+            )
         });
         if response.clicked() {
             response.request_focus();
         }
-        let _ = response.on_hover_text(format!("{}: {shown}", self.descriptor.name));
+        let _ = response.on_hover_text(format!("{}: {shown}{badge_note}", self.descriptor.name));
         changed
     }
 }
@@ -2925,9 +3596,18 @@ fn value_from_fraction(fraction: f64, min: f64, max: f64, logarithmic: bool) -> 
 }
 
 fn value_text(value: f64, decimals: usize, unit: &str) -> String {
+    let unit = match unit {
+        "semitones" => "st",
+        "cents" => "ct",
+        "milliseconds" => "ms",
+        "seconds" => "s",
+        other => other,
+    };
     let mut text = format!("{value:.decimals$}");
     if !unit.is_empty() {
-        text.push(' ');
+        if !matches!(unit, "%" | "°") {
+            text.push(' ');
+        }
         text.push_str(unit);
     }
     text
@@ -2967,6 +3647,7 @@ pub struct XyPad<'a> {
     size: f32,
     enabled: bool,
     modulation: (Option<f64>, Option<f64>),
+    modulation_menus: (Option<ModulationMenu<'a>>, Option<ModulationMenu<'a>>),
 }
 
 impl<'a> XyPad<'a> {
@@ -2979,6 +3660,7 @@ impl<'a> XyPad<'a> {
             size: 112.0,
             enabled: true,
             modulation: (None, None),
+            modulation_menus: (None, None),
         }
     }
 
@@ -3000,6 +3682,17 @@ impl<'a> XyPad<'a> {
     #[must_use]
     pub fn modulation(mut self, x: Option<f64>, y: Option<f64>) -> Self {
         self.modulation = (x, y);
+        self
+    }
+
+    /// Attach the per-axis modulation menus and badge.
+    ///
+    /// The right-click menu offers each axis's connect, disconnect and remove-all items, and a
+    /// badge appears when either axis has a route. The pad's own drag still edits its X and Y
+    /// values; the menu queues [`ModulationMenuAction`]s for the page to apply.
+    #[must_use]
+    pub fn modulation_menus(mut self, x: Option<ModulationMenu<'a>>, y: Option<ModulationMenu<'a>>) -> Self {
+        self.modulation_menus = (x, y);
         self
     }
 
@@ -3066,6 +3759,16 @@ impl<'a> XyPad<'a> {
         if response.clicked() {
             response.request_focus();
         }
+        let reset = xy_control_popup(
+            &response,
+            self.modulation_menus.0,
+            self.modulation_menus.1,
+            Some(0.5),
+        );
+        if reset {
+            x = 0.5;
+            y = 0.5;
+        }
         let changed = (x - start_x).abs() > 1e-12 || (y - start_y).abs() > 1e-12;
         *self.x = x;
         *self.y = y;
@@ -3074,6 +3777,13 @@ impl<'a> XyPad<'a> {
         painter.rect_filled(plot, theme::radius_small(), palette.surface_2);
         for depth in [self.modulation.0, self.modulation.1].into_iter().flatten() {
             ModulationHighlight::new(depth).paint_rect(ui, plot);
+        }
+        if let Some(menu) = [self.modulation_menus.0, self.modulation_menus.1]
+            .into_iter()
+            .flatten()
+            .find(|menu| menu.routes > 0)
+        {
+            paint_modulation_badge(ui, outer, Some(menu));
         }
         painter.rect_stroke(
             plot,
@@ -3099,8 +3809,8 @@ impl<'a> XyPad<'a> {
         painter.circle_stroke(point, 5.0, Stroke::new(1.0, palette.accent_2));
         let value_font = FontId::new(9.5, egui::FontFamily::Monospace);
         ui.painter().text(
-            pos2(outer.center().x, outer.bottom() - 2.0),
-            Align2::CENTER_BOTTOM,
+            pos2(outer.right() - 2.0, outer.bottom() - 2.0),
+            Align2::RIGHT_BOTTOM,
             format!("{x:.2}, {y:.2}"),
             value_font,
             palette.text_2,
@@ -3156,7 +3866,7 @@ impl FormantResponseView {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_graph_panel(&painter, rect, &palette);
         let sample_rate = if self.sample_rate.is_finite() && self.sample_rate > 0.0 {
             self.sample_rate
         } else {
@@ -3173,7 +3883,7 @@ impl FormantResponseView {
                 if db.is_finite() { db } else { -48.0 }
             })
             .collect();
-        draw_response_points(&painter, rect, &points, palette.accent);
+        draw_response_points(&painter, rect, &points, palette.warn);
         let bands = formant_bands(self.x, self.y, &self.tuning);
         for band in bands {
             if !band.frequency_hz.is_finite() || log_span <= 0.0 {
@@ -3229,9 +3939,9 @@ impl<'a> FormantTuner<'a> {
         }
         let palette = theme::palette(ui.ctx());
         let width = ui.available_width();
-        let columns = if width >= 4.0 * 68.0 {
+        let columns = if width >= 4.0 * 114.0 {
             4
-        } else if width >= 2.0 * 88.0 {
+        } else if width >= 2.0 * 114.0 {
             2
         } else {
             1
@@ -3257,27 +3967,32 @@ impl<'a> FormantTuner<'a> {
                                 .font(FontId::new(8.0, egui::FontFamily::Monospace))
                                 .color(palette.text_4),
                         );
-                        for (ids, value) in [
-                            (FORMANT_BAND_TUNE, &mut *tune),
-                            (FORMANT_BAND_RESONANCE, &mut *resonance),
-                            (FORMANT_BAND_LEVEL, &mut *level),
-                        ] {
-                            if let Some(parameter) = FORMANT_PARAMETERS
-                                .iter()
-                                .find(|parameter| parameter.id == ids[band])
-                            {
-                                let short = if ids == FORMANT_BAND_TUNE {
-                                    "Tune"
-                                } else if ids == FORMANT_BAND_RESONANCE {
-                                    "Resonance"
-                                } else {
-                                    "Level"
-                                };
-                                changed |= Knob::from_descriptor(parameter, &mut value[band])
-                                    .short_label(short)
-                                    .show(ui);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            for (ids, value) in [
+                                (FORMANT_BAND_TUNE, &mut *tune),
+                                (FORMANT_BAND_RESONANCE, &mut *resonance),
+                                (FORMANT_BAND_LEVEL, &mut *level),
+                            ] {
+                                if let Some(parameter) = FORMANT_PARAMETERS
+                                    .iter()
+                                    .find(|parameter| parameter.id == ids[band])
+                                {
+                                    let short = if ids == FORMANT_BAND_TUNE {
+                                        "Tune"
+                                    } else if ids == FORMANT_BAND_RESONANCE {
+                                        "Res"
+                                    } else {
+                                        "Lvl"
+                                    };
+                                    changed |= Knob::from_descriptor(parameter, &mut value[band])
+                                        .short_label(short)
+                                        .small()
+                                        .width(34.0)
+                                        .show(ui);
+                                }
                             }
-                        }
+                        });
                     });
             }
         });
@@ -3335,7 +4050,7 @@ impl<'a> ModulationOverlay<'a> {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
         let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+        draw_graph_panel(&painter, rect, &palette);
         painter.text(
             pos2(rect.left() + 6.0, rect.top() + 4.0),
             Align2::LEFT_TOP,
@@ -3467,6 +4182,16 @@ fn draw_arc(painter: &egui::Painter, center: Pos2, radius: f32, start: f64, end:
         ));
     }
     painter.add(Shape::line(points, stroke));
+}
+
+fn draw_graph_panel(painter: &egui::Painter, rect: Rect, palette: &theme::Palette) {
+    painter.rect_filled(rect, theme::radius_small(), palette.surface_2);
+    painter.rect_stroke(
+        rect,
+        theme::radius_small(),
+        Stroke::new(1.0, palette.border),
+        egui::StrokeKind::Inside,
+    );
 }
 
 fn draw_grid(painter: &egui::Painter, rect: Rect, horizontal: Color32, vertical: Color32) {
@@ -3953,6 +4678,49 @@ mod tests {
         }]);
         let _ = frame(Vec::new());
         assert_eq!(value, second);
+    }
+
+    #[test]
+    fn a_parameter_cycler_advances_on_left_click_and_rewinds_on_right_click() {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let descriptor = vn_audio::OSC_PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::OSC_WAVEFORM)
+            .expect("the waveform choice descriptor");
+        let first = descriptor.choices[0].value;
+        let second = descriptor.choices[1].value;
+        let last = descriptor.choices[descriptor.choices.len() - 1].value;
+        let mut value = first;
+        let position = pos2(60.0, 12.0);
+        let click = |value: &mut f64, button: egui::PointerButton| {
+            let mut frame = |events: Vec<egui::Event>| {
+                vn_ui_test::step_events(&context, 320.0, 120.0, events, |ui| {
+                    let _ = ParameterCycler::from_descriptor(descriptor, value, "waveform").show(ui);
+                })
+            };
+            let _ = frame(Vec::new());
+            let _ = frame(vec![egui::Event::PointerMoved(position)]);
+            let _ = frame(vec![egui::Event::PointerButton {
+                pos: position,
+                button,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            let _ = frame(vec![egui::Event::PointerButton {
+                pos: position,
+                button,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        };
+        click(&mut value, egui::PointerButton::Primary);
+        assert_eq!(value, second, "a primary click advances the waveform");
+        click(&mut value, egui::PointerButton::Secondary);
+        assert_eq!(value, first, "a secondary click goes back one waveform");
+        click(&mut value, egui::PointerButton::Secondary);
+        assert_eq!(value, last, "going back from the first wraps to the last");
     }
 
     #[test]
@@ -4459,6 +5227,22 @@ mod tests {
     }
 
     #[test]
+    fn the_bare_scope_paints_a_centre_line_without_its_own_card() {
+        let bare = run(200.0, 40.0, |ui| {
+            ScopeView::new(&[]).bare().height(36.0).show(ui);
+        });
+        let bare_shapes = bare.shapes.len();
+        let framed = run(200.0, 40.0, |ui| {
+            ScopeView::new(&[]).height(36.0).show(ui);
+        });
+        assert!(
+            bare_shapes >= 1 && bare_shapes < framed.shapes.len(),
+            "the bare scope keeps only the centre line: {bare_shapes} vs {}",
+            framed.shapes.len()
+        );
+    }
+
+    #[test]
     fn the_small_amber_knob_is_the_second_knob_type_and_keeps_the_same_contract() {
         let mut value = 0.25_f64;
         let output = run(220.0, 180.0, |ui| {
@@ -4816,6 +5600,183 @@ mod tests {
             value < 0.0,
             "clicking left of centre sets a negative depth: {value}"
         );
+    }
+
+    #[test]
+    fn a_knob_modulation_menu_queues_connect_and_disconnect() {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let descriptor = vn_audio::Filter::PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::CUTOFF)
+            .expect("the cutoff descriptor");
+        let mut value = 500.0_f64;
+        let mut frame = |events: Vec<egui::Event>, connected: bool| {
+            vn_ui_test::step_events(&context, 240.0, 160.0, events, |ui| {
+                let menu = ModulationMenu::new(
+                    ModulationTarget::Cutoff,
+                    Some("LFO 1"),
+                    connected,
+                    usize::from(connected),
+                    true,
+                );
+                let _ = Knob::from_descriptor(descriptor, &mut value)
+                    .modulation_menu(menu)
+                    .show(ui);
+            })
+        };
+        let _ = frame(Vec::new(), false);
+        let position = pos2(30.0, 25.0);
+        let _ = frame(
+            vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Secondary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            false,
+        );
+        let _ = frame(
+            vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Secondary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            false,
+        );
+        let drawn = frame(Vec::new(), false);
+        let item = drawn
+            .rect_of("Connect LFO 1 to Cutoff")
+            .expect("the context menu offers the connection");
+        let position = item.center();
+        let _ = frame(
+            vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            false,
+        );
+        let _ = frame(
+            vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            false,
+        );
+        let _ = frame(Vec::new(), false);
+        assert_eq!(
+            take_modulation_menu_actions(&context),
+            vec![ModulationMenuAction::Connect {
+                target: ModulationTarget::Cutoff,
+                source: "LFO 1".to_owned(),
+            }]
+        );
+
+        let _ = frame(Vec::new(), true);
+        let knob = pos2(30.0, 25.0);
+        let _ = frame(
+            vec![egui::Event::PointerButton {
+                pos: knob,
+                button: egui::PointerButton::Secondary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            true,
+        );
+        let _ = frame(
+            vec![egui::Event::PointerButton {
+                pos: knob,
+                button: egui::PointerButton::Secondary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            true,
+        );
+        let drawn = frame(Vec::new(), true);
+        let item = drawn
+            .rect_of("Disconnect LFO 1 from Cutoff")
+            .expect("the context menu offers the removal");
+        let position = item.center();
+        let _ = frame(
+            vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            true,
+        );
+        let _ = frame(
+            vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            true,
+        );
+        let _ = frame(Vec::new(), true);
+        assert_eq!(
+            take_modulation_menu_actions(&context),
+            vec![ModulationMenuAction::Disconnect {
+                target: ModulationTarget::Cutoff,
+                source: "LFO 1".to_owned(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_knob_modulation_drag_adjusts_depth_instead_of_value() {
+        let context = egui::Context::default();
+        theme::install(&context, theme::Brand::CORE);
+        theme::apply(&context, true);
+        let descriptor = vn_audio::Filter::PARAMETERS
+            .iter()
+            .find(|parameter| parameter.id == vn_audio::CUTOFF)
+            .expect("the cutoff descriptor");
+        let mut value = 500.0_f64;
+        let mut frame = |events: Vec<egui::Event>| {
+            vn_ui_test::step_events(&context, 240.0, 160.0, events, |ui| {
+                let menu = ModulationMenu::new(ModulationTarget::Cutoff, Some("LFO 1"), true, 1, true);
+                let _ = Knob::from_descriptor(descriptor, &mut value)
+                    .modulation_menu(menu)
+                    .show(ui);
+            })
+        };
+        let _ = frame(Vec::new());
+        let center = pos2(30.0, 28.0);
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: center,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let _ = frame(vec![egui::Event::PointerMoved(pos2(center.x, center.y - 20.0))]);
+        let _ = frame(vec![egui::Event::PointerButton {
+            pos: pos2(center.x, center.y - 20.0),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let actions = take_modulation_menu_actions(&context);
+        assert!(
+            actions.iter().any(|action| matches!(
+                action,
+                ModulationMenuAction::Adjust {
+                    target: ModulationTarget::Cutoff,
+                    source,
+                    delta,
+                } if source == "LFO 1" && *delta > 0.0
+            )),
+            "the drag queues a positive depth adjustment: {actions:?}"
+        );
+        assert_eq!(value, 500.0, "the knob's own value must not move");
     }
 
     #[test]

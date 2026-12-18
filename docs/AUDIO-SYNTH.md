@@ -13,31 +13,40 @@ A prepared synth graph is built by `VoiceBuilder` and addressed through a stable
 range. The fixed nodes are:
 
 - **`VoiceAllocator`** — a fixed-capacity MIDI-note allocator (up to 64 voices; the reference
-  application prepares 32). It handles note on/off, retrigger, voice stealing, sustain,
-  mono/legato, a live 1–32 polyphony limit, note velocity and `Portamento` with the
+  application prepares 32). It handles note on/off, retrigger, voice stealing, sustain, mono
+  and polyphonic **legato** (a held voice reused or stolen in legato mode keeps its envelopes
+  and per-voice LFO), a live 1–32 polyphony limit, note velocity and `Portamento` with the
   Off/Auto/On `PortamentoType`. A pure `tracked_velocity` helper applies the global velocity
-  track at allocation.
+  track at allocation. A note-on seeds the voice signal's aftertouch with its velocity, Helm's
+  fallback for keyboards without aftertouch.
 - **`VoiceSignal`** — the per-voice control channels: velocity, key, channel aftertouch, gate,
   normalised performance pitch bend, mod wheel (CC 1), raw pitch wheel and a deterministic
   per-voice random. It is both a matrix source and a set of playback-rate control inputs.
 - **`OscStack`** — two full oscillators, each with twelve band-limited waveforms, unison up to
   15, detune, stereo spread, transpose (±48 semitones), fine tune (±100 cents), harmonize and
-  level. The stack also has a sub oscillator (waveform, phase shuffle, level, one/two-octave
-  choice), seeded white noise, bidirectional sine cross-modulation, hard sync, a one-period
-  feedback loop with amount/transpose/tune, saturation, pulse width and portamento time.
+  level. Unison uses Helm's `1 / sqrt(floor(voices / 2) + 1)` gain table, and the voice graph
+  ends with Helm's ±2.1 `HardClip` master ceiling (the stack itself has a wide safety clamp).
+  The single-voice band-limited peak shape is deliberately vn-core's own. The stack also has
+  a sub oscillator (waveform, phase shuffle, level, one/two-octave choice), seeded white noise,
+  bidirectional sine cross-modulation, hard sync, a one-period feedback loop with
+  amount/transpose/tune, saturation, pulse width and portamento time.
 - **`Lfo`** — thirteen waveform codes, rate 0.01–20 Hz, depth, phase and reset. Shared LFOs
   run before the voices; a per-voice LFO resets on note-on. The control side also maps the
   Seconds/Tempo/Dotted/Triplet selector and the free/retrigger/playhead choices to an
   effective rate and reset events.
 - **`Envelope`** — delay, hold, attack, decay, sustain and release with a 0–100% curve and an
-  optional readback of the shaped control level. A voice can carry an amplitude, a filter and
-  a modulation envelope. All seven time parameters also have audio-rate modulation inputs; the
-  default template wires the amplitude envelope's time inputs. The routed template splits the
-  amplitude envelope into a control-level generator before the matrix and a linear gain after
-  the oscillator, so `amp_envelope` can be a route source without closing a cycle.
+  optional readback of the shaped control level. Attack is linear; decay and release use
+  Helm's exponential law (over the stated time the distance to sustain, or to zero, shrinks to
+  `1/256`). A voice can carry an amplitude, a filter and a modulation envelope. All seven time
+  parameters also have audio-rate modulation inputs; the default template wires the amplitude
+  envelope's time inputs. The routed template splits the amplitude envelope into a
+  control-level generator before the matrix and a linear gain after the oscillator, so
+  `amp_envelope` can be a route source without closing a cycle.
 - **`Filter`** — response codes for off, low-pass, high-pass, band-pass, notch, the 12 and
   24 dB pass responses, the 12/24 dB low-band-high blend, and low/band/high shelves; one-pole
-  and topology-preserving biquad forms. Cutoff, Q, drive, keytrack, blend, shelf gain and a
+  and topology-preserving biquad forms. The 24 dB responses are Helm's square-root-resonance
+  two-stage state-variable chain with the inter-stage soft clip. Cutoff, Q, drive, keytrack,
+  blend, shelf gain and a
   dedicated filter-envelope depth in semitones are live. Cutoff, Q, the keytrack-note input,
   the filter-envelope input, blend, drive, keytrack amount and envelope depth have optional
   audio-rate modulation inputs.
@@ -58,16 +67,21 @@ range. The fixed nodes are:
   is in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
 - **Effects** — `Distortion` (soft clip, hard clip, linear fold, sine fold; drive and mix),
   `Delay` (time, feedback, mix, fractional read), `Reverb` (damping, feedback, mix; comb and
-  all-pass network), `Formant` (four parallel bands with an X/Y vowel morph plus per-band
-  tune/resonance/level offsets) and `Stutter` (repeat rate, resample rate, softness). The
+  all-pass network, Helm's `0.015` input gain and equal-power mix), `Formant` (four parallel
+  gained band-pass bands driven by Helm's MIDI/decibel vowel tables, X/Y vowel morph plus
+  per-band tune/resonance/level offsets and the vowel's total output gain) and `Stutter`
+  (repeat rate, resample rate, softness; Helm's capture/loop clock and cosine window). The
   tuner offsets are converted to linear frequency/Q/gain scales on the event and smoothed as
   scales, so the render path does not call a transcendental per sample. They are a master tail
   after the voice sum and the DC blocker, bypassed by default, with smoothed bypass and
   parameters.
-- **Patterns** — `StepSequencer` is a shared generator with 32 signed steps, active-step count,
-  tempo, steps/beat, smoothing, reset and value/position readback. `Arpeggiator` is a pure
-  held-note order generator with five orders, up to four octaves, gate and deterministic
-  random; the reference application clocks it on the control side.
+- **Patterns and transport** — `StepSequencer` is a shared generator with 32 signed steps,
+  active-step count, tempo, steps/beat, smoothing, reset and value/position readback.
+  `Arpeggiator` remains the pure held-note order generator with five orders, up to four octaves,
+  gate and deterministic random. `ArpeggiatorNode` is the audio-rate transport: it owns the
+  sample-rate step clock and a private voice allocator, and emits note events through the
+  graph's generated-event path at the exact frame of each step. The reference application
+  sends the node only held-note changes and control targets.
 - **Input** — `MidiParser` turns MIDI 1.0 bytes into messages with channels preserved: notes,
   pressure, controllers, 14-bit pitch bend, running status, SysEx skipping and typed RPN data
   entry (`Rpn`, with the RPN selection bytes still decoded as controllers). The reference
@@ -154,9 +168,10 @@ automated suite.
 
 ## 5. Current limits
 
-The Helm-specific port gaps beyond these engine limits — measured DSP deltas, MIDI learn,
-Helm patch/bank compatibility, audio-rate arpeggiation, polyphonic steal-legato, aftertouch
-fallback and host features — are collected for next versions in
+The E1–E10 Helm engine/DSP gaps (envelope law, filter response, reverb gain, formant gain,
+unison, oscillator peak decision, stutter, audio-rate arpeggiator, steal-legato and aftertouch
+fallback) are resolved and guarded by `crates/vn-audio/tests/helm.rs`; the remaining items —
+MIDI learn, patch/bank compatibility and host features — are in
 [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md).
 
 - **The route set is fixed for a prepared plan.** R1/R2 support up to 32 voice routes from the
@@ -168,10 +183,11 @@ fallback and host features — are collected for next versions in
   envelope as a poly source at its control level. The Helm reference evidence is recorded in
   [`AUDIO-HELM.md`](AUDIO-HELM.md). The contract and work order are in
   [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
-- **The arpeggiator clock is control-side.** The step sequencer is sample-rate, but the
-  arpeggiator and LFO/step sync conversions use scheduled control-side events. An extreme rate
-  or a stalled UI can make a note late. An audio-rate transport and arpeggiator node are not
-  implemented.
+- **The arpeggiator is audio-rate; LFO/step sync conversions are still control-side.** The
+  step sequencer is sample-rate and `ArpeggiatorNode` now owns the arpeggiator's sample-rate
+  step clock and voice allocations, so a stalled UI can no longer make an arpeggiator note
+  late. The LFO and step-sequencer Seconds/Tempo retrigger conversions still schedule their
+  resets from the control side.
 - **Per-voice analysis is a bounded trace, not a capture.** The readback publishes the
   amplitude, filter/modulation envelope and poly-LFO levels once per block, and the waveform
   trace keeps the last 128 decimated samples per voice (one every 8th output sample). A reader

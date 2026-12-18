@@ -1,0 +1,1436 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>vn-core — Audio / Synth · Signal Deck concept</title>
+<style>
+@font-face {
+  font-family: "Inter";
+  src: url("../../assets/fonts/Inter-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("../../assets/fonts/Inter-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../../assets/fonts/JetBrainsMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --canvas: #070E19;
+  --bg: #0B1220;
+  --surface: #111A2B;
+  --surface-2: #0D1625;
+  --surface-3: #16223A;
+  --border: #1E293B;
+  --border-2: #334155;
+  --text: #E6EDF7;
+  --text-2: #C2CEDF;
+  --text-3: #A3B4CA;
+  --text-4: #8B9CB3;
+  --accent: #60A5FA;
+  --accent-2: #93C5FD;
+  --accent-bg: #102033;
+  --accent-border: #1E3A5F;
+  --amber: #F5C86B;
+  --amber-2: #FFD992;
+  --amber-bg: #2A2109;
+  --amber-border: #5A431A;
+  --ok: #6EE7A8;
+  --ok-bg: #0E2A1E;
+  --danger: #F79A9A;
+  --danger-bg: #2C1414;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .35), 0 5px 18px rgba(0, 0, 0, .14);
+  --dial-top: #243551;
+  --dial-bottom: #0E192B;
+  --dial-shadow: inset 0 0 0 1px var(--border-2), 0 2px 5px rgba(0, 0, 0, .45);
+  --knob-track: rgba(255, 255, 255, .08);
+  --key-white: #E7ECF4;
+  --key-line: #B9C5D5;
+  --key-black: #0B1320;
+  --key-black-edge: #3A4A60;
+  --key-label: #546274;
+  --overlay: rgba(2, 6, 13, .66);
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #E9EEF6;
+  --bg: #F7F8FA;
+  --surface: #FFFFFF;
+  --surface-2: #F5F8FC;
+  --surface-3: #EEF3F9;
+  --border: #DEE6EF;
+  --border-2: #C5D1DF;
+  --text: #0F172A;
+  --text-2: #334155;
+  --text-3: #536074;
+  --text-4: #5B6779;
+  --accent: #2563EB;
+  --accent-2: #1D4ED8;
+  --accent-bg: #EFF6FF;
+  --accent-border: #BFDBFE;
+  --amber: #A16207;
+  --amber-2: #854D0E;
+  --amber-bg: #FFFBEB;
+  --amber-border: #FDE68A;
+  --ok: #15803D;
+  --ok-bg: #F0FDF4;
+  --danger: #B91C1C;
+  --danger-bg: #FEF2F2;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, .06), 0 6px 18px rgba(15, 23, 42, .05);
+  --dial-top: #FFFFFF;
+  --dial-bottom: #E8EEF6;
+  --dial-shadow: inset 0 0 0 1px var(--border-2), 0 2px 4px rgba(15, 23, 42, .14);
+  --knob-track: rgba(15, 23, 42, .1);
+  --key-white: #FFFFFF;
+  --key-line: #CBD5E1;
+  --key-black: #1E293B;
+  --key-black-edge: #0F172A;
+  --key-label: #64748B;
+  --overlay: rgba(15, 23, 42, .36);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+html { background: var(--canvas); }
+body {
+  background: var(--canvas);
+  color: var(--text);
+  font: 11px/1.35 "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+::selection { background: var(--accent-bg); color: var(--text); }
+button { font: inherit; color: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+[hidden] { display: none !important; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: 0;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+.icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.icon-sm { width: 10px; height: 10px; }
+.mono { font-family: var(--mono); }
+.tiny { font-size: 8px; color: var(--text-3); }
+.muted { color: var(--text-4); }
+
+.app { max-width: 1440px; margin: 0 auto; padding: 8px 16px 10px; }
+
+/* ── command bar ───────────────────────────────────────────── */
+.command-bar {
+  display: flex; align-items: stretch; gap: 10px;
+  min-height: 76px; padding: 8px 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: var(--shadow-card);
+}
+.brand { display: flex; align-items: center; gap: 8px; padding-right: 10px; border-right: 1px solid var(--border); flex: none; }
+.brand-mark {
+  width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center;
+  background: var(--accent-bg); border: 1px solid var(--accent-border); color: var(--accent-2);
+}
+.brand-mark svg { width: 19px; height: 19px; }
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+.brand-text strong { font-size: 12px; font-weight: 600; letter-spacing: -.01em; }
+.brand-text span { font-size: 8px; color: var(--text-3); }
+
+.patch { display: flex; align-items: center; gap: 8px; flex: none; min-width: 0; }
+.patch-mark {
+  width: 40px; height: 40px; flex: none; border-radius: 6px; display: grid; place-items: center;
+  background: var(--surface-2); border: 1px solid var(--border-2); color: var(--text-2);
+  font: 600 11px var(--mono); letter-spacing: .04em;
+}
+.patch-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.patch-name { font-size: 14px; font-weight: 600; letter-spacing: -.015em; white-space: nowrap; }
+.patch-meta { font: 8px var(--mono); color: var(--text-3); white-space: nowrap; }
+.patch-actions { display: flex; flex-direction: column; gap: 4px; margin-left: 4px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 22px; padding: 0 7px; border: 1px solid var(--border-2); border-radius: 4px;
+  background: var(--surface-2); color: var(--text-2);
+  font-size: 7.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  cursor: pointer; white-space: nowrap;
+}
+.btn:hover { border-color: var(--accent-border); background: var(--accent-bg); color: var(--accent-2); }
+.btn.ghost { background: transparent; }
+.btn.danger:hover { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); }
+.btn[disabled] { opacity: .45; cursor: not-allowed; }
+
+.monitor {
+  flex: 1 1 300px; min-width: 230px; min-height: 0;
+  display: flex; flex-direction: column; justify-content: center; gap: 6px;
+  background: var(--surface-2); border-radius: 6px; padding: 7px 10px;
+}
+.monitor-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.monitor-head .k { font: 700 7px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-4); }
+.monitor-state { display: inline-flex; align-items: center; gap: 5px; color: var(--ok); font: 600 8px "Inter"; letter-spacing: .08em; text-transform: uppercase; }
+.dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--text-4); flex: none; vertical-align: middle; }
+.dot.ok { background: var(--ok); }
+.dot.amber { background: var(--amber); }
+.dot.accent { background: var(--accent); }
+.monitor-body { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.scope { flex: 1 1 auto; width: 100%; height: 36px; min-width: 80px; color: var(--accent); }
+.meters { width: 138px; flex: none; display: flex; flex-direction: column; gap: 4px; }
+.meter-row { display: grid; grid-template-columns: 9px 1fr 40px; align-items: center; gap: 5px; font: 8px var(--mono); color: var(--text-3); }
+.meter { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
+.meter i { display: block; height: 100%; width: var(--v, 0%); background: var(--accent); }
+.meter-row .db { text-align: right; color: var(--text-2); font-size: 7.5px; }
+
+.device { flex: none; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 3px; padding: 0 8px; background: transparent; border: 1px solid transparent; border-radius: 5px; cursor: pointer; text-align: left; }
+.device:hover { background: var(--surface-2); border-color: var(--border); }
+.device .k { font: 700 7px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-4); }
+.device .v { font: 8.5px var(--mono); color: var(--text-2); white-space: nowrap; }
+.device .v svg { width: 9px; height: 9px; vertical-align: -1px; color: var(--text-4); }
+
+.master { display: flex; align-items: center; gap: 9px; padding: 0 8px; border-left: 1px solid var(--border); border-right: 1px solid var(--border); flex: none; }
+.master .ctrl { width: 42px; gap: 2px; }
+.master .knob { --size: 25px; }
+.master .lbl { font-size: 6.5px; }
+.master .val { font-size: 8px; }
+
+.arp-cluster { display: flex; flex-direction: column; justify-content: center; gap: 5px; flex: none; width: 208px; padding-left: 2px; }
+.arp-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.arp-label { flex: none; font: 700 7px "Inter"; letter-spacing: .12em; text-transform: uppercase; color: var(--text-4); }
+.arp-cluster .select { flex: 1 1 auto; height: 20px; padding: 0 5px; font-size: 8px; }
+.arp-cluster .select.wide { flex: 1.35 1 auto; }
+.arp-cluster .switch { flex: none; }
+.arp-step { display: inline-flex; align-items: center; gap: 3px; font: 7px var(--mono); color: var(--text-3); white-space: nowrap; }
+
+.top-actions { display: flex; align-items: center; gap: 2px; flex: none; padding-left: 2px; }
+.icon-btn {
+  width: 27px; height: 27px; display: grid; place-items: center;
+  border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text-3); cursor: pointer;
+}
+.icon-btn:hover { border-color: var(--border); background: var(--surface-2); color: var(--text); }
+.icon-btn[aria-pressed="true"] { border-color: var(--accent-border); background: var(--accent-bg); color: var(--accent-2); }
+
+/* ── signal rail ──────────────────────────────────────────── */
+.signal-rail {
+  display: flex; align-items: center; gap: 8px; min-height: 42px; margin-top: 8px; padding: 0 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+.rail-caption { flex: none; font: 600 7.5px "Inter"; letter-spacing: .14em; text-transform: uppercase; color: var(--text-4); padding-right: 8px; border-right: 1px solid var(--border); }
+.signal-nodes { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.signal-nodes::-webkit-scrollbar { display: none; }
+.node {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; flex: none;
+  padding: 4px 7px; min-width: 68px; border: 1px solid transparent; border-radius: 5px;
+  background: transparent; cursor: pointer; text-align: left; white-space: nowrap;
+}
+.node:hover { background: var(--surface-2); }
+.node.active { background: var(--accent-bg); border-color: var(--accent-border); }
+.node .k { font: 600 7px "Inter"; letter-spacing: .1em; text-transform: uppercase; color: var(--text-4); }
+.node .v { font: 8px var(--mono); color: var(--text-3); }
+.node.active .k { color: var(--accent-2); }
+.node.active .v { color: var(--text); }
+.connector { flex: none; width: 11px; height: 11px; color: var(--border-2); }
+.rail-tools { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; padding-left: 8px; border-left: 1px solid var(--border); }
+.mod-chip { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 0; font: 8px var(--mono); color: var(--text-3); white-space: nowrap; cursor: pointer; }
+.mod-chip:hover { color: var(--amber-2); }
+
+.seg { display: inline-flex; gap: 2px; padding: 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 5px; }
+.seg button {
+  height: 20px; padding: 0 8px; border: 0; border-radius: 3px; background: transparent;
+  font: 600 7.5px "Inter"; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); cursor: pointer;
+}
+.seg button:hover { color: var(--text); }
+.seg button[aria-selected="true"] { background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent-border); color: var(--accent-2); }
+
+/* ── panels, cards and controls ───────────────────────────── */
+.view-panel { margin-top: 8px; }
+.board { display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, .97fr) minmax(0, 1.13fr); gap: 10px; align-items: start; }
+.col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.fx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fx-wrap { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fx-wrap.is-focused .card { border-color: var(--accent-border); }
+.envelopes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+.modulators { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+.performance { display: grid; grid-template-columns: 2fr 3fr 1fr; gap: 10px; margin-top: 8px; align-items: stretch; }
+
+.card {
+  min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: var(--shadow-card);
+}
+.card.is-focused { border-color: var(--accent-border); box-shadow: 0 0 0 1px var(--accent-border), var(--shadow-card); }
+.card.is-off .card-body { opacity: .35; }
+.card.is-off .card-title { color: var(--text-4); }
+.card-head { position: relative; display: flex; align-items: center; justify-content: center; height: 28px; padding: 0 24px; border-bottom: 1px solid var(--border); }
+.card-title { margin: 0; font: 600 9.5px "Inter"; letter-spacing: .14em; text-transform: uppercase; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-body { padding: 8px 10px 10px; min-width: 0; }
+.power {
+  position: absolute; left: 6px; top: 50%; transform: translateY(-50%);
+  width: 17px; height: 17px; display: grid; place-items: center; padding: 0;
+  border: 1px solid var(--border-2); border-radius: 4px; background: var(--surface-2); color: var(--text-4); cursor: pointer;
+}
+.power svg { width: 10px; height: 10px; }
+.power.on { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent-2); }
+.power.locked { cursor: default; opacity: .82; }
+.power.toggle:hover { border-color: var(--accent-border); color: var(--accent-2); }
+.card.is-off .power { background: var(--surface-2); border-color: var(--border); color: var(--text-4); }
+.info {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 14px; height: 14px; display: grid; place-items: center; padding: 0;
+  border: 1px solid var(--border-2); border-radius: 50%; background: transparent; color: var(--text-4);
+  font: 600 7px "Inter"; cursor: help;
+}
+.info::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: -6px; width: 226px;
+  padding: 7px 8px; border: 1px solid var(--border-2); border-radius: 5px;
+  background: var(--surface-3); color: var(--text-2); box-shadow: var(--shadow-card);
+  font: 400 9px/1.45 "Inter"; letter-spacing: 0; text-transform: none; white-space: normal; text-align: left;
+  opacity: 0; pointer-events: none; transform: translateY(-2px); transition: opacity .12s ease, transform .12s ease; z-index: 40;
+}
+.info:hover::after, .info:focus-visible::after { opacity: 1; transform: none; }
+
+.ctrl { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+.ctrl .knob { --size: 30px; width: var(--size); height: var(--size); position: relative; flex: none; border-radius: 50%; --accent-k: var(--accent); }
+.ctrl.amber .knob { --accent-k: var(--amber); }
+.knob .dial { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 50% 30%, var(--dial-top), var(--dial-bottom) 72%); box-shadow: var(--dial-shadow); }
+.knob .dial::after { content: ""; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; border-radius: 50%; background: var(--border-2); transform: translate(-50%, -50%); }
+.knob .arc {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 225deg, var(--accent-k) 0 calc(var(--p) * 270deg), var(--knob-track) calc(var(--p) * 270deg) 270deg, transparent 0);
+  -webkit-mask: radial-gradient(circle, transparent 64%, #000 66% 100%);
+  mask: radial-gradient(circle, transparent 64%, #000 66% 100%);
+}
+.knob .marker {
+  position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%;
+  background: var(--accent-k); transform: rotate(calc(-135deg + var(--p) * 270deg)) translateY(calc(var(--size) * -.38));
+}
+.ctrl .lbl { font: 500 7px "Inter"; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); line-height: 1.1; text-align: center; white-space: nowrap; }
+.ctrl .val { font: 8px var(--mono); color: var(--text); line-height: 1.1; text-align: center; white-space: nowrap; }
+.ctrl.tiny .knob { --size: 24px; }
+.ctrl.tiny .lbl { font-size: 6px; letter-spacing: .03em; }
+.ctrl.tiny .val { font-size: 7px; }
+.ctrl-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; min-width: 0; }
+.ctrl-row.center { justify-content: center; gap: 10px; }
+.ctrl-row .ctrl { flex: 1 1 0; }
+.modbadge {
+  position: absolute; top: -6px; right: -4px; z-index: 2; display: none; padding: 1px 3px;
+  border: 1px solid var(--amber-border); border-radius: 3px; background: var(--amber-bg); color: var(--amber-2);
+  font: 700 6px var(--mono); line-height: 1.25; white-space: nowrap;
+}
+.ctrl.is-modulated .modbadge { display: block; }
+
+.select {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 5px; min-width: 0;
+  height: 22px; padding: 0 6px; border: 1px solid var(--border-2); border-radius: 4px;
+  background: var(--surface-2); color: var(--text-2); font-size: 8.5px; cursor: pointer; white-space: nowrap;
+}
+.select:hover { border-color: var(--accent-border); color: var(--text); }
+.select svg { width: 9px; height: 9px; flex: none; color: var(--text-4); }
+.sub-label { font: 700 6.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-4); white-space: nowrap; }
+.row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.row-wrap { flex-wrap: wrap; }
+.spacer { flex: 1 1 auto; }
+
+.switch { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: var(--text-3); font: 600 7px "Inter"; letter-spacing: .05em; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
+.switch .track { width: 20px; height: 11px; border-radius: 6px; background: var(--border); position: relative; flex: none; transition: background .15s ease; }
+.switch .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); transition: transform .15s ease, background .15s ease; }
+.switch[aria-pressed="true"] .track { background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent-border); }
+.switch[aria-pressed="true"] .track::after { transform: translateX(9px); background: var(--accent-2); }
+.switch[aria-pressed="true"] { color: var(--accent-2); }
+.switch.amber[aria-pressed="true"] .track { background: var(--amber-bg); box-shadow: inset 0 0 0 1px var(--amber-border); }
+.switch.amber[aria-pressed="true"] .track::after { background: var(--amber-2); }
+.switch.amber[aria-pressed="true"] { color: var(--amber-2); }
+.switch-row { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ── oscillators, sub and mixer ───────────────────────────── */
+.osc-pair { display: grid; grid-template-columns: minmax(0, 1fr) 42px minmax(0, 1fr); gap: 6px; align-items: start; }
+.osc-block { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.wave-panel { position: relative; height: 52px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.wave-tag { position: absolute; left: 6px; top: 4px; z-index: 2; font: 700 6.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); }
+.wave { width: 100%; height: 100%; display: block; color: var(--accent); }
+.wave.amber { color: var(--amber); }
+.wave path { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.scope path { fill: none; stroke: currentColor; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.monitor.is-focused { box-shadow: 0 0 0 1px var(--accent-border); }
+.wave-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.wave-row .select { flex: 1 1 auto; height: 21px; padding: 0 5px; font-size: 8px; }
+.mod-center { display: flex; align-items: flex-start; justify-content: center; padding-top: 9px; }
+.mod-center .ctrl { width: 100%; }
+.mod-center .lbl { white-space: normal; }
+.osc-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; align-items: start; }
+.osc-row > * { min-width: 0; }
+.osc-row .ctrl { width: 100%; }
+.osc-row > .switch, .osc-row > .select { margin-top: 7px; justify-self: center; }
+.osc-row > .select { width: 22px; }
+.osc-controls { margin-top: 1px; }
+.sub-mixer { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sub-mixer .card { display: flex; flex-direction: column; }
+.sub-mixer .card-body { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.sub-grid { display: flex; flex-direction: column; gap: 5px; }
+.sub-top { display: flex; gap: 4px; }
+.sub-top .select { flex: 1 1 auto; }
+.sub-top .select.small { flex: .8 1 auto; }
+.mixer { display: flex; align-items: flex-end; justify-content: space-around; gap: 8px; height: 54px; }
+.mix-col { display: flex; flex-direction: column; align-items: center; gap: 3px; flex: 1; min-width: 0; }
+.mix-track { width: 9px; height: 42px; display: flex; align-items: flex-end; border-radius: 3px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
+.mix-fill { width: 100%; height: var(--v); background: var(--accent); }
+.mix-col .lbl { font: 600 6px "Inter"; letter-spacing: .03em; text-transform: uppercase; color: var(--text-3); }
+.mix-col .val { font: 6.5px var(--mono); color: var(--text-4); }
+
+/* ── filter ───────────────────────────────────────────────── */
+.response { height: 68px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.response svg { width: 100%; height: 100%; display: block; }
+.response .grid-line, .formant-response .grid-line, .trace .grid-line { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.response .curve { fill: none; stroke: var(--accent); stroke-width: 1.7; vector-effect: non-scaling-stroke; }
+.formant-response .curve { fill: none; stroke: var(--amber); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.trace .curve { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.trace .curve.amber { stroke: var(--amber); }
+.filter-knobs { margin-top: 7px; }
+.filter-knobs .ctrl .lbl { font-size: 6.5px; letter-spacing: .03em; }
+.filter-knobs .ctrl .val { font-size: 7.5px; }
+.filter-row { margin-top: 7px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.filter-row .select { flex: 1 1 86px; height: 21px; font-size: 8px; }
+.filter-row .switch { margin-left: auto; }
+
+/* ── keyboard mod and mod monitor ─────────────────────────── */
+.source-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.source {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  height: 34px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--surface-2); cursor: pointer; text-align: left; min-width: 0;
+}
+.source:hover { border-color: var(--border-2); }
+.source .name { font: 600 6.5px "Inter"; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
+.source .level { width: 100%; height: 2px; border-radius: 1px; background: var(--border); overflow: hidden; }
+.source .level i { display: block; height: 100%; width: var(--lvl); background: var(--amber); }
+.source[aria-pressed="true"] { border-color: var(--amber-border); background: var(--amber-bg); }
+.source[aria-pressed="true"] .name { color: var(--amber-2); }
+.more-sources { margin-top: 5px; border: 0; background: transparent; padding: 0; font: 600 7px "Inter"; letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.more-sources:hover { color: var(--accent-2); }
+.more-sources svg { width: 9px; height: 9px; }
+.mod-monitor .sel-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+.mod-monitor .sel-name { display: inline-flex; align-items: center; gap: 5px; font: 600 8px var(--mono); color: var(--amber-2); text-transform: uppercase; letter-spacing: .06em; }
+.route { display: grid; grid-template-columns: minmax(0, 1fr) 58px 34px; align-items: center; gap: 6px; height: 16px; }
+.route + .route { margin-top: 2px; }
+.route .dest { font-size: 9px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.route .bar { height: 3px; background: var(--border); border-radius: 2px; overflow: hidden; }
+.route .bar i { display: block; height: 100%; width: var(--w); background: var(--amber); }
+.route .amt { font: 7.5px var(--mono); color: var(--amber-2); text-align: right; }
+.route .bar.negative { direction: rtl; }
+
+/* ── effects and formant ──────────────────────────────────── */
+.fx-card .card-body { padding-top: 7px; }
+.fx-line { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.fx-line .select { flex: 1 1 auto; height: 20px; font-size: 8px; }
+.fx-knobs { margin-top: 5px; }
+.fx-card .ctrl .lbl { font-size: 6px; letter-spacing: .03em; }
+.fx-card .ctrl .val { font-size: 7.5px; }
+.formant-top { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; align-items: stretch; }
+.xy { position: relative; width: 76px; height: 76px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.xy svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.xy .xy-label { position: absolute; left: 4px; bottom: 3px; font: 600 6px var(--mono); letter-spacing: .04em; color: var(--text-3); }
+.xy .xy-val { position: absolute; right: 4px; bottom: 3px; font: 6px var(--mono); color: var(--text-2); }
+.formant-response { height: 76px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); overflow: hidden; position: relative; }
+.formant-response svg { width: 100%; height: 100%; display: block; }
+.formant-response .sub-label { position: absolute; left: 5px; top: 4px; }
+.formant-tuner { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-top: 6px; }
+.band { padding: 4px 4px 3px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); min-width: 0; }
+.band .band-name { display: block; font: 600 6px var(--mono); letter-spacing: .06em; color: var(--text-4); margin-bottom: 2px; }
+.band .ctrl-row { gap: 2px; justify-content: space-between; }
+.band .ctrl .lbl { font-size: 5.5px; letter-spacing: 0; }
+.band .ctrl .val { font-size: 6px; }
+.band .ctrl .knob { --size: 20px; }
+.band .ctrl .modbadge { display: none !important; }
+
+/* ── envelopes ────────────────────────────────────────────── */
+.env-body { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 8px; align-items: stretch; }
+.env-graph { height: 62px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.env-graph svg { width: 100%; height: 100%; display: block; }
+.env-graph .curve { fill: none; stroke: var(--amber); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.env-bars { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0; }
+.env-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) 44px; align-items: center; gap: 6px; height: 13px; }
+.env-row .lbl { font: 600 6.5px "Inter"; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
+.env-row .track { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.env-row .fill { display: block; height: 100%; width: var(--w); background: var(--amber); }
+.env-row .val { font: 7.5px var(--mono); color: var(--text-2); text-align: right; white-space: nowrap; }
+
+/* ── lfos and step ────────────────────────────────────────── */
+.lfo-body { display: flex; flex-direction: column; gap: 5px; }
+.lfo-graph { height: 28px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.lfo-graph svg { width: 100%; height: 100%; display: block; }
+.lfo-graph .curve { fill: none; stroke: var(--amber); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.lfo-controls { display: flex; align-items: flex-start; gap: 6px; }
+.lfo-controls .select { flex: 1 1 auto; height: 21px; font-size: 8px; }
+.step-body { display: flex; flex-direction: column; gap: 5px; }
+.steps { display: flex; align-items: flex-end; gap: 2px; height: 28px; padding: 3px 4px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); }
+.step { flex: 1 1 0; min-width: 0; height: var(--h); border-radius: 1px; background: var(--accent); }
+.step.play { background: var(--amber); }
+.step-controls { display: flex; align-items: flex-start; gap: 6px; }
+
+/* ── performance footer ───────────────────────────────────── */
+.performance .card-body { padding-top: 7px; }
+.voice-toolbar { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+.voice-toolbar .spacer { flex: 1 1 auto; }
+.voice-controls { display: flex; align-items: flex-start; justify-content: space-between; gap: 3px; }
+.voice-controls .ctrl { flex: 1 1 0; }
+.voice-controls .ctrl .lbl { font-size: 6px; letter-spacing: .02em; }
+.voice-controls .ctrl .val { font-size: 7.5px; }
+.keyboard-toolbar { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; flex-wrap: wrap; }
+.keyboard-toolbar .hint { font: 7px var(--mono); color: var(--text-4); margin-left: auto; white-space: nowrap; }
+.octave-btn { width: 20px; height: 18px; display: grid; place-items: center; border: 1px solid var(--border-2); border-radius: 4px; background: var(--surface-2); color: var(--text-3); cursor: pointer; padding: 0; }
+.octave-btn:hover { border-color: var(--accent-border); color: var(--accent-2); }
+.octave-label { font: 8px var(--mono); color: var(--text-2); min-width: 44px; text-align: center; }
+.keybed { display: flex; height: 50px; border: 1px solid var(--border-2); border-radius: 4px; overflow: hidden; background: var(--key-white); }
+.octave { position: relative; flex: 1 1 0; display: flex; min-width: 0; }
+.white { position: relative; flex: 1 1 0; border: 0; border-right: 1px solid var(--key-line); background: var(--key-white); padding: 0; cursor: pointer; min-width: 0; }
+.octave:last-child .white:last-child { border-right: 0; }
+.black { position: absolute; top: 0; z-index: 2; width: 9%; height: 62%; border: 1px solid var(--key-black-edge); border-top: 0; border-radius: 0 0 3px 3px; background: var(--key-black); cursor: pointer; padding: 0; transform: translateX(-50%); }
+.white:hover { background: var(--surface-3); }
+.white.pressed, .white.pressed:hover { background: var(--accent); }
+.black.pressed { background: var(--accent-2); }
+.key-label { position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); font: 6px var(--mono); color: var(--key-label); pointer-events: none; }
+.porta-row { display: flex; align-items: flex-start; gap: 8px; }
+.porta-row .select { flex: 1 1 auto; height: 22px; }
+
+/* ── routes view ──────────────────────────────────────────── */
+.routes-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+.matrix-head, .matrix-row { display: grid; grid-template-columns: 82px minmax(0, 1.25fr) minmax(0, 1fr) 42px; gap: 8px; align-items: center; }
+.matrix-head { height: 20px; border-bottom: 1px solid var(--border); font: 700 6.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-4); }
+.matrix-row { min-height: 26px; border-bottom: 1px solid var(--border); font-size: 9px; color: var(--text-2); }
+.matrix-row:last-child { border-bottom: 0; }
+.matrix-row .src { color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.matrix-row .dst { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.matrix-row .depth { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
+.matrix-row .depth i { display: block; height: 100%; width: var(--w); background: var(--accent); }
+.matrix-row .amt { text-align: right; font: 7.5px var(--mono); color: var(--text-2); }
+.matrix-row.active { background: var(--amber-bg); }
+.matrix-row.active .depth i { background: var(--amber); }
+.matrix-row.active .src, .matrix-row.active .amt { color: var(--amber-2); }
+.routes-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.overlay-row { display: grid; grid-template-columns: 68px minmax(0, 1fr) 36px; align-items: center; gap: 6px; height: 20px; font-size: 8.5px; }
+.overlay-row .src { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.overlay-row .bar { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; position: relative; }
+.overlay-row .bar i { display: block; height: 100%; background: var(--amber); width: var(--w); }
+.overlay-row .bar.negative { direction: rtl; }
+.overlay-row .amt { text-align: right; font: 7.5px var(--mono); color: var(--amber-2); }
+.sources-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.source-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; height: 28px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); }
+.source-chip .name { font: 600 6px "Inter"; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
+.source-chip .level { width: 100%; height: 2px; background: var(--border); border-radius: 1px; overflow: hidden; }
+.source-chip .level i { display: block; height: 100%; width: var(--lvl); background: var(--accent); }
+.source-chip.active { border-color: var(--amber-border); background: var(--amber-bg); }
+.source-chip.active .name { color: var(--amber-2); }
+.source-chip.active .level i { background: var(--amber); }
+
+/* ── voice view ───────────────────────────────────────────── */
+.voice-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+.traces { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.trace { position: relative; height: 92px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.trace svg { width: 100%; height: 100%; display: block; }
+.trace .sub-label { position: absolute; left: 6px; top: 5px; }
+.voice-select-line { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.voice-cell-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; }
+.voice-cell { height: 22px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-2); color: var(--text-3); font: 7px var(--mono); }
+.voice-cell.active { border-color: var(--accent-border); background: var(--accent-bg); color: var(--accent-2); }
+.voice-cell.held { border-color: var(--amber-border); color: var(--amber-2); }
+.voice-meta-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px solid var(--border); font-size: 8px; }
+.voice-meta-row span:first-child { color: var(--text-4); }
+.voice-meta-row span:last-child { color: var(--text-2); font-family: var(--mono); text-align: right; }
+
+/* ── patch browser overlay ────────────────────────────────── */
+.overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: var(--overlay); }
+.browser { width: min(1280px, 100%); height: min(780px, 100%); display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border-2); border-radius: 10px; box-shadow: 0 28px 90px rgba(0, 0, 0, .5); }
+.browser-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.browser-head h2 { margin: 0 0 2px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.browser-head p { margin: 0; font: 8px var(--mono); color: var(--text-3); }
+.browser-search { display: flex; align-items: center; gap: 8px; padding: 10px 16px 0; }
+.browser-search input { flex: 1; height: 30px; padding: 0 10px; border: 1px solid var(--border-2); border-radius: 5px; background: var(--surface-2); color: var(--text); font: 9px var(--mono); outline: none; }
+.browser-search input:focus { border-color: var(--accent-border); box-shadow: 0 0 0 2px var(--accent-bg); }
+.browser-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 150px 160px minmax(0, 1fr) 250px; gap: 14px; padding: 12px 16px; }
+.browser-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.browser-col h3 { margin: 0 0 6px; font: 700 7px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-4); }
+.browser-list { display: flex; flex-direction: column; gap: 2px; overflow: auto; min-height: 0; padding-right: 3px; }
+.browser-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-height: 28px; padding: 5px 8px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text-2); font: 9px "Inter"; cursor: pointer; text-align: left; }
+.browser-item:hover { background: var(--surface-2); border-color: var(--border); }
+.browser-item.active { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent-2); }
+.browser-item.static { cursor: default; }
+.browser-item.static:hover { background: transparent; border-color: transparent; }
+.browser-item.active:hover { background: var(--accent-bg); border-color: var(--accent-border); }
+.browser-item .count { font: 7px var(--mono); color: var(--text-4); }
+.browser-info { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); height: fit-content; }
+.browser-info .patch-preview-mark { width: 46px; height: 46px; display: grid; place-items: center; border: 1px solid var(--border-2); border-radius: 6px; background: var(--surface); color: var(--text-2); font: 600 12px var(--mono); margin-bottom: 8px; }
+.browser-info h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+.browser-info dl { margin: 0; display: grid; gap: 6px; }
+.browser-info .info-row { display: flex; justify-content: space-between; gap: 8px; padding-bottom: 5px; border-bottom: 1px solid var(--border); font-size: 8px; }
+.browser-info dt { color: var(--text-4); }
+.browser-info dd { margin: 0; color: var(--text-2); text-align: right; font-family: var(--mono); }
+.browser-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--border); }
+.browser-foot .hint { font: 8px var(--mono); color: var(--text-3); }
+.browser-foot .buttons { display: flex; gap: 6px; }
+.btn.primary { border-color: var(--accent-border); background: var(--accent-bg); color: var(--accent-2); }
+.btn.primary:hover { border-color: var(--accent); background: var(--surface-3); }
+
+/* ── small popover and toast ──────────────────────────────── */
+.popover {
+  position: fixed; top: 96px; right: 24px; z-index: 45; width: 300px; padding: 12px;
+  background: var(--surface); border: 1px solid var(--border-2); border-radius: 8px; box-shadow: 0 18px 60px rgba(0, 0, 0, .4);
+}
+.popover h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; }
+.popover .pop-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 9px; }
+.popover .pop-row:last-of-type { border-bottom: 0; }
+.pop-note { margin: 8px 0 0; font: 8px/1.45 var(--mono); color: var(--text-3); }
+.toast {
+  position: fixed; left: 50%; bottom: 22px; z-index: 60; transform: translate(-50%, 10px); padding: 8px 12px;
+  border: 1px solid var(--border-2); border-radius: 6px; background: var(--surface-3); color: var(--text-2);
+  box-shadow: var(--shadow-card); font: 9px var(--mono); opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ── scrollbars and selection ─────────────────────────────── */
+* { scrollbar-width: thin; scrollbar-color: var(--border-2) transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-thumb { background: var(--border-2); border-radius: 3px; }
+*::-webkit-scrollbar-track { background: transparent; }
+
+/* ── responsive ───────────────────────────────────────────── */
+@media (max-width: 1280px) {
+  .command-bar { flex-wrap: wrap; }
+  .monitor { order: 20; flex: 1 1 100%; min-height: 54px; }
+  .top-actions { margin-left: auto; }
+  .rail-tools { margin-left: auto; }
+}
+@media (max-width: 1120px) {
+  .signal-rail { flex-wrap: wrap; padding: 6px 8px; }
+  .rail-caption { border-right: 0; }
+  .signal-nodes { order: 10; flex-basis: 100%; padding: 2px 0; }
+  .rail-tools { order: 2; border-left: 0; padding-left: 0; }
+  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .envelopes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .modulators { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .performance { grid-template-columns: 1fr 1fr; }
+  .keyboard-card { grid-column: 1 / -1; order: 3; }
+  .routes-grid, .voice-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 860px) {
+  .app { padding: 8px; }
+  .command-bar { gap: 8px; padding: 8px; }
+  .top-actions { order: 30; }
+  .brand { border-right: 0; padding-right: 0; }
+  .patch { flex: 1 1 100%; flex-wrap: wrap; }
+  .patch-meta { white-space: normal; }
+  .patch-actions { flex-direction: row; margin-left: 0; }
+  .device { padding: 0 2px; }
+  .arp-cluster { width: 100%; }
+  .board, .envelopes, .modulators, .performance, .fx-grid { grid-template-columns: 1fr; }
+  .keyboard-card { order: 0; }
+  .sub-mixer { grid-template-columns: 1fr 1fr; }
+  .osc-pair { grid-template-columns: minmax(0, 1fr); }
+  .mod-center { display: none; }
+  .signal-rail { align-items: flex-start; }
+  .signal-nodes { flex-wrap: wrap; overflow-x: visible; row-gap: 2px; }
+  .connector { display: none; }
+  .rail-tools { flex-wrap: wrap; gap: 5px; }
+  .env-body { grid-template-columns: 1fr; }
+  .formant-top { grid-template-columns: 76px minmax(0, 1fr); }
+  .browser-body { grid-template-columns: 120px 130px minmax(0, 1fr); }
+  .browser-col.info-col { display: none; }
+}
+@media (max-width: 540px) {
+  .patch-copy { flex: 1 1 100%; }
+  .top-actions { margin-left: 0; }
+  .voice-controls { flex-wrap: wrap; justify-content: flex-start; gap: 4px 2%; }
+  .voice-controls .ctrl { flex: 0 0 23%; }
+  .browser { height: 100%; }
+  .browser-body { grid-template-columns: 1fr; overflow: auto; }
+  .browser-col.info-col { display: flex; }
+  .browser-col .browser-list { max-height: 160px; }
+  .browser-search { padding: 8px 12px 0; }
+  .browser-body { padding: 10px 12px; }
+  .browser-foot { padding: 8px 12px; flex-wrap: wrap; }
+  .voice-toolbar { gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .001ms !important; animation-duration: .001ms !important; scroll-behavior: auto !important; }
+}
+
+</style>
+</head>
+<body>
+<!--
+  impeccable-disable undersized-ui-text: this is a dense synth-instrument concept, not a reading page; labels and readouts stay compact at desktop scale.
+  impeccable-disable tiny-text: the compact instrument labels and numeric readouts are deliberate Helm-proportioned content.
+  impeccable-disable overused-font: Inter and JetBrains Mono are the vn-core design-system faces, not a generic fallback.
+  impeccable-disable flat-type-hierarchy: the instrument hierarchy uses section scale and mono readouts; module titles are a single consistent level.
+  impeccable-disable codex-grid-background: the graph grids are measurement aids for the filter, envelopes and LFOs, not page decoration.
+  impeccable-disable render-small-type: the product is a dense desktop instrument at its own UI scale; compact labels and readouts are the brief.
+  impeccable-disable render-tap-target: the dense instrument keeps small desktop controls; the app's real UI supplies 24px hit targets and its own scale.
+  impeccable-disable cramped-padding: panel headers, segmented tracks and chart labels follow the compact instrument density of the 1440x1024 concept; the implementation supplies the application scale.
+-->
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
+</svg>
+
+<h1 class="sr-only">vn-core Audio — Synth</h1>
+<main class="app">
+  
+<header class="command-bar">
+  
+<div class="brand" aria-label="vn-core, Audio, Synth">
+  <span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 20 7.4v9.2L12 21.2 4 16.6V7.4Z"/><path d="M4.4 7.5 12 12l7.6-4.5"/><path d="M12 12v9"/></svg></span>
+  <span class="brand-text"><strong>vn-core</strong><span>Audio · Synth</span></span>
+</div>
+  
+<div class="patch">
+  <span class="patch-mark" id="patch-mark">GH</span>
+  <div class="patch-copy">
+    <span class="patch-name" id="patch-name">Glass Horizon</span>
+    <span class="patch-meta" id="patch-meta">vn-core factory · Pad · 24 original patches</span>
+  </div>
+  <div class="patch-actions">
+    <button type="button" class="btn ghost" id="browse-open">Browse</button>
+    <button type="button" class="btn ghost" id="save-patch">Save</button>
+  </div>
+</div>
+  
+<div class="monitor" data-module="out" aria-label="Output monitor">
+  <div class="monitor-head"><span class="k">Output</span><span class="monitor-state"><i class="dot ok"></i>live</span></div>
+  <div class="monitor-body">
+    <svg class="scope" viewBox="0 0 220 40" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 20 C8 20 12 10 20 10 S30 30 40 30 S49 16 58 16 S67 26 76 26 S86 14 95 14 S105 28 114 28 S124 18 132 18 S142 30 150 30 S160 16 170 16 S180 24 190 24 S202 20 220 20"/>
+    </svg>
+    <div class="meters" aria-hidden="true">
+      <div class="meter-row"><span>L</span><span class="meter"><i style="--v:64%"></i></span><span class="db">-8.2</span></div>
+      <div class="meter-row"><span>R</span><span class="meter"><i style="--v:58%"></i></span><span class="db">-8.9</span></div>
+    </div>
+  </div>
+</div>
+  <div class="device" title="Audio output status"><span class="k">Device</span><span class="v"><i class="dot ok"></i>48 kHz · open</span></div>
+  <div class="master"><div class="ctrl"><span class="knob" style="--p:.80" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Volume</span><span class="val">-6.0 dB</span></div><div class="ctrl"><span class="knob" style="--p:.38" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">BPM</span><span class="val">120.00</span></div></div>
+  
+<div class="arp-cluster" aria-label="Arpeggiator">
+  <div class="arp-row">
+    <span class="arp-label">Arp</span>
+    <button type="button" class="switch" id="arp-power" aria-pressed="true" aria-label="Arpeggiator power"><span class="track"></span><span data-switch-label>On</span></button>
+    <button type="button" class="select wide" data-cycle="Up|Down|Up/Down|Random|Order" title="Arpeggiator pattern"><span class="select-text">Up</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button><button type="button" class="select " data-cycle="Tempo|Seconds" title="Arpeggiator sync"><span class="select-text">Tempo</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button><button type="button" class="select " data-cycle="1/8|1/16|1/32|Triplet" title="Arpeggiator division"><span class="select-text">1/16</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+  </div>
+  <div class="arp-row">
+    <span class="arp-step">Gate 50%</span><span class="arp-step">Oct 1</span>
+    <button type="button" class="select " data-cycle="Retrigger|Free|Sync to playhead" title="Arpeggiator trigger"><span class="select-text">Retrigger</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+  </div>
+</div>
+  
+<div class="top-actions">
+  <button type="button" class="icon-btn" id="info-btn" aria-label="Open info panel" aria-expanded="false" aria-controls="info-popover" title="Info"><svg class="icon " aria-hidden="true"><use href="#i-info"></use></svg>
+  </button>
+  <button type="button" class="icon-btn" id="theme-btn" aria-pressed="false" aria-label="Switch to light theme" title="Switch theme"><svg class="icon " aria-hidden="true"><use href="#i-sun"></use></svg>
+  </button>
+</div>
+</header>
+  
+<div class="signal-rail">
+  <span class="rail-caption">Signal</span>
+  <div class="signal-nodes"><button type="button" class="node" data-focus="osc" title="Focus OSC in the board"><span class="k">OSC</span><span class="v">Saw · Square</span></button><svg class="icon connector" aria-hidden="true"><use href="#i-arrow-right"></use></svg><button type="button" class="node" data-focus="mix" title="Focus MIX in the board"><span class="k">MIX</span><span class="v">4 sources</span></button><svg class="icon connector" aria-hidden="true"><use href="#i-arrow-right"></use></svg><button type="button" class="node active" data-focus="filter" title="Focus FILTER in the board"><span class="k">FILTER</span><span class="v">LP24 · 2.4 kHz</span></button><svg class="icon connector" aria-hidden="true"><use href="#i-arrow-right"></use></svg><button type="button" class="node" data-focus="amp" title="Focus AMP in the board"><span class="k">AMP</span><span class="v">3 env</span></button><svg class="icon connector" aria-hidden="true"><use href="#i-arrow-right"></use></svg><button type="button" class="node" data-focus="fx" title="Focus FX in the board"><span class="k">FX</span><span class="v">4 / 5 on</span></button><svg class="icon connector" aria-hidden="true"><use href="#i-arrow-right"></use></svg><button type="button" class="node" data-focus="out" title="Focus OUT in the board"><span class="k">OUT</span><span class="v">-6.0 dB</span></button></div>
+  <div class="rail-tools">
+    <button type="button" class="mod-chip" id="mod-chip" title="Cycle modulation source"><i class="dot amber"></i><span id="mod-chip-name">Mod wheel</span></button>
+    <div class="seg" role="tablist" aria-label="Synth view">
+      <button type="button" role="tab" id="tab-board" data-view-tab="board" aria-selected="true" aria-controls="view-board">Board</button>
+      <button type="button" role="tab" id="tab-routes" data-view-tab="routes" aria-selected="false" aria-controls="view-routes">Routes</button>
+      <button type="button" role="tab" id="tab-voice" data-view-tab="voice" aria-selected="false" aria-controls="view-voice">Voice</button>
+    </div>
+  </div>
+</div>
+  
+<section class="view-panel" id="view-board" data-view-panel="board" role="tabpanel" aria-labelledby="tab-board">
+  <div class="board">
+    <div class="col">
+      <section class="card osc-card" id="card-osc" data-module="osc"><div class="card-head"><span class="power locked on" role="img" aria-label="Oscillators power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="Two oscillators with waveform, transpose, tune, unison, detune and spread. Cross-mod sits between them; Sync, pulse width, saturation and OSC 2 ratio sit behind More." aria-label="Info: Two oscillators with waveform, transpose, tune, unison, detune and spread. Cross-mod sits between them; Sync, pulse width, saturation and OSC 2 ratio sit behind More.">i</button><h2 class="card-title">Oscillators</h2></div><div class="card-body">
+<div class="osc-pair">
+  
+  <div class="osc-block">
+    <div class="wave-panel"><span class="wave-tag" id="tag-osc1">OSC 1 · Sawtooth</span><svg class="wave " viewBox="0 0 100 52" preserveAspectRatio="none" aria-hidden="true"><path id="wave-osc1" d="M0 44 L20 8 L20 44 L40 8 L40 44 L60 8 L60 44 L80 8 L80 44 L100 8"/></svg></div>
+    <div class="wave-row">
+      <button type="button" class="select " data-cycle="Sawtooth|Square|Triangle|Sine" data-wave="wave-osc1" data-wave-tag="tag-osc1" data-wave-name="OSC 1" title="Oscillator 1 waveform"><span class="select-text">Sawtooth</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+      <button type="button" class="switch" aria-pressed="false" aria-label="Harmonize oscillator 1"><span class="track"></span><span>Harmonize</span></button>
+    </div>
+    <div class="osc-row osc-controls">
+      <div class="ctrl"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Transpose</span><span class="val">0 st</span></div>
+      <div class="ctrl"><span class="knob" style="--p:.52" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Tune</span><span class="val">0 ct</span></div>
+      <div class="ctrl"><span class="knob" style="--p:.30" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Unison</span><span class="val">5</span></div>
+      <div class="ctrl"><span class="knob" style="--p:.43" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Detune</span><span class="val">14 ct</span></div>
+    </div>
+    <div class="osc-row">
+      <div class="ctrl"><span class="knob" style="--p:.20" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Spread 1</span><span class="val">20%</span></div>
+      <div class="ctrl"><span class="knob" style="--p:.20" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Spread 2</span><span class="val">20%</span></div>
+      <button type="button" class="switch" aria-pressed="false" aria-label="Oscillator 1 sync"><span class="track"></span><span>Sync</span></button>
+      <button type="button" class="select" title="More oscillator controls" aria-label="More oscillator controls" style="flex:0 0 22px;justify-content:center;padding:0;"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-more"></use></svg></button>
+    </div>
+  </div>
+  <div class="mod-center"><div class="ctrl amber"><span class="knob" style="--p:.22" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Cross mod</span><span class="val">22%</span></div></div>
+  
+  <div class="osc-block">
+    <div class="wave-panel"><span class="wave-tag" id="tag-osc2">OSC 2 · Square</span><svg class="wave " viewBox="0 0 100 52" preserveAspectRatio="none" aria-hidden="true"><path id="wave-osc2" d="M0 44 H16 V8 H32 V44 H48 V8 H64 V44 H80 V8 H96 V44 H100"/></svg></div>
+    <div class="wave-row">
+      <button type="button" class="select " data-cycle="Sawtooth|Square|Triangle|Sine" data-wave="wave-osc2" data-wave-tag="tag-osc2" data-wave-name="OSC 2" title="Oscillator 2 waveform"><span class="select-text">Square</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+      <button type="button" class="switch" aria-pressed="false" aria-label="Harmonize oscillator 2"><span class="track"></span><span>Harmonize</span></button>
+    </div>
+    <div class="osc-row osc-controls">
+      <div class="ctrl"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Transpose</span><span class="val">-12 st</span></div>
+      <div class="ctrl" data-route="osc2tune"><span class="knob" style="--p:.52" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Tune</span><span class="val">7 ct</span><span class="modbadge"></span></div>
+      <div class="ctrl"><span class="knob" style="--p:.30" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Unison</span><span class="val">3</span></div>
+      <div class="ctrl"><span class="knob" style="--p:.43" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Detune</span><span class="val">9 ct</span></div>
+    </div>
+    <div class="osc-row">
+      <div class="ctrl"><span class="knob" style="--p:.20" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Spread 1</span><span class="val">30%</span></div>
+      <div class="ctrl"><span class="knob" style="--p:.20" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Spread 2</span><span class="val">20%</span></div>
+      <button type="button" class="switch" aria-pressed="false" aria-label="Oscillator 2 sync"><span class="track"></span><span>Sync</span></button>
+      <button type="button" class="select" title="More oscillator controls" aria-label="More oscillator controls" style="flex:0 0 22px;justify-content:center;padding:0;"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-more"></use></svg></button>
+    </div>
+  </div>
+</div></div></section>
+      <div class="sub-mixer">
+        <section class="card sub-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Sub power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="The sub oscillator and its octave offset. Its level is the SUB column in the mixer." aria-label="Info: The sub oscillator and its octave offset. Its level is the SUB column in the mixer.">i</button><h2 class="card-title">Sub</h2></div><div class="card-body">
+<div class="sub-grid">
+  <div class="sub-top">
+    <button type="button" class="select " data-cycle="Sine|Triangle|Sawtooth|Square" title="Sub oscillator waveform"><span class="select-text">Sine</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+    <button type="button" class="select small" data-cycle="1 octave down|2 octaves down" title="Sub octave"><span class="select-text">1 octave down</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+  </div>
+  <div class="ctrl-row center"><div class="ctrl"><span class="knob" style="--p:.0" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Shuffle</span><span class="val">0%</span></div></div>
+</div></div></section>
+        <section class="card mixer-card" data-module="mix"><div class="card-head"><span class="power locked on" role="img" aria-label="Mixer power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="The four-source mixer: oscillator 1, oscillator 2, sub and noise." aria-label="Info: The four-source mixer: oscillator 1, oscillator 2, sub and noise.">i</button><h2 class="card-title">Mixer</h2></div><div class="card-body">
+<div class="mixer" aria-label="Oscillator, sub and noise mixer levels">
+  <div class="mix-col"><span class="mix-track"><i class="mix-fill" style="--v:72%"></i></span><span class="lbl">OSC 1</span><span class="val">72</span></div>
+  <div class="mix-col"><span class="mix-track"><i class="mix-fill" style="--v:58%"></i></span><span class="lbl">OSC 2</span><span class="val">58</span></div>
+  <div class="mix-col"><span class="mix-track"><i class="mix-fill" style="--v:18%"></i></span><span class="lbl">SUB</span><span class="val">18</span></div>
+  <div class="mix-col"><span class="mix-track"><i class="mix-fill" style="--v:0%"></i></span><span class="lbl">NOISE</span><span class="val">0</span></div>
+</div></div></section>
+      </div>
+      <section class="card feedback-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Feedback power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="Oscillator feedback amount, transpose and tune. Feedback is an audio-rate stage in the voice." aria-label="Info: Oscillator feedback amount, transpose and tune. Feedback is an audio-rate stage in the voice.">i</button><h2 class="card-title">Feedback</h2></div><div class="card-body"><div class="ctrl-row center"><div class="ctrl"><span class="knob" style="--p:.32" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Amount</span><span class="val">32%</span></div><div class="ctrl"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Transpose</span><span class="val">0 st</span></div><div class="ctrl"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Tune</span><span class="val">0 ct</span></div></div></div></section>
+    </div>
+    <div class="col">
+      <section class="card filter-card is-focused" id="filter-card" data-module="filter"><div class="card-head"><button type="button" class="power toggle on" aria-pressed="true" aria-label="Filter power: on" title="Filter power: on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></button><button type="button" class="info" data-tip="The response view and live cutoff, resonance, drive, keytrack, blend, envelope depth, shelf gain, type, form and DC blocker. The power mark bypasses the filter with its Off response." aria-label="Info: The response view and live cutoff, resonance, drive, keytrack, blend, envelope depth, shelf gain, type, form and DC blocker. The power mark bypasses the filter with its Off response.">i</button><h2 class="card-title">Filter</h2></div><div class="card-body">
+<div class="response"><svg viewBox="0 0 220 68" preserveAspectRatio="none" aria-hidden="true"><line class="grid-line" x1="55" y1="0" x2="55" y2="68"/><line class="grid-line" x1="110" y1="0" x2="110" y2="68"/><line class="grid-line" x1="165" y1="0" x2="165" y2="68"/><line class="grid-line" x1="0" y1="23" x2="220" y2="23"/><line class="grid-line" x1="0" y1="46" x2="220" y2="46"/><path class="curve" d="M0 36 L58 36 C86 36 94 25 112 25 C132 25 142 42 168 52 C188 59 204 61 220 62"/><circle cx="112" cy="25" r="2.5" fill="var(--accent)"/></svg></div>
+<div class="ctrl-row filter-knobs">
+  <div class="ctrl" data-route="cutoff"><span class="knob" style="--p:.62" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Cutoff</span><span class="val">2.4 kHz</span><span class="modbadge"></span></div>
+  <div class="ctrl"><span class="knob" style="--p:.71" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Resonance</span><span class="val">0.71</span></div>
+  <div class="ctrl"><span class="knob" style="--p:.12" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Drive</span><span class="val">12%</span></div>
+  <div class="ctrl"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Keytrack</span><span class="val">50%</span></div>
+  <div class="ctrl"><span class="knob" style="--p:.0" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Blend</span><span class="val">0.00</span></div>
+  <div class="ctrl amber" data-route="filterenv"><span class="knob" style="--p:.36" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Env depth</span><span class="val">36%</span><span class="modbadge"></span></div>
+  <div class="ctrl"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Shelf gain</span><span class="val">0.0 dB</span></div>
+</div>
+<div class="filter-row">
+  <button type="button" class="select " data-cycle="Low-pass|High-pass|Band-pass" title="Filter type"><span class="select-text">Low-pass</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+  <button type="button" class="select " data-cycle="Biquad|1-pole" title="Filter form"><span class="select-text">Biquad</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+  <button type="button" class="switch" aria-pressed="true"><span class="track"></span><span>DC blocker</span></button>
+</div></div></section>
+      <section class="card kbmod-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Keyboard mod power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="Helm&#x27;s six performance sources with live level lines. More sources opens the Routes view with gate, LFOs, envelopes, step sequencer and MPE timbre." aria-label="Info: Helm&#x27;s six performance sources with live level lines. More sources opens the Routes view with gate, LFOs, envelopes, step sequencer and MPE timbre.">i</button><h2 class="card-title">Keyboard mod</h2></div><div class="card-body">
+<div class="source-grid">
+  <button type="button" class="source" data-source="Aftertouch" aria-pressed="false" title="Select Aftertouch as the modulation source"><span class="name">Aftertouch</span><span class="level"><i style="--lvl:30%"></i></span></button><button type="button" class="source" data-source="Mod wheel" aria-pressed="true" title="Select Mod wheel as the modulation source"><span class="name">Mod wheel</span><span class="level"><i style="--lvl:22%"></i></span></button><button type="button" class="source" data-source="Note" aria-pressed="false" title="Select Note as the modulation source"><span class="name">Note</span><span class="level"><i style="--lvl:12%"></i></span></button>
+  <button type="button" class="source" data-source="Pitch wheel" aria-pressed="false" title="Select Pitch wheel as the modulation source"><span class="name">Pitch wheel</span><span class="level"><i style="--lvl:25%"></i></span></button><button type="button" class="source" data-source="Velocity" aria-pressed="false" title="Select Velocity as the modulation source"><span class="name">Velocity</span><span class="level"><i style="--lvl:35%"></i></span></button><button type="button" class="source" data-source="Random" aria-pressed="false" title="Select Random as the modulation source"><span class="name">Random</span><span class="level"><i style="--lvl:20%"></i></span></button>
+</div>
+<button type="button" class="more-sources" id="more-sources-btn" title="Open the Routes view for every engine source"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg>More sources</button></div></section>
+      <section class="card mod-monitor"><div class="card-head"><span class="power locked on" role="img" aria-label="Modulation power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="The selected source&#x27;s routes to destinations, with signed depth bars. Select a Keyboard Mod source to update this monitor and the per-control route badges." aria-label="Info: The selected source&#x27;s routes to destinations, with signed depth bars. Select a Keyboard Mod source to update this monitor and the per-control route badges.">i</button><h2 class="card-title">Modulation</h2></div><div class="card-body">
+<div class="sel-line">
+  <span class="sel-name"><i class="dot amber"></i><span id="mod-monitor-name">Mod wheel</span></span>
+  <span class="tiny" id="mod-route-count">3 routes</span>
+</div>
+<div id="mod-routes"><div class="route"><span class="dest">Cutoff</span><span class="bar"><i style="--w:22.0%"></i></span><span class="amt">+0.22</span></div><div class="route"><span class="dest">Amp gain</span><span class="bar"><i style="--w:18.0%"></i></span><span class="amt">+0.18</span></div><div class="route"><span class="dest">Reverb mix</span><span class="bar"><i style="--w:12.0%"></i></span><span class="amt">+0.12</span></div></div></div></section>
+    </div>
+    <div class="col">
+      <div class="fx-wrap" data-module="fx">
+        <div class="fx-grid">
+          <section class="card fx-card"><div class="card-head"><button type="button" class="power toggle on" aria-pressed="true" aria-label="Distortion power: on" title="Distortion power: on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></button><button type="button" class="info" data-tip="Helm&#x27;s four shaper shapes. Drive and Mix are live targets; the power mark bypasses the node." aria-label="Info: Helm&#x27;s four shaper shapes. Drive and Mix are live targets; the power mark bypasses the node.">i</button><h2 class="card-title">Distortion</h2></div><div class="card-body">
+<div class="fx-line"><button type="button" class="select " data-cycle="Soft clip|Hard clip|Fold|Rectify" title="Distortion shape"><span class="select-text">Soft clip</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button></div>
+<div class="ctrl-row fx-knobs"><div class="ctrl" data-route="drive"><span class="knob" style="--p:.12" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Drive</span><span class="val">12%</span><span class="modbadge"></span></div><div class="ctrl"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Mix</span><span class="val">1.00</span></div></div></div></section>
+          <section class="card fx-card"><div class="card-head"><button type="button" class="power toggle on" aria-pressed="true" aria-label="Reverb power: on" title="Reverb power: on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></button><button type="button" class="info" data-tip="A damped comb and all-pass network; damping, feedback and mix are live targets. The power mark bypasses the node." aria-label="Info: A damped comb and all-pass network; damping, feedback and mix are live targets. The power mark bypasses the node.">i</button><h2 class="card-title">Reverb</h2></div><div class="card-body"><div class="ctrl-row fx-knobs"><div class="ctrl"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Damping</span><span class="val">0.50</span></div><div class="ctrl"><span class="knob" style="--p:.90" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Feedback</span><span class="val">0.90</span></div><div class="ctrl" data-route="reverb"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Mix</span><span class="val">0.50</span><span class="modbadge"></span></div></div></div></section>
+          <section class="card fx-card"><div class="card-head"><button type="button" class="power toggle on" aria-pressed="true" aria-label="Delay power: on" title="Delay power: on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></button><button type="button" class="info" data-tip="One feedback line with a Seconds or tempo-synced time, feedback and mix. The power mark bypasses the node." aria-label="Info: One feedback line with a Seconds or tempo-synced time, feedback and mix. The power mark bypasses the node.">i</button><h2 class="card-title">Delay</h2></div><div class="card-body">
+<div class="fx-line"><button type="button" class="select " data-cycle="Seconds|Tempo|Tempo dotted|Tempo triplet" title="Delay sync"><span class="select-text">Seconds</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button></div>
+<div class="ctrl-row fx-knobs"><div class="ctrl"><span class="knob" style="--p:.35" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Time</span><span class="val">350 ms</span></div><div class="ctrl"><span class="knob" style="--p:.40" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Feedback</span><span class="val">40%</span></div><div class="ctrl"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Mix</span><span class="val">0.50</span></div></div></div></section>
+          <section class="card fx-card"><div class="card-head"><button type="button" class="power toggle" aria-pressed="false" aria-label="Stutter power: off" title="Stutter power: off"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></button><button type="button" class="info" data-tip="A capture and loop clock with separate repeat and resample sync, free rates and softness. The power mark bypasses the node." aria-label="Info: A capture and loop clock with separate repeat and resample sync, free rates and softness. The power mark bypasses the node.">i</button><h2 class="card-title">Stutter</h2></div><div class="card-body">
+<div class="fx-line">
+  <span class="sub-label">Repeat</span><button type="button" class="select " data-cycle="Seconds|Tempo|Tempo dotted|Tempo triplet" title="Stutter repeat sync"><span class="select-text">Seconds</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+  <span class="sub-label">Resample</span><button type="button" class="select " data-cycle="Seconds|Tempo|Tempo dotted|Tempo triplet" title="Stutter resample sync"><span class="select-text">Seconds</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+</div>
+<div class="ctrl-row fx-knobs"><div class="ctrl"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Repeat</span><span class="val">8.00 Hz</span></div><div class="ctrl"><span class="knob" style="--p:.25" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Resample</span><span class="val">1.00 Hz</span></div><div class="ctrl"><span class="knob" style="--p:.20" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Softness</span><span class="val">20%</span></div></div></div></section>
+        </div>
+        <section class="card formant-card"><div class="card-head"><button type="button" class="power toggle on" aria-pressed="true" aria-label="Formant power: on" title="Formant power: on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></button><button type="button" class="info" data-tip="The vowel XY pad, four-band tuner and the same parallel-band response the render path runs. The power mark bypasses the node." aria-label="Info: The vowel XY pad, four-band tuner and the same parallel-band response the render path runs. The power mark bypasses the node.">i</button><h2 class="card-title">Formant</h2></div><div class="card-body">
+<div class="formant-top">
+  <div class="xy" aria-label="Vowel XY pad, 0.50, 0.50">
+    <svg viewBox="0 0 76 76" aria-hidden="true"><g stroke="var(--border)" stroke-width="1"><line x1="19" y1="0" x2="19" y2="76"/><line x1="0" y1="19" x2="76" y2="19"/><line x1="38" y1="0" x2="38" y2="76"/><line x1="0" y1="38" x2="76" y2="38"/><line x1="57" y1="0" x2="57" y2="76"/><line x1="0" y1="57" x2="76" y2="57"/></g><line x1="38" y1="0" x2="38" y2="76" stroke="var(--border-2)" stroke-width="1"/><line x1="0" y1="38" x2="76" y2="38" stroke="var(--border-2)" stroke-width="1"/><circle cx="38" cy="38" r="5" fill="var(--accent)"/><circle cx="38" cy="38" r="7" fill="none" stroke="var(--accent-2)" stroke-width="1"/></svg>
+    <span class="xy-label">Vowel XY</span><span class="xy-val">0.50, 0.50</span>
+  </div>
+  <div class="formant-response"><svg viewBox="0 0 200 76" preserveAspectRatio="none" aria-hidden="true"><line class="grid-line" x1="50" y1="0" x2="50" y2="76"/><line class="grid-line" x1="100" y1="0" x2="100" y2="76"/><line class="grid-line" x1="150" y1="0" x2="150" y2="76"/><line class="grid-line" x1="0" y1="38" x2="200" y2="38"/><path class="curve" d="M0 62 L20 60 C30 24 38 22 46 58 C56 58 62 30 70 26 C78 48 82 58 92 58 C102 58 108 16 118 14 C130 40 134 58 144 58 C156 58 162 34 172 32 C180 48 186 58 200 58"/></svg><span class="sub-label">Formant tuner · four bands</span></div>
+</div>
+<div class="formant-tuner">
+  <div class="band"><span class="band-name">Band 1</span><div class="ctrl-row"><div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Tune</span><span class="val">0.0 st</span></div><div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Res</span><span class="val">100%</span></div><div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Lvl</span><span class="val">0.0 dB</span></div></div></div><div class="band"><span class="band-name">Band 2</span><div class="ctrl-row"><div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Tune</span><span class="val">0.0 st</span></div><div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Res</span><span class="val">100%</span></div><div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Lvl</span><span class="val">0.0 dB</span></div></div></div><div class="band"><span class="band-name">Band 3</span><div class="ctrl-row"><div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Tune</span><span class="val">0.0 st</span></div><div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Res</span><span class="val">100%</span></div><div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Lvl</span><span class="val">0.0 dB</span></div></div></div><div class="band"><span class="band-name">Band 4</span><div class="ctrl-row"><div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Tune</span><span class="val">0.0 st</span></div><div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Res</span><span class="val">100%</span></div><div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Lvl</span><span class="val">0.0 dB</span></div></div></div>
+</div></div></section>
+      </div>
+    </div>
+  </div>
+  <div class="envelopes">
+    <section class="card env-card" data-module="amp"><div class="card-head"><span class="power locked on" role="img" aria-label="Amplitude envelope power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="The amplitude envelope shapes every voice. Attack, decay, sustain and release are live targets; delay, hold and curve sit in the envelope menu." aria-label="Info: The amplitude envelope shapes every voice. Attack, decay, sustain and release are live targets; delay, hold and curve sit in the envelope menu.">i</button><h2 class="card-title">Amplitude envelope</h2></div><div class="card-body"><div class="env-body"><div class="env-graph"><svg viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true"><path class="curve" d="M0 50 L9 8 L27 17 L65 17 L84 50 L100 50"/></svg></div><div class="env-bars"><div class="env-row"><span class="lbl">Attack</span><span class="track"><i class="fill" style="--w:8%"></i></span><span class="val">8 ms</span></div><div class="env-row"><span class="lbl">Decay</span><span class="track"><i class="fill" style="--w:18%"></i></span><span class="val">180 ms</span></div><div class="env-row"><span class="lbl">Sustain</span><span class="track"><i class="fill" style="--w:72%"></i></span><span class="val">72%</span></div><div class="env-row"><span class="lbl">Release</span><span class="track"><i class="fill" style="--w:38%"></i></span><span class="val">380 ms</span></div></div></div></div></section>
+    <section class="card env-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Filter envelope power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="The filter envelope drives the filter cutoff through the filter env depth. Its attack, decay, sustain and release are live modulation targets." aria-label="Info: The filter envelope drives the filter cutoff through the filter env depth. Its attack, decay, sustain and release are live modulation targets.">i</button><h2 class="card-title">Filter envelope</h2></div><div class="card-body"><div class="env-body"><div class="env-graph"><svg viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true"><path class="curve" d="M0 50 L5 8 L22 23 L68 23 L84 50 L100 50"/></svg></div><div class="env-bars"><div class="env-row"><span class="lbl">Attack</span><span class="track"><i class="fill" style="--w:3%"></i></span><span class="val">3 ms</span></div><div class="env-row"><span class="lbl">Decay</span><span class="track"><i class="fill" style="--w:12%"></i></span><span class="val">120 ms</span></div><div class="env-row"><span class="lbl">Sustain</span><span class="track"><i class="fill" style="--w:42%"></i></span><span class="val">42%</span></div><div class="env-row"><span class="lbl">Release</span><span class="track"><i class="fill" style="--w:18%"></i></span><span class="val">180 ms</span></div></div></div></div></section>
+    <section class="card env-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Modulation envelope power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="The modulation envelope is a free route source; the matrix decides which destination it reaches. Delay, hold and curve sit in the envelope menu." aria-label="Info: The modulation envelope is a free route source; the matrix decides which destination it reaches. Delay, hold and curve sit in the envelope menu.">i</button><h2 class="card-title">Modulation envelope</h2></div><div class="card-body"><div class="env-body"><div class="env-graph"><svg viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true"><path class="curve" d="M0 50 L14 10 L32 20 L58 20 L84 50 L100 50"/></svg></div><div class="env-bars"><div class="env-row"><span class="lbl">Attack</span><span class="track"><i class="fill" style="--w:10%"></i></span><span class="val">10 ms</span></div><div class="env-row"><span class="lbl">Decay</span><span class="track"><i class="fill" style="--w:24%"></i></span><span class="val">240 ms</span></div><div class="env-row"><span class="lbl">Sustain</span><span class="track"><i class="fill" style="--w:63%"></i></span><span class="val">63%</span></div><div class="env-row"><span class="lbl">Release</span><span class="track"><i class="fill" style="--w:40%"></i></span><span class="val">400 ms</span></div></div></div></div></section>
+  </div>
+  <div class="modulators">
+    <section class="card lfo-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Mono LFO 1 power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="Mono LFO 1 is shared by every voice. Its waveform, rate, depth and phase are live; the menu holds sync, trigger and rate choices." aria-label="Info: Mono LFO 1 is shared by every voice. Its waveform, rate, depth and phase are live; the menu holds sync, trigger and rate choices.">i</button><h2 class="card-title">Mono LFO 1</h2></div><div class="card-body">
+<div class="lfo-body">
+  <div class="lfo-graph"><svg class="wave amber" viewBox="0 0 100 52" preserveAspectRatio="none" aria-hidden="true"><path id="wave-lfo1" d="M0 44 L16 8 L32 44 L48 8 L64 44 L80 8 L96 44 L100 28"/></svg></div>
+  <div class="lfo-controls">
+    <button type="button" class="select " data-cycle="Sine|Triangle|Sawtooth|Square" data-wave="wave-lfo1" title="Mono LFO 1 waveform"><span class="select-text">Triangle</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+    <div class="ctrl amber tiny"><span class="knob" style="--p:.30" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Rate</span><span class="val">0.50 Hz</span></div>
+    <div class="ctrl amber tiny"><span class="knob" style="--p:.72" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Depth</span><span class="val">100%</span></div>
+    <div class="ctrl amber tiny"><span class="knob" style="--p:.0" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Phase</span><span class="val">0°</span></div>
+  </div>
+</div></div></section>
+    <section class="card lfo-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Mono LFO 2 power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="Mono LFO 2 is the second shared LFO; its depth can be a modulation target or a source for the whole voice." aria-label="Info: Mono LFO 2 is the second shared LFO; its depth can be a modulation target or a source for the whole voice.">i</button><h2 class="card-title">Mono LFO 2</h2></div><div class="card-body">
+<div class="lfo-body">
+  <div class="lfo-graph"><svg class="wave amber" viewBox="0 0 100 52" preserveAspectRatio="none" aria-hidden="true"><path id="wave-lfo2" d="M0 26 C8 6 17 6 25 26 S42 46 50 26 S67 6 75 26 S92 46 100 26"/></svg></div>
+  <div class="lfo-controls">
+    <button type="button" class="select " data-cycle="Sine|Triangle|Sawtooth|Square" data-wave="wave-lfo2" title="Mono LFO 2 waveform"><span class="select-text">Sine</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+    <div class="ctrl amber tiny"><span class="knob" style="--p:.30" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Rate</span><span class="val">1.20 Hz</span></div>
+    <div class="ctrl amber tiny"><span class="knob" style="--p:.72" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Depth</span><span class="val">50%</span></div>
+    <div class="ctrl amber tiny"><span class="knob" style="--p:.0" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Phase</span><span class="val">0°</span></div>
+  </div>
+</div></div></section>
+    <section class="card lfo-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Poly LFO power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="The polyphonic LFO is a per-voice source. Its history appears in the Voice view; the menu holds waveform, depth, phase and rate." aria-label="Info: The polyphonic LFO is a per-voice source. Its history appears in the Voice view; the menu holds waveform, depth, phase and rate.">i</button><h2 class="card-title">Poly LFO</h2></div><div class="card-body">
+<div class="lfo-body">
+  <div class="lfo-graph"><svg class="wave amber" viewBox="0 0 100 52" preserveAspectRatio="none" aria-hidden="true"><path id="wave-lfo3" d="M0 44 L20 8 L20 44 L40 8 L40 44 L60 8 L60 44 L80 8 L80 44 L100 8"/></svg></div>
+  <div class="lfo-controls">
+    <button type="button" class="select " data-cycle="Sine|Triangle|Sawtooth|Square" data-wave="wave-lfo3" title="Poly LFO waveform"><span class="select-text">Sawtooth</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+    <div class="ctrl amber tiny"><span class="knob" style="--p:.30" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Rate</span><span class="val">0.25 Hz</span></div>
+    <div class="ctrl amber tiny"><span class="knob" style="--p:.72" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Depth</span><span class="val">70%</span></div>
+    <div class="ctrl amber tiny"><span class="knob" style="--p:.0" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Phase</span><span class="val">0°</span></div>
+  </div>
+</div></div></section>
+    <section class="card step-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Step sequencer power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="The step sequencer is a route source and a control-rate clock. The highlighted bar is the playhead; smoothing is a routeable parameter." aria-label="Info: The step sequencer is a route source and a control-rate clock. The highlighted bar is the playhead; smoothing is a routeable parameter.">i</button><h2 class="card-title">Step sequencer</h2></div><div class="card-body">
+<div class="step-body">
+  <div class="steps" aria-label="16-step sequence"><i class="step" style="--h:30%"></i><i class="step" style="--h:72%"></i><i class="step" style="--h:44%"></i><i class="step" style="--h:88%"></i><i class="step" style="--h:22%"></i><i class="step" style="--h:60%"></i><i class="step play" style="--h:100%"></i><i class="step" style="--h:54%"></i><i class="step" style="--h:38%"></i><i class="step" style="--h:80%"></i><i class="step" style="--h:28%"></i><i class="step" style="--h:66%"></i><i class="step" style="--h:50%"></i><i class="step" style="--h:75%"></i><i class="step" style="--h:34%"></i><i class="step" style="--h:56%"></i></div>
+  <div class="step-controls">
+    <div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Steps</span><span class="val">16</span></div><div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Rate</span><span class="val">1/16</span></div><div class="ctrl tiny"><span class="knob" style="--p:.0" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Smooth</span><span class="val">0 ms</span></div>
+  </div>
+</div></div></section>
+  </div>
+  <div class="performance">
+    <section class="card voice-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Voice · dynamics power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="Voice mode, voice count, pan, amp gain, velocity, aftertouch, wheels and bend range; Panic releases every held note. Mod wheel is the selected modulation source." aria-label="Info: Voice mode, voice count, pan, amp gain, velocity, aftertouch, wheels and bend range; Panic releases every held note. Mod wheel is the selected modulation source.">i</button><h2 class="card-title">Voice · dynamics</h2></div><div class="card-body">
+<div class="voice-toolbar">
+  <div class="seg" role="group" aria-label="Voice mode" data-seg="voice-mode">
+    <button type="button" aria-selected="true">Poly</button>
+    <button type="button" aria-selected="false">Mono</button>
+    <button type="button" aria-selected="false">Legato</button>
+  </div>
+  <span class="spacer"></span>
+  <button type="button" class="switch" aria-pressed="true"><span class="track"></span><span>Sustain</span></button>
+  <button type="button" class="btn danger" id="panic-btn">Panic</button>
+</div>
+<div class="voice-controls">
+  <div class="ctrl tiny" data-route="pan"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Pan</span><span class="val">0.00</span><span class="modbadge"></span></div>
+  <div class="ctrl tiny" data-route="amp"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Amp gain</span><span class="val">0.00 dB</span><span class="modbadge"></span></div>
+  <div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Vel track</span><span class="val">50%</span></div>
+  <div class="ctrl tiny"><span class="knob" style="--p:.78" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Velocity</span><span class="val">78%</span></div>
+  <div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Aftertouch</span><span class="val">0.50</span></div>
+  <div class="ctrl tiny"><span class="knob" style="--p:.22" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Mod wheel</span><span class="val">0.22</span></div>
+  <div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Pitch bend</span><span class="val">0.00</span></div>
+  <div class="ctrl tiny"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Bend range</span><span class="val">2.00 st</span></div>
+</div></div></section>
+    <section class="card keyboard-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Keyboard power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="Four octaves, C3–B6. Hold latches the sustain pedal; the arrows shift the visible octave. Clicking or dragging a key sends a note a block ahead." aria-label="Info: Four octaves, C3–B6. Hold latches the sustain pedal; the arrows shift the visible octave. Clicking or dragging a key sends a note a block ahead.">i</button><h2 class="card-title">Keyboard</h2></div><div class="card-body">
+<div class="keyboard-toolbar">
+  <button type="button" class="octave-btn" id="octave-down" aria-label="Shift keyboard down"><svg class="icon " aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+  <span class="octave-label" id="octave-label">C3–B6</span>
+  <button type="button" class="octave-btn" id="octave-up" aria-label="Shift keyboard up"><span style="display:inline-block;transform:rotate(180deg)"><svg class="icon " aria-hidden="true"><use href="#i-chevron"></use></svg></span></button>
+  <button type="button" class="switch" aria-pressed="false"><span class="track"></span><span>Hold</span></button>
+  <span class="hint">Click or drag to play</span>
+</div>
+<div class="keybed" id="keybed" role="group" aria-label="Keyboard, four octaves C3 to B6"><div class="octave"><button type="button" class="key white" data-note="C" data-oct="3" aria-label="C3"><span class="key-label">C3</span></button><button type="button" class="key white" data-note="D" data-oct="3" aria-label="D3"></button><button type="button" class="key white" data-note="E" data-oct="3" aria-label="E3"></button><button type="button" class="key white" data-note="F" data-oct="3" aria-label="F3"></button><button type="button" class="key white" data-note="G" data-oct="3" aria-label="G3"></button><button type="button" class="key white" data-note="A" data-oct="3" aria-label="A3"></button><button type="button" class="key white" data-note="B" data-oct="3" aria-label="B3"></button><button type="button" class="key black" data-note="C#" data-oct="3" aria-label="C#3" style="left:14.2857%"></button><button type="button" class="key black" data-note="D#" data-oct="3" aria-label="D#3" style="left:28.5714%"></button><button type="button" class="key black" data-note="F#" data-oct="3" aria-label="F#3" style="left:57.1429%"></button><button type="button" class="key black" data-note="G#" data-oct="3" aria-label="G#3" style="left:71.4286%"></button><button type="button" class="key black" data-note="A#" data-oct="3" aria-label="A#3" style="left:85.7143%"></button></div><div class="octave"><button type="button" class="key white" data-note="C" data-oct="4" aria-label="C4"><span class="key-label">C4</span></button><button type="button" class="key white" data-note="D" data-oct="4" aria-label="D4"></button><button type="button" class="key white" data-note="E" data-oct="4" aria-label="E4"></button><button type="button" class="key white" data-note="F" data-oct="4" aria-label="F4"></button><button type="button" class="key white" data-note="G" data-oct="4" aria-label="G4"></button><button type="button" class="key white" data-note="A" data-oct="4" aria-label="A4"></button><button type="button" class="key white" data-note="B" data-oct="4" aria-label="B4"></button><button type="button" class="key black" data-note="C#" data-oct="4" aria-label="C#4" style="left:14.2857%"></button><button type="button" class="key black" data-note="D#" data-oct="4" aria-label="D#4" style="left:28.5714%"></button><button type="button" class="key black" data-note="F#" data-oct="4" aria-label="F#4" style="left:57.1429%"></button><button type="button" class="key black" data-note="G#" data-oct="4" aria-label="G#4" style="left:71.4286%"></button><button type="button" class="key black" data-note="A#" data-oct="4" aria-label="A#4" style="left:85.7143%"></button></div><div class="octave"><button type="button" class="key white" data-note="C" data-oct="5" aria-label="C5"><span class="key-label">C5</span></button><button type="button" class="key white" data-note="D" data-oct="5" aria-label="D5"></button><button type="button" class="key white" data-note="E" data-oct="5" aria-label="E5"></button><button type="button" class="key white" data-note="F" data-oct="5" aria-label="F5"></button><button type="button" class="key white" data-note="G" data-oct="5" aria-label="G5"></button><button type="button" class="key white" data-note="A" data-oct="5" aria-label="A5"></button><button type="button" class="key white" data-note="B" data-oct="5" aria-label="B5"></button><button type="button" class="key black" data-note="C#" data-oct="5" aria-label="C#5" style="left:14.2857%"></button><button type="button" class="key black" data-note="D#" data-oct="5" aria-label="D#5" style="left:28.5714%"></button><button type="button" class="key black" data-note="F#" data-oct="5" aria-label="F#5" style="left:57.1429%"></button><button type="button" class="key black" data-note="G#" data-oct="5" aria-label="G#5" style="left:71.4286%"></button><button type="button" class="key black" data-note="A#" data-oct="5" aria-label="A#5" style="left:85.7143%"></button></div><div class="octave"><button type="button" class="key white" data-note="C" data-oct="6" aria-label="C6"><span class="key-label">C6</span></button><button type="button" class="key white" data-note="D" data-oct="6" aria-label="D6"></button><button type="button" class="key white" data-note="E" data-oct="6" aria-label="E6"></button><button type="button" class="key white" data-note="F" data-oct="6" aria-label="F6"></button><button type="button" class="key white" data-note="G" data-oct="6" aria-label="G6"></button><button type="button" class="key white" data-note="A" data-oct="6" aria-label="A6"></button><button type="button" class="key white" data-note="B" data-oct="6" aria-label="B6"></button><button type="button" class="key black" data-note="C#" data-oct="6" aria-label="C#6" style="left:14.2857%"></button><button type="button" class="key black" data-note="D#" data-oct="6" aria-label="D#6" style="left:28.5714%"></button><button type="button" class="key black" data-note="F#" data-oct="6" aria-label="F#6" style="left:57.1429%"></button><button type="button" class="key black" data-note="G#" data-oct="6" aria-label="G#6" style="left:71.4286%"></button><button type="button" class="key black" data-note="A#" data-oct="6" aria-label="A#6" style="left:85.7143%"></button></div></div></div></section>
+    <section class="card porta-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Portamento power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="Portamento Off, Auto or On, with a time in milliseconds. The type and time are stored in the patch." aria-label="Info: Portamento Off, Auto or On, with a time in milliseconds. The type and time are stored in the patch.">i</button><h2 class="card-title">Portamento</h2></div><div class="card-body">
+<div class="porta-row">
+  <button type="button" class="select " data-cycle="Off|Auto|On" title="Portamento type"><span class="select-text">Off</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+  <div class="ctrl tiny"><span class="knob" style="--p:.18" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Time</span><span class="val">180 ms</span></div>
+</div></div></section>
+  </div>
+</section>
+  
+<section class="view-panel" id="view-routes" data-view-panel="routes" role="tabpanel" aria-labelledby="tab-routes" hidden>
+  <div class="routes-grid">
+    <div><section class="card matrix-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Modulation matrix power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="Every route in the patch, with the selected source highlighted. The full matrix is the Routes view; the board keeps the compact Mod Wheel monitor." aria-label="Info: Every route in the patch, with the selected source highlighted. The full matrix is the Routes view; the board keeps the compact Mod Wheel monitor.">i</button><h2 class="card-title">Modulation matrix</h2></div><div class="card-body"><div class="matrix-head"><span>Source</span><span>Destination</span><span>Depth</span><span>Amount</span></div><div class="matrix-row"><span class="src">Velocity</span><span class="dst">Amp gain</span><span class="depth"><i style="--w:100%"></i></span><span class="amt">+1.00</span></div><div class="matrix-row active"><span class="src">Mod wheel</span><span class="dst">Filter cutoff</span><span class="depth"><i style="--w:22%"></i></span><span class="amt">+0.22</span></div><div class="matrix-row"><span class="src">LFO 1</span><span class="dst">Filter cutoff</span><span class="depth"><i style="--w:22%"></i></span><span class="amt">+0.22</span></div><div class="matrix-row"><span class="src">Filter env</span><span class="dst">Filter cutoff</span><span class="depth"><i style="--w:36%"></i></span><span class="amt">+0.36</span></div><div class="matrix-row"><span class="src">Mod env</span><span class="dst">Osc 2 tune</span><span class="depth"><i style="--w:14%"></i></span><span class="amt">-0.14</span></div><div class="matrix-row"><span class="src">Aftertouch</span><span class="dst">Amp gain</span><span class="depth"><i style="--w:18%"></i></span><span class="amt">+0.18</span></div><div class="matrix-row"><span class="src">Random</span><span class="dst">Pan</span><span class="depth"><i style="--w:20%"></i></span><span class="amt">+0.20</span></div><div class="matrix-row"><span class="src">Step seq</span><span class="dst">Stutter mix</span><span class="depth"><i style="--w:30%"></i></span><span class="amt">+0.30</span></div></div></section></div>
+    <div class="routes-side"><section class="card overlay-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Destination overlay power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="Every route reaching the selected destination, with a signed bar per contributing source. Negative depths draw from the right." aria-label="Info: Every route reaching the selected destination, with a signed bar per contributing source. Negative depths draw from the right.">i</button><h2 class="card-title">Destination overlay</h2></div><div class="card-body">
+<div class="sel-line">
+  <span class="sel-name"><i class="dot amber"></i>Filter cutoff</span>
+  <span class="tiny">5 routes</span>
+</div><div class="overlay-row"><span class="src">Step seq</span><span class="bar"><i style="--w:30.0%"></i></span><span class="amt">+0.30</span></div><div class="overlay-row"><span class="src">LFO 1</span><span class="bar"><i style="--w:22.0%"></i></span><span class="amt">+0.22</span></div><div class="overlay-row"><span class="src">Filter env</span><span class="bar"><i style="--w:36.0%"></i></span><span class="amt">+0.36</span></div><div class="overlay-row"><span class="src">Mod env</span><span class="bar negative"><i style="--w:14.000000000000002%"></i></span><span class="amt">-0.14</span></div><div class="overlay-row"><span class="src">Mod wheel</span><span class="bar"><i style="--w:22.0%"></i></span><span class="amt">+0.22</span></div></div></section><section class="card sources-card"><div class="card-head"><span class="power locked on" role="img" aria-label="All modulation sources power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="Every source the engine declares, including the six performance sources, gate, LFOs, envelopes, step sequencer and MPE timbre." aria-label="Info: Every source the engine declares, including the six performance sources, gate, LFOs, envelopes, step sequencer and MPE timbre.">i</button><h2 class="card-title">All modulation sources</h2></div><div class="card-body"><div class="sources-grid"><div class="source-chip"><span class="name">Aftertouch</span><span class="level"><i style="--lvl:12%"></i></span></div><div class="source-chip active"><span class="name">Mod wheel</span><span class="level"><i style="--lvl:22%"></i></span></div><div class="source-chip"><span class="name">Note</span><span class="level"><i style="--lvl:12%"></i></span></div><div class="source-chip"><span class="name">Pitch wheel</span><span class="level"><i style="--lvl:25%"></i></span></div><div class="source-chip"><span class="name">Velocity</span><span class="level"><i style="--lvl:35%"></i></span></div><div class="source-chip"><span class="name">Random</span><span class="level"><i style="--lvl:20%"></i></span></div><div class="source-chip"><span class="name">Gate</span><span class="level"><i style="--lvl:0%"></i></span></div><div class="source-chip"><span class="name">LFO 1</span><span class="level"><i style="--lvl:18%"></i></span></div><div class="source-chip"><span class="name">LFO 2</span><span class="level"><i style="--lvl:25%"></i></span></div><div class="source-chip"><span class="name">Poly LFO</span><span class="level"><i style="--lvl:70%"></i></span></div><div class="source-chip"><span class="name">Filter env</span><span class="level"><i style="--lvl:42%"></i></span></div><div class="source-chip"><span class="name">Mod env</span><span class="level"><i style="--lvl:63%"></i></span></div><div class="source-chip"><span class="name">Amp env</span><span class="level"><i style="--lvl:72%"></i></span></div><div class="source-chip"><span class="name">Step seq</span><span class="level"><i style="--lvl:54%"></i></span></div><div class="source-chip"><span class="name">Timbre</span><span class="level"><i style="--lvl:8%"></i></span></div></div></div></section></div>
+  </div>
+</section>
+  
+<section class="view-panel" id="view-voice" data-view-panel="voice" role="tabpanel" aria-labelledby="tab-voice" hidden>
+  <div class="voice-grid">
+    <section class="card voice-analysis-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Voice analysis power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="The selected voice&#x27;s bounded waveform history, amplitude and filter envelopes and per-voice LFO trace, sampled once per UI frame from the lock-free readback." aria-label="Info: The selected voice&#x27;s bounded waveform history, amplitude and filter envelopes and per-voice LFO trace, sampled once per UI frame from the lock-free readback.">i</button><h2 class="card-title">Voice analysis</h2></div><div class="card-body">
+<div class="voice-select-line">
+  <button type="button" class="select " data-cycle="Voice 01|Voice 02|Voice 03|Voice 04" title="Selected voice"><span class="select-text">Voice 03</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+  <span class="tiny">32-voice allocator · block-ahead notes</span>
+</div>
+<div class="traces">
+  
+<div class="trace">
+  <span class="sub-label">Waveform · every 8th sample</span>
+  <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">
+    <line class="grid-line" x1="0" y1="30" x2="100" y2="30"/>
+    <line class="grid-line" x1="50" y1="0" x2="50" y2="60"/>
+    <path class="curve" d="M0 34 C6 34 8 20 14 20 S22 44 28 44 S36 26 42 26 S50 38 56 38 S64 22 70 22 S78 40 84 40 S92 30 100 30"/>
+  </svg>
+</div>
+  
+<div class="trace">
+  <span class="sub-label">Amplitude envelope</span>
+  <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">
+    <line class="grid-line" x1="0" y1="30" x2="100" y2="30"/>
+    <line class="grid-line" x1="50" y1="0" x2="50" y2="60"/>
+    <path class="curve amber" d="M0 50 L8 12 L26 22 L68 22 L84 50 L100 50"/>
+  </svg>
+</div>
+  
+<div class="trace">
+  <span class="sub-label">Filter envelope</span>
+  <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">
+    <line class="grid-line" x1="0" y1="30" x2="100" y2="30"/>
+    <line class="grid-line" x1="50" y1="0" x2="50" y2="60"/>
+    <path class="curve amber" d="M0 50 L8 12 L26 22 L68 22 L84 50 L100 50"/>
+  </svg>
+</div>
+  
+<div class="trace">
+  <span class="sub-label">Per-voice LFO</span>
+  <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">
+    <line class="grid-line" x1="0" y1="30" x2="100" y2="30"/>
+    <line class="grid-line" x1="50" y1="0" x2="50" y2="60"/>
+    <path class="curve amber" d="M0 38 L18 14 L36 46 L54 14 L72 46 L90 14 L100 28"/>
+  </svg>
+</div>
+</div></div></section>
+    <section class="card voice-allocation-card"><div class="card-head"><span class="power locked on" role="img" aria-label="Voice allocation power: always on" title="Always on"><svg class="icon " aria-hidden="true"><use href="#i-power"></use></svg></span><button type="button" class="info" data-tip="The fixed 32-slot voice allocator; the selected voice is bright, held voices are amber and released voices are muted." aria-label="Info: The fixed 32-slot voice allocator; the selected voice is bright, held voices are amber and released voices are muted.">i</button><h2 class="card-title">Voice allocation</h2></div><div class="card-body"><div class="voice-cell-grid" aria-label="32 voice slots"><span class="voice-cell">01</span><span class="voice-cell">02</span><span class="voice-cell active">03</span><span class="voice-cell">04</span><span class="voice-cell">05</span><span class="voice-cell">06</span><span class="voice-cell held">07</span><span class="voice-cell">08</span><span class="voice-cell">09</span><span class="voice-cell">10</span><span class="voice-cell">11</span><span class="voice-cell held">12</span><span class="voice-cell">13</span><span class="voice-cell">14</span><span class="voice-cell">15</span><span class="voice-cell">16</span><span class="voice-cell">17</span><span class="voice-cell">18</span><span class="voice-cell">19</span><span class="voice-cell held">20</span><span class="voice-cell">21</span><span class="voice-cell">22</span><span class="voice-cell">23</span><span class="voice-cell">24</span><span class="voice-cell">25</span><span class="voice-cell">26</span><span class="voice-cell">27</span><span class="voice-cell">28</span><span class="voice-cell">29</span><span class="voice-cell">30</span><span class="voice-cell">31</span><span class="voice-cell">32</span></div><div class="voice-meta-row"><span>Mode</span><span>Poly</span></div><div class="voice-meta-row"><span>Voices</span><span>32</span></div><div class="voice-meta-row"><span>Held now</span><span>3</span></div><div class="voice-meta-row"><span>Pitch</span><span>0.00 st</span></div><div class="voice-meta-row"><span>Velocity</span><span>0.78</span></div><div class="voice-meta-row"><span>Filter cutoff</span><span>2.4 kHz</span></div></div></section>
+  </div>
+</section>
+</main>
+
+<div class="overlay" id="browser" hidden>
+  <section class="browser" role="dialog" aria-modal="true" aria-labelledby="browser-title">
+    <header class="browser-head">
+      <div><h2 id="browser-title">Patch browser</h2><p>vn-core factory · 24 original patches</p></div>
+      <button type="button" class="icon-btn" id="browser-close" aria-label="Close patch browser"><svg class="icon " aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </header>
+    <div class="browser-search">
+      <svg class="icon icon-sm" aria-hidden="true"><use href="#i-search"></use></svg>
+      <input id="browser-search" type="search" placeholder="Search the 24 factory patches" aria-label="Search patches">
+    </div>
+    <div class="browser-body">
+      <div class="browser-col">
+        <h3>Banks</h3>
+        <div class="browser-list">
+          <div class="browser-item static active">Factory<span class="count">24</span></div>
+          <div class="browser-item static">User<span class="count">0</span></div>
+        </div>
+      </div>
+      <div class="browser-col">
+        <h3>Folders</h3>
+        <div class="browser-list"><div class="browser-item static active">All<span class="count">24</span></div><div class="browser-item static">Pads<span class="count">6</span></div><div class="browser-item static">Leads<span class="count">6</span></div><div class="browser-item static">Bass<span class="count">3</span></div><div class="browser-item static">Keys<span class="count">4</span></div><div class="browser-item static">Rhythmic<span class="count">5</span></div></div>
+      </div>
+      <div class="browser-col">
+        <h3>Patches</h3>
+        <div class="browser-list"><button type="button" class="browser-item active" data-patch="Glass Horizon" data-bank="Factory" data-folder="Pads" aria-pressed="true">Glass Horizon<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Neon Reed" data-bank="Factory" data-folder="Leads" aria-pressed="false">Neon Reed<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Rubber Bass" data-bank="Factory" data-folder="Bass" aria-pressed="false">Rubber Bass<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Submerge" data-bank="Factory" data-folder="Bass" aria-pressed="false">Submerge<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Arcade Stairs" data-bank="Factory" data-folder="Keys" aria-pressed="false">Arcade Stairs<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Bellwether" data-bank="Factory" data-folder="Keys" aria-pressed="false">Bellwether<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Copper Flute" data-bank="Factory" data-folder="Leads" aria-pressed="false">Copper Flute<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Glass Choir" data-bank="Factory" data-folder="Pads" aria-pressed="false">Glass Choir<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Tape String" data-bank="Factory" data-folder="Pads" aria-pressed="false">Tape String<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Pluck Circuit" data-bank="Factory" data-folder="Keys" aria-pressed="false">Pluck Circuit<span class="count">F</span></button><button type="button" class="browser-item" data-patch="PWM Drift" data-bank="Factory" data-folder="Pads" aria-pressed="false">PWM Drift<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Formant Ghost" data-bank="Factory" data-folder="Pads" aria-pressed="false">Formant Ghost<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Stutter Machine" data-bank="Factory" data-folder="Rhythmic" aria-pressed="false">Stutter Machine<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Random Walk" data-bank="Factory" data-folder="Rhythmic" aria-pressed="false">Random Walk<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Sequencer Pulse" data-bank="Factory" data-folder="Rhythmic" aria-pressed="false">Sequencer Pulse<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Velocity Keys" data-bank="Factory" data-folder="Keys" aria-pressed="false">Velocity Keys<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Deep Pad" data-bank="Factory" data-folder="Pads" aria-pressed="false">Deep Pad<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Shimmer Lead" data-bank="Factory" data-folder="Leads" aria-pressed="false">Shimmer Lead<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Hard Sync" data-bank="Factory" data-folder="Leads" aria-pressed="false">Hard Sync<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Soft Horn" data-bank="Factory" data-folder="Leads" aria-pressed="false">Soft Horn<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Metal Scrape" data-bank="Factory" data-folder="Rhythmic" aria-pressed="false">Metal Scrape<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Air Synth" data-bank="Factory" data-folder="Leads" aria-pressed="false">Air Synth<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Night Arp" data-bank="Factory" data-folder="Rhythmic" aria-pressed="false">Night Arp<span class="count">F</span></button><button type="button" class="browser-item" data-patch="Drop Bass" data-bank="Factory" data-folder="Bass" aria-pressed="false">Drop Bass<span class="count">F</span></button></div>
+      </div>
+      <div class="browser-col info-col">
+        <h3>Patch info</h3>
+        <div class="browser-info">
+          <div class="patch-preview-mark" id="preview-mark">GH</div>
+          <h3 id="preview-title">Glass Horizon</h3>
+          <div class="info-row"><span>Bank</span><span id="preview-bank">Factory</span></div>
+          <div class="info-row"><span>Folder</span><span id="preview-folder">Pads</span></div>
+          <div class="info-row"><span>Read-only</span><span id="preview-readonly">Yes</span></div>
+          <div class="info-row"><span>Author</span><span>not stored</span></div>
+          <div class="info-row"><span>Licence</span><span>not stored</span></div>
+          <p class="pop-note">Author and licence are shown as not stored while P3 metadata remains deferred.</p>
+        </div>
+      </div>
+    </div>
+    <footer class="browser-foot">
+      <div class="buttons">
+        <button type="button" class="btn danger" id="browser-delete">Delete</button>
+      </div>
+      <span class="hint">24 factory patches · vn-core JSON bank</span>
+      <div class="buttons">
+        <button type="button" class="btn ghost" id="browser-cancel">Cancel</button>
+        <button type="button" class="btn primary" id="browser-load">Load patch</button>
+      </div>
+    </footer>
+  </section>
+</div>
+
+<aside class="popover" id="info-popover" aria-label="Info panel" hidden>
+  <div class="row-between">
+    <h3>Info</h3>
+    <button type="button" class="icon-btn" id="info-close" aria-label="Close info panel"><svg class="icon " aria-hidden="true"><use href="#i-close"></use></svg></button>
+  </div>
+  <div class="pop-row"><span>Animate graphics</span><button type="button" class="switch" aria-pressed="true" aria-label="Animate graphics"><span class="track"></span></button></div>
+  <div class="pop-row"><span>Synth focus</span><button type="button" class="switch" aria-pressed="true" aria-label="Synth focus"><span class="track"></span></button></div>
+  <div class="pop-row"><span>Helm neutral skin</span><button type="button" class="switch" aria-pressed="false" aria-label="Helm neutral skin"><span class="track"></span></button></div>
+  <div class="pop-row"><span>Window size</span><div class="seg" data-seg="window-size"><button type="button" aria-selected="true">100%</button><button type="button" aria-selected="false">125%</button><button type="button" aria-selected="false">150%</button><button type="button" aria-selected="false">200%</button></div></div>
+  <div class="pop-row"><span>Audio output</span><span class="tiny">WASAPI · 48 kHz</span></div>
+  <div class="pop-row"><span>Active MIDI inputs</span><button type="button" class="btn ghost">Refresh</button></div>
+  <div class="pop-row"><span>Check for updates</span><button type="button" class="btn ghost" disabled>Check</button></div>
+  <p class="pop-note">Update checks stay disabled under X2 so vn-net remains separate. Values are illustrative for this concept.</p>
+</aside>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(() => {
+  const root = document.documentElement;
+  const params = new URLSearchParams(window.location.search);
+
+  // Theme -----------------------------------------------------------------
+  const themeBtn = document.getElementById("theme-btn");
+  const themeUse = themeBtn ? themeBtn.querySelector("use") : null;
+  const applyTheme = (theme) => {
+    root.dataset.theme = theme;
+    const light = theme === "light";
+    if (themeUse) themeUse.setAttribute("href", light ? "#i-moon" : "#i-sun");
+    if (themeBtn) {
+      themeBtn.setAttribute("aria-pressed", String(light));
+      themeBtn.setAttribute("aria-label", light ? "Switch to dark theme" : "Switch to light theme");
+    }
+  };
+  const requestedTheme = params.get("theme");
+  applyTheme(
+    requestedTheme === "light" || requestedTheme === "dark"
+      ? requestedTheme
+      : root.dataset.theme === "light"
+        ? "light"
+        : "dark",
+  );
+  themeBtn?.addEventListener("click", () => applyTheme(root.dataset.theme === "light" ? "dark" : "light"));
+
+  // Board / Routes / Voice -------------------------------------------------
+  const tabs = [...document.querySelectorAll("[data-view-tab]")];
+  const panels = [...document.querySelectorAll("[data-view-panel]")];
+  const showView = (name) => {
+    tabs.forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.viewTab === name)));
+    panels.forEach((panel) => {
+      panel.hidden = panel.dataset.viewPanel !== name;
+    });
+  };
+  tabs.forEach((tab) => tab.addEventListener("click", () => showView(tab.dataset.viewTab)));
+  const requestedView = params.get("tab");
+  if (requestedView && tabs.some((tab) => tab.dataset.viewTab === requestedView)) showView(requestedView);
+
+  // Signal path: the rail selects and rings the matching module. -----------
+  const nodes = [...document.querySelectorAll(".node[data-focus]")];
+  const ring = (name) => {
+    document.querySelectorAll(".is-focused").forEach((element) => element.classList.remove("is-focused"));
+    nodes.forEach((node) => node.classList.toggle("active", node.dataset.focus === name));
+    const target = document.querySelector(`[data-module="${name}"]`);
+    target?.classList.add("is-focused");
+  };
+  nodes.forEach((node) => node.addEventListener("click", () => ring(node.dataset.focus)));
+
+  // Power buttons and switches --------------------------------------------
+  document.querySelectorAll(".power.toggle").forEach((button) => {
+    button.addEventListener("click", () => {
+      const card = button.closest(".card");
+      const next = button.getAttribute("aria-pressed") !== "true";
+      button.setAttribute("aria-pressed", String(next));
+      button.classList.toggle("on", next);
+      card?.classList.toggle("is-off", !next);
+      const title = card?.querySelector(".card-title")?.textContent ?? "";
+      const label = `${title.toLowerCase()} power ${next ? "on" : "off"}`;
+      button.setAttribute("aria-label", label);
+      button.title = label;
+    });
+  });
+  document.querySelectorAll(".switch").forEach((button) => {
+    button.addEventListener("click", () => {
+      const next = button.getAttribute("aria-pressed") !== "true";
+      button.setAttribute("aria-pressed", String(next));
+      const label = button.querySelector("[data-switch-label]");
+      if (label) label.textContent = next ? "On" : "Off";
+    });
+  });
+
+  // Selects cycle through their options; waveform selects redraw the SVG. --
+  const WAVE_PATHS = {
+    sine: "M0 26 C8 6 17 6 25 26 S42 46 50 26 S67 6 75 26 S92 46 100 26",
+    triangle: "M0 44 L16 8 L32 44 L48 8 L64 44 L80 8 L96 44 L100 28",
+    sawtooth: "M0 44 L20 8 L20 44 L40 8 L40 44 L60 8 L60 44 L80 8 L80 44 L100 8",
+    square: "M0 44 H16 V8 H32 V44 H48 V8 H64 V44 H80 V8 H96 V44 H100",
+  };
+  document.querySelectorAll("[data-cycle]").forEach((button) => {
+    const options = button.dataset.cycle.split("|");
+    button.addEventListener("click", () => {
+      const text = button.querySelector(".select-text");
+      if (!text) return;
+      const current = options.indexOf(text.textContent);
+      const next = options[(current + 1 + options.length) % options.length];
+      text.textContent = next;
+      if (button.dataset.wave) {
+        const path = document.getElementById(button.dataset.wave);
+        path?.setAttribute("d", WAVE_PATHS[next.toLowerCase()] ?? WAVE_PATHS.sine);
+      }
+      const tag = button.dataset.waveTag;
+      if (tag) {
+        const label = document.getElementById(tag);
+        if (label) label.textContent = `${button.dataset.waveName ?? "OSC"} · ${next}`;
+      }
+    });
+  });
+
+  // Modulation source selection and badges --------------------------------
+  const ROUTES = {
+    Aftertouch: [
+      { key: "cutoff", name: "Cutoff", amount: 0.30 },
+      { key: "drive", name: "Drive", amount: 0.15 },
+    ],
+    "Mod wheel": [
+      { key: "cutoff", name: "Cutoff", amount: 0.22 },
+      { key: "amp", name: "Amp gain", amount: 0.18 },
+      { key: "reverb", name: "Reverb mix", amount: 0.12 },
+    ],
+    Note: [
+      { key: "osc2tune", name: "Osc 2 tune", amount: 0.10 },
+      { key: "cutoff", name: "Cutoff", amount: 0.12 },
+    ],
+    "Pitch wheel": [
+      { key: "osc2tune", name: "Osc 2 tune", amount: 0.25 },
+    ],
+    Velocity: [
+      { key: "amp", name: "Amp gain", amount: 0.35 },
+      { key: "filterenv", name: "Filter env", amount: 0.20 },
+    ],
+    Random: [
+      { key: "pan", name: "Pan", amount: 0.20 },
+      { key: "reverb", name: "Reverb mix", amount: 0.15 },
+    ],
+  };
+  const SOURCE_ABBR = { Aftertouch: "AT", "Mod wheel": "MW", Note: "NOTE", "Pitch wheel": "PW", Velocity: "VEL", Random: "RND" };
+  const DEST_NAME = { cutoff: "Cutoff", drive: "Drive", amp: "Amp gain", reverb: "Reverb mix", osc2tune: "Osc 2 tune", filterenv: "Filter env", pan: "Pan" };
+  let selectedSource = "Mod wheel";
+  const sources = [...document.querySelectorAll(".source")];
+  const modChipButton = document.getElementById("mod-chip");
+  const modChipName = document.getElementById("mod-chip-name");
+  const monitorName = document.getElementById("mod-monitor-name");
+  const monitorList = document.getElementById("mod-routes");
+  const monitorCount = document.getElementById("mod-route-count");
+  const sourceOrder = sources.map((source) => source.dataset.source);
+  const selectSource = (name) => {
+    selectedSource = name;
+    sources.forEach((source) => source.setAttribute("aria-pressed", String(source.dataset.source === name)));
+    if (modChipName) modChipName.textContent = name;
+    if (monitorName) monitorName.textContent = name;
+    if (monitorCount) {
+      const count = (ROUTES[name] ?? []).length;
+      monitorCount.textContent = `${count} ${count === 1 ? "route" : "routes"}`;
+    }
+    if (monitorList) {
+      monitorList.innerHTML = (ROUTES[name] ?? [])
+        .map((route) => {
+          const width = Math.min(100, Math.abs(route.amount) * 100);
+          const negative = route.amount < 0 ? " negative" : "";
+          return `<div class="route"><span class="dest">${route.name}</span><span class="bar${negative}"><i style="--w:${width}%"></i></span><span class="amt">${route.amount >= 0 ? "+" : ""}${route.amount.toFixed(2)}</span></div>`;
+        })
+        .join("");
+    }
+    document.querySelectorAll(".ctrl[data-route]").forEach((control) => {
+      const route = (ROUTES[name] ?? []).find((entry) => entry.key === control.dataset.route);
+      const badge = control.querySelector(".modbadge");
+      if (!badge) return;
+      control.classList.toggle("is-modulated", Boolean(route));
+      badge.textContent = route ? `${SOURCE_ABBR[name]} ${route.amount >= 0 ? "+" : ""}${route.amount.toFixed(2)}` : "";
+    });
+  };
+  sources.forEach((source) => source.addEventListener("click", () => selectSource(source.dataset.source)));
+  modChipButton?.addEventListener("click", () => {
+    if (!sourceOrder.length) return;
+    const next = sourceOrder[(sourceOrder.indexOf(selectedSource) + 1) % sourceOrder.length];
+    selectSource(next);
+  });
+  selectSource("Mod wheel");
+  document.getElementById("more-sources-btn")?.addEventListener("click", () => showView("routes"));
+
+  // Segmented controls inside the page (voice mode, window size). ---------
+  document.querySelectorAll('.seg[data-seg]').forEach((group) => {
+    const buttons = [...group.querySelectorAll("button")];
+    buttons.forEach((button) =>
+      button.addEventListener("click", () => {
+        buttons.forEach((entry) => entry.setAttribute("aria-selected", String(entry === button)));
+      }),
+    );
+  });
+
+  // Keyboard: press states, octave shift ----------------------------------
+  const keybed = document.getElementById("keybed");
+  const octaveLabel = document.getElementById("octave-label");
+  const octaveUp = document.getElementById("octave-up");
+  const octaveDown = document.getElementById("octave-down");
+  let octaveOffset = 0;
+  const clearPressed = () => document.querySelectorAll(".keybed .pressed").forEach((key) => key.classList.remove("pressed"));
+  if (keybed) {
+    keybed.addEventListener("pointerdown", (event) => {
+      const key = event.target.closest(".key");
+      if (!key) return;
+      event.preventDefault();
+      clearPressed();
+      key.classList.add("pressed");
+    });
+    window.addEventListener("pointerup", clearPressed);
+    window.addEventListener("pointercancel", clearPressed);
+    keybed.addEventListener("pointerleave", clearPressed);
+  }
+  const shiftOctave = (delta) => {
+    octaveOffset = Math.max(-2, Math.min(2, octaveOffset + delta));
+    if (octaveLabel) octaveLabel.textContent = `C${3 + octaveOffset}–B${6 + octaveOffset}`;
+    document.querySelectorAll(".keybed .key").forEach((key) => {
+      const base = Number(key.dataset.oct ?? 3);
+      const note = key.dataset.note ?? "C";
+      key.setAttribute("aria-label", `${note}${base + octaveOffset}`);
+      const label = key.querySelector(".key-label");
+      if (label && note === "C") label.textContent = `C${base + octaveOffset}`;
+    });
+  };
+  octaveUp?.addEventListener("click", () => shiftOctave(1));
+  octaveDown?.addEventListener("click", () => shiftOctave(-1));
+
+  // Patch browser ---------------------------------------------------------
+  const browser = document.getElementById("browser");
+  const browseOpen = document.getElementById("browse-open");
+  const browserClose = document.getElementById("browser-close");
+  const browserCancel = document.getElementById("browser-cancel");
+  const browserLoad = document.getElementById("browser-load");
+  const browserSearch = document.getElementById("browser-search");
+  const browserItems = [...document.querySelectorAll(".browser-item[data-patch]")];
+  const patchName = document.getElementById("patch-name");
+  const patchMark = document.getElementById("patch-mark");
+  const patchMeta = document.getElementById("patch-meta");
+  const previewMark = document.getElementById("preview-mark");
+  const previewTitle = document.getElementById("preview-title");
+  const previewBank = document.getElementById("preview-bank");
+  const previewFolder = document.getElementById("preview-folder");
+  const previewReadonly = document.getElementById("preview-readonly");
+  let browserSelection = "Glass Horizon";
+  const openBrowser = () => {
+    if (!browser) return;
+    browser.hidden = false;
+    browserSearch?.focus();
+  };
+  const closeBrowser = () => {
+    if (browser) browser.hidden = true;
+  };
+  const renderBrowserSelection = () => {
+    const item = browserItems.find((entry) => entry.dataset.patch === browserSelection);
+    browserItems.forEach((entry) => {
+      entry.classList.toggle("active", entry === item);
+      entry.setAttribute("aria-pressed", String(entry === item));
+    });
+    if (!item) return;
+    const initials = item.dataset.patch
+      .split(/\s+/)
+      .map((word) => word[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase();
+    if (previewMark) previewMark.textContent = initials;
+    if (previewTitle) previewTitle.textContent = item.dataset.patch;
+    if (previewBank) previewBank.textContent = item.dataset.bank;
+    if (previewFolder) previewFolder.textContent = item.dataset.folder;
+    if (previewReadonly) previewReadonly.textContent = item.dataset.bank === "Factory" ? "Yes" : "No";
+  };
+  browserItems.forEach((item) =>
+    item.addEventListener("click", () => {
+      browserSelection = item.dataset.patch;
+      renderBrowserSelection();
+    }),
+  );
+  renderBrowserSelection();
+  browserSearch?.addEventListener("input", () => {
+    const needle = browserSearch.value.trim().toLowerCase();
+    browserItems.forEach((item) => {
+      item.hidden = needle.length > 0 && !item.dataset.patch.toLowerCase().includes(needle);
+    });
+  });
+  browseOpen?.addEventListener("click", openBrowser);
+  browserClose?.addEventListener("click", closeBrowser);
+  browserCancel?.addEventListener("click", closeBrowser);
+  browser?.addEventListener("click", (event) => {
+    if (event.target === browser) closeBrowser();
+  });
+  browserLoad?.addEventListener("click", () => {
+    const item = browserItems.find((entry) => entry.dataset.patch === browserSelection);
+    if (item) {
+      if (patchName) patchName.textContent = item.dataset.patch;
+      if (patchMark) patchMark.textContent = item.dataset.patch
+        .split(/\s+/)
+        .map((word) => word[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase();
+      if (patchMeta) patchMeta.textContent = `vn-core factory · ${item.dataset.folder} · 24 original patches`;
+      showToast(`Loaded ${item.dataset.patch}`);
+    }
+    closeBrowser();
+  });
+  if (params.get("browser") === "1") openBrowser();
+
+  // Save and delete feedback ----------------------------------------------
+  const toast = document.getElementById("toast");
+  let toastTimer = 0;
+  function showToast(message) {
+    if (!toast) return;
+    toast.textContent = message;
+    toast.classList.add("show");
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.remove("show"), 1900);
+  }
+  document.getElementById("save-patch")?.addEventListener("click", () => showToast("Patch saved · Glass Horizon"));
+  document.getElementById("browser-delete")?.addEventListener("click", () => showToast("Factory patches are read-only"));
+  document.getElementById("panic-btn")?.addEventListener("click", () => showToast("All notes off"));
+
+  // Info popover -----------------------------------------------------------
+  const infoPopover = document.getElementById("info-popover");
+  const infoButton = document.getElementById("info-btn");
+  const toggleInfo = (force) => {
+    if (!infoPopover || !infoButton) return;
+    const next = typeof force === "boolean" ? force : infoPopover.hidden;
+    infoPopover.hidden = !next;
+    infoButton.setAttribute("aria-expanded", String(next));
+  };
+  infoButton?.addEventListener("click", () => toggleInfo());
+  document.getElementById("info-close")?.addEventListener("click", () => toggleInfo(false));
+  if (params.get("info") === "1") toggleInfo(true);
+
+  // Escape closes the browser or popover; keyboard shortcuts for the mockup.
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      if (browser && !browser.hidden) closeBrowser();
+      if (infoPopover && !infoPopover.hidden) toggleInfo(false);
+    }
+  });
+})();
+
+</script>
+</body>
+</html>

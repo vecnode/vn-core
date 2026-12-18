@@ -293,7 +293,10 @@ frame and arrival, and it converts due events to the block-local `Event`s a `Pro
 receives. `ParameterTarget` is the immediate control input, addressed by `(NodeKey,
 ParameterId)`: `Engine::process_with_targets` applies accepted targets at the block's first
 frame, before scheduled events, and reserves event slots so a full schedule or target cannot
-displace the other. `NodeId` is the compiled slot used for wiring and the processor-facing
+displace the other. A processor may also generate parameter events for later nodes in the same
+block through `Processor::drain_generated_events`; the engine validates and delivers them at
+their block-local frame and counts a target that already ran or an unknown parameter as a
+dropped event. `NodeId` is the compiled slot used for wiring and the processor-facing
 `Event`. `GraphPlan` owns the compiled nodes, scratch, key map, parameter map and output buffer.
 `Engine` owns the plan plus the timeline, transition state and counters; `Engine::install_plan`
 replaces the plan at a block boundary with a cut or an equal-gain fade, and keeps the old plan
@@ -479,9 +482,10 @@ outer scroll around it; `fills_width` drops the reading measure and gives the pa
 content width. Both default to the prose page, so existing screens do not change. Its words
 come from `vn_ui::labels::Labels`
 (`Chrome::new` is English; `Chrome::with_labels` is any language), and `set_screen` moves
-without rebuilding it. Each rail row is a labelled button in the accessibility tree,
-focusable with Tab and activated by Enter or Space — the row is painted, but it is not a
-picture. It persists a screen slug and the palette.
+without rebuilding it. `set_focus_mode` leaves out the shell top bar and rail while a page
+keeps its own exit control and still receives the whole window. Each rail row is a labelled
+button in the accessibility tree, focusable with Tab and activated by Enter or Space — the row
+is painted, but it is not a picture. It persists a screen slug and the palette.
 
 The rail scrolls and its foot does not: a product's page list grows, a window keeps its
 minimum height, and the two meet in a `ScrollArea` around the rows, so a screen beyond the
@@ -629,20 +633,25 @@ is useful to one application belongs in that application.
   logarithmic sweep — while sounding, through a short crossfade. Its stereo meter shows
   per-channel peaks, a decaying peak hold and a latched clip count; the hold and the latch stay
   on the control side. The synthesizer provides a fixed-capacity `VoiceAllocator` (note
-  on/off, retrigger, stealing, sustain, mono/legato, a live 1–32 polyphony limit and
-  `PortamentoType`), an allocation-free `Lfo`, an `OscStack` (two oscillators with
-  unison/detune/spread, sub oscillator, noise, FM, sync, feedback, saturation and twelve
+  on/off, retrigger, stealing, sustain, mono and polyphonic legato, a live 1–32 polyphony
+  limit and `PortamentoType`), an allocation-free `Lfo`, an `OscStack` (two oscillators with
+  Helm's unison gain, sub oscillator, noise, FM, sync, feedback, saturation and twelve
   band-limited waves), a bounded audio-rate `ModulationMatrix` with live signed depths and
-  `VoiceSignal` sources, three envelopes, a filter with 12/24 dB pass and shelf responses,
-  drive, keytrack and envelope depth, the `Distortion`, `Delay`, `Reverb`, `Formant` and
-  `Stutter` effects, a lock-free `ModulationReadback`, and `VoiceBuilder`/`VoiceAtlas` for
+  `VoiceSignal` sources, three Helm-law envelopes, a filter with 12/24 dB pass and shelf
+  responses (the 24 dB law is Helm's square-root two-stage chain), drive, keytrack and
+  envelope depth, the `Distortion`, `Delay`, `Reverb`, `Formant` and `Stutter` effects, a
+  lock-free `ModulationReadback`, `HardClip` (Helm's ±2.1 master ceiling), the audio-rate
+  `ArpeggiatorNode` with engine-generated note events, and `VoiceBuilder`/`VoiceAtlas` for
   stable-key voice chains. The Synth tab runs a 32-voice prepared graph with two shared LFOs,
   one per-voice LFO, three envelopes, the route-based matrix, the five-node effects chain, the
-  tempo-synced step sequencer, the held-note arpeggiator, MIDI/MPE input with RPN bend-range
+  tempo-synced step sequencer, the audio-rate arpeggiator, MIDI/MPE input with RPN bend-range
   and zone handling, the formant tuner/XY pad, per-voice waveform/LFO traces and an embedded
-  factory bank of 24 original presets. The bottom row splits 50/50 between Voice · Dynamics
-  and the keyboard, whose Hold latch shares the sustain state. The sample-accurate transport
-  and plugin hosting remain out of scope.
+  factory bank of 24 original presets. The footer splits 2/6 Voice · Dynamics, 3/6 keyboard and
+  1/6 Portamento; the keyboard's Hold latch shares the sustain state. The instrument bar keeps
+  the patch viewer, output meter/scope, device status popover, Volume/BPM and ARP strip, while
+  the modulation matrix and Voice · Analysis are Board/Routes/Voice secondary views. Synth
+  focus mode can hide the shell rail and top bar, and the optional neutral Helm skin stays local
+  to the Audio page. LFO/step rhythm sync remains control-side; plugin hosting is out of scope.
 - **The engine describes its own parameters.** Each reference node declares names, units,
   ranges, defaults and choice labels in `vn-audio`, and the Audio page builds its editors from
   those descriptors rather than duplicating them. The compiled parameter map also drives target

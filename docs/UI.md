@@ -228,8 +228,8 @@ stay in the kit. The Helm panel/widget inventory and its explicit deferrals are 
 
 ## The Audio page
 
-The reference application's Audio page exposes the **Synth** instrument surface in the 0.5.6
-release candidate over a 32-voice prepared voice graph with a live 1–32 polyphony limit. The
+The reference application's Audio page exposes the **Synth** instrument surface in the 0.5.7
+release over a 32-voice prepared voice graph with a live 1–32 polyphony limit. The
 Audio screen is its own full-width surface: no shell page heading and no one-tab strip, with one
 compact status/device bar above the instrument bar. The older **Signal & mixer** (engine test
 page) and **Analysis** (spectrum, device, latency and diagnostics) views remain in the code and
@@ -241,24 +241,29 @@ and feedback amount/transpose/tune), envelopes (with delay/hold/curve and dragga
 per-voice filter (with 12/24 dB and shelf types, pass blend, shelf gain, drive, invertible
 keytrack and envelope depth), aftertouch, pitch bend and range, the five-node effects chain,
 the tempo-synced step sequencer, the arpeggiator, the version-3 route patch strip over the local
-bank and an embedded 24-patch original factory bank, the MIDI/MPE byte parser/router, MIDI
-input selector, selected-voice envelope analysis and output scope are live; the selector opens
-an operating-system MIDI port on the worker, and a hardware capture is not part of the
-automated tests. The bottom row splits 50/50 between Voice · Dynamics and the keyboard, which
-carries a Hold latch that shares the sustain state. The knob's margins are density-aware: a
+bank and an embedded 24-patch original factory bank, the MIDI/MPE byte parser/router, the
+multi-select MIDI input list with MIDI Learn, selected-voice envelope analysis and output
+scope are live; the worker opens every selected operating-system MIDI port and re-enumerates
+them, while a hardware capture is not part of the automated tests. The Signal Deck rail and
+optional focus mode are the current Synth surface (the shell rail remains visible by default),
+and the patch browser exchanges `.helm`/`.helmbank` files and edits author, licence and folder
+metadata; the conversion limits are in [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). The footer
+splits 2/6 Voice · Dynamics, 3/6 Keyboard and 1/6 Portamento; the
+keyboard carries a Hold latch that shares the sustain state. The knob's margins are density-aware: a
 tight row reduces its top/side padding and label/value depth before stepping the dial down, and
 the 24 px hit target, descriptor label and accessible value survive at every size. The U1.8
 parity widgets (`ModulationHighlight`, `ModulationSlider`, `FormantTuner`, `TextSlider`) and the
 refreshed captures are recorded in [`AUDIO-UI.md`](AUDIO-UI.md) and
 [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). Plugin hosting is deferred. [`AUDIO-UI.md`](AUDIO-UI.md) records
 the implementation, the design
-reference is [`mockups/audio-helm.html`](mockups/audio-helm.html); the Signal and Analysis
-screenshots are in [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
-[`screenshots/audio-analysis.png`](screenshots/audio-analysis.png). The page uses compact
-summary rows for the engine facts, the mockup's two-line tab strip, signal lane, voice/level
-columns and analysis cards; the rows stay readable at narrow widths where four large cards
-would have pushed the page sideways. The older two-tab mockup is
-[`mockups/audio-studio.html`](mockups/audio-studio.html).
+reference is [`mockups/audio-signal-deck.html`](mockups/audio-signal-deck.html) with its dark
+and light captures, and the Signal and Analysis screenshots are in
+[`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
+[`screenshots/audio-analysis.png`](screenshots/audio-analysis.png). The older `audio-helm` and
+`audio-studio` mockups were retired when the Signal Deck became the Audio design reference. The
+page uses compact summary rows for the engine facts, the mockup's two-line tab strip, signal
+lane, voice/level columns and analysis cards; the rows stay readable at narrow widths where
+four large cards would have pushed the page sideways.
 The spectrum is drawn by the new `vn_ui::chart::SpectrumChart` widget from `vn-audio-analysis`
 bins, fed by a bounded `vn-audio-io` output tap; `vn-audio` still has no FFT API. The page
 follows the same palette, type and table rules as the rest of the kit, uses a slightly smaller

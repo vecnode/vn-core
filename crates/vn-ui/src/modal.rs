@@ -23,13 +23,18 @@ pub const EDGE: f32 = 48.0;
 pub struct Size {
     width: f32,
     height: Option<f32>,
+    full: bool,
 }
 
 impl Size {
     /// A width that grows with the body.
     #[must_use]
     pub fn width(width: f32) -> Self {
-        Self { width, height: None }
+        Self {
+            width,
+            height: None,
+            full: false,
+        }
     }
 
     /// A width and a minimum body height.
@@ -38,6 +43,20 @@ impl Size {
         Self {
             width,
             height: Some(height),
+            full: false,
+        }
+    }
+
+    /// A window-sized modal: it takes the available width instead of the compact maximum.
+    ///
+    /// The body decides how tall it grows. A full-window browser uses this and sets its own
+    /// minimum body height so the panel owns most of the window rather than floating in it.
+    #[must_use]
+    pub fn window() -> Self {
+        Self {
+            width: MAX_WIDTH,
+            height: None,
+            full: true,
         }
     }
 
@@ -45,11 +64,15 @@ impl Size {
     #[must_use]
     pub fn fitted(self, available: f32) -> Self {
         Self {
-            width: self
-                .width
-                .clamp(MIN_WIDTH, MAX_WIDTH)
-                .min(available.max(MIN_WIDTH)),
+            width: if self.full {
+                available.max(MIN_WIDTH)
+            } else {
+                self.width
+                    .clamp(MIN_WIDTH, MAX_WIDTH)
+                    .min(available.max(MIN_WIDTH))
+            },
             height: self.height,
+            full: self.full,
         }
     }
 
@@ -146,6 +169,13 @@ mod tests {
     fn a_width_is_clamped_to_what_a_modal_may_be() {
         assert_eq!(Size::width(10_000.0).fitted(2_000.0).drawing_width(), MAX_WIDTH);
         assert_eq!(Size::width(10.0).fitted(2_000.0).drawing_width(), MIN_WIDTH);
+        assert_eq!(Size::width(480.0).fitted(2_000.0).drawing_width(), 480.0);
+    }
+
+    #[test]
+    fn a_window_sized_modal_uses_the_window_width() {
+        assert_eq!(Size::window().fitted(2_000.0).drawing_width(), 2_000.0);
+        assert_eq!(Size::window().fitted(200.0).drawing_width(), MIN_WIDTH);
         assert_eq!(Size::width(480.0).fitted(2_000.0).drawing_width(), 480.0);
     }
 

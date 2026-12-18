@@ -176,23 +176,40 @@ enum Stage {
 #[derive(Debug, Clone, Copy)]
 struct Rates {
     attack: f64,
-    decay: f64,
-    release: f64,
+    decay_coefficient: f64,
+    release_coefficient: f64,
     sustain: f64,
     delay_ms: f64,
     hold_ms: f64,
     gamma: f64,
 }
 
-/// A linear ADSR envelope over the audio signal itself.
+/// How close the decay stage must get to its target before the sustain stage takes over.
 ///
-/// The envelope follows the gate at the frame a [`GATE`] event arrives. Attack rises at a
-/// rate that would take the level from 0 to 1 in its stated time; decay falls at a rate that
-/// would take it from 1 to the sustain level; release falls at a rate that would take it
-/// from 1 to 0. Starting a segment from a lower level therefore finishes proportionally
+/// Helm's envelope stays in decay and keeps approaching the sustain asymptotically; this
+/// threshold is two orders of magnitude below full scale, so the hand-off cannot be heard.
+const DECAY_EPSILON: f64 = 1e-9;
+/// The level at which the release stage has reached silence.
+///
+/// Helm keeps releasing asymptotically and kills a voice when its amplitude is within
+/// `1e-16`; the same threshold ends the stage here so a voice can be recycled.
+const RELEASE_EPSILON: f64 = 1e-16;
+/// Helm's `CLOSE_ENOUGH` decay target: after the stated decay or release time the distance
+/// to the target has shrunk to this fraction; the curve continues beyond it.
+const CLOSE_ENOUGH: f64 = 1.0 / 256.0;
+
+/// An ADSR envelope over the audio signal itself, with Helm's decay and release law.
+///
+/// The envelope follows the gate at the frame a [`GATE`] event arrives. Attack is linear and
+/// reaches full level in its stated time, as in Helm. Decay and release are exponential: over
+/// the stated time the distance to sustain (or to zero, for release) shrinks to `1/256` of its
+/// starting value, so `200 ms` of decay and `150 ms` of release give the same shape as
+/// Helm rather than a straight ramp. Decay stops at the sustain level and release stops at
+/// silence (`1e-16`). Starting a segment from a lower level therefore finishes proportionally
 /// sooner. A gate change during a segment retriggers attack or starts release from the
-/// current level, so there is no step in the envelope. The sustain level is smoothed so a
-/// live sustain change glides instead of jumping.
+/// current level, so there is no step in the envelope. The optional [`CURVE`] parameter
+/// shapes the output level; it is not part of Helm's envelope and defaults to linear. The
+/// sustain level is smoothed so a live sustain change glides instead of jumping.
 #[derive(Debug)]
 pub struct Envelope {
     channels: usize,
@@ -639,8 +656,8 @@ fn envelope_rates(
     if sample_rate <= 0.0 || !sample_rate.is_finite() {
         return Rates {
             attack: 1.0,
-            decay: 1.0,
-            release: 1.0,
+            decay_coefficient: 0.0,
+            release_coefficient: 0.0,
             sustain,
             delay_ms,
             hold_ms,
@@ -656,20 +673,24 @@ fn envelope_rates(
         } else {
             1.0 / attack_samples
         },
-        decay: if decay_samples <= 0.0 {
-            1.0
-        } else {
-            (1.0 - sustain) / decay_samples
-        },
-        release: if release_samples <= 0.0 {
-            1.0
-        } else {
-            1.0 / release_samples
-        },
+        decay_coefficient: decay_coefficient(decay_samples),
+        release_coefficient: decay_coefficient(release_samples),
         sustain,
         delay_ms,
         hold_ms,
         gamma,
+    }
+}
+
+/// Helm's per-sample decay multiplier: `CLOSE_ENOUGH^(1 / samples)`.
+///
+/// A segment no longer than one sample snaps to its target, which is what Helm's
+/// `SampleDecayLookup::sampleDecayLookup` returns for a sample length at or below one.
+fn decay_coefficient(samples: f64) -> f64 {
+    if !samples.is_finite() || samples <= 1.0 {
+        0.0
+    } else {
+        CLOSE_ENOUGH.powf(1.0 / samples)
     }
 }
 
@@ -729,15 +750,11 @@ fn advance(
             }
         }
         Stage::Decay => {
-            if level <= rates.sustain {
+            let level = rates.sustain + (level - rates.sustain) * rates.decay_coefficient;
+            if level <= rates.sustain + DECAY_EPSILON {
                 (Stage::Sustain, rates.sustain, 0.0)
             } else {
-                let level = level - rates.decay;
-                if level <= rates.sustain {
-                    (Stage::Sustain, rates.sustain, 0.0)
-                } else {
-                    (Stage::Decay, level, 0.0)
-                }
+                (Stage::Decay, level, 0.0)
             }
         }
         Stage::Sustain => {
@@ -749,8 +766,8 @@ fn advance(
             }
         }
         Stage::Release => {
-            let level = level - rates.release;
-            if level <= 0.0 {
+            let level = level * rates.release_coefficient;
+            if level <= RELEASE_EPSILON {
                 (Stage::Idle, 0.0, 0.0)
             } else {
                 (Stage::Release, level, 0.0)
@@ -821,10 +838,64 @@ mod tests {
         // The attack finishes immediately; the hold lasts about 480 frames.
         assert!((output[1] - 1.0).abs() < 1e-9);
         assert!((output[400] - 1.0).abs() < 1e-9);
-        // Halfway through the decay the level is about 0.5, and it reaches zero.
+        // Helm's exponential decay has shrunk to 1/sqrt(256) of its starting distance at
+        // half the stated decay time, not to half the level.
         let midpoint = output[480 + 240];
-        assert!((0.3..0.7).contains(&midpoint), "decay midpoint {midpoint}");
-        assert!(output[1_199].abs() < 1e-9);
+        assert!(
+            (midpoint - 256.0_f64.powf(-0.5)).abs() < 1e-3,
+            "decay midpoint {midpoint}"
+        );
+        // 1.5 decay times after the hold, the exponential has reached 1/4096 of full scale.
+        assert!(output[1_199].abs() < 1e-3, "late decay: {}", output[1_199]);
+    }
+
+    #[test]
+    fn decay_and_release_follow_helms_exponential_law() {
+        let mut envelope = prepared(
+            Envelope::new(1)
+                .with_attack_ms(0.0)
+                .with_decay_ms(200.0)
+                .with_sustain_percent(50.0)
+                .with_release_ms(150.0),
+        );
+        let frames = 24_000;
+        let gate_on = Event::parameter(NodeId::new(0), GATE, 0, 1.0);
+        let gate_off = Event::parameter(NodeId::new(0), GATE, 9_600, 0.0);
+        let output = render(&mut envelope, frames, &[gate_on, gate_off]);
+        // The level is under attack immediately; decay then approaches sustain exponentially.
+        assert!((output[0] - 1.0).abs() < 1e-12);
+        // 200 ms of decay reaches 1/256 of the distance to the 50% sustain level.
+        let decay_time_sample = output[9_599];
+        assert!(
+            (decay_time_sample - (0.5 + 0.5 / 256.0)).abs() < 1e-3,
+            "level after the stated decay time: {decay_time_sample}"
+        );
+        // Decay reaches +1 dB of the sustain level in about 75.9 ms at 48 kHz.
+        let plus_one_db = 0.5 * 10.0_f64.powf(1.0 / 20.0);
+        let decay_to_plus_one = output[..9_600]
+            .iter()
+            .position(|level| *level <= plus_one_db)
+            .expect("the decay reaches +1 dB of sustain");
+        let decay_ratio = (plus_one_db - 0.5) / (1.0 - 0.5);
+        let expected_decay = (-decay_ratio.ln() / 256.0_f64.ln() * 9_600.0).round() as usize;
+        assert!(
+            decay_to_plus_one.abs_diff(expected_decay) <= 50,
+            "decay to +1 dB at sample {decay_to_plus_one}, expected about {expected_decay}"
+        );
+        // Release from sustain reaches -40 dB of sustain in 0.8305 release times
+        // (124.6 ms for a 150 ms release), not in the 74.3 ms a linear ramp would take.
+        let minus_forty_db = 0.5 * 10.0_f64.powf(-40.0 / 20.0);
+        let release_to_minus_forty = output[9_600..]
+            .iter()
+            .position(|level| *level <= minus_forty_db)
+            .map(|offset| offset + 9_600)
+            .expect("the release reaches -40 dB of sustain");
+        let release_ratio = minus_forty_db / 0.5;
+        let expected_release = 9_600 + (-release_ratio.ln() / 256.0_f64.ln() * 7_200.0).round() as usize;
+        assert!(
+            release_to_minus_forty.abs_diff(expected_release) <= 100,
+            "release to -40 dB at sample {release_to_minus_forty}, expected about {expected_release}"
+        );
     }
 
     #[test]

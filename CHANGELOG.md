@@ -2,6 +2,145 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.5.7 — Helm parity and the Signal Deck command bar (2026-12-18)
+
+### Changed
+
+- **E1 envelope law** — `Envelope` decay and release are exponential with Helm's
+  `1/256` per stated time (`(1/256)^(1/samples)`); attack remains linear. A 200 ms decay /
+  150 ms release now matches the Helm fixture (decay-to-+1 dB 71.0 ms, release-to-−40 dB
+  125.0 ms).
+- **E2 filter response** — the 24 dB low/high/band responses use Helm's square-root-resonance
+  two-stage state-variable chain with the inter-stage soft clip; the LP24/HP24 fixture now
+  matches Helm within 0.1 dB through H10.
+- **E3 reverb** — wet input uses Helm's `0.015` gain (`REVERB_INPUT_GAIN`) and the dry/wet
+  control is an equal-power crossfade.
+- **E4 formant** — Helm's MIDI/decibel vowel tables, gained band-pass bands and total vowel
+  output gain replace the earlier linear-gain table; the fixture matches Helm's peak, RMS
+  and partial shape.
+- **E5 unison and master clip** — unison uses Helm's `1 / sqrt(floor(voices / 2) + 1)` gain
+  table, and the voice graph ends in a `HardClip` at Helm's ±2.1 ceiling (`MASTER_CLIP_LIMIT`).
+  `VoiceBuilder` enables the clip by default; `with_output_clip(false)` disables it. The
+  oscillator stack keeps only a wide finite safety clamp.
+- **E6 decision** — single-voice band-limited peak normalisation stays vn-core's own; Helm's
+  fixed-point Gibbs peaks (1.17–1.19) are not copied. RMS and partials remain the guard.
+- **E7 stutter** — the stutter follows Helm's capture/loop clock and cosine window, including
+  the capture pass.
+- **E9 polyphonic steal-legato** — `VoiceMode::Legato` now uses the polyphonic allocator and
+  keeps envelopes and the per-voice LFO when a held voice is reused or stolen. `VoiceAssignment`
+  carries the new `legato: bool` field; `VoiceAtlas::note_on` skips the per-voice LFO reset
+  for a legato assignment.
+- **E10 aftertouch fallback** — a note-on starts the voice signal's aftertouch at the pressed
+  velocity (Helm's fallback); a later aftertouch event overrides it.
+
+### Added
+
+- **E8 audio-rate arpeggiator** — `ArpeggiatorNode` owns the sample-rate step clock, its own
+  voice allocator and the note/expression events it generates for the standard voice nodes;
+  `Processor::drain_generated_events` / `GeneratedEvents` deliver those events to later nodes
+  in the same block. `ArpeggiatorNode` parameters are exported as `ARP_*`; `ArpReadback`
+  publishes the active count and current note. The reference application builds the node
+  (`VoiceBuilder::with_arpeggiator`), sends held-note changes and control targets only, and no
+  longer clocks arpeggiator notes on the page.
+- **Helm fixture guards** — `crates/vn-audio/tests/helm.rs` measures the E1–E7 engine fixtures
+  against the recorded Helm values; the no-allocation test drives the arpeggiator node in a
+  block.
+- **Helm UI/interaction parity U1–U5** — `ParameterCycler` makes oscillator, sub and LFO
+  waveform selectors cycle on primary/secondary click; the filter card has a top-left power
+  button (`AudioUi::toggle_filter_power`); modulatable controls carry route badges, a
+  right-click connect/disconnect/remove-all menu, drag-to-adjust modulation and double-click
+  removal (`ModulationMenu`, `ModulationMenuAction`, `take_modulation_menu_actions`); the Info
+  panel adds Animate Graphics and window-size presets plus the audio/MIDI settings; and the
+  patch browser has Banks, Folders, Patches and Patch info columns (`PatchEntry`, `PatchBank`,
+  `patches::catalogue`). The update check in the Info panel stays disabled under X2 so `vn-net`
+  remains separate.
+- **Helm interface parity H1–H14** — the Audio page now separates Distortion/Delay/Reverb/
+  Formant/Stutter into five inline cards with header power toggles, splits the three LFOs into
+  `MONO LFO 1`/`MONO LFO 2`/`POLY LFO` cards, and moves the board to the Keyboard Mod card with
+  a More sources drawer. Envelopes use A/D/S/R bars beside the graph, the oscillators share one
+  display with MOD between the shapes, and every module header carries a power mark
+  (always-on modules fixed on, bypassable ones clickable). The instrument bar holds the patch
+  viewer, output level bar and scope, device status popover, Volume/BPM and ARP strip; the
+  matrix and Voice · Analysis move to Board/Routes/Voice secondary views; the footer splits
+  2/6 voice, 3/6 keyboard, 1/6 Portamento; and the patch browser is window-sized.
+  `Chrome::set_focus_mode` hides the shell rail/top bar for Synth focus mode, and the optional
+  neutral grey Helm skin is local to the Audio page.
+- **Signal Deck visual pass** — the Audio page now follows the latest Signal Deck mockup much
+  more closely: 8 px cards with 28 px headers, semibold Inter titles and uppercase knob labels,
+  compact units, marker-dot knobs, bordered graph panels, tighter oscillator/filter/effect
+  rows, 62 px envelope graphs with compact amber A/D/S/R rows, 28 px LFO/step graphs, a 50 px
+  keyboard, and formant bands whose three knobs sit on one line. The instrument bar always
+  shows the vn-core / Audio · Synth brand block and the restored patch-initial mark and carries
+  Info and theme. The eye button was removed;
+  focus mode is toggled from the Info panel. The board footnote and the keyboard card's inline
+  MIDI/MPE diagnostics were removed, and the diagnostics moved to the Info panel. MIDI inputs
+  and the MIDI/MPE hex and hardware capture remain reachable through Info.
+- **Signal Deck command-bar pass** — the instrument bar now keeps the mockup's 76 px one-band
+  shape at the reference window's roughly 1,100 px of content (one row from about 1,068 px,
+  two rows below, stacked under 760 px). The brand tile sits beside its two text lines with
+  the mockup's divider; the patch block holds the name, meta and Browse/Save only, with
+  Export .helm kept in the patch browser's Helm exchange row and Init patch moved to the
+  browser's search row. The output monitor is a nested card with the mockup's bare scope,
+  per-channel bars and true L/R peak readings, and a LIVE/OFFLINE state; the device status is
+  a flat popover with a state dot; BPM no longer repeats its own label; and the ARP strip uses
+  compact selects with draggable Gate/Octaves/Free readouts on two short lines.
+  `ScopeView::bare` draws the trace without its own graph card and paints a centre line when
+  there are no samples.
+- **Signal Deck implementation** — the Synth page now follows `docs/mockups/audio-signal-deck.html`
+  with its dark and light captures. The shell rail stays visible by default so the other pages
+  remain reachable; Focus mode is optional, off by default, and does not change the brand block
+  because the instrument bar now always shows it. The instrument bar carries Info and theme; a
+  signal rail focuses OSC/MIX/FILTER/AMP/FX/OUT and holds the Board/Routes/Voice views and the
+  selected-source chip; Feedback moved under the left oscillator group; the Modulation monitor
+  lists the selected source's routes with signed depth bars; and focused cards carry the accent
+  ring. The full engine control set remains, so the board scrolls where the single-screen
+  concept is more compact. The Keyboard card adds C4 octave arrows and a moving four-octave range
+  label. The design reference's earlier `audio-helm`, `audio-a2`, `audio-meter`, `audio-mixer`
+  and `audio-studio` mockups were retired.
+- **C1–C3 MIDI controls** — right-clicking any target-bearing control offers **Learn MIDI
+  Assignment**; the next CC binds to that target, replaces an older binding to the same
+  controller or target, and sets the target through its parameter descriptor (session-only
+  bindings). The MIDI selector is multi-select, the worker opens every selected input through
+  `midir` and merges their bytes into one parser, and it re-enumerates every two seconds to
+  reopen selected inputs that return and drop those that disappear. The page keeps a missing
+  selection visible for reconnect. Tests cover bindings, target families, multi-input UI and
+  hot-plug retention; a physical MIDI capture remains V1.
+- **P1–P4 Helm exchange and patch metadata** — the new application host module
+  `host/helm.rs` reads and writes `.helm` documents and `.helmbank` ZIP archives, converts the
+  common control set, maps Helm modulation amounts to this engine's normalized route depths, and
+  keeps the conversion control-side. The patch browser gains a **Helm exchange** row, user patches
+  store a folder (shown in the browser and exported as `folder_name`), and author/licence/folder
+  are editable in Patch info. The mini patch block adds **Export**; `.helmbank` import merges
+  atomically into the user bank. Conversion omissions and range clamps are recorded in
+  `AUDIO-HELM-GAPS.md`. This is a best-effort control-set exchange, not a bit-for-bit clone, and
+  no Helm asset is committed.
+- **Voice-mode round-trip** — `SynthPatch` now stores the allocator mode (`voice_mode`), so a
+  legato or mono patch saved to the bank keeps that mode; Helm's `legato`/`polyphony` fields map
+  to it. `PatchEntry` carries the user folder.
+- **Docs** — `AUDIO-HELM-GAPS.md` marks E1–E10, U1–U5, C1–C3 and P1–P4 resolved, records the E6
+  decision and lists the Helm exchange limits; `AUDIO-HELM-PARITY.md` and `AUDIO-UI-PLAN.md`
+  record that H1–H14 are delivered;
+  `AUDIO-HELM-PARITY.md`, `AUDIO-UI-PLAN.md` and `AUDIO-UI.md` describe the per-control
+  modulation workflow, cyclers, power button, Info panel and four-column browser;
+  `AUDIO-HELM.md` carries the new vn-core measurements; `AUDIO-SYNTH.md`, `AUDIO.md`,
+  `AUDIO-ROUTING.md`, `ARCHITECTURE.md` and `PLAN.md` describe the audio-rate arpeggiator,
+  the engine-generated events, the Signal Deck and the MIDI/Helm exchange layers; the remaining
+  hardware and conversion limits are in `AUDIO-HELM-GAPS.md`.
+
+### Upgrading
+
+- A `VoiceAssignment` literal or pattern outside `vn-audio` must add `legato: bool` (or use
+  `..`). `VoiceMode::Legato` is no longer a mono-only mode: with one voice of polyphony it is
+  mono legato; with more it is polyphonic steal-legato.
+- `VoiceGraph` has an `arpeggiator: Option<ArpReadback>` field and `VoiceAtlas` has
+  `arpeggiator()`/`output_clip()` addresses. A graph built with the default `VoiceBuilder`
+  now ends in the ±2.1 `HardClip`; disable it with `with_output_clip(false)`.
+- Formant, reverb, envelope, stutter and unison no longer sound like the 0.5.6 build: they
+  follow the Helm measurements recorded in `AUDIO-HELM.md`.
+- `SynthPatch` adds `folder` and `voice_mode`; `PatchEntry` adds `folder`. A literal outside the
+  reference application should use `..SynthPatch::default()` / the new fields. The reference
+  application's `audio` feature now pulls the workspace `zip` crate for `.helmbank` files.
+
 ## 0.5.6 — Audio page hardening and single-tab Synth view (2026-12-17)
 
 ### Changed
@@ -290,10 +429,10 @@ The suite follows a single workspace version: every crate is released together.
   the keyboard toolbar, and its oscillator rows now use a narrower, taller wave viewer with
   the four knobs in a 2×2 block. Stale "matrix row 16"/"sixteen-row" references were corrected
   to matrix row 19 and nineteen rows.
-- **Synth mockup refresh** — `docs/mockups/audio-helm.html` is a four-column instrument
-  reference with a neutral iron palette, a factory patch header, the extra modulation source
-  buttons, LFO/step/matrix columns, a vertical effects rail and the keyboard. The header now
-  names the original factory preset, and `audio-helm.png` was regenerated.
+- **Synth mockup refresh** — the former `audio-helm` mockup (now retired) was a four-column
+  instrument reference with a neutral iron palette, a factory patch header, the extra modulation
+  source buttons, LFO/step/matrix columns, a vertical effects rail and the keyboard. The header
+  named the original factory preset, and its PNG was regenerated.
 - **Helm modulation sources** — `VoiceSignal` gains mod-wheel, raw pitch-wheel and per-voice
   random channels. `ModulationReadback` gains slots for all three (source count 15), the default
   synth template grows to 19 matrix rows with the raw pitch wheel, mod wheel and random routed
@@ -501,9 +640,10 @@ The suite follows a single workspace version: every crate is released together.
 - **Helm front-end study and Audio page proposal** — `docs/AUDIO-HELM.md`
   records what Helm's 992 × 734 editor is made of, what `vn-core` already has, the visualisation
   inventory, the pure-Rust custom widget plan and the H0–H5 path to Helm parity. The design
-  reference is [`docs/mockups/audio-helm.html`](docs/mockups/audio-helm.html): a top patch bar,
+  reference was the former `audio-helm` mockup (now retired; the current reference is
+  [`docs/mockups/audio-signal-deck.html`](docs/mockups/audio-signal-deck.html)): a top patch bar,
   three-column oscillator/filter/modulation/effects surface, keyboard and the existing
-  Analysis tab. This is a proposal; no engine or page code is changed by it.
+  Analysis tab. This was a proposal; no engine or page code was changed by it.
 - **A7.4 oscillator shapes and sub shuffle** — `OscStack` now declares twelve periodic
   waveforms: the original sine, triangle, square, sawtooth, saw down and pulse, plus the Helm
   waveform families three/four/eight step and three/five/nine pyramid. The step shapes use
@@ -585,9 +725,9 @@ The suite follows a single workspace version: every crate is released together.
   whose callback only copies engine output; `vn-ui` adds `chart::SpectrumChart`; and the demo
   drains the tap on the control side, analyzes both channels and offers L/R selection,
   512–4096-frame Hann windows and 0/50/75/90% power smoothing. [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md)
-  and [`docs/mockups/audio-studio.html`](docs/mockups/audio-studio.html) are updated with the
-  implementation status and renders. No hardware measurement is claimed, and the spectrum
-  still does not enter `Engine::process`.
+  and the former (now retired) `audio-studio` mockup were updated with the implementation status
+  and renders. No hardware measurement is claimed, and the spectrum still does not enter
+  `Engine::process`.
 
 ### Changed
 
@@ -822,7 +962,7 @@ The suite follows a single workspace version: every crate is released together.
   decade tick labels, pointer and keyboard control, and the same palette and value badge. The
   Audio page's filter cutoff uses it so the audible low end gets more than a pixel of travel.
 - **The Audio screen's stereo output meter** — the page now draws the widget designed in
-  `docs/mockups/audio-meter.html` (the files remain as the design reference): a −60 to 0 dBFS
+  the former `audio-meter` mockup (now retired): a −60 to 0 dBFS
   scale for each channel, a peak hold that falls at 20 dB/s, a state pill for closed, silent,
   playing and clip, and a latched clip count with a `limpar` link. The hold and the latch live
   on the UI side; the callback adds only the peak atomics.

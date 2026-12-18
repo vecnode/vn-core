@@ -3,6 +3,7 @@
   "patches": [
     {
       "name": "Glass Horizon",
+      "folder": "Pads",
       "version": 3,
       "osc": {
         "waveform": 3,
@@ -109,6 +110,7 @@
     },
     {
       "name": "Neon Reed",
+      "folder": "Leads",
       "version": 3,
       "osc": {
         "waveform": 5,
@@ -202,6 +204,7 @@
     },
     {
       "name": "Rubber Bass",
+      "folder": "Bass",
       "version": 3,
       "osc": {
         "waveform": 2,
@@ -254,6 +257,7 @@
     },
     {
       "name": "Submerge",
+      "folder": "Bass",
       "version": 3,
       "osc": {
         "waveform": 0,
@@ -302,6 +306,7 @@
     },
     {
       "name": "Arcade Stairs",
+      "folder": "Keys",
       "version": 3,
       "osc": {
         "waveform": 5,
@@ -364,6 +369,7 @@
     },
     {
       "name": "Bellwether",
+      "folder": "Keys",
       "version": 3,
       "osc": {
         "waveform": 0,
@@ -418,6 +424,7 @@
     },
     {
       "name": "Copper Flute",
+      "folder": "Leads",
       "version": 3,
       "osc": {
         "waveform": 1,
@@ -509,6 +516,7 @@
     },
     {
       "name": "Glass Choir",
+      "folder": "Pads",
       "version": 3,
       "osc": {
         "waveform": 3,
@@ -606,6 +614,7 @@
     },
     {
       "name": "Tape String",
+      "folder": "Pads",
       "version": 3,
       "osc": {
         "waveform": 3,
@@ -699,6 +708,7 @@
     },
     {
       "name": "Pluck Circuit",
+      "folder": "Keys",
       "version": 3,
       "osc": {
         "waveform": 3,
@@ -755,6 +765,7 @@
     },
     {
       "name": "PWM Drift",
+      "folder": "Pads",
       "version": 3,
       "osc": {
         "waveform": 5,
@@ -852,6 +863,7 @@
     },
     {
       "name": "Formant Ghost",
+      "folder": "Pads",
       "version": 3,
       "osc": {
         "waveform": 3,
@@ -945,6 +957,7 @@
     },
     {
       "name": "Stutter Machine",
+      "folder": "Rhythmic",
       "version": 3,
       "osc": {
         "waveform": 3,
@@ -999,6 +1012,7 @@
     },
     {
       "name": "Random Walk",
+      "folder": "Rhythmic",
       "version": 3,
       "osc": {
         "waveform": 3,
@@ -1099,6 +1113,7 @@
     },
     {
       "name": "Sequencer Pulse",
+      "folder": "Rhythmic",
       "version": 3,
       "osc": {
         "waveform": 2,
@@ -1195,6 +1210,7 @@
     },
     {
       "name": "Velocity Keys",
+      "folder": "Keys",
       "version": 3,
       "osc": {
         "waveform": 3,
@@ -1251,6 +1267,7 @@
     },
     {
       "name": "Deep Pad",
+      "folder": "Pads",
       "version": 3,
       "osc": {
         "waveform": 3,
@@ -1348,6 +1365,7 @@
     },
     {
       "name": "Shimmer Lead",
+      "folder": "Leads",
       "version": 3,
       "osc": {
         "waveform": 3,
@@ -1438,6 +1456,7 @@
     },
     {
       "name": "Hard Sync",
+      "folder": "Leads",
       "version": 3,
       "osc": {
         "waveform": 3,
@@ -1498,6 +1517,7 @@
     },
     {
       "name": "Soft Horn",
+      "folder": "Leads",
       "version": 3,
       "osc": {
         "waveform": 3,
@@ -1583,6 +1603,7 @@
     },
     {
       "name": "Metal Scrape",
+      "folder": "Rhythmic",
       "version": 3,
       "osc": {
         "waveform": 6,
@@ -1641,6 +1662,7 @@
     },
     {
       "name": "Air Synth",
+      "folder": "Leads",
       "version": 3,
       "osc": {
         "waveform": 0,
@@ -1737,6 +1759,7 @@
     },
     {
       "name": "Night Arp",
+      "folder": "Rhythmic",
       "version": 3,
       "osc": {
         "waveform": 3,
@@ -1805,6 +1828,7 @@
     },
     {
       "name": "Drop Bass",
+      "folder": "Bass",
       "version": 3,
       "osc": {
         "waveform": 0,

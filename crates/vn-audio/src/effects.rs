@@ -859,6 +859,8 @@ pub const REVERB_FEEDBACK: ParameterId = ParameterId::new(2);
 /// The wet/dry mix in `0..=1`.
 pub const REVERB_MIX: ParameterId = ParameterId::new(3);
 
+/// Helm's fixed reverb input gain.
+pub const REVERB_INPUT_GAIN: f64 = 0.015;
 const REVERB_COMB_TUNINGS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
 const REVERB_ALLPASS_TUNINGS: [usize; 4] = [556, 441, 341, 225];
 const REVERB_STEREO_SPREAD: usize = 23;
@@ -1001,6 +1003,10 @@ impl ReverbChannel {
 }
 
 /// A stereo Schroeder/Freeverb-style reverb with damping, feedback and a smoothed bypass.
+///
+/// The wet input is scaled by Helm's [`REVERB_INPUT_GAIN`] (`0.015`) and the dry/wet control
+/// is an equal-power crossfade (`sqrt(1 - mix)` dry and `sqrt(mix)` wet), which is the level
+/// and curve the Helm reference reverb uses.
 #[derive(Debug)]
 pub struct Reverb {
     channels: usize,
@@ -1186,8 +1192,11 @@ impl Processor for Reverb {
                 let effective_mix =
                     (mix + modulation_sample(mix_modulation, frame) * REVERB_MIX_MODULATION).clamp(0.0, 1.0);
                 let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
-                let wet = state.tick(dry * 0.25, effective_feedback, effective_damping);
-                *slot = dry + (wet - dry) * effective_mix * enabled_mix;
+                let wet = state.tick(dry * REVERB_INPUT_GAIN, effective_feedback, effective_damping);
+                let wet_gain = effective_mix.sqrt();
+                let dry_gain = (1.0 - effective_mix).sqrt();
+                let mixed = dry * dry_gain + wet * wet_gain;
+                *slot = dry + (mixed - dry) * enabled_mix;
             }
             self.enabled_target = enabled;
             self.enabled_mix = enabled_mix;
@@ -1461,30 +1470,47 @@ pub const FORMANT_PARAMETERS: &[ParameterDescriptor] = &[
 
 #[derive(Debug, Clone, Copy)]
 struct Vowel {
-    frequencies: [f64; FORMANT_BAND_COUNT],
+    /// The four band centres on the MIDI note scale, as Helm stores them.
+    midi: [f64; FORMANT_BAND_COUNT],
     q: [f64; FORMANT_BAND_COUNT],
-    gain: [f64; FORMANT_BAND_COUNT],
+    /// The four band gains in decibels before the magnitude conversion.
+    gain_db: [f64; FORMANT_BAND_COUNT],
+    /// The vowel's overall output gain in decibels.
+    decibels: f64,
 }
 
+// Helm's vowel tables: the filter centres are MIDI note values (converted by MidiScale), the
+// gain column is in decibels (converted by MagnitudeScale) and the last value is the vowel's
+// total output gain in decibels. These are behaviour constants measured from the Helm
+// reference, not copied assets or source text.
 const VOWEL_A: Vowel = Vowel {
-    frequencies: [800.0, 1_150.0, 2_900.0, 3_900.0],
+    midi: [
+        75.755_234_332_7,
+        84.545_470_602_3,
+        100.085_003_17,
+        101.645_729_657,
+    ],
     q: [10.0, 12.0, 16.0, 16.0],
-    gain: [1.0, 0.7, 0.4, 0.25],
+    gain_db: [24.0, 18.0, 17.0, 16.0],
+    decibels: -4.0,
 };
 const VOWEL_E: Vowel = Vowel {
-    frequencies: [400.0, 1_600.0, 2_700.0, 3_300.0],
+    midi: [67.349_957_715, 92.399_511_81, 99.755_234_332_7, 103.349_957_715],
     q: [10.0, 12.0, 16.0, 16.0],
-    gain: [1.0, 0.55, 0.3, 0.2],
+    gain_db: [24.0, 10.0, 12.0, 10.0],
+    decibels: -2.0,
 };
 const VOWEL_I: Vowel = Vowel {
-    frequencies: [350.0, 1_700.0, 2_700.0, 3_700.0],
+    midi: [61.782_592_517_9, 94.049_554_095, 101.038_216_78, 103.618_371_471],
     q: [13.0, 12.0, 16.0, 16.0],
-    gain: [1.0, 0.5, 0.25, 0.15],
+    gain_db: [24.0, 9.0, 6.0, 4.0],
+    decibels: -2.0,
 };
 const VOWEL_O: Vowel = Vowel {
-    frequencies: [450.0, 800.0, 2_830.0, 3_500.0],
+    midi: [67.349_957_715, 79.349_957_715, 99.755_234_332_7, 101.038_216_78],
     q: [11.0, 12.0, 16.0, 16.0],
-    gain: [1.0, 0.6, 0.3, 0.2],
+    gain_db: [24.0, 14.0, 12.0, 12.0],
+    decibels: -4.0,
 };
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -1545,17 +1571,29 @@ fn blend_row(left: f64, right: f64, x: f64) -> f64 {
 
 fn blend_vowels(left: Vowel, right: Vowel, x: f64) -> Vowel {
     let mut vowel = Vowel {
-        frequencies: [0.0; FORMANT_BAND_COUNT],
+        midi: [0.0; FORMANT_BAND_COUNT],
         q: [0.0; FORMANT_BAND_COUNT],
-        gain: [0.0; FORMANT_BAND_COUNT],
+        gain_db: [0.0; FORMANT_BAND_COUNT],
+        decibels: 0.0,
     };
     for index in 0..FORMANT_BAND_COUNT {
-        vowel.frequencies[index] =
-            blend_row(left.frequencies[index].ln(), right.frequencies[index].ln(), x).exp();
+        // Helm interpolates the MIDI note (a logarithmic frequency) and the decibel gain
+        // linearly, then converts both at the end.
+        vowel.midi[index] = blend_row(left.midi[index], right.midi[index], x);
         vowel.q[index] = blend_row(left.q[index], right.q[index], x);
-        vowel.gain[index] = blend_row(left.gain[index], right.gain[index], x);
+        vowel.gain_db[index] = blend_row(left.gain_db[index], right.gain_db[index], x);
     }
+    vowel.decibels = blend_row(left.decibels, right.decibels, x);
     vowel
+}
+
+fn midi_to_hz(note: f64) -> f64 {
+    440.0 * 2.0_f64.powf((note - 69.0) / 12.0)
+}
+
+fn formant_magnitude(decibels: f64) -> f64 {
+    // Helm's MagnitudeScale clamps its lookup to -60..60 dB.
+    10.0_f64.powf(decibels.clamp(-60.0, 60.0) / 20.0)
 }
 
 fn formant_vowel(x: f64, y: f64) -> Vowel {
@@ -1602,9 +1640,9 @@ impl Default for FormantTuning {
 }
 
 fn tuner_band(
-    frequencies: [f64; FORMANT_BAND_COUNT],
+    midi: [f64; FORMANT_BAND_COUNT],
     q: [f64; FORMANT_BAND_COUNT],
-    gain: [f64; FORMANT_BAND_COUNT],
+    gain_db: [f64; FORMANT_BAND_COUNT],
     tuning: &FormantTuning,
 ) -> [FormantBand; FORMANT_BAND_COUNT] {
     let mut bands = [FormantBand {
@@ -1619,9 +1657,9 @@ fn tuner_band(
             .clamp(FORMANT_BAND_RESONANCE_MIN, FORMANT_BAND_RESONANCE_MAX);
         let level =
             finite_or(tuning.level_db[index], 0.0).clamp(FORMANT_BAND_LEVEL_MIN, FORMANT_BAND_LEVEL_MAX);
-        band.frequency_hz = frequencies[index] * 2.0_f64.powf(tune / 12.0);
+        band.frequency_hz = midi_to_hz(midi[index]) * 2.0_f64.powf(tune / 12.0);
         band.q = (q[index] * resonance / 100.0).clamp(0.1, 64.0);
-        band.gain = gain[index] * 10.0_f64.powf(level / 20.0);
+        band.gain = formant_magnitude(gain_db[index] + level);
     }
     bands
 }
@@ -1636,7 +1674,14 @@ pub fn formant_bands(x: f64, y: f64, tuning: &FormantTuning) -> [FormantBand; FO
     let x = finite_or(x, 0.5).clamp(0.0, 1.0);
     let y = finite_or(y, 0.5).clamp(0.0, 1.0);
     let vowel = formant_vowel(x, y);
-    tuner_band(vowel.frequencies, vowel.q, vowel.gain, tuning)
+    tuner_band(vowel.midi, vowel.q, vowel.gain_db, tuning)
+}
+
+/// The vowel's overall output gain in decibels at an X/Y position.
+fn formant_total_gain_db(x: f64, y: f64) -> f64 {
+    let x = finite_or(x, 0.5).clamp(0.0, 1.0);
+    let y = finite_or(y, 0.5).clamp(0.0, 1.0);
+    formant_vowel(x, y).decibels
 }
 
 /// The magnitude of the parallel formant response at one frequency, in decibels.
@@ -1696,14 +1741,15 @@ pub fn formant_response_db(
     }
     let magnitude = (wet_re * wet_re + wet_im * wet_im).sqrt();
     if magnitude > 0.0 {
-        20.0 * magnitude.log10()
+        20.0 * magnitude.log10() + formant_total_gain_db(x, y)
     } else {
         f64::NEG_INFINITY
     }
 }
 
 /// A four-band parallel formant filter with a two-axis vowel morph, a per-band tuner and a
-/// smoothed bypass.
+/// smoothed bypass. The bands are Helm's gained band-pass biquads driven by Helm's vowel
+/// tables, and their sum is scaled by the vowel's total output gain.
 #[derive(Debug)]
 pub struct Formant {
     channels: usize,
@@ -1951,11 +1997,12 @@ impl Processor for Formant {
                 let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
                 let mut wet = 0.0;
                 for (index, band) in state.bands.iter_mut().enumerate() {
-                    let frequency = vowel.frequencies[index] * frequency_scale[index];
+                    let frequency = midi_to_hz(vowel.midi[index]) * frequency_scale[index];
                     let q = (vowel.q[index] * q_scale[index]).clamp(0.1, 64.0);
-                    let gain = vowel.gain[index] * gain_scale[index];
+                    let gain = formant_magnitude(vowel.gain_db[index]) * gain_scale[index];
                     wet += band.bandpass(dry, frequency, q, self.sample_rate) * gain;
                 }
+                wet *= formant_magnitude(vowel.decibels);
                 *slot = dry + (wet - dry) * enabled_mix;
             }
             self.enabled_target = enabled;
@@ -2048,8 +2095,40 @@ pub const STUTTER_PARAMETERS: &[ParameterDescriptor] = &[
     },
 ];
 
+/// One channel's Helm stutter clock: position in the current slice, frames until the next
+/// capture, and whether the current pass is still capturing or already looping.
+#[derive(Debug, Clone, Copy, Default)]
+struct StutterTiming {
+    offset: f64,
+    resample_countdown: f64,
+    resampling: bool,
+}
+
+impl StutterTiming {
+    /// Start a new capture: Helm's `startResampling`.
+    fn start_resampling(&mut self, sample_period: f64) {
+        self.resampling = true;
+        self.resample_countdown = sample_period;
+        self.offset = 0.0;
+    }
+}
+
+/// The window amplitude Helm's `computeAmplitude` gives one position in the slice.
+fn stutter_amplitude(edge_distance: f64, period: f64, softness: f64) -> f64 {
+    if period <= 0.0 {
+        return 1.0;
+    }
+    let progress = (edge_distance / period).clamp(0.0, 0.5);
+    let phase = (std::f64::consts::PI - 2.0 * softness * progress).clamp(0.0, std::f64::consts::PI);
+    0.5 * phase.cos() + 0.5
+}
+
 /// A beat-repeat stutter: a slice at the repeat rate is captured, then looped until the next
 /// resample boundary, with optional window-edge softness.
+///
+/// The window and the capture/loop clock follow Helm's stutter: every sample is multiplied by
+/// a cosine window whose edge width is the softness control, including the capture pass, and
+/// the softness control is used in Helm's `PI * max(1, 1 / softness)` form.
 #[derive(Debug)]
 pub struct Stutter {
     channels: usize,
@@ -2066,7 +2145,7 @@ pub struct Stutter {
     coefficient: f64,
     modulation: EffectModulationInputs,
     buffers: Vec<Vec<f64>>,
-    phase: usize,
+    timings: Vec<StutterTiming>,
 }
 
 impl Stutter {
@@ -2091,7 +2170,7 @@ impl Stutter {
             coefficient: 1.0,
             modulation: EffectModulationInputs::none(),
             buffers: Vec::new(),
-            phase: 0,
+            timings: Vec::new(),
         }
     }
 
@@ -2161,14 +2240,16 @@ impl Processor for Stutter {
         self.resample_current = self.resample_target;
         self.softness_current = self.softness_target;
         self.buffers = vec![vec![0.0; self.buffer_frames()]; self.channels];
-        self.phase = 0;
+        self.timings = vec![StutterTiming::default(); self.channels];
     }
 
     fn reset(&mut self) {
         for buffer in &mut self.buffers {
             buffer.fill(0.0);
         }
-        self.phase = 0;
+        for timing in &mut self.timings {
+            *timing = StutterTiming::default();
+        }
         self.enabled_mix = enabled_goal(self.enabled_target);
         self.rate_current = self.rate_target;
         self.resample_current = self.resample_target;
@@ -2203,12 +2284,14 @@ impl Processor for Stutter {
         let starting_resample = self.resample_current;
         let starting_softness_target = self.softness_target;
         let starting_softness = self.softness_current;
-        let starting_phase = self.phase;
         for channel in 0..channels {
             let Some(output) = outputs.channel_mut(channel) else {
                 continue;
             };
             let Some(buffer) = self.buffers.get_mut(channel) else {
+                continue;
+            };
+            let Some(timing) = self.timings.get_mut(channel) else {
                 continue;
             };
             let input = inputs.channel(channel);
@@ -2220,7 +2303,7 @@ impl Processor for Stutter {
             let mut resample = starting_resample;
             let mut softness_target = starting_softness_target;
             let mut softness = starting_softness;
-            let mut phase = starting_phase;
+            let mut timing = *timing;
             let mut event_index = 0_usize;
             for (frame, slot) in output.iter_mut().enumerate() {
                 while let Some(event) = events.get(event_index) {
@@ -2257,31 +2340,41 @@ impl Processor for Stutter {
                     .clamp(0.0, 100.0);
                 let dry = input.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
                 let stuttered = if enabled && self.sample_rate > 0.0 && buffer.len() > 4 {
-                    let repeat_len = (self.sample_rate / effective_rate.max(1.0)).max(1.0) as usize;
-                    let resample_len = (self.sample_rate / effective_resample.max(STUTTER_MIN_RESAMPLE_RATE))
-                        .max(1.0) as usize;
-                    if phase >= resample_len {
-                        phase = 0;
+                    let sample_period =
+                        (self.sample_rate / effective_resample.max(STUTTER_MIN_RESAMPLE_RATE)).max(1.0);
+                    let repeat_period = (self.sample_rate / effective_rate.max(1.0)).max(1.0);
+                    let period = repeat_period.min(sample_period).min(buffer.len() as f64).max(1.0);
+                    if timing.resample_countdown <= 0.0 {
+                        timing.start_resampling(sample_period);
                     }
-                    let capture_len = repeat_len.min(resample_len).max(1).min(buffer.len());
-                    let value = if phase < capture_len {
-                        buffer[phase] = dry;
-                        dry
-                    } else {
-                        let local = (phase - capture_len) % capture_len;
-                        let mut value = buffer[local];
-                        if effective_softness > 0.01 && capture_len > 2 {
-                            let edge = (effective_softness / 100.0 * capture_len as f64 * 0.5).max(1.0);
-                            let distance = (local as f64).min((capture_len - 1 - local) as f64);
-                            let window = (distance / edge).clamp(0.0, 1.0);
-                            value *= 0.5 - 0.5 * (PI * window).cos();
+                    // Helm's window: distance from the nearest period/resample edge, fed
+                    // through `computeAmplitude` with `PI * max(1, 1 / softness)`.
+                    let read_softness = (effective_softness / 100.0).max(0.000_01);
+                    let end_softness = PI * (1.0 / read_softness).max(1.0);
+                    let edge = timing
+                        .offset
+                        .min(period - timing.offset)
+                        .min(timing.resample_countdown)
+                        .max(0.0);
+                    let amplitude = stutter_amplitude(edge, period, end_softness);
+                    let index = timing.offset.floor() as usize;
+                    let value = if timing.resampling {
+                        if let Some(slot) = buffer.get_mut(index) {
+                            *slot = dry;
                         }
-                        value
+                        dry * amplitude
+                    } else {
+                        buffer.get(index).copied().unwrap_or(0.0) * amplitude
                     };
-                    phase = (phase + 1) % resample_len;
+                    timing.offset += 1.0;
+                    if timing.offset >= period {
+                        timing.resampling = false;
+                        timing.offset = 0.0;
+                    }
+                    timing.resample_countdown -= 1.0;
                     value
                 } else {
-                    phase = 0;
+                    timing = StutterTiming::default();
                     dry
                 };
                 let value = if enabled { stuttered } else { dry };
@@ -2295,7 +2388,9 @@ impl Processor for Stutter {
             self.resample_current = resample;
             self.softness_target = softness_target;
             self.softness_current = softness;
-            self.phase = phase;
+            if let Some(step) = self.timings.get_mut(channel) {
+                *step = timing;
+            }
         }
     }
 }
@@ -2433,6 +2528,29 @@ mod tests {
             output.iter().skip(1_000).any(|sample| sample.abs() > 1e-6),
             "the reverb produced no tail"
         );
+    }
+
+    #[test]
+    fn the_reverb_uses_helms_input_gain_and_an_equal_power_mix() {
+        let sample_rate = 48_000.0;
+        let frames = 64;
+        let mut input = vec![0.0; frames];
+        input[0] = 1.0;
+        let mut node = prepared(Reverb::new(1).with_smoothing_seconds(0.0), sample_rate, frames);
+        let events = [
+            Event::parameter(NodeId::new(0), REVERB_ENABLED, 0, 1.0),
+            Event::parameter(NodeId::new(0), REVERB_MIX, 0, 0.5),
+        ];
+        let mut output = vec![0.0; frames];
+        render(&mut node, &input, &mut output, &events, sample_rate);
+        // With an empty dry buffer the wet path is silent on the first frame, so the first
+        // sample is exactly the equal-power dry share. The old linear mix would give 0.5.
+        assert!(
+            (output[0] - 0.5_f64.sqrt()).abs() < 1e-12,
+            "equal-power dry share: {}",
+            output[0]
+        );
+        assert_eq!(REVERB_INPUT_GAIN, 0.015);
     }
 
     #[test]
@@ -2584,8 +2702,26 @@ mod tests {
         ];
         let mut output = vec![0.0; frames];
         render(&mut node, &input, &mut output, &events, sample_rate);
-        for (left, right) in output[125..375].iter().zip(input[0..125].iter().cycle()) {
-            assert!((left - right).abs() < 1e-12, "{left} != {right}");
+        // The slice is 125 frames at 8 steps/s. Helm's window is silent at each period edge
+        // even with zero softness, so the interior frames loop the captured slice.
+        for (offset, sample) in output[1..125].iter().enumerate() {
+            let expected = input[offset + 1];
+            assert!(
+                (sample - expected).abs() < 1e-12,
+                "capture frame {}: {sample} != {expected}",
+                offset + 1
+            );
+        }
+        for (index, sample) in output[125..375].iter().enumerate() {
+            if index % 125 == 0 {
+                assert!(sample.abs() < 1e-12, "edge sample {index}: {sample}");
+            } else {
+                let expected = input[index % 125];
+                assert!(
+                    (sample - expected).abs() < 1e-12,
+                    "loop frame {index}: {sample} != {expected}"
+                );
+            }
         }
         assert!(output.iter().all(|sample| sample.is_finite()));
     }

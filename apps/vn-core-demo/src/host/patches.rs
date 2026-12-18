@@ -7,12 +7,13 @@
 //! shadows the factory version. The page never touches these files: it sends an
 //! [`Action`](crate::action::Action) and the shell calls here.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use vn_platform::paths::Paths;
 
-use crate::audio::SynthPatch;
+use crate::audio::{PatchEntry, SynthPatch};
 
 /// The bank file format version.
 pub const BANK_VERSION: u32 = 1;
@@ -22,6 +23,11 @@ pub const BANK_VERSION: u32 = 1;
 /// The file is the source of truth for the presets; embedding it keeps the browser usable
 /// from any working directory and without an installation step.
 const FACTORY_BANK_JSON: &str = include_str!("../../../../presets/factory.json");
+
+/// The factory patches' attribution when the embedded document does not record one.
+const FACTORY_AUTHOR: &str = "vecnode";
+/// The licence the embedded factory bank ships under.
+const FACTORY_LICENSE: &str = "AGPL-3.0-only";
 
 /// One on-disk bank.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -36,6 +42,7 @@ impl PatchBank {
         self.version <= BANK_VERSION
     }
 
+    #[cfg(test)]
     fn names(&self) -> Vec<String> {
         let mut names: Vec<String> = self
             .patches
@@ -72,6 +79,12 @@ fn read_factory() -> Result<PatchBank, String> {
     }
     for patch in &mut bank.patches {
         patch.upgrade();
+        if patch.author.trim().is_empty() {
+            patch.author = FACTORY_AUTHOR.to_owned();
+        }
+        if patch.license.trim().is_empty() {
+            patch.license = FACTORY_LICENSE.to_owned();
+        }
     }
     Ok(bank)
 }
@@ -102,18 +115,64 @@ fn read_bank(paths: &Paths) -> Result<PatchBank, String> {
     Ok(bank)
 }
 
+/// The patch catalogue: every available name with its bank membership, sorted by name.
+///
+/// The embedded factory patches and the user bank are merged into one entry per name; a user
+/// patch that shares a factory name marks both banks. A missing or damaged user bank still
+/// leaves the factory names visible so the browser opens; a later save reports the damaged file
+/// instead of replacing it.
+#[must_use]
+pub fn catalogue(paths: &Paths) -> Vec<PatchEntry> {
+    let mut entries: BTreeMap<String, PatchEntry> = BTreeMap::new();
+    if let Ok(factory) = read_factory() {
+        for patch in factory.patches {
+            let name = patch.name.trim().to_owned();
+            if name.is_empty() {
+                continue;
+            }
+            let folder = patch.folder;
+            let entry = entries.entry(name.clone()).or_insert_with(|| PatchEntry {
+                name,
+                factory: false,
+                user: false,
+                folder: folder.clone(),
+            });
+            entry.factory = true;
+            if entry.folder.is_empty() {
+                entry.folder = folder;
+            }
+        }
+    }
+    if let Ok(user) = read_bank(paths) {
+        for patch in user.patches {
+            let name = patch.name.trim().to_owned();
+            if name.is_empty() {
+                continue;
+            }
+            let folder = patch.folder.trim().to_owned();
+            let entry = entries.entry(name.clone()).or_insert_with(|| PatchEntry {
+                name,
+                factory: false,
+                user: false,
+                folder: folder.clone(),
+            });
+            entry.user = true;
+            entry.folder = folder;
+        }
+    }
+    entries.into_values().collect()
+}
+
 /// The patch names currently available, sorted and without duplicates.
 ///
 /// The embedded factory patches and the user bank are merged. A missing or damaged user bank
 /// still leaves the factory names visible so the browser opens; a later save reports the damaged
-/// file instead of replacing it.
+/// file instead of replacing it. The application now reads [`catalogue`] instead; this name-only
+/// view remains for the bank tests.
+#[cfg(test)]
 #[must_use]
 pub fn list(paths: &Paths) -> Vec<String> {
-    let mut names = read_factory().map(|bank| bank.names()).unwrap_or_default();
-    names.extend(read_bank(paths).map(|bank| bank.names()).unwrap_or_default());
-    names.sort();
-    names.dedup();
-    names
+    catalogue(paths).into_iter().map(|entry| entry.name).collect()
 }
 
 fn check_version(patch: &SynthPatch) -> Result<(), String> {
@@ -191,6 +250,59 @@ pub fn save(paths: &Paths, mut patch: SynthPatch) -> Result<(), String> {
         .map_err(|error| format!("could not write the patch bank: {error}"))
 }
 
+/// Merge a group of patches into the user bank in one atomic write.
+///
+/// Later documents with the same name replace earlier ones. Empty names are skipped, and the
+/// returned count is how many documents were written.
+///
+/// # Errors
+///
+/// Returns a sentence when the bank is damaged, the folder cannot be created, or the file
+/// cannot be written.
+pub fn merge(paths: &Paths, patches: Vec<SynthPatch>) -> Result<usize, String> {
+    let mut bank = read_bank(paths)?;
+    bank.version = BANK_VERSION;
+    let mut written = 0;
+    for mut patch in patches {
+        let name = patch.name.trim().to_owned();
+        if name.is_empty() {
+            continue;
+        }
+        patch.name = name.clone();
+        patch.upgrade();
+        if let Some(existing) = bank
+            .patches
+            .iter_mut()
+            .find(|existing| existing.name.trim() == name)
+        {
+            *existing = patch;
+        } else {
+            bank.patches.push(patch);
+        }
+        written += 1;
+    }
+    if written == 0 {
+        return Ok(0);
+    }
+    bank.patches.sort_by(|left, right| left.name.cmp(&right.name));
+    let json = serde_json::to_string_pretty(&bank)
+        .map_err(|error| format!("could not write the patch bank: {error}"))?;
+    std::fs::create_dir_all(dir(paths))
+        .map_err(|error| format!("could not make the patches folder: {error}"))?;
+    vn_platform::store::write_atomic(&bank_path(paths), json.as_bytes())
+        .map_err(|error| format!("could not write the patch bank: {error}"))?;
+    Ok(written)
+}
+
+/// Every patch in the user's on-disk bank, or an empty list when no bank exists yet.
+///
+/// # Errors
+///
+/// Returns a sentence when the user bank is damaged or unreadable.
+pub fn user_patches(paths: &Paths) -> Result<Vec<SynthPatch>, String> {
+    Ok(read_bank(paths)?.patches)
+}
+
 /// Delete one user patch by name.
 ///
 /// Factory patches are read-only, so deleting one of their names is refused even when no user
@@ -265,6 +377,48 @@ mod tests {
         let names = list(&paths);
         assert!(names.contains(&"Warm pad".to_owned()));
         assert_eq!(load(&paths, "Warm pad").expect("the patch loads"), patch);
+    }
+
+    #[test]
+    fn the_catalogue_marks_factory_and_user_membership() {
+        let root = a_folder();
+        let paths = paths_in(root.path());
+        let factory = read_factory()
+            .expect("the factory bank")
+            .names()
+            .into_iter()
+            .next()
+            .expect("a factory patch");
+        let entry = catalogue(&paths)
+            .into_iter()
+            .find(|entry| entry.name == factory)
+            .expect("the factory name is catalogued");
+        assert!(entry.factory && !entry.user, "factory-only entry: {entry:?}");
+
+        let user = SynthPatch {
+            name: "Warm pad".to_owned(),
+            ..SynthPatch::default()
+        };
+        save(&paths, user).expect("the user patch saves");
+        let entry = catalogue(&paths)
+            .into_iter()
+            .find(|entry| entry.name == "Warm pad")
+            .expect("the user name is catalogued");
+        assert!(entry.user && !entry.factory, "user-only entry: {entry:?}");
+
+        let shadow = SynthPatch {
+            name: factory.clone(),
+            ..SynthPatch::default()
+        };
+        save(&paths, shadow).expect("the shadowing patch saves");
+        let entry = catalogue(&paths)
+            .into_iter()
+            .find(|entry| entry.name == factory)
+            .expect("the shadowed name is catalogued once");
+        assert!(
+            entry.factory && entry.user,
+            "both banks own the shadowed name: {entry:?}"
+        );
     }
 
     #[test]
@@ -473,5 +627,29 @@ mod tests {
                 .filter_cutoff_hz,
             1234.0
         );
+    }
+
+    #[test]
+    fn factory_patches_carry_attribution_and_a_saved_patch_keeps_its_metadata() {
+        let bank = read_factory().expect("the embedded factory bank");
+        for patch in &bank.patches {
+            assert_eq!(patch.author, FACTORY_AUTHOR, "{}", patch.name);
+            assert_eq!(patch.license, FACTORY_LICENSE, "{}", patch.name);
+        }
+
+        let root = a_folder();
+        let paths = paths_in(root.path());
+        let mut patch = SynthPatch {
+            name: "Metadata Round Trip".to_owned(),
+            author: "A Composer".to_owned(),
+            license: "CC BY 4.0".to_owned(),
+            ..SynthPatch::default()
+        };
+        patch.filter_cutoff_hz = 1234.0;
+        save(&paths, patch).expect("the saved patch");
+        let loaded = load(&paths, "Metadata Round Trip").expect("the loaded patch");
+        assert_eq!(loaded.author, "A Composer");
+        assert_eq!(loaded.license, "CC BY 4.0");
+        assert_eq!(loaded.filter_cutoff_hz, 1234.0);
     }
 }

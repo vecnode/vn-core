@@ -13,12 +13,17 @@ use std::collections::BinaryHeap;
 
 use crate::block::{InputBlock, OutputBlock};
 use crate::error::{GraphError, InstallError, RenderError};
-use crate::event::{Event, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledEvent};
+use crate::event::{Event, GeneratedEvent, NodeId, NodeKey, ParameterId, ParameterTarget, ScheduledEvent};
 use crate::parameter::ParameterInfo;
-use crate::processor::{PrepareContext, ProcessContext, Processor, Tail};
+use crate::processor::{GeneratedEvents, PrepareContext, ProcessContext, Processor, Tail};
 
 /// How many scheduled events the engine retains by default.
 const DEFAULT_SCHEDULE_CAPACITY: usize = 1_024;
+/// How many events a processor may generate for later nodes in one block.
+///
+/// The audio-rate arpeggiator's worst case is a fast rate inside a full 4096-frame block;
+/// this bound covers every note-on/off and expression event for that block without growing.
+const GENERATED_EVENT_CAPACITY: usize = 4_096;
 
 /// Where one input reads from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -467,6 +472,7 @@ impl EngineBuilder {
             latency_frames: graph_latency,
             tail: graph_tail,
             output_delays,
+            generated: Vec::with_capacity(GENERATED_EVENT_CAPACITY),
         })
     }
 }
@@ -608,6 +614,7 @@ pub struct GraphPlan {
     latency_frames: usize,
     tail: Tail,
     output_delays: Vec<DelayLine>,
+    generated: Vec<GeneratedEvent>,
 }
 
 impl core::fmt::Debug for GraphPlan {
@@ -749,6 +756,7 @@ impl GraphPlan {
         for delay in &mut self.output_delays {
             delay.reset();
         }
+        self.generated.clear();
     }
 
     fn output_slice(&self, channel: usize, frames: usize) -> Option<&[f64]> {
@@ -793,6 +801,8 @@ impl GraphPlan {
         };
         let parameters = &self.parameters;
         let nodes = &mut self.nodes;
+        let generated = &mut self.generated;
+        generated.clear();
         for index in 0..nodes.len() {
             let (earlier, later) = nodes.split_at_mut(index);
             let Some(node) = later.first_mut() else {
@@ -899,6 +909,33 @@ impl GraphPlan {
                     *dropped_events = dropped_events.saturating_add(1);
                 }
             }
+            // Deliver the events earlier nodes generated for this node, preserving their order.
+            let mut write = 0_usize;
+            for read in 0..generated.len() {
+                let generated_event = generated[read];
+                if generated_event.node == node.key {
+                    let valid = generated_event.value.is_finite()
+                        && (generated_event.frame as usize) < frames
+                        && has_parameter(parameters, generated_event.node, generated_event.parameter)
+                        && event_filter.is_none_or(|filter| {
+                            has_parameter(filter, generated_event.node, generated_event.parameter)
+                        });
+                    if valid && node.events.len() < node.event_capacity {
+                        node.events.push(Event::parameter(
+                            node.id,
+                            generated_event.parameter,
+                            generated_event.frame,
+                            generated_event.value,
+                        ));
+                    } else {
+                        *dropped_events = dropped_events.saturating_add(1);
+                    }
+                } else {
+                    generated[write] = generated_event;
+                    write += 1;
+                }
+            }
+            generated.truncate(write);
 
             let Some(input_length) = node.inputs.checked_mul(stride) else {
                 return Err(RenderError::InvalidGraph);
@@ -915,7 +952,14 @@ impl GraphPlan {
             let output_block = OutputBlock::new(output_region, node.outputs, stride, frames);
             node.processor
                 .process(&context, input_block, output_block, &node.events);
+            let mut sink = GeneratedEvents::new(generated, GENERATED_EVENT_CAPACITY);
+            node.processor.drain_generated_events(&mut sink);
+            *dropped_events = dropped_events.saturating_add(sink.dropped());
         }
+        // Events aimed at a node that already ran, or at no node in this plan, cannot be
+        // delivered in this block; count them rather than silently holding them.
+        *dropped_events = dropped_events.saturating_add(generated.len() as u64);
+        generated.clear();
 
         for channel in 0..self.output_channels {
             let Some(source) = self.outputs.get(channel).copied() else {

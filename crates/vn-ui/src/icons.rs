@@ -90,11 +90,15 @@ pub enum Icon {
     Dot,
     /// Code: the two angle brackets and the slash between them.
     Code,
+    /// A light palette: a sun with eight rays.
+    Sun,
+    /// A dark palette: a crescent moon.
+    Moon,
 }
 
 impl Icon {
     /// Every icon, for a test that draws each one.
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 42] = [
         Self::Dashboard,
         Self::Calendar,
         Self::Invoice,
@@ -135,6 +139,8 @@ impl Icon {
         Self::Rows,
         Self::Dot,
         Self::Code,
+        Self::Sun,
+        Self::Moon,
     ];
 }
 
@@ -524,6 +530,41 @@ pub fn draw(painter: &Painter, rect: Rect, colour: Color32, icon: Icon) {
             line(&[(5.8, 3.2), (2.4, 8.0), (5.8, 12.8)]);
             line(&[(10.2, 3.2), (13.6, 8.0), (10.2, 12.8)]);
             line(&[(9.4, 2.4), (6.6, 13.6)]);
+        }
+        Icon::Sun => {
+            painter.circle_stroke(point(8.0, 8.0), 2.7 * scale, stroke);
+            for (x, y) in [
+                (8.0, 1.4),
+                (8.0, 14.6),
+                (1.4, 8.0),
+                (14.6, 8.0),
+                (3.3, 3.3),
+                (12.7, 12.7),
+                (3.3, 12.7),
+                (12.7, 3.3),
+            ] {
+                let dx = (x - 8.0) * 0.28;
+                let dy = (y - 8.0) * 0.28;
+                line(&[(8.0 + dx, 8.0 + dy), (x, y)]);
+            }
+        }
+        Icon::Moon => {
+            // A crescent: the outer arc opens to the right and the inner arc returns to
+            // the top, leaving the moon's lit edge on the left.
+            line(&[
+                (9.3, 2.0),
+                (6.2, 3.4),
+                (4.8, 5.6),
+                (4.4, 8.0),
+                (4.8, 10.4),
+                (6.2, 12.6),
+                (9.3, 14.0),
+                (7.5, 12.0),
+                (6.8, 10.0),
+                (6.8, 6.0),
+                (7.5, 4.0),
+                (9.3, 2.0),
+            ]);
         }
     }
 }

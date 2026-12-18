@@ -1,83 +1,42 @@
-# Helm interface — remaining plan
+# Helm interface — delivered plan
 
-**Status (2026-12-17):** U1.1a–U1.8, the actual Helm six-column board and the control/theme
-polish are delivered on `dev`. This file keeps only what is still open; the historical phase
-log is in `CHANGELOG.md` and git history. The widget/panel inventory is
+**Status (2026-12-18):** the Helm interface plan is closed. U1.1a–U1.8, U1–U5 and H1–H14 are
+delivered on `dev`; no item in this file is open. The historical phase log is in
+`CHANGELOG.md` and git history. The widget/panel inventory is
 [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md), the full non-UI port gap register is
 [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md), current behavior is
 [`AUDIO-UI.md`](AUDIO-UI.md), and the engine reference is [`AUDIO-HELM.md`](AUDIO-HELM.md).
 
-## Delivered baseline
+## Delivered in this pass
 
-- The Synth page follows Helm's six-column board above 1,050 px: three 2-column groups on top
-  (oscillators above split Sub/Mixer; feedback above filter with the modulation matrix; effects
-  above extra modulation and the arpeggiator), three wide envelopes, an LFO/step row, and the
-  2/6 voice + 4/6 keyboard footer.
-- All descriptor-bound controls remain reachable through cards, menus and dialogs; the page is
-  captured in dark, light, reference and narrow states.
-- U1.8 added the per-control modulation highlight, page-based modulation manager, dedicated
-  modulation slider, formant tuner and text sliders; the control polish added the grab-hand
-  ADSR editor, curve-only visualisations, light-theme contrast, larger `…` triggers and themed
-  scrollbars.
+- **H1 — Helm's separate modules.** Distortion, Delay, Reverb and Stutter share a 2×2 grid
+  with Formant spanning below; all five are separate cards with inline controls and header power
+  toggles. `MONO LFO 1`, `MONO LFO 2` and `POLY LFO` are separate cards. Keyboard Mod holds
+  Helm's six performance sources in a 2×3 card; the other engine sources sit in a More sources
+  drawer and the Routes view.
+- **H2 — Helm's control model.** Per-control modulation badges/menus/drag (U3), envelope
+  A/D/S/R bars beside the graph, one combined oscillator display with MOD between the shapes
+  and aligned rows below, and power marks in every module header (always-on fixed on,
+  bypassable clickable).
+- **H3 — Chrome and proportions.** One compact instrument bar holding the patch viewer, output
+  level bar, scope, device status popover, BPM and ARP strip; centered uppercase module titles;
+  the 2/6 voice, 3/6 keyboard, 1/6 Portamento footer; the matrix and Voice · Analysis moved
+  into the Board/Routes/Voice secondary views; the four-column patch browser rendered
+  window-sized.
+- **H4 — Presentation options.** Synth focus mode hides the shell rail/top bar through
+  `Chrome::set_focus_mode`; the Info panel switch enters and exits it. The optional neutral grey
+  Helm skin is local to the Audio page; vn-core remains the default.
+- **U1–U5.** Click-cycling waveform selectors, the filter power toggle, per-control modulation,
+  the Info-panel extras and the bank/folder/patch-info browser.
 
-## What is left
+## Constraints kept
 
-### H1 — Helm's separate modules
-
-1. **Five effect modules.** Distortion, Delay, Reverb, Formant and Stutter as separate cards
-   with their controls always visible and a power toggle in each header. The rail plus
-   click-to-open inspector remains a fallback, not the primary Helm-like path.
-2. **Three LFO cards.** `MONO LFO 1`, `MONO LFO 2` and `POLY LFO` as separate cards with a
-   graph, frequency/tempo control and depth.
-3. **Keyboard Mod card.** Helm's six sources (Aftertouch, Mod Wheel, Note, Pitch Wheel,
-   Velocity, Random) in a 2×3 card. Move the other sources into per-control menus or a
-   secondary drawer.
-
-### H2 — Helm's control model
-
-4. **Per-control modulation icons.** A small source badge on modulatable controls and a
-   right-click connect/disconnect menu, in addition to the page manager and matrix.
-5. **Envelope shape.** A larger envelope graph with A/D/S/R bar controls beside it instead of
-   the 2×2 rotary knob cluster.
-6. **Oscillator display.** One combined display for both oscillator shapes, with the MOD
-   control between them, and aligned control rows below.
-7. **Power toggles in module headers** for effects and other bypassable modules.
-
-### H3 — Helm chrome and proportions
-
-8. **Top bar.** Bring the patch viewer, volume meter, scope, BPM and ARP strip into one Helm-like
-   instrument bar; move the vn-core device transport into a compact menu or status popover.
-9. **Centered module headers.** Plain centered uppercase titles; keep metadata and explanations
-   in hover/accessible labels instead of the title row.
-10. **Footer split.** The Helm footer is voice controls (2/6), keyboard (3/6), then a separate
-    Portamento module (1/6); the current footer is 2/6 voice + 4/6 keyboard.
-11. **Move non-Helm extras out of the main board.** The standalone ARP card, Voice · Analysis
-    and the matrix table should become secondary views/tabs or drawers.
-12. **Full-window patch browser.** Helm's browser owns most of the window rather than a compact
-    centered modal. The page already uses the shared modal header; the remaining work is the
-    larger browser layout.
-
-### H4 — Presentation options
-
-13. **Synth focus mode.** A view that hides the vn-core rail/top bar so the audio window has
-    Helm-like full-window proportions.
-14. **Optional neutral Helm skin.** A grey theme variant; the vn-core theme stays the default.
-
-## Constraints
-
-- Do not copy Helm source, assets, patches or layout code; use the actual Helm screenshots as
-  the structural reference only.
-- Keep the vn-core theme, fonts and accessible controls as the default; every existing control
-  must remain reachable.
-- Keep the audio render path allocation, lock, log and block free; UI work is control-side.
-- Preserve the responsive fallbacks below 1,050 px and the 100/125/150/200% scaling, narrow,
-  light/dark and modal-header tests.
-- A change is complete when its headless tests pass, `cargo xtask ci` is green, the real-window
-  captures are refreshed, and the docs reflect the new remaining gap count.
-
-## Acceptance for each remaining item
-
-- [ ] A test names the new interaction or module boundary.
-- [ ] All descriptor-bound controls stay reachable and accessible.
-- [ ] Dark and light captures show the change; narrow layouts still fit.
-- [ ] `AUDIO-HELM-PARITY.md` removes the delivered row and keeps the remaining list honest.
+- No Helm source, skin, patch or other GPL asset is copied; the official Helm screenshot is the
+  structural reference only.
+- The vn-core theme, fonts and accessible controls remain the default; every existing control
+  stays reachable through the board, the view tabs, cards, menus or dialogs.
+- The audio render path remains allocation, lock, log and block free; all UI work is
+  control-side.
+- Responsive fallbacks below 1,050 px and the 100/125/150/200% scaling, narrow, light/dark and
+  modal-header tests remain; the real-window captures are refreshed.
+- `AUDIO-HELM-PARITY.md` keeps the remaining list honest: it now records no open UI row.

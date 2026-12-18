@@ -1,8 +1,9 @@
 # Live modulation routing — plan
 
-**Status: R1–R4, F1/M1 and U1 delivered.** The remaining Helm interface work is in
-[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md) and the full Helm port gap register is
-[`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). This is the contract for the
+**Status: R1–R4, F1/M1 and U1 delivered.** The Helm interface rows H1–H14 and U1–U5 are
+also delivered and the UI difference list is closed; C1–C3, P1–P4 and the Signal Deck are
+implemented in the reference application, with hardware MIDI capture and the remaining
+verification rows still recorded in [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). This is the contract for the
 synthesizer work: a source can be routed to any supported destination. R1 delivered the route
 contract, the route-aware voice matrix, version-3 patches and the route editor; R2 delivered
 the oscillator, filter and per-voice LFO targets; R3 delivered the shared matrix, the shared
@@ -14,9 +15,13 @@ zone/timbre handling and the hardware-capture row. The later slices remain liste
 
 Agreed boundaries:
 
-- **No Helm patch compatibility.** Patches are vn-core's own `SynthPatch` documents; the
-  factory bank is the 24 original patches in [`presets/factory.json`](../presets/factory.json).
-  `.helm` import is not a goal.
+- **Helm patch exchange is an application-level compatibility layer.** vn-core's native patches
+  remain its own `SynthPatch` documents and the factory bank remains the 24 original patches in
+  [`presets/factory.json`](../presets/factory.json). The reference application's host module
+  reads and writes Helm `.helm`/`.helmbank` files as an explicitly tested, best-effort exchange;
+  it is not an engine contract and Helm remains a behaviour/measurement reference, not a
+  dependency. Its control and modulation limits are recorded in
+  [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md).
 - **No plugin hosting.** VST/AU/LV2/CLAP hosts stay out of scope. The clickable keyboard and
   MIDI input remain first-class.
 - **Helm is a measurement reference only.** The pinned Helm engine may be built out-of-tree
@@ -430,20 +435,20 @@ For each target slice, render a matched fixture once through Helm and once throu
 - effect impulse/noise responses where the targets overlap.
 
 The comparison records peak/RMS, fundamental and harmonic power, onset/decay timing and
-measured filter curves. It is expected to show differences because the Rust oscillators use
-floating-point band-limiting, the filters/effects are this crate's own algorithms and the
-unison normalisation is deliberately different. The purpose is to find bugs, set documented
-tolerances and keep changes honest—not to claim bit identity. No Helm source, patch, skin or
-GPL asset is committed, and no CI job requires Helm.
+measured filter curves. The Rust oscillators use floating-point band-limiting and the
+single-voice peak shape remains vn-core's own; the E1–E10 engine gaps were then closed against
+the same fixtures. The purpose is to find bugs, set documented tolerances and keep changes
+honest—not to claim bit identity. No Helm source, patch, skin or GPL asset is committed, and
+no CI job requires Helm.
 
 **R4b result.** The fixture set, parameters, measured tables and tolerances are in
 [`AUDIO-HELM.md`](AUDIO-HELM.md). Eighteen fixtures cover single-voice waveforms, unison, sub
-and noise levels, 24 dB low-pass and high-pass filter curves, the ADSR envelope, LFO and step modulation,
-the amplitude-envelope source, and the five effects. The measurements record the expected
-oscillator/envelope-law differences, the unison normalisation difference, the filter's
-high-frequency divergence, the reverb input-gain difference (`0.25` versus Helm's `0.015`) and
-the formant gain/partial differences. The arpeggiator is out of this engine-level set because
-it is clocked on the control side.
+and noise levels, 24 dB low-pass and high-pass filter curves, the ADSR envelope, LFO and step
+modulation, the amplitude-envelope source, and the five effects. The E1–E10 follow-up closes
+the measured envelope-law, filter, reverb, formant, unison, stutter, aftertouch and legato
+differences; `crates/vn-audio/tests/helm.rs` guards the engine fixtures. The arpeggiator node
+has engine-level timing tests and a no-allocation guard; its Helm fixture remains V3 in
+[`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md).
 
 ## 7. Work order
 
@@ -466,17 +471,24 @@ it is clocked on the control side.
    zone-configuration data entry and the hardware-capture row; the keyboard remains clickable
    and the plugin host stays out of scope. Limits: one global bend range and session-only zone
    configuration.
-7. **U1 — Helm interface pass.** Delivered through U1.8, the actual Helm six-column board and
-   the control polish. Only the remaining Helm gaps are in
-   [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
+7. **U1 — Helm interface pass.** Delivered through U1.8, the actual Helm six-column board, the
+   control polish and the H1–H14 interface rows. The UI difference list is closed; the
+   delivered plan is [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
+8. **C/P — control and preset exchange.** The application's worker and host now implement MIDI
+   Learn, multiple MIDI inputs with hot-plug reconciliation, `.helm` patch import/export, and
+   `.helmbank` import/export with user folders and patch metadata. The Signal Deck surface and
+   optional focus mode are the shipped Synth page. The remaining limits are the headless-only
+   MIDI evidence (V1) and the Helm conversion limits recorded in
+   [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md).
 
 Each slice keeps the gate green, adds tests and a benchmark where the render path changes, and
 records the current limits rather than hidden behaviour.
 
 ## 8. Helm interface checklist — retired
 
-The former U1 mockup checklist is retired; the mockup work it described is delivered. The
-remaining Helm interface gaps and their order live in
-[`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md), with the short open-difference table in
-[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). The engine remains the source of truth for
-every control.
+The former U1 mockup checklist is retired; the mockup work it described, including H1–H14, is
+delivered. The delivered UI plan is [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md), the closed
+difference list is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md), and the remaining port
+gaps for next versions (control, preset and verification rows) are in
+[`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). The engine remains the source of truth for every
+control.

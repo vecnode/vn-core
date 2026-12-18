@@ -9,14 +9,17 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use vn_audio::{
-    ATTACK, ArpPattern, Arpeggiator, CURVE, CUTOFF, ChannelStrip, DECAY, DELAY, DELAY_ENABLED,
-    DELAY_FEEDBACK, DELAY_MIX, DELAY_PARAMETERS, DELAY_TIME_MS, DISTORTION_DRIVE, DISTORTION_ENABLED,
-    DISTORTION_MIX, DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Engine, EngineBuilder,
-    Envelope, FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK, FILTER_SHELF_GAIN,
-    FILTER_TYPE, FORMANT_BAND_COUNT, FORMANT_BAND_LEVEL, FORMANT_BAND_RESONANCE, FORMANT_BAND_TUNE,
-    FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB, GATE, GraphPlan,
-    HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_RESET, LFO_WAVEFORM,
-    MASTER_GAIN_DB, MAX_MODULATION_ROWS, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS,
+    ARP_AFTERTOUCH, ARP_ALL_OFF, ARP_ENABLED, ARP_GATE_PERCENT, ARP_LFO_RETRIGGER, ARP_MOD_WHEEL, ARP_MODE,
+    ARP_NOTE_OFF, ARP_NOTE_ON, ARP_NOTE_VELOCITY, ARP_OCTAVES, ARP_PATTERN, ARP_PITCH_BEND, ARP_PITCH_WHEEL,
+    ARP_POLYPHONY, ARP_PORTAMENTO_MS, ARP_PORTAMENTO_TYPE, ARP_RATE_HZ, ARP_RETRIGGER, ARP_STEP_RETRIGGER,
+    ARP_TIMBRE, ARP_VELOCITY_TRACK, ATTACK, ArpPattern, ArpReadback, CURVE, CUTOFF, ChannelStrip, DECAY,
+    DELAY, DELAY_ENABLED, DELAY_FEEDBACK, DELAY_MIX, DELAY_PARAMETERS, DELAY_TIME_MS, DISTORTION_DRIVE,
+    DISTORTION_ENABLED, DISTORTION_MIX, DISTORTION_PARAMETERS, DISTORTION_TYPE, DcBlocker, ENABLED, Engine,
+    EngineBuilder, Envelope, FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK,
+    FILTER_SHELF_GAIN, FILTER_TYPE, FORMANT_BAND_COUNT, FORMANT_BAND_LEVEL, FORMANT_BAND_RESONANCE,
+    FORMANT_BAND_TUNE, FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB,
+    GATE, GraphPlan, HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_RESET,
+    LFO_WAVEFORM, MASTER_GAIN_DB, MAX_MODULATION_ROWS, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS,
     MAX_SHARED_MODULATION_ROWS, MAX_VOICES, MODULATION_SOURCE_AMPLITUDE_ENVELOPE,
     MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_POLY_LFO,
     MidiMessage, MidiParser, Mixer, ModulationReadback, ModulationRoute, ModulationSource, ModulationTarget,
@@ -26,13 +29,13 @@ use vn_audio::{
     OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION,
     OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE,
     OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN, PATTERN_BPM, PERFORMANCE_MOD_WHEEL, PERFORMANCE_PITCH_WHEEL,
-    ParameterDescriptor, ParameterId, PortamentoType, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED,
-    REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, RPN_MPE_CONFIGURATION, RPN_PITCH_BEND_SENSITIVITY,
-    STEP_PARAMETERS, STEP_RESET, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS, STEPS_PER_BEAT,
-    STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN,
-    ScheduledEvent, Signal, Source, StepPositionReadback, Tail, TempoSync, VoiceAllocator, VoiceAssignment,
-    VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase, VoiceTraceReadback, WAVEFORM, Waveform,
-    step_timing, synced_hz, synced_ms, tracked_velocity,
+    ParameterDescriptor, ParameterId, ParameterScale, PortamentoType, Q, RELEASE, REVERB_DAMPING,
+    REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, RPN_MPE_CONFIGURATION,
+    RPN_PITCH_BEND_SENSITIVITY, STEP_PARAMETERS, STEP_RESET, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS,
+    STEPS_PER_BEAT, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE,
+    STUTTER_SOFTNESS, SUSTAIN, ScheduledEvent, Signal, Source, StepPositionReadback, Tail, TempoSync,
+    VoiceAllocator, VoiceAssignment, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase,
+    VoiceTraceReadback, WAVEFORM, Waveform, step_timing, synced_hz, synced_ms, tracked_velocity,
 };
 use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
 use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
@@ -147,12 +150,6 @@ pub const SYNTH_ROUTE_LIMIT: usize = MAX_MODULATION_ROWS + MAX_SHARED_MODULATION
 /// The event must still be in the future when the callback receives it, so the lead is larger
 /// than the engine's maximum block.
 pub const NOTE_SCHEDULE_LEAD_FRAMES: u64 = 512;
-/// Extra lookahead for the control-side arpeggiator clock.
-///
-/// The page repaints slower than one audio block, so an arpeggiator note is scheduled far
-/// enough ahead that a normal repaint interval cannot miss it. The clock is still control-side
-/// and the engine receives ordinary scheduled events.
-pub const ARP_SCHEDULE_LEAD_FRAMES: u64 = 2_048;
 /// The default keyboard velocity.
 pub const DEFAULT_NOTE_VELOCITY: f64 = 0.8;
 
@@ -511,22 +508,6 @@ impl Default for ArpControls {
     }
 }
 
-/// One arpeggiator note whose gate is scheduled on the engine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ArpScheduledNote {
-    note: u8,
-    voice: usize,
-    release_frame: u64,
-    released: bool,
-}
-
-/// The control-side arpeggiator clock: the next step and the one sounding note.
-#[derive(Debug, Default)]
-struct ArpSchedule {
-    next_step_frame: Option<u64>,
-    current: Option<ArpScheduledNote>,
-}
-
 /// The version stamped on a saved Synth patch.
 pub const PATCH_VERSION: u32 = 3;
 
@@ -652,6 +633,18 @@ pub struct SynthPatch {
     pub version: u32,
     /// The patch name inside the bank.
     pub name: String,
+    /// The patch author, empty when the document does not record one.
+    #[serde(default)]
+    pub author: String,
+    /// The patch licence text, empty when the document does not record one.
+    #[serde(default)]
+    pub license: String,
+    /// The patch folder name, empty for the default folder.
+    #[serde(default)]
+    pub folder: String,
+    /// The allocator mode code; see [`VoiceMode::code`].
+    #[serde(default)]
+    pub voice_mode: f64,
     /// Oscillator-stack controls.
     pub osc: OscControls,
     /// Amplitude-envelope controls.
@@ -714,6 +707,10 @@ impl Default for SynthPatch {
         Self {
             version: PATCH_VERSION,
             name: "Init".to_owned(),
+            author: String::new(),
+            license: String::new(),
+            folder: String::new(),
+            voice_mode: VoiceMode::Poly.code(),
             osc: OscControls::default(),
             envelope: EnvelopeControls::default(),
             filter_envelope: EnvelopeControls::default(),
@@ -899,18 +896,19 @@ pub struct SynthUi {
     pub routes: Vec<SynthRoute>,
     /// The modulation source whose matrix rows and meter are highlighted.
     pub selected_mod_source: Option<&'static str>,
+    /// The Signal Deck stage selected in the signal-path rail.
+    pub focus_stage: SignalStage,
+    /// The lowest MIDI note of the fixed four-octave on-screen keyboard.
+    pub keyboard_lowest: u8,
     /// The target key whose destination overlay is shown, when one is selected.
     pub selected_mod_target: Option<String>,
     /// Whether the modulation matrix's full route editor is expanded when no source manager
     /// is showing. The matrix table always stays visible.
     pub routes_editor_open: bool,
-    /// Whether the selected effect's inspector is expanded below the effects rail.
-    pub effects_open: bool,
+    /// Whether the secondary "more sources" drawer on the Keyboard Mod card is open.
+    pub more_sources_open: bool,
     /// Controls for the five master effects.
     pub effects: EffectsControls,
-    /// The effect shown in the Synth page's effects inspector: distortion, delay, reverb,
-    /// formant or stutter.
-    pub selected_effect: usize,
     /// The shared transport tempo in beats per minute.
     pub tempo_bpm: f64,
     /// The tempo-synced step-sequencer controls.
@@ -919,10 +917,8 @@ pub struct SynthUi {
     pub step_position: Option<StepPositionReadback>,
     /// The arpeggiator controls.
     pub arp: ArpControls,
-    /// The held-note arpeggiator state.
-    arp_state: Arpeggiator,
-    /// The control-side arpeggiator clock.
-    arp_schedule: ArpSchedule,
+    /// The audio-rate arpeggiator node's active-voice and current-note readback.
+    pub arp_readback: Option<ArpReadback>,
     /// The allocator's mode.
     pub mode: VoiceMode,
     /// The active polyphony, `1..=SYNTH_VOICES`.
@@ -975,17 +971,17 @@ impl Default for SynthUi {
             lfos: [LfoControls::default(); SYNTH_LFOS],
             routes: default_synth_routes(),
             selected_mod_source: None,
+            focus_stage: SignalStage::Filter,
+            keyboard_lowest: 48,
             selected_mod_target: None,
             routes_editor_open: false,
-            effects_open: false,
+            more_sources_open: false,
             effects: EffectsControls::default(),
-            selected_effect: 0,
             tempo_bpm: default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM),
             step: StepControls::default(),
             step_position: None,
             arp: ArpControls::default(),
-            arp_state: Arpeggiator::new(),
-            arp_schedule: ArpSchedule::default(),
+            arp_readback: None,
             mode: VoiceMode::Poly,
             polyphony: DEFAULT_SYNTH_POLYPHONY as f64,
             velocity_track: 1.0,
@@ -1107,6 +1103,156 @@ impl GraphSummary {
     #[must_use]
     pub fn node(&self, key: NodeKey) -> Option<NodeTiming> {
         self.nodes.iter().copied().find(|node| node.key == key)
+    }
+}
+
+/// Where one patch is stored: the embedded factory bank, the user bank, or both when a user
+/// patch shadows a factory name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatchEntry {
+    /// The patch name shown in the browser.
+    pub name: String,
+    /// Whether the embedded factory bank contains this name.
+    pub factory: bool,
+    /// Whether the user's on-disk bank contains this name.
+    pub user: bool,
+    /// The user patch's folder name, empty when it lives in the default folder.
+    pub folder: String,
+}
+
+/// Which Helm exchange the page's file modal is preparing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelmIoKind {
+    /// Load a `.helm` document into the Synth controls.
+    ImportPatch,
+    /// Write the current Synth patch as a `.helm` document.
+    ExportPatch,
+    /// Merge a `.helmbank` archive into the user bank.
+    ImportBank,
+    /// Write the user bank as a `.helmbank` archive.
+    ExportBank,
+}
+
+/// The open Helm file modal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelmIo {
+    /// Which direction and format the modal is preparing.
+    pub kind: HelmIoKind,
+    /// The path the modal will send when it is submitted.
+    pub path: String,
+}
+
+/// The MIDI controller assignment for one modulation target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MidiLearnBinding {
+    /// The controller number, `0..=127`.
+    pub controller: u8,
+    /// The control the controller drives.
+    pub target: ModulationTarget,
+}
+
+/// The bank selected in the patch browser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PatchBank {
+    /// The embedded read-only factory bank.
+    #[default]
+    Factory,
+    /// The user's saved patches.
+    User,
+}
+
+impl PatchBank {
+    /// The bank's label in the browser.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Factory => "Factory",
+            Self::User => "User",
+        }
+    }
+}
+
+/// Which Synth surface is showing: the Helm board or one of the two secondary views.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SynthView {
+    /// The Helm board: oscillators, modules, envelopes, LFOs, step and the footer.
+    #[default]
+    Board,
+    /// The modulation route editor and its source manager.
+    Routes,
+    /// The per-voice readback and waveform traces.
+    Voice,
+}
+
+impl SynthView {
+    /// Every secondary view in tab order.
+    pub const ALL: [Self; 3] = [Self::Board, Self::Routes, Self::Voice];
+
+    /// The view's label in the tab strip.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Board => "Board",
+            Self::Routes => "Routes",
+            Self::Voice => "Voice",
+        }
+    }
+}
+
+/// The Audio page's presentation skin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SynthSkin {
+    /// The vn-core theme, the default.
+    #[default]
+    VnCore,
+    /// The optional neutral grey Helm-style variant.
+    Helm,
+}
+
+impl SynthSkin {
+    /// The skin's label in the Info panel.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::VnCore => "vn-core",
+            Self::Helm => "Helm neutral",
+        }
+    }
+}
+
+/// The Signal Deck's six focusable stages, in the signal-path rail's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SignalStage {
+    /// The oscillator stack.
+    Osc,
+    /// The mixer, sub oscillator and feedback group.
+    Mix,
+    /// The filter.
+    #[default]
+    Filter,
+    /// The amplitude envelope that shapes the voice output.
+    Amp,
+    /// The five-node master effects rack.
+    Fx,
+    /// The output monitor in the instrument bar.
+    Out,
+}
+
+impl SignalStage {
+    /// Every stage in rail order.
+    pub const ALL: [Self; 6] = [Self::Osc, Self::Mix, Self::Filter, Self::Amp, Self::Fx, Self::Out];
+
+    /// The rail's label for this stage.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Osc => "OSC",
+            Self::Mix => "MIX",
+            Self::Filter => "FILTER",
+            Self::Amp => "AMP",
+            Self::Fx => "FX",
+            Self::Out => "OUT",
+        }
     }
 }
 
@@ -1234,6 +1380,20 @@ fn default_of(parameters: &'static [ParameterDescriptor], id: ParameterId) -> f6
         .map_or(0.0, |parameter| parameter.default)
 }
 
+/// A normalized controller value mapped through the target's own range and scale.
+fn midi_scaled(parameters: &'static [ParameterDescriptor], id: ParameterId, normalized: f64) -> f64 {
+    let Some(parameter) = parameters.iter().find(|parameter| parameter.id == id) else {
+        return normalized;
+    };
+    let n = normalized.clamp(0.0, 1.0);
+    if parameter.scale == ParameterScale::Logarithmic && parameter.min > 0.0 && parameter.max > parameter.min
+    {
+        parameter.min * (parameter.max / parameter.min).powf(n)
+    } else {
+        parameter.min + (parameter.max - parameter.min) * n
+    }
+}
+
 fn connect_stereo(builder: &mut EngineBuilder, target: NodeId, source: NodeId) -> Result<(), String> {
     for channel in 0..2 {
         builder
@@ -1353,6 +1513,7 @@ pub fn synth_graph_with_routes(sample_rate: u32, routes: &[ModulationRoute]) -> 
         .with_envelope_time_modulation(true)
         .with_effects(true)
         .with_step_sequencer(true)
+        .with_arpeggiator(true)
         .with_modulation_readback(true)
         .with_voice_trace(true)
         .build_routed(routes)
@@ -1448,6 +1609,8 @@ pub struct AudioUi {
     pub sample_rate: u32,
     /// The requested fixed buffer, or the host's default.
     pub buffer_frames: Option<u32>,
+    /// Whether the live Synth readbacks and meters animate; off keeps the last drawn frame.
+    pub animate_graphics: bool,
     /// Channel A's source, voice and strip controls.
     pub channel_a: ChannelUi,
     /// Channel B's source, voice and strip controls.
@@ -1484,6 +1647,8 @@ pub struct AudioUi {
     pub filter_shelf_gain: f64,
     /// The filter-envelope depth in semitones.
     pub filter_env_depth: f64,
+    /// The filter response the power toggle restores when it turns the filter back on.
+    pub filter_power_previous: f64,
     /// Whether the page's explicit signal control is sounding. The stream can be open while
     /// this is false; then both voice gates are closed.
     pub signal_on: bool,
@@ -1491,30 +1656,58 @@ pub struct AudioUi {
     pub handle: Option<OutputHandle>,
     /// The Synth surface's controls, allocator and active graph addresses.
     pub synth: SynthUi,
+    /// Which Synth surface is showing: the Helm board or a secondary view.
+    pub synth_view: SynthView,
+    /// The Audio page's presentation skin.
+    pub synth_skin: SynthSkin,
+    /// Whether the Synth focus mode hides the shell rail and top bar.
+    pub synth_focus_mode: bool,
     /// Which prepared graph the running stream carries; `None` while stopped.
     pub active_graph: Option<ActiveGraph>,
     /// The last control-side refusal while preparing or installing the Synth graph.
     pub synth_error: Option<String>,
     /// The name the Synth page saves a patch under.
     pub patch_name: String,
+    /// The author saved with the current patch, editable in the patch browser.
+    pub patch_author: String,
+    /// The licence saved with the current patch, editable in the patch browser.
+    pub patch_license: String,
+    /// The folder saved with the current patch, editable in the patch browser.
+    pub patch_folder: String,
     /// The patch names found in the bank.
     pub patch_names: Vec<String>,
+    /// The patch catalogue with its bank membership.
+    pub patch_entries: Vec<PatchEntry>,
+    /// The bank selected in the patch browser.
+    pub patch_bank: PatchBank,
+    /// The folders selected in the patch browser; empty selects every folder in the bank.
+    pub patch_folders: Vec<String>,
     /// The text filtering the patch-browser list.
     pub patch_search: String,
     /// The last patch save/load message.
     pub patch_notice: Option<String>,
     /// Whether the Synth page's patch browser popup is open.
     pub patch_browser_open: bool,
+    /// Whether the Synth page's Info panel is open.
+    pub info_open: bool,
     /// Raw bytes typed into the page's MIDI/MPE field.
     pub midi_hex: String,
     /// The last MIDI/MPE message.
     pub midi_notice: Option<String>,
     /// The MIDI input ports the worker last listed.
     pub midi_devices: Vec<String>,
-    /// The selected MIDI port index.
-    pub midi_port: usize,
-    /// The open MIDI input's name, when one is connected.
-    pub midi_connected: Option<String>,
+    /// The MIDI input names the user selected; several may be active together.
+    pub midi_selected: Vec<String>,
+    /// The open MIDI input names, when connections are open.
+    pub midi_connected: Vec<String>,
+    /// The control waiting for the next MIDI controller while learn is armed.
+    pub midi_learn_target: Option<ModulationTarget>,
+    /// The session's learned controller-to-control assignments.
+    pub midi_learn_bindings: Vec<MidiLearnBinding>,
+    /// The open Helm patch or bank file modal.
+    pub helm_io: Option<HelmIo>,
+    /// The folder new Helm file paths start in, filled from the suite's Downloads view.
+    pub helm_io_dir: String,
     /// Whether the page has asked the worker for the port list.
     pub midi_devices_requested: bool,
     /// The running MIDI byte parser.
@@ -1572,6 +1765,7 @@ impl Default for AudioUi {
             starting: false,
             sample_rate: 48_000,
             buffer_frames: None,
+            animate_graphics: true,
             channel_a: ChannelUi::default(),
             channel_b: ChannelUi::default(),
             master_gain_db: default_of(Mixer::PARAMETERS, MASTER_GAIN_DB),
@@ -1590,21 +1784,36 @@ impl Default for AudioUi {
             filter_blend: default_of(Filter::PARAMETERS, FILTER_BLEND),
             filter_shelf_gain: default_of(Filter::PARAMETERS, FILTER_SHELF_GAIN),
             filter_env_depth: default_of(Filter::PARAMETERS, FILTER_ENV_DEPTH),
+            filter_power_previous: default_of(Filter::PARAMETERS, FILTER_TYPE),
             signal_on: false,
             handle: None,
             synth,
+            synth_view: SynthView::Board,
+            synth_skin: SynthSkin::VnCore,
+            synth_focus_mode: false,
             active_graph: None,
             synth_error: None,
             patch_name: "Init".to_owned(),
+            patch_author: String::new(),
+            patch_license: String::new(),
+            patch_folder: String::new(),
             patch_names: Vec::new(),
+            patch_entries: Vec::new(),
+            patch_bank: PatchBank::Factory,
+            patch_folders: Vec::new(),
             patch_search: String::new(),
             patch_notice: None,
             patch_browser_open: false,
+            info_open: false,
             midi_hex: String::new(),
             midi_notice: None,
             midi_devices: Vec::new(),
-            midi_port: 0,
-            midi_connected: None,
+            midi_selected: Vec::new(),
+            midi_connected: Vec::new(),
+            midi_learn_target: None,
+            midi_learn_bindings: Vec::new(),
+            helm_io: None,
+            helm_io_dir: String::new(),
             midi_devices_requested: false,
             midi_parser: MidiParser::new(),
             midi_channel_notes: [None; 16],
@@ -1645,6 +1854,15 @@ impl AudioUi {
         self.handle.is_some() || self.starting
     }
 
+    /// Whether the live Synth meters and readbacks should animate this frame.
+    ///
+    /// A stream that is open still runs when this is false; the page simply keeps its last
+    /// drawn trace and the shell returns to its quiet repaint cadence.
+    #[must_use]
+    pub fn wants_animation(&self) -> bool {
+        self.is_active() && self.animate_graphics
+    }
+
     /// Remember the device list and drop a selection the list no longer contains.
     pub fn set_devices(&mut self, devices: Vec<OutputDevice>) {
         self.devices = devices;
@@ -1674,8 +1892,7 @@ impl AudioUi {
             self.synth.modulation = None;
             self.synth.voice_trace = None;
             self.synth.step_position = None;
-            self.synth.arp_state.all_off();
-            self.synth.arp_schedule = ArpSchedule::default();
+            self.synth.arp_readback = None;
         }
         if let Some(graph) = graph {
             self.graph = graph;
@@ -1719,8 +1936,7 @@ impl AudioUi {
         self.synth.pressed.fill(false);
         self.synth.sustain = false;
         self.synth.last_note = None;
-        self.synth.arp_state.all_off();
-        self.synth.arp_schedule = ArpSchedule::default();
+        self.synth.arp_readback = None;
         self.midi_channel_notes = [None; 16];
         self.signal_on = false;
     }
@@ -1742,6 +1958,7 @@ impl AudioUi {
         let modulation = graph.modulation.clone();
         let voice_trace = graph.voice_trace.clone();
         let step_position = graph.step_position.clone();
+        let arpeggiator = graph.arpeggiator.clone();
         match handle.install_plan(graph.plan, InstallOptions::cut_fresh()) {
             Ok(()) => {
                 self.active_graph = Some(ActiveGraph::Synth);
@@ -1751,6 +1968,7 @@ impl AudioUi {
                 self.synth.voice_trace = voice_trace;
                 self.synth.step_position = step_position;
                 self.reset_synth_runtime();
+                self.synth.arp_readback = arpeggiator;
                 self.synth_error = None;
                 self.push_parameters();
                 Ok(())
@@ -1786,8 +2004,7 @@ impl AudioUi {
                 self.synth.modulation = None;
                 self.synth.voice_trace = None;
                 self.synth.step_position = None;
-                self.synth.arp_state.all_off();
-                self.synth.arp_schedule = ArpSchedule::default();
+                self.synth.arp_readback = None;
                 self.synth.allocator.reset();
                 self.synth.pressed.fill(false);
                 self.synth.sustain = false;
@@ -2093,6 +2310,13 @@ impl AudioUi {
     /// How many voices the allocator currently considers active.
     #[must_use]
     pub fn synth_active_voices(&self) -> usize {
+        if self.synth.arp.enabled {
+            return self
+                .synth
+                .arp_readback
+                .as_ref()
+                .map_or(0, ArpReadback::active_voices);
+        }
         self.synth.allocator.active_voices()
     }
 
@@ -2118,26 +2342,20 @@ impl AudioUi {
         }
         self.synth.pressed[note as usize] = true;
         if self.synth.arp.enabled {
-            let was_empty = self.synth.arp_state.held_count() == 0;
-            if self.synth.arp_state.note_on(note, velocity) && was_empty {
-                let note_frame = self.note_frame();
-                let next_step_frame = match self.synth.arp.retrigger.round() as i32 {
-                    1 => note_frame,
-                    2 => {
-                        let sample_rate = self
-                            .handle
-                            .as_ref()
-                            .map_or(48_000.0, |handle| f64::from(handle.info().sample_rate));
-                        next_grid_frame(note_frame, sample_rate, self.arp_effective_hz())
-                    }
-                    _ => self.synth.arp_schedule.next_step_frame.unwrap_or(note_frame),
-                };
-                self.synth.arp_schedule = ArpSchedule {
-                    next_step_frame: Some(next_step_frame),
-                    current: None,
-                };
-            }
             self.synth.last_note = Some(note);
+            if self.synth_active()
+                && let (Some(handle), Some(layout)) = (self.handle.as_ref(), self.synth.layout.as_ref())
+                && let Some(arp) = layout.arpeggiator()
+            {
+                let frame = self.note_frame();
+                let velocity = if velocity.is_finite() {
+                    velocity.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let _ = handle.send_event(ScheduledEvent::new(arp, ARP_NOTE_VELOCITY, frame, velocity));
+                let _ = handle.send_event(ScheduledEvent::new(arp, ARP_NOTE_ON, frame, f64::from(note)));
+            }
             return;
         }
         let frame = self.note_frame();
@@ -2216,6 +2434,7 @@ impl AudioUi {
         }
         let value = value.clamp(0.0, 1.0);
         self.synth.aftertouch = value;
+        self.send_arp_parameter(ARP_AFTERTOUCH, value);
         if !self.synth_active() {
             return;
         }
@@ -2251,6 +2470,8 @@ impl AudioUi {
         }
         let value = value.clamp(-1.0, 1.0);
         self.synth.pitch_bend = value;
+        self.send_arp_parameter(ARP_PITCH_BEND, value * self.synth.pitch_bend_range);
+        self.send_arp_parameter(ARP_PITCH_WHEEL, value);
         if !self.synth_active() {
             return;
         }
@@ -2295,6 +2516,7 @@ impl AudioUi {
         }
         let value = value.clamp(0.0, 1.0);
         self.synth.mod_wheel = value;
+        self.send_arp_parameter(ARP_MOD_WHEEL, value);
         if !self.synth_active() {
             return;
         }
@@ -2333,6 +2555,7 @@ impl AudioUi {
         }
         let value = value.clamp(0.0, 1.0);
         self.synth.timbre = value;
+        self.send_arp_parameter(ARP_TIMBRE, value);
         if !self.synth_active() {
             return;
         }
@@ -2416,6 +2639,24 @@ impl AudioUi {
                 value,
             } => {
                 let channel = usize::from(channel.min(15));
+                let normalized = f64::from(value) / 127.0;
+                let learned = if let Some(target) = self.midi_learn_target.take() {
+                    self.midi_learn_bindings
+                        .retain(|binding| binding.controller != controller && binding.target != target);
+                    self.midi_learn_bindings
+                        .push(MidiLearnBinding { controller, target });
+                    self.midi_notice = Some(format!("MIDI CC {controller} assigned to {}.", target.label()));
+                    Some(target)
+                } else {
+                    self.midi_learn_bindings
+                        .iter()
+                        .find(|binding| binding.controller == controller)
+                        .map(|binding| binding.target)
+                };
+                if let Some(target) = learned {
+                    self.set_midi_target_value(target, normalized);
+                    self.push_parameters();
+                }
                 match controller {
                     1 => {
                         let mod_wheel = f64::from(value) / 127.0;
@@ -2596,26 +2837,230 @@ impl AudioUi {
         })
     }
 
-    /// Replace the listed MIDI input ports and keep the selection in range.
+    /// Replace the listed MIDI input ports.
+    ///
+    /// Selected names are kept when a device disappears: the worker's hot-plug reconciliation
+    /// reopens it by name when it returns, so a refresh must not clear the user's choice.
     pub fn set_midi_devices(&mut self, devices: Vec<String>) {
         self.midi_devices = devices;
-        if self.midi_devices.is_empty() {
-            self.midi_port = 0;
-        } else if self.midi_port >= self.midi_devices.len() {
-            self.midi_port = self.midi_devices.len() - 1;
-        }
     }
 
     /// Record the worker's MIDI connection answer.
-    pub fn set_midi_status(&mut self, connected: Option<String>, error: Option<String>) {
-        let was_connected = self.midi_connected.is_some();
+    pub fn set_midi_status(&mut self, connected: Vec<String>, error: Option<String>) {
+        let was_connected = !self.midi_connected.is_empty();
         self.midi_connected = connected;
         if let Some(error) = error {
             self.midi_notice = Some(error);
-        } else if let Some(name) = &self.midi_connected {
-            self.midi_notice = Some(format!("MIDI input: {name}."));
+        } else if !self.midi_connected.is_empty() {
+            self.midi_notice = Some(format!("MIDI inputs: {}.", self.midi_connected.join(", ")));
         } else if was_connected {
-            self.midi_notice = Some("MIDI input closed.".to_owned());
+            self.midi_notice = Some("MIDI inputs closed.".to_owned());
+        }
+    }
+
+    /// Apply a normalized MIDI controller value to one of the page's modulation targets.
+    ///
+    /// The range and scale come from the same descriptor the control's knob uses, so a CC maps
+    /// to the same span the mouse would. `AmpGain` is the one target without a numeric
+    /// descriptor; it spans the velocity-track amount, `-1..=1`.
+    fn set_midi_target_value(&mut self, target: ModulationTarget, normalized: f64) {
+        use ModulationTarget as T;
+        let n = if normalized.is_finite() {
+            normalized.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        match target {
+            T::AmpGain => self.synth.velocity_track = -1.0 + 2.0 * n,
+            T::Cutoff => self.filter_cutoff_hz = midi_scaled(Filter::PARAMETERS, CUTOFF, n),
+            T::AmpAttack => {
+                self.synth.envelope.attack_ms = midi_scaled(Envelope::PARAMETERS, ATTACK, n);
+            }
+            T::AmpDecay => {
+                self.synth.envelope.decay_ms = midi_scaled(Envelope::PARAMETERS, DECAY, n);
+            }
+            T::AmpSustain => {
+                self.synth.envelope.sustain_percent = midi_scaled(Envelope::PARAMETERS, SUSTAIN, n);
+            }
+            T::AmpRelease => {
+                self.synth.envelope.release_ms = midi_scaled(Envelope::PARAMETERS, RELEASE, n);
+            }
+            T::AmpDelay => {
+                self.synth.envelope.delay_ms = midi_scaled(Envelope::PARAMETERS, DELAY, n);
+            }
+            T::AmpHold => {
+                self.synth.envelope.hold_ms = midi_scaled(Envelope::PARAMETERS, HOLD, n);
+            }
+            T::AmpCurve => {
+                self.synth.envelope.curve_percent = midi_scaled(Envelope::PARAMETERS, CURVE, n);
+            }
+            T::FilterAttack => {
+                self.synth.filter_envelope.attack_ms = midi_scaled(Envelope::PARAMETERS, ATTACK, n);
+            }
+            T::FilterDecay => {
+                self.synth.filter_envelope.decay_ms = midi_scaled(Envelope::PARAMETERS, DECAY, n);
+            }
+            T::FilterSustain => {
+                self.synth.filter_envelope.sustain_percent = midi_scaled(Envelope::PARAMETERS, SUSTAIN, n);
+            }
+            T::FilterRelease => {
+                self.synth.filter_envelope.release_ms = midi_scaled(Envelope::PARAMETERS, RELEASE, n);
+            }
+            T::FilterDelay => {
+                self.synth.filter_envelope.delay_ms = midi_scaled(Envelope::PARAMETERS, DELAY, n);
+            }
+            T::FilterHold => {
+                self.synth.filter_envelope.hold_ms = midi_scaled(Envelope::PARAMETERS, HOLD, n);
+            }
+            T::FilterCurve => {
+                self.synth.filter_envelope.curve_percent = midi_scaled(Envelope::PARAMETERS, CURVE, n);
+            }
+            T::ModAttack => {
+                self.synth.mod_envelope.attack_ms = midi_scaled(Envelope::PARAMETERS, ATTACK, n);
+            }
+            T::ModDecay => {
+                self.synth.mod_envelope.decay_ms = midi_scaled(Envelope::PARAMETERS, DECAY, n);
+            }
+            T::ModSustain => {
+                self.synth.mod_envelope.sustain_percent = midi_scaled(Envelope::PARAMETERS, SUSTAIN, n);
+            }
+            T::ModRelease => {
+                self.synth.mod_envelope.release_ms = midi_scaled(Envelope::PARAMETERS, RELEASE, n);
+            }
+            T::ModDelay => {
+                self.synth.mod_envelope.delay_ms = midi_scaled(Envelope::PARAMETERS, DELAY, n);
+            }
+            T::ModHold => {
+                self.synth.mod_envelope.hold_ms = midi_scaled(Envelope::PARAMETERS, HOLD, n);
+            }
+            T::ModCurve => {
+                self.synth.mod_envelope.curve_percent = midi_scaled(Envelope::PARAMETERS, CURVE, n);
+            }
+            T::Osc1Transpose => {
+                self.synth.osc.a_transpose = midi_scaled(OSC_PARAMETERS, OSC_TRANSPOSE, n);
+            }
+            T::Osc1Tune => {
+                self.synth.osc.a_tune = midi_scaled(OSC_PARAMETERS, OSC_TUNE, n);
+            }
+            T::Osc2Transpose => {
+                self.synth.osc.b_transpose = midi_scaled(OSC_PARAMETERS, OSC_B_TRANSPOSE, n);
+            }
+            T::Osc2Tune => {
+                self.synth.osc.b_tune = midi_scaled(OSC_PARAMETERS, OSC_B_TUNE, n);
+            }
+            T::OscFeedbackTranspose => {
+                self.synth.osc.feedback_transpose = midi_scaled(OSC_PARAMETERS, OSC_FEEDBACK_TRANSPOSE, n);
+            }
+            T::OscFeedbackTune => {
+                self.synth.osc.feedback_tune = midi_scaled(OSC_PARAMETERS, OSC_FEEDBACK_TUNE, n);
+            }
+            T::Osc1Level => {
+                self.synth.osc.level = midi_scaled(OSC_PARAMETERS, OSC_LEVEL, n);
+            }
+            T::Osc2Level => {
+                self.synth.osc.b_level = midi_scaled(OSC_PARAMETERS, OSC_B_LEVEL, n);
+            }
+            T::SubLevel => {
+                self.synth.osc.sub_level = midi_scaled(OSC_PARAMETERS, OSC_SUB_LEVEL, n);
+            }
+            T::NoiseLevel => {
+                self.synth.osc.noise_level = midi_scaled(OSC_PARAMETERS, OSC_NOISE_LEVEL, n);
+            }
+            T::CrossModulation => {
+                self.synth.osc.fm_amount = midi_scaled(OSC_PARAMETERS, OSC_FM_AMOUNT, n);
+            }
+            T::OscFeedbackAmount => {
+                self.synth.osc.feedback = midi_scaled(OSC_PARAMETERS, OSC_FEEDBACK, n);
+            }
+            T::Saturation => {
+                self.synth.osc.saturation = midi_scaled(OSC_PARAMETERS, OSC_SATURATION, n);
+            }
+            T::PulseWidth => {
+                self.synth.osc.pulse_width = midi_scaled(OSC_PARAMETERS, OSC_PULSE_WIDTH, n);
+            }
+            T::SubShuffle => {
+                self.synth.osc.sub_shuffle = midi_scaled(OSC_PARAMETERS, OSC_SUB_SHUFFLE, n);
+            }
+            T::Osc1UnisonDetune => {
+                self.synth.osc.detune = midi_scaled(OSC_PARAMETERS, OSC_DETUNE, n);
+            }
+            T::Osc2UnisonDetune => {
+                self.synth.osc.b_detune = midi_scaled(OSC_PARAMETERS, OSC_B_DETUNE, n);
+            }
+            T::Resonance => self.filter_q = midi_scaled(Filter::PARAMETERS, Q, n),
+            T::FilterBlend => {
+                self.filter_blend = midi_scaled(Filter::PARAMETERS, FILTER_BLEND, n);
+            }
+            T::FilterDrive => {
+                self.filter_drive = midi_scaled(Filter::PARAMETERS, FILTER_DRIVE, n);
+            }
+            T::Keytrack => {
+                self.filter_keytrack = midi_scaled(Filter::PARAMETERS, FILTER_KEYTRACK, n);
+            }
+            T::FilterEnvDepth => {
+                self.filter_env_depth = midi_scaled(Filter::PARAMETERS, FILTER_ENV_DEPTH, n);
+            }
+            T::PolyLfoFrequency => {
+                self.synth.lfos[2].rate_hz = midi_scaled(LFO_PARAMETERS, LFO_RATE, n);
+            }
+            T::PolyLfoAmplitude => {
+                self.synth.lfos[2].depth_percent = midi_scaled(LFO_PARAMETERS, LFO_DEPTH, n);
+            }
+            T::MonoLfo1Frequency => {
+                self.synth.lfos[0].rate_hz = midi_scaled(LFO_PARAMETERS, LFO_RATE, n);
+            }
+            T::MonoLfo2Frequency => {
+                self.synth.lfos[1].rate_hz = midi_scaled(LFO_PARAMETERS, LFO_RATE, n);
+            }
+            T::MonoLfo1Amplitude => {
+                self.synth.lfos[0].depth_percent = midi_scaled(LFO_PARAMETERS, LFO_DEPTH, n);
+            }
+            T::MonoLfo2Amplitude => {
+                self.synth.lfos[1].depth_percent = midi_scaled(LFO_PARAMETERS, LFO_DEPTH, n);
+            }
+            T::MasterGain => {
+                self.master_gain_db = midi_scaled(Mixer::PARAMETERS, MASTER_GAIN_DB, n);
+            }
+            T::DistortionDrive => {
+                self.synth.effects.distortion_drive = midi_scaled(DISTORTION_PARAMETERS, DISTORTION_DRIVE, n);
+            }
+            T::DistortionMix => {
+                self.synth.effects.distortion_mix = midi_scaled(DISTORTION_PARAMETERS, DISTORTION_MIX, n);
+            }
+            T::DelayTime => {
+                self.synth.effects.delay_time_ms = midi_scaled(DELAY_PARAMETERS, DELAY_TIME_MS, n);
+            }
+            T::DelayFeedback => {
+                self.synth.effects.delay_feedback = midi_scaled(DELAY_PARAMETERS, DELAY_FEEDBACK, n);
+            }
+            T::DelayMix => {
+                self.synth.effects.delay_mix = midi_scaled(DELAY_PARAMETERS, DELAY_MIX, n);
+            }
+            T::ReverbDamping => {
+                self.synth.effects.reverb_damping = midi_scaled(REVERB_PARAMETERS, REVERB_DAMPING, n);
+            }
+            T::ReverbFeedback => {
+                self.synth.effects.reverb_feedback = midi_scaled(REVERB_PARAMETERS, REVERB_FEEDBACK, n);
+            }
+            T::ReverbMix => {
+                self.synth.effects.reverb_mix = midi_scaled(REVERB_PARAMETERS, REVERB_MIX, n);
+            }
+            T::FormantX => {
+                self.synth.effects.formant_x = midi_scaled(FORMANT_PARAMETERS, FORMANT_X, n);
+            }
+            T::FormantY => {
+                self.synth.effects.formant_y = midi_scaled(FORMANT_PARAMETERS, FORMANT_Y, n);
+            }
+            T::StutterRate => {
+                self.synth.effects.stutter_rate = midi_scaled(STUTTER_PARAMETERS, STUTTER_RATE, n);
+            }
+            T::StutterResampleRate => {
+                self.synth.effects.stutter_resample_rate =
+                    midi_scaled(STUTTER_PARAMETERS, STUTTER_RESAMPLE_RATE, n);
+            }
+            T::StutterSoftness => {
+                self.synth.effects.stutter_softness = midi_scaled(STUTTER_PARAMETERS, STUTTER_SOFTNESS, n);
+            }
         }
     }
 
@@ -2661,7 +3106,17 @@ impl AudioUi {
         let note = note.min(127);
         self.synth.pressed[note as usize] = false;
         if self.synth.arp.enabled {
-            self.synth.arp_state.note_off(note);
+            if self.synth_active()
+                && let (Some(handle), Some(layout)) = (self.handle.as_ref(), self.synth.layout.as_ref())
+                && let Some(arp) = layout.arpeggiator()
+            {
+                let _ = handle.send_event(ScheduledEvent::new(
+                    arp,
+                    ARP_NOTE_OFF,
+                    self.note_frame(),
+                    f64::from(note),
+                ));
+            }
             return;
         }
         let Some(release) = self.synth.allocator.note_off(note) else {
@@ -2728,6 +3183,17 @@ impl AudioUi {
         self.synth_all_off();
         self.synth.mode = mode;
         self.synth.allocator.set_mode(mode);
+        self.send_arp_parameter(ARP_MODE, mode.code());
+    }
+
+    fn send_arp_parameter(&self, parameter: ParameterId, value: f64) {
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(arp) = self.synth.layout.as_ref().and_then(VoiceAtlas::arpeggiator) else {
+            return;
+        };
+        let _ = handle.set_parameter(arp, parameter, value);
     }
 
     /// Change the active polyphony, releasing sounding notes first.
@@ -2746,6 +3212,7 @@ impl AudioUi {
         self.synth_all_off();
         self.synth.allocator.set_polyphony(count);
         self.synth.polyphony = count as f64;
+        self.send_arp_parameter(ARP_POLYPHONY, count as f64);
         if self.synth.selected_voice >= count {
             self.synth.select_voice(count - 1);
         }
@@ -2808,6 +3275,7 @@ impl AudioUi {
         if rate.is_finite() && rate > 0.0 { rate } else { 0.0 }
     }
 
+    #[cfg(test)]
     fn arp_step_frames(&self, sample_rate: f64) -> f64 {
         let rate = self.arp_effective_hz();
         if sample_rate > 0.0 && rate > 0.0 {
@@ -2914,159 +3382,19 @@ impl AudioUi {
         }
         self.synth_all_off();
         self.synth.arp.enabled = enabled;
+        self.send_arp_parameter(ARP_ENABLED, if enabled { 1.0 } else { 0.0 });
     }
 
-    /// Advance the control-side pattern clock and schedule the next arpeggiator note.
+    /// Refresh the page's readback of the audio-rate arpeggiator.
     ///
-    /// The page calls this on each frame. The step sequencer itself runs inside the prepared
-    /// graph; this clock only turns held notes into scheduled arpeggiator events. Without an
-    /// open Synth stream it updates the held-note state and schedules nothing.
+    /// The note clock is inside the prepared graph; the page only mirrors the latest
+    /// arpeggiated note for its readout. A stalled page cannot move a step.
     pub fn advance_patterns(&mut self) {
-        let pattern = ArpPattern::from_code(self.synth.arp.pattern).unwrap_or_default();
-        self.synth.arp_state.set_pattern(pattern);
-        self.synth
-            .arp_state
-            .set_octaves(self.synth.arp.octaves.round().clamp(1.0, 4.0) as usize);
-        if !self.synth_active() {
-            return;
-        }
-        let Some(handle) = self.handle.clone() else {
-            return;
-        };
-        let Some(layout) = self.synth.layout.clone() else {
-            return;
-        };
-        let now = handle.status().frames();
-        let horizon = now.saturating_add(ARP_SCHEDULE_LEAD_FRAMES);
-        let sample_rate = f64::from(handle.info().sample_rate);
-        let step = self.arp_step_frames(sample_rate);
-        if !self.synth.arp.enabled {
-            self.cancel_arp_note(&layout, &handle, horizon);
-            return;
-        }
-        if self.synth.arp_state.held_count() == 0 {
-            let next_before = self.synth.arp_schedule.next_step_frame;
-            self.cancel_arp_note(&layout, &handle, horizon);
-            if self.synth.arp.retrigger.round() as i32 == 0 && step > 0.0 {
-                let mut next = next_before.unwrap_or(horizon);
-                if next <= horizon {
-                    let periods = ((horizon - next) as f64 / step).floor() as u64 + 1;
-                    next = next.saturating_add((periods as f64 * step).round().max(1.0) as u64);
-                }
-                self.synth.arp_schedule.next_step_frame = Some(next);
-            }
-            return;
-        }
-        if let Some(current) = self.synth.arp_schedule.current
-            && !current.released
-            && horizon >= current.release_frame
+        if self.synth.arp.enabled
+            && let Some(note) = self.synth.arp_readback.as_ref().and_then(ArpReadback::note)
         {
-            let _ = self.synth.allocator.note_off(current.note);
-            if let Some(slot) = self.synth.arp_schedule.current.as_mut() {
-                slot.released = true;
-            }
+            self.synth.last_note = Some(note);
         }
-        let ready = self
-            .synth
-            .arp_schedule
-            .current
-            .as_ref()
-            .is_none_or(|current| current.released);
-        if !ready {
-            return;
-        }
-        let Some(next_step_frame) = self.synth.arp_schedule.next_step_frame else {
-            self.synth.arp_schedule.next_step_frame = Some(horizon);
-            return;
-        };
-        if horizon < next_step_frame {
-            return;
-        }
-        if step <= 0.0 {
-            return;
-        }
-        let on_frame = next_step_frame.max(horizon);
-        let Some(note) = self.synth.arp_state.next_note() else {
-            return;
-        };
-        let assignment = self.synth.allocator.note_on(
-            note.note,
-            tracked_velocity(note.velocity, self.synth.velocity_track),
-        );
-        let portamento = self.portamento_time(&assignment);
-        if let Some(oscillator) = layout.voice(assignment.voice).map(|nodes| nodes.oscillator) {
-            let _ = handle.send_event(ScheduledEvent::new(
-                oscillator,
-                OSC_PORTAMENTO_MS,
-                on_frame,
-                portamento,
-            ));
-        }
-        for event in layout.note_on(assignment, on_frame).as_slice() {
-            let _ = handle.send_event(*event);
-        }
-        if self.synth.aftertouch > 0.0 {
-            for event in layout
-                .aftertouch(assignment.voice, self.synth.aftertouch, on_frame)
-                .as_slice()
-            {
-                let _ = handle.send_event(*event);
-            }
-        }
-        if self.synth.pitch_bend != 0.0 {
-            for event in layout
-                .pitch_bend(
-                    assignment.voice,
-                    self.synth.pitch_bend * self.synth.pitch_bend_range,
-                    on_frame,
-                )
-                .as_slice()
-            {
-                let _ = handle.send_event(*event);
-            }
-        }
-        for event in layout
-            .mod_wheel(assignment.voice, self.synth.mod_wheel, on_frame)
-            .as_slice()
-        {
-            let _ = handle.send_event(*event);
-        }
-        for event in layout
-            .pitch_wheel(assignment.voice, self.synth.pitch_bend, on_frame)
-            .as_slice()
-        {
-            let _ = handle.send_event(*event);
-        }
-        self.trigger_shared_retriggers(&handle, &layout, on_frame);
-        let gate_frames = (step * self.synth.arp.gate_percent / 100.0)
-            .round()
-            .clamp(1.0, step) as u64;
-        let release_frame = on_frame.saturating_add(gate_frames);
-        for event in layout.gate_off(assignment.voice, release_frame).as_slice() {
-            let _ = handle.send_event(*event);
-        }
-        self.synth.arp_schedule.current = Some(ArpScheduledNote {
-            note: note.note,
-            voice: assignment.voice,
-            release_frame,
-            released: false,
-        });
-        self.synth.arp_schedule.next_step_frame = Some(on_frame.saturating_add(step.round().max(1.0) as u64));
-        self.synth.last_note = Some(note.note);
-    }
-
-    fn cancel_arp_note(&mut self, layout: &VoiceAtlas, handle: &OutputHandle, frame: u64) {
-        let Some(current) = self.synth.arp_schedule.current.take() else {
-            self.synth.arp_schedule.next_step_frame = None;
-            return;
-        };
-        if !current.released {
-            let _ = self.synth.allocator.note_off(current.note);
-        }
-        for event in layout.gate_off(current.voice, frame).as_slice() {
-            let _ = handle.send_event(*event);
-        }
-        self.synth.arp_schedule.next_step_frame = None;
     }
 
     /// Release every Synth voice immediately and forget its notes.
@@ -3079,14 +3407,15 @@ impl AudioUi {
                         let _ = handle.send_event(*event);
                     }
                 }
+                if let Some(arp) = layout.arpeggiator() {
+                    let _ = handle.send_event(ScheduledEvent::new(arp, ARP_ALL_OFF, frame, 1.0));
+                }
             }
         }
         self.synth.allocator.reset();
         self.synth.pressed.fill(false);
         self.synth.sustain = false;
         self.synth.last_note = None;
-        self.synth.arp_state.all_off();
-        self.synth.arp_schedule = ArpSchedule::default();
         self.midi_channel_notes = [None; 16];
     }
 
@@ -3150,6 +3479,10 @@ impl AudioUi {
         SynthPatch {
             version: PATCH_VERSION,
             name: self.patch_name.trim().to_owned(),
+            author: self.patch_author.clone(),
+            license: self.patch_license.clone(),
+            folder: self.patch_folder.clone(),
+            voice_mode: self.synth.mode.code(),
             osc: self.synth.osc,
             envelope: self.synth.envelope,
             filter_envelope: self.synth.filter_envelope,
@@ -3210,6 +3543,7 @@ impl AudioUi {
             self.set_synth_arp(patch.arp.enabled);
         }
         self.set_synth_polyphony(patch.polyphony);
+        self.set_synth_mode(VoiceMode::from_code(patch.voice_mode).unwrap_or(VoiceMode::Poly));
         self.synth.osc = patch.osc;
         self.synth.envelope = patch.envelope;
         self.synth.filter_envelope = patch.filter_envelope;
@@ -3224,6 +3558,11 @@ impl AudioUi {
         self.master_gain_db = patch.master_gain_db;
         self.dc_enabled = patch.dc_enabled;
         self.filter_type = patch.filter_type;
+        self.filter_power_previous = if patch.filter_type > 0.0 {
+            patch.filter_type
+        } else {
+            default_of(Filter::PARAMETERS, FILTER_TYPE)
+        };
         self.filter_form = patch.filter_form;
         self.filter_cutoff_hz = patch.filter_cutoff_hz;
         self.filter_q = patch.filter_q;
@@ -3234,13 +3573,53 @@ impl AudioUi {
         self.filter_env_depth = patch.filter_env_depth;
         self.synth.pitch_bend_range = patch.pitch_bend_range;
         self.patch_name = patch.name.clone();
+        self.patch_author = patch.author.clone();
+        self.patch_license = patch.license.clone();
+        self.patch_folder = patch.folder.clone();
         self.push_parameters();
         Ok(())
     }
 
-    /// Replace the browser's patch names.
-    pub fn set_patch_names(&mut self, names: Vec<String>) {
-        self.patch_names = names;
+    /// Replace every control with the Init patch, including its name.
+    ///
+    /// The mini patch browser's Init shortcut uses this rather than a file load: it is the
+    /// in-memory default the app starts from, so a saved patch named "Init" cannot shadow it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same route/version error an ordinary patch apply can return.
+    pub fn load_init_patch(&mut self) -> Result<(), String> {
+        self.apply_synth_patch(&SynthPatch::default())
+    }
+
+    /// Turn the filter module off or restore the response it had before.
+    ///
+    /// The engine's response code zero is the filter's bypass, so the power toggle uses that
+    /// code and remembers the last non-zero response for the next power-on. Returns whether the
+    /// response changed.
+    pub fn toggle_filter_power(&mut self) -> bool {
+        if self.filter_type != 0.0 {
+            if self.filter_type > 0.0 {
+                self.filter_power_previous = self.filter_type;
+            }
+            self.filter_type = 0.0;
+        } else {
+            self.filter_type = if self.filter_power_previous > 0.0 {
+                self.filter_power_previous
+            } else {
+                default_of(Filter::PARAMETERS, FILTER_TYPE)
+            };
+        }
+        true
+    }
+
+    /// Replace the browser's patch names with a catalogue that marks each bank.
+    ///
+    /// The derived name list keeps the existing patch-bar count and save/delete paths reading
+    /// the same ordered set the browser shows.
+    pub fn set_patch_entries(&mut self, entries: Vec<PatchEntry>) {
+        self.patch_names = entries.iter().map(|entry| entry.name.clone()).collect();
+        self.patch_entries = entries;
     }
 
     /// Sample the selected voice's envelope readback for the control-side trace.
@@ -3496,6 +3875,33 @@ impl AudioUi {
                 self.stutter_resample_effective_hz(),
             );
             self.send_parameter(effects.stutter, STUTTER_SOFTNESS, controls.stutter_softness);
+        }
+        if let Some(arp) = layout.arpeggiator() {
+            self.send_parameter(arp, ARP_ENABLED, if self.synth.arp.enabled { 1.0 } else { 0.0 });
+            self.send_parameter(arp, ARP_RATE_HZ, self.arp_effective_hz());
+            self.send_parameter(arp, ARP_PATTERN, self.synth.arp.pattern);
+            self.send_parameter(arp, ARP_OCTAVES, self.synth.arp.octaves);
+            self.send_parameter(arp, ARP_GATE_PERCENT, self.synth.arp.gate_percent);
+            self.send_parameter(arp, ARP_RETRIGGER, self.synth.arp.retrigger);
+            self.send_parameter(arp, ARP_MODE, self.synth.mode.code());
+            self.send_parameter(arp, ARP_POLYPHONY, self.synth.polyphony);
+            self.send_parameter(arp, ARP_VELOCITY_TRACK, self.synth.velocity_track);
+            self.send_parameter(arp, ARP_PORTAMENTO_TYPE, self.synth.portamento_type);
+            self.send_parameter(arp, ARP_PORTAMENTO_MS, self.synth.osc.portamento_ms);
+            self.send_parameter(arp, ARP_AFTERTOUCH, self.synth.aftertouch);
+            self.send_parameter(
+                arp,
+                ARP_PITCH_BEND,
+                self.synth.pitch_bend * self.synth.pitch_bend_range,
+            );
+            self.send_parameter(arp, ARP_PITCH_WHEEL, self.synth.pitch_bend);
+            self.send_parameter(arp, ARP_MOD_WHEEL, self.synth.mod_wheel);
+            self.send_parameter(arp, ARP_TIMBRE, self.synth.timbre);
+            for (index, parameter) in ARP_LFO_RETRIGGER.iter().enumerate() {
+                let value = self.synth.lfos.get(index).map_or(0.0, |lfo| lfo.retrigger);
+                self.send_parameter(arp, *parameter, value);
+            }
+            self.send_parameter(arp, ARP_STEP_RETRIGGER, self.synth.step.retrigger);
         }
     }
 
@@ -3788,6 +4194,7 @@ mod tests {
             velocity: 0.8,
             stolen: None,
             retrigger: true,
+            legato: false,
         };
         let fresh = VoiceAssignment {
             retrigger: false,
@@ -4097,10 +4504,11 @@ mod tests {
         audio.set_synth_arp(true);
         audio.synth_note_on(60, 0.8);
         assert!(audio.synth.pressed[60]);
-        assert_eq!(audio.synth.arp_state.held_count(), 1);
+        assert!(audio.synth.arp.enabled);
         assert_eq!(audio.synth.allocator.active_voices(), 0);
         audio.set_synth_arp(false);
-        assert_eq!(audio.synth.arp_state.held_count(), 0);
+        assert!(!audio.synth.arp.enabled);
+        assert!(!audio.synth.pressed[60]);
         assert_eq!(audio.synth.allocator.active_voices(), 0);
     }
 
@@ -4188,5 +4596,88 @@ mod tests {
             .expect("the offline route plan");
         assert_eq!(audio.synth.routes, routes);
         assert!(audio.synth.layout.is_some());
+    }
+
+    #[test]
+    fn animation_off_returns_the_shell_to_the_quiet_cadence() {
+        let mut audio = AudioUi::default();
+        assert!(!audio.wants_animation(), "no stream, no animation");
+        audio.starting = true;
+        assert!(audio.wants_animation(), "a starting stream animates by default");
+        audio.animate_graphics = false;
+        assert!(
+            !audio.wants_animation(),
+            "the Info-panel toggle stops the live trace"
+        );
+    }
+
+    #[test]
+    fn a_patch_round_trips_the_voice_mode() {
+        let patch = SynthPatch {
+            voice_mode: VoiceMode::Legato.code(),
+            ..SynthPatch::default()
+        };
+        let mut audio = AudioUi::default();
+        audio.apply_synth_patch(&patch).expect("the legato patch applies");
+        assert_eq!(audio.synth.mode, VoiceMode::Legato);
+        assert_eq!(audio.synth_patch().voice_mode, VoiceMode::Legato.code());
+    }
+
+    #[test]
+    fn midi_learn_binds_each_cc_to_its_target_and_rebinds_cleanly() {
+        let mut audio = AudioUi {
+            midi_learn_target: Some(ModulationTarget::Cutoff),
+            ..AudioUi::default()
+        };
+        audio.handle_midi_bytes(&[0xB0, 20, 64]);
+        assert_eq!(audio.midi_learn_target, None);
+        assert_eq!(
+            audio.midi_learn_bindings,
+            vec![MidiLearnBinding {
+                controller: 20,
+                target: ModulationTarget::Cutoff,
+            }]
+        );
+        let expected = midi_scaled(Filter::PARAMETERS, CUTOFF, 64.0 / 127.0);
+        assert!((audio.filter_cutoff_hz - expected).abs() < 1e-9);
+
+        let cutoff = audio.filter_cutoff_hz;
+        audio.midi_learn_target = Some(ModulationTarget::Resonance);
+        audio.handle_midi_bytes(&[0xB0, 20, 0]);
+        assert_eq!(
+            audio.midi_learn_bindings,
+            vec![MidiLearnBinding {
+                controller: 20,
+                target: ModulationTarget::Resonance,
+            }]
+        );
+        assert_eq!(audio.filter_cutoff_hz, cutoff, "the old assignment is gone");
+        assert_eq!(audio.filter_q, midi_scaled(Filter::PARAMETERS, Q, 0.0));
+
+        audio.handle_midi_bytes(&[0xB0, 21, 127]);
+        assert_eq!(
+            audio.midi_learn_bindings.len(),
+            1,
+            "an unlearned controller changes no target"
+        );
+    }
+
+    #[test]
+    fn midi_learn_drives_several_target_families() {
+        let mut audio = AudioUi::default();
+        audio.synth.lfos[0].depth_percent = 0.0;
+        audio.midi_learn_target = Some(ModulationTarget::MonoLfo1Amplitude);
+        audio.handle_midi_bytes(&[0xB1, 22, 64]);
+        assert!(audio.synth.lfos[0].depth_percent > 0.0);
+        audio.midi_learn_target = Some(ModulationTarget::DistortionDrive);
+        audio.handle_midi_bytes(&[0xB2, 23, 127]);
+        assert!(
+            audio.synth.effects.distortion_drive
+                >= DISTORTION_PARAMETERS
+                    .iter()
+                    .find(|parameter| parameter.id == DISTORTION_DRIVE)
+                    .map_or(0.0, |parameter| parameter.max)
+                    - 1e-9
+        );
     }
 }
