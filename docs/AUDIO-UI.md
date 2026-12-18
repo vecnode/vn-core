@@ -10,7 +10,12 @@ the current Synth design reference is [`mockups/audio-helm.html`](mockups/audio-
 (values are illustrative) with [`mockups/audio-helm.png`](mockups/audio-helm.png) beside it.
 The execution plan for the mockup-parity pass and the widget hardening is
 [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md). The closed Helm UI difference list is
-[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
+[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). A next-iteration **Signal Deck** concept is
+[`mockups/audio-signal-deck.html`](mockups/audio-signal-deck.html)
+([dark](mockups/audio-signal-deck.png), [light](mockups/audio-signal-deck-light.png)): a
+focus-mode single-screen board with a clickable signal-path rail and a compact selected-source
+modulation monitor. It is a proposal, not the shipped page; this note describes the implemented
+Helm surface unless it says otherwise.
 
 ## 1. Synth tab
 

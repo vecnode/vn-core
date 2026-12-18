@@ -65,6 +65,11 @@ The suite follows a single workspace version: every crate is released together.
   2/6 voice, 3/6 keyboard, 1/6 Portamento; and the patch browser is window-sized.
   `Chrome::set_focus_mode` hides the shell rail/top bar for Synth focus mode, and the optional
   neutral grey Helm skin is local to the Audio page.
+- **Concept mockup** — `docs/mockups/audio-signal-deck.html` with dark and light captures
+  explores the next Audio page: a focus-mode single-screen board, a clickable signal-path rail,
+  a compact selected-source modulation monitor, interactive Board/Routes/Voice views, theme
+  switching and the window-sized patch browser. It is a proposal, not the shipped page; the
+  implemented H1–H14 surface remains described in `AUDIO-UI.md`.
 - **Docs** — `AUDIO-HELM-GAPS.md` marks E1–E10 and U1–U5 resolved and records the E6 decision;
   `AUDIO-HELM-PARITY.md` and `AUDIO-UI-PLAN.md` record that H1–H14 are delivered;
   `AUDIO-HELM-PARITY.md`, `AUDIO-UI-PLAN.md` and `AUDIO-UI.md` describe the per-control

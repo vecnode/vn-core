@@ -252,8 +252,10 @@ parity widgets (`ModulationHighlight`, `ModulationSlider`, `FormantTuner`, `Text
 refreshed captures are recorded in [`AUDIO-UI.md`](AUDIO-UI.md) and
 [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). Plugin hosting is deferred. [`AUDIO-UI.md`](AUDIO-UI.md) records
 the implementation, the design
-reference is [`mockups/audio-helm.html`](mockups/audio-helm.html); the Signal and Analysis
-screenshots are in [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
+reference is [`mockups/audio-helm.html`](mockups/audio-helm.html); the next-iteration concept is
+[`mockups/audio-signal-deck.html`](mockups/audio-signal-deck.html) with its dark and light
+captures, and the Signal and Analysis screenshots are in
+[`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
 [`screenshots/audio-analysis.png`](screenshots/audio-analysis.png). The page uses compact
 summary rows for the engine facts, the mockup's two-line tab strip, signal lane, voice/level
 columns and analysis cards; the rows stay readable at narrow widths where four large cards
