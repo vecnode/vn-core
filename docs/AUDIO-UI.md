@@ -27,12 +27,12 @@ and label come from the same place as its target.
   bar: it carries the patch block, output level bar and scope, the device-status popover,
   Volume/BPM and the ARP strip. The older Signal and Analysis tabs keep the separate compact
   status bar. **Synth focus mode** is optional and off by default: the host rail and application
-  top bar remain, so the other pages stay reachable while Audio is open. The instrument bar's
-  eye button, or the Info panel switch, toggles the mode; when active it hides the host rail and
-  top bar through `Chrome::set_focus_mode` and the instrument bar shows the vn-core / Audio ·
-  Synth brand block in the space the suite chrome leaves. The screen fills the available content
-  width, the top bars stay fixed, and the instrument surface below them scrolls in its own
-  vertical area.
+  top bar remain, so the other pages stay reachable while Audio is open. The Info panel switch
+  toggles the mode; when active it hides the host rail and top bar through
+  `Chrome::set_focus_mode`. The instrument bar always shows the vn-core / Audio · Synth brand
+  block, so the deck reads like the mockup both with the rail visible and when focus mode hides
+  the suite chrome. The screen fills the available content width, the top bars stay fixed, and
+  the instrument surface below them scrolls in its own vertical area.
 - **Themed interactions** — menu triggers (including the compact `…` buttons and Add
   destination) use the kit's mask/menu surface rather than egui's neutral grey; the closed and
   open combo box hover/selection use the accent palette; the compact `…` button now keeps a
@@ -54,20 +54,18 @@ and label come from the same place as its target.
   jump or re-scale under the pointer. The four handles are the attack peak, decay endpoint,
   sustain midpoint and release start; the release handle sits where the sustain plateau ends and
   dragging it horizontally changes the release time.
-- **Instrument bar** — one compact bar (one row at 1,060 px of content, or 1,216 px with the
-  focus-mode brand, and two rows below): the editable patch name and bank meta with Save and
-  Browse; a level bar and scope at the patch block's height with the current dBFS peak; a
+- **Instrument bar** — one compact bar (one row at about 1,162 px of content, two rows below):
+  the vn-core / Audio · Synth brand block; a 40 px patch-initial mark; the editable patch name
+  with a derived bank/folder/count meta line; Browse and Save, with compact Export and Init
+  actions; a level bar and scope at the patch block's height with the current dBFS peak; a
   device-status popover showing the live rate/buffer/state and holding Refresh, Close output and
   Open/Restart output; Volume and BPM knobs; the ARP strip (power, pattern, sync, division/free
-  rate, Gate, Octaves and trigger); and an action group with Info and focus buttons. In focus
-  mode the group also carries the theme button, because the suite top bar is hidden there; when
-  the rail is visible the shell's own theme switch is the theme control. The patch block keeps a
-  small `Synth` label; the old patch-initial mark and the separate Info/Focus text buttons were
-  removed so the bar matches the Signal Deck reference. Browse opens the window-sized four-column
-  patch browser; selecting a patch loads it and each row offers Delete. Save writes the current
-  `SynthPatch`; Export opens the Helm file modal for the current patch; the patch document stores
-  controls, not graph keys or audio state. "Panic · all notes off" in Voice · Dynamics is the
-  panic path.
+  rate, Gate, Octaves and trigger); and an action group with Info and theme. Focus mode is
+  toggled from the Info panel, not from an eye in the bar. The patch block no longer carries a
+  separate `Synth` label. Browse opens the window-sized four-column patch browser; selecting a
+  patch loads it and each row offers Delete. Save writes the current `SynthPatch`; Export opens
+  the Helm file modal for the current patch; the patch document stores controls, not graph keys
+  or audio state. "Panic · all notes off" in Voice · Dynamics is the panic path.
 - **Patch browser** — a window-sized modal with Banks (Factory and User with counts), Folders
   (multi-select; any number of folders may be active), Patches (search, load and Delete) and
   Patch info (name, bank, folder, read-only state, editable save folder, author and licence).
@@ -81,7 +79,8 @@ and label come from the same place as its target.
 - **Info panel** — the Info button opens a modal with Animate Graphics (off returns the shell to
   its quiet repaint cadence and stops pushing the live voice traces), Synth focus mode, Helm
   neutral skin, Window size (current percentage plus 100/125/150/200% presets), Audio output
-  (device, rate/buffer and device actions) and Active MIDI inputs. **Check for Updates** is
+  (device, rate/buffer and device actions), Active MIDI inputs and a MIDI / MPE section with the
+  MPE zones, RPN bend range, hardware-capture status and the hex field. **Check for Updates** is
   visible but disabled: update checks stay out of scope (X2) so `vn-net` remains separate.
 - **Signal rail** — a compact strip between the instrument bar and the scrolling board lists
   `OSC`, `MIX`, `FILTER`, `AMP`, `FX` and `OUT` with live summaries (oscillator waves, source
@@ -103,8 +102,10 @@ and label come from the same place as its target.
   same reachability. The arpeggiator is not a board card; its strip lives in the instrument bar.
   The Keyboard card's left/right arrows shift the four-octave range one octave at a time, from
   C-1–B2 through C5–B8, and update its header metadata and range label; the default range is
-  C3–B6. In focus mode the instrument-bar action group switches palette; outside it the shell
-  top bar's theme switch does.
+  C3–B6. The theme control is the instrument bar's always-present action; focus mode is the
+  Info panel's switch. The old board footnote and the keyboard card's inline MIDI/MPE rows are
+  gone: the keyboard keeps the range toolbar, Hold, the hint and the playable keybed, while the
+  MIDI/MPE diagnostics live in the Info panel.
 - **Panel headers and the info button** — every module header has Helm's top-left power mark, a
   centered uppercase title and, where there is an explanation or metadata, an **i** circle on
   the right. Always-on modules paint the on mark as a static indicator; filter and the five
@@ -188,27 +189,30 @@ and label come from the same place as its target.
   the sustain pedal and Panic · all notes off; the separate Portamento card owns the glide type
   (Off/Auto/On) and glide time. Clicking or dragging a
   key sends NoteOn/NoteOff to the active Synth graph (the page test clicks C3 and checks the
-  allocator holds MIDI note 48); the card says that the output must be open to hear it. Opening
+  allocator holds MIDI note 48). Opening
   the output now replaces the starter graph with the Synth graph successfully because the audio
   target table reserves 4,096 slots. Every factory patch is checked for a velocity-to-amplitude
   route and a buildable Synth graph; a keyboard drag emits NoteOff for the old key and NoteOn
-  for the new one, and release closes the dragged-to note. The keyboard card has a Hold latch
-  that shares the sustain state, a playable four-octave keyboard
-  (C3–B6), the MIDI input selector, the MIDI/MPE byte field and
-  rows for the MPE zone state, the RPN bend range and the hardware-capture status. Both the
+  for the new one, and release closes the dragged-to note. The keyboard card has a Hold latch,
+  a playable four-octave keyboard (C3–B6), a left/right range toolbar and the click-or-drag
+  hint. Its MIDI input selector, MIDI/MPE byte field, MPE zone state, RPN bend range and
+  hardware-capture status moved to the Info panel so the deck matches the mockup. Both the
   keyboard and the raw MIDI bytes go through the same channel-preserving parser and router.
   RPN 0 data entry sets the global bend range; RPN 6 configures the lower and upper member
   counts on the lower master (channel 1) and upper master (channel 16); CC 74 is a separate
   timbre source, with a channel-wide Timbre control in Voice · Dynamics.
-- **Widgets** — the audio kit now follows the mockup's control language while keeping every
-  existing control: a knob with a conic value ring, dark radial dial and pointer; a second
-  amber-ringed knob type for modulation/amount controls (cross modulation, feedback, filter
-  resonance, envelope depth, velocity track); a 25 px small knob for the top bar, LFO, step and
-  arpeggiator rows; a 22 × 12 toggle; compact 2 px-radius selectors; gradient step bars with an
-  amber playhead; a Source/Destination/Amount matrix header; modulation-source buttons with a
-  live level line; and a light white-key / dark black-key keyboard. Waveform, filter-response and LFO previews are curve-only
-  (no filled shadow); the mixer uses the new `LevelBar` (Helm's vertical linear bar) with
-  click/drag, arrow keys and a value tooltip. Cursors now say what a control does: knobs and
+- **Widgets** — the audio kit follows the mockup's control language while keeping every
+  existing control: a knob with a conic value ring, dark radial dial, center pin and direction
+  marker dot; a second amber-ringed knob type for modulation/amount controls (cross modulation,
+  feedback, filter resonance, envelope depth, velocity track, all LFO knobs); a 25 px small knob
+  for the top bar, LFO, step, filter, oscillator and effect rows; a 22 × 12 toggle; compact
+  selectors; gradient step bars with an amber playhead; a Source/Destination/Amount matrix
+  header; modulation-source buttons with a live level line; and a light white-key / dark
+  black-key keyboard. Knob labels paint in Inter uppercase and compact units (`st`, `ct`, `ms`,
+  `%`); the module titles use the semibold Inter face. The card surface is 8 px rounded with a
+  28 px header, and graph panels carry a 4 px radius and a 1 px border; waveform, filter-response
+  and LFO previews remain curve-only. The mixer uses the new `LevelBar` (Helm's vertical linear
+  bar) with click/drag, arrow keys and a value tooltip. Cursors now say what a control does: knobs and
   sliders resize, envelope handles show a grab hand (and a closed hand while dragging), step
   bars resize vertically, and the XY pad shows a crosshair while hovering and a grab hand while
   dragging.
@@ -248,25 +252,27 @@ spectrum's claim limits.
   board in the light theme is
   [`screenshots/audio-synth-light.png`](screenshots/audio-synth-light.png). The captures show
   the Signal Deck as the Audio page: the shell rail with the other pages, the host top bar, the
-  instrument bar's Info/focus actions, the signal rail, Modulation monitor, Feedback under the
-  left oscillator group, compact effect and LFO cards, centered headers with power marks and the
-  Board/Routes/Voice tabs inside the rail. The reference window is 1684 px wide; the narrow
-  window is 1440 px (about 1100 px of content) and still uses the Helm-shaped board, so the
-  two-column and one-column fallbacks are covered by the headless layout tests rather than this
-  capture set. The captures are the window's own painted output, not a composited mockup. Focus
-  mode is an opt-in view toggled by the instrument bar's eye; the Signal Deck mockup itself
-  shows that focus-mode composition.
+  instrument bar's brand block, patch mark, Info and theme actions, the signal rail, Modulation
+  monitor, Feedback under the left oscillator group, compact effect and LFO cards, centered
+  headers with power marks and the Board/Routes/Voice tabs inside the rail. The reference window
+  is 1684 px wide; the narrow window is 1440 px (about 1100 px of content) and still uses the
+  Helm-shaped board, so the two-column and one-column fallbacks are covered by the headless
+  layout tests rather than this capture set. The captures are the window's own painted output,
+  not a composited mockup. The brand block is always present; focus mode is an opt-in view
+  toggled by the Info panel switch. The Signal Deck mockup itself shows that focus-mode
+  composition.
 - **Signal Deck comparison.** The Helm board and the Signal Deck concept share three top
   groups, three envelopes, three LFOs plus the step sequencer and the 2/6 + 3/6 + 1/6 footer.
   The Rust page now follows the Signal Deck arrangement: the shell rail remains visible by
-  default so other pages stay reachable; the action group carries Info and focus, with the theme
-  button added in focus mode; the rail focuses the matching card; Feedback sits in the left
-  group; the Modulation monitor sits under Keyboard Mod; and the Keyboard card shifts its
-  four-octave range. The instrument bar shares the patch name/meta, output meter and scope,
-  device status popover, Volume/BPM, ARP strip and the action group. The matrix and Voice ·
-  Analysis remain the Routes and Voice secondary views. **Synth focus mode** is optional and
-  hides the shell rail/top bar for Helm-like window proportions; the optional neutral grey Helm
-  skin applies only to the Audio page while vn-core remains the default. Recorded deltas that
+  default so other pages stay reachable; the action group carries Info and theme; the brand
+  block and patch mark stay in the bar; focus mode is the Info panel switch; the rail focuses
+  the matching card; Feedback sits in the left group; the Modulation monitor sits under Keyboard
+  Mod; and the Keyboard card shifts its four-octave range. The instrument bar shares the patch
+  name/meta, output meter and scope, device status popover, Volume/BPM, ARP strip and the action
+  group. The matrix and Voice · Analysis remain the Routes and Voice secondary views. **Synth
+  focus mode** is optional and hides the shell rail/top bar for Helm-like window proportions; the
+  optional neutral grey Helm skin applies only to the Audio page while vn-core remains the
+  default. Recorded deltas that
   remain: the full engine control set makes the real page taller than the single-screen
   concept, so it scrolls; the route editor remains an expanded editor reached by **Edit
   routes** rather than Helm's read-only rows; MIDI Learn, multiple inputs, hot-plug and the

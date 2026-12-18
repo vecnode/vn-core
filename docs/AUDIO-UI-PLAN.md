@@ -24,7 +24,7 @@ delivered on `dev`; no item in this file is open. The historical phase log is in
   into the Board/Routes/Voice secondary views; the four-column patch browser rendered
   window-sized.
 - **H4 — Presentation options.** Synth focus mode hides the shell rail/top bar through
-  `Chrome::set_focus_mode` and the Audio page keeps an exit control. The optional neutral grey
+  `Chrome::set_focus_mode`; the Info panel switch enters and exits it. The optional neutral grey
   Helm skin is local to the Audio page; vn-core remains the default.
 - **U1–U5.** Click-cycling waveform selectors, the filter power toggle, per-control modulation,
   the Info-panel extras and the bank/folder/patch-info browser.

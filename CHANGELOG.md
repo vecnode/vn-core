@@ -65,10 +65,20 @@ The suite follows a single workspace version: every crate is released together.
   2/6 voice, 3/6 keyboard, 1/6 Portamento; and the patch browser is window-sized.
   `Chrome::set_focus_mode` hides the shell rail/top bar for Synth focus mode, and the optional
   neutral grey Helm skin is local to the Audio page.
+- **Signal Deck visual pass** — the Audio page now follows the latest Signal Deck mockup much
+  more closely: 8 px cards with 28 px headers, semibold Inter titles and uppercase knob labels,
+  compact units, marker-dot knobs, bordered graph panels, tighter oscillator/filter/effect
+  rows, 62 px envelope graphs with compact amber A/D/S/R rows, 28 px LFO/step graphs, a 50 px
+  keyboard, and formant bands whose three knobs sit on one line. The instrument bar always
+  shows the vn-core / Audio · Synth brand block and the restored patch-initial mark, uses one
+  row from about 1,162 px of content, and carries Info and theme. The eye button was removed;
+  focus mode is toggled from the Info panel. The board footnote and the keyboard card's inline
+  MIDI/MPE diagnostics were removed, and the diagnostics moved to the Info panel. MIDI inputs
+  and the MIDI/MPE hex and hardware capture remain reachable through Info.
 - **Signal Deck implementation** — the Synth page now follows `docs/mockups/audio-signal-deck.html`
   with its dark and light captures. The shell rail stays visible by default so the other pages
-  remain reachable; Focus mode is optional, off by default, and adds the vn-core brand block when
-  active. The instrument bar carries Info and focus actions, with theme added in focus mode; a
+  remain reachable; Focus mode is optional, off by default, and does not change the brand block
+  because the instrument bar now always shows it. The instrument bar carries Info and theme; a
   signal rail focuses OSC/MIX/FILTER/AMP/FX/OUT and holds the Board/Routes/Voice views and the
   selected-source chip; Feedback moved under the left oscillator group; the Modulation monitor
   lists the selected source's routes with signed depth bars; and focused cards carry the accent
