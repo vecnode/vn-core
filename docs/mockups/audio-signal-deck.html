@@ -368,6 +368,11 @@ button:focus-visible, [tabindex]:focus-visible {
 .mod-center { display: flex; align-items: flex-start; justify-content: center; padding-top: 9px; }
 .mod-center .ctrl { width: 100%; }
 .mod-center .lbl { white-space: normal; }
+.osc-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; align-items: start; }
+.osc-row > * { min-width: 0; }
+.osc-row .ctrl { width: 100%; }
+.osc-row > .switch, .osc-row > .select { margin-top: 7px; justify-self: center; }
+.osc-row > .select { width: 22px; }
 .osc-controls { margin-top: 1px; }
 .sub-mixer { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .sub-mixer .card { display: flex; flex-direction: column; }
@@ -768,13 +773,13 @@ button:focus-visible, [tabindex]:focus-visible {
       <button type="button" class="select " data-cycle="Sawtooth|Square|Triangle|Sine" data-wave="wave-osc1" data-wave-tag="tag-osc1" data-wave-name="OSC 1" title="Oscillator 1 waveform"><span class="select-text">Sawtooth</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
       <button type="button" class="switch" aria-pressed="false" aria-label="Harmonize oscillator 1"><span class="track"></span><span>Harmonize</span></button>
     </div>
-    <div class="ctrl-row osc-controls">
+    <div class="osc-row osc-controls">
       <div class="ctrl"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Transpose</span><span class="val">0 st</span></div>
       <div class="ctrl"><span class="knob" style="--p:.52" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Tune</span><span class="val">0 ct</span></div>
       <div class="ctrl"><span class="knob" style="--p:.30" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Unison</span><span class="val">5</span></div>
       <div class="ctrl"><span class="knob" style="--p:.43" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Detune</span><span class="val">14 ct</span></div>
     </div>
-    <div class="ctrl-row">
+    <div class="osc-row">
       <div class="ctrl"><span class="knob" style="--p:.20" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Spread 1</span><span class="val">20%</span></div>
       <div class="ctrl"><span class="knob" style="--p:.20" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Spread 2</span><span class="val">20%</span></div>
       <button type="button" class="switch" aria-pressed="false" aria-label="Oscillator 1 sync"><span class="track"></span><span>Sync</span></button>
@@ -789,13 +794,13 @@ button:focus-visible, [tabindex]:focus-visible {
       <button type="button" class="select " data-cycle="Sawtooth|Square|Triangle|Sine" data-wave="wave-osc2" data-wave-tag="tag-osc2" data-wave-name="OSC 2" title="Oscillator 2 waveform"><span class="select-text">Square</span><svg class="icon icon-sm" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
       <button type="button" class="switch" aria-pressed="false" aria-label="Harmonize oscillator 2"><span class="track"></span><span>Harmonize</span></button>
     </div>
-    <div class="ctrl-row osc-controls">
+    <div class="osc-row osc-controls">
       <div class="ctrl"><span class="knob" style="--p:.50" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Transpose</span><span class="val">-12 st</span></div>
       <div class="ctrl" data-route="osc2tune"><span class="knob" style="--p:.52" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Tune</span><span class="val">7 ct</span><span class="modbadge"></span></div>
       <div class="ctrl"><span class="knob" style="--p:.30" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Unison</span><span class="val">3</span></div>
       <div class="ctrl"><span class="knob" style="--p:.43" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Detune</span><span class="val">9 ct</span></div>
     </div>
-    <div class="ctrl-row">
+    <div class="osc-row">
       <div class="ctrl"><span class="knob" style="--p:.20" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Spread 1</span><span class="val">30%</span></div>
       <div class="ctrl"><span class="knob" style="--p:.20" aria-hidden="true"><span class="dial"></span><span class="arc"></span><span class="marker"></span></span><span class="lbl">Spread 2</span><span class="val">20%</span></div>
       <button type="button" class="switch" aria-pressed="false" aria-label="Oscillator 2 sync"><span class="track"></span><span>Sync</span></button>
