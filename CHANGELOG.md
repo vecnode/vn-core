@@ -70,11 +70,22 @@ The suite follows a single workspace version: every crate is released together.
   compact units, marker-dot knobs, bordered graph panels, tighter oscillator/filter/effect
   rows, 62 px envelope graphs with compact amber A/D/S/R rows, 28 px LFO/step graphs, a 50 px
   keyboard, and formant bands whose three knobs sit on one line. The instrument bar always
-  shows the vn-core / Audio · Synth brand block and the restored patch-initial mark, uses one
-  row from about 1,162 px of content, and carries Info and theme. The eye button was removed;
+  shows the vn-core / Audio · Synth brand block and the restored patch-initial mark and carries
+  Info and theme. The eye button was removed;
   focus mode is toggled from the Info panel. The board footnote and the keyboard card's inline
   MIDI/MPE diagnostics were removed, and the diagnostics moved to the Info panel. MIDI inputs
   and the MIDI/MPE hex and hardware capture remain reachable through Info.
+- **Signal Deck command-bar pass** — the instrument bar now keeps the mockup's 76 px one-band
+  shape at the reference window's roughly 1,100 px of content (one row from about 1,068 px,
+  two rows below, stacked under 760 px). The brand tile sits beside its two text lines with
+  the mockup's divider; the patch block holds the name, meta and Browse/Save only, with
+  Export .helm kept in the patch browser's Helm exchange row and Init patch moved to the
+  browser's search row. The output monitor is a nested card with the mockup's bare scope,
+  per-channel bars and true L/R peak readings, and a LIVE/OFFLINE state; the device status is
+  a flat popover with a state dot; BPM no longer repeats its own label; and the ARP strip uses
+  compact selects with draggable Gate/Octaves/Free readouts on two short lines.
+  `ScopeView::bare` draws the trace without its own graph card and paints a centre line when
+  there are no samples.
 - **Signal Deck implementation** — the Synth page now follows `docs/mockups/audio-signal-deck.html`
   with its dark and light captures. The shell rail stays visible by default so the other pages
   remain reachable; Focus mode is optional, off by default, and does not change the brand block

@@ -2404,6 +2404,7 @@ impl LfoView {
 pub struct ScopeView<'a> {
     samples: &'a [f64],
     height: f32,
+    bare: bool,
 }
 
 impl<'a> ScopeView<'a> {
@@ -2413,7 +2414,19 @@ impl<'a> ScopeView<'a> {
         Self {
             samples,
             height: 72.0,
+            bare: false,
         }
+    }
+
+    /// Draw only the trace, on the caller's surface.
+    ///
+    /// The instrument bar's output monitor draws its own surface, so a second card and a
+    /// centred empty-state word there would read as a nested box. Without samples the bare
+    /// scope paints the centre line, which is also the honest picture of a closed output.
+    #[must_use]
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
     }
 
     /// The height of the plot.
@@ -2430,15 +2443,25 @@ impl<'a> ScopeView<'a> {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), self.height), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Output scope"));
         let painter = ui.painter().with_clip_rect(rect);
-        draw_graph_panel(&painter, rect, &palette);
+        if !self.bare {
+            draw_graph_panel(&painter, rect, &palette);
+        }
         if self.samples.is_empty() {
-            painter.text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                "No samples yet",
-                FontId::proportional(theme::CAPTION),
-                palette.text_4,
-            );
+            if self.bare {
+                painter.hline(
+                    rect.x_range(),
+                    rect.center().y,
+                    Stroke::new(1.0, palette.border_2),
+                );
+            } else {
+                painter.text(
+                    rect.center(),
+                    Align2::CENTER_CENTER,
+                    "No samples yet",
+                    FontId::proportional(theme::CAPTION),
+                    palette.text_4,
+                );
+            }
             return response;
         }
         let columns = rect.width().max(1.0).floor() as usize;
@@ -5200,6 +5223,22 @@ mod tests {
             empty.shapes.len() > 8,
             "the empty states painted: {}",
             empty.shapes.len()
+        );
+    }
+
+    #[test]
+    fn the_bare_scope_paints_a_centre_line_without_its_own_card() {
+        let bare = run(200.0, 40.0, |ui| {
+            ScopeView::new(&[]).bare().height(36.0).show(ui);
+        });
+        let bare_shapes = bare.shapes.len();
+        let framed = run(200.0, 40.0, |ui| {
+            ScopeView::new(&[]).height(36.0).show(ui);
+        });
+        assert!(
+            bare_shapes >= 1 && bare_shapes < framed.shapes.len(),
+            "the bare scope keeps only the centre line: {bare_shapes} vs {}",
+            framed.shapes.len()
         );
     }
 

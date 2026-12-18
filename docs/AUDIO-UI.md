@@ -24,9 +24,9 @@ and label come from the same place as its target.
 
 - **Surface chrome** — the Audio screen is its own surface: the shell does not draw a page
   heading above it and there is no one-tab strip. On Synth the instrument bar is the only top
-  bar: it carries the patch block, output level bar and scope, the device-status popover,
-  Volume/BPM and the ARP strip. The older Signal and Analysis tabs keep the separate compact
-  status bar. **Synth focus mode** is optional and off by default: the host rail and application
+  bar: it carries the patch block, the output monitor (scope, per-channel meters and live
+  state), the device-status popover, Volume/BPM and the ARP strip. The older Signal and
+  Analysis tabs keep the separate compact status bar. **Synth focus mode** is optional and off by default: the host rail and application
   top bar remain, so the other pages stay reachable while Audio is open. The Info panel switch
   toggles the mode; when active it hides the host rail and top bar through
   `Chrome::set_focus_mode`. The instrument bar always shows the vn-core / Audio · Synth brand
@@ -54,24 +54,35 @@ and label come from the same place as its target.
   jump or re-scale under the pointer. The four handles are the attack peak, decay endpoint,
   sustain midpoint and release start; the release handle sits where the sustain plateau ends and
   dragging it horizontally changes the release time.
-- **Instrument bar** — one compact bar (one row at about 1,162 px of content, two rows below):
-  the vn-core / Audio · Synth brand block; a 40 px patch-initial mark; the editable patch name
-  with a derived bank/folder/count meta line; Browse and Save, with compact Export and Init
-  actions; a level bar and scope at the patch block's height with the current dBFS peak; a
-  device-status popover showing the live rate/buffer/state and holding Refresh, Close output and
-  Open/Restart output; Volume and BPM knobs; the ARP strip (power, pattern, sync, division/free
-  rate, Gate, Octaves and trigger); and an action group with Info and theme. Focus mode is
-  toggled from the Info panel, not from an eye in the bar. The patch block no longer carries a
-  separate `Synth` label. Browse opens the window-sized four-column patch browser; selecting a
-  patch loads it and each row offers Delete. Save writes the current `SynthPatch`; Export opens
-  the Helm file modal for the current patch; the patch document stores controls, not graph keys
-  or audio state. "Panic · all notes off" in Voice · Dynamics is the panic path.
+- **Instrument bar** — the mockup's 76 px command band: **one row at about 1,068 px of page
+  content**, with the brand and patch over the monitor, device, master and ARP in a two-row
+  fold below that, and the stacked layout below 760 px. The brand block paints the tile beside
+  the two text lines and its divider on the right. The patch block carries a 40 px mark, the
+  editable name between previous/next arrows, the derived bank/folder/count meta line, and
+  Browse and Save; it no longer holds Export or Init, so the name and meta centre against the
+  monitor header. The output **monitor** is a nested card: a bare scope (a centre line when
+  there are no samples), two channel rows with their own bars and true dBFS peaks, and a
+  LIVE/OFFLINE state dot. The flat device-status popover shows the live rate/state with a dot
+  and opens the rate/buffer chips plus Refresh, Close output and Open/Restart output. Volume
+  and BPM knobs sit between the mockup's two rules, and BPM prints the tempo without repeating
+  its label. The ARP strip keeps the power switch, pattern, sync and division/free-rate
+  dropdowns on its first line; Gate, Octaves or Free and the trigger sit on the second as
+  compact monospace readouts (drag horizontally or use the arrow keys) so the strip is two
+  short lines instead of dials. Focus mode is toggled from the Info panel, not from an eye in
+  the bar. The patch block carries no separate `Synth` label. Browse opens the window-sized
+  four-column patch browser; selecting a patch loads it and each row offers Delete, and the
+  browser's search row also holds **Init patch**. Save writes the current `SynthPatch`;
+  **Export .helm** opens the Helm file modal for the current patch from the browser's Helm
+  exchange row; the patch document stores controls, not graph keys or audio state.
+  "Panic · all notes off" in Voice · Dynamics is the panic path.
 - **Patch browser** — a window-sized modal with Banks (Factory and User with counts), Folders
   (multi-select; any number of folders may be active), Patches (search, load and Delete) and
   Patch info (name, bank, folder, read-only state, editable save folder, author and licence).
   The 24 factory patches are grouped for presentation as Pads, Leads, Bass, Keys and Rhythmic;
-  user patches are grouped by their stored folder (default Saved). A **Helm exchange** row offers
-  **Import .helm**, **Export .helm**, **Import .helmbank** and **Export .helmbank**. The file
+  user patches are grouped by their stored folder (default Saved). The search row holds an
+  **Init patch** action that resets to the default patch and closes the browser. A **Helm
+  exchange** row offers **Import .helm**, **Export .helm**, **Import .helmbank** and
+  **Export .helmbank**. The file
   modal takes a path (relative paths resolve under the user's home folder) and the host performs
   the read or write; there is no native file picker. The 24 factory patches remain read-only.
   The conversion is a control-set mapping, with its exclusions recorded in
@@ -256,8 +267,10 @@ spectrum's claim limits.
   monitor, Feedback under the left oscillator group, compact effect and LFO cards, centered
   headers with power marks and the Board/Routes/Voice tabs inside the rail. The reference window
   is 1684 px wide; the narrow window is 1440 px (about 1100 px of content) and still uses the
-  Helm-shaped board, so the two-column and one-column fallbacks are covered by the headless
-  layout tests rather than this capture set. The captures are the window's own painted output,
+  Helm-shaped board and keeps its instrument bar on one 76 px band, so the two-column and
+  one-column board fallbacks are covered by the headless layout tests rather than this capture
+  set. The updated one-band bar is also checked at 1,100 px of content, where the shell's rail
+  leaves the reference window. The captures are the window's own painted output,
   not a composited mockup. The brand block is always present; focus mode is an opt-in view
   toggled by the Info panel switch. The Signal Deck mockup itself shows that focus-mode
   composition.
@@ -268,8 +281,8 @@ spectrum's claim limits.
   block and patch mark stay in the bar; focus mode is the Info panel switch; the rail focuses
   the matching card; Feedback sits in the left group; the Modulation monitor sits under Keyboard
   Mod; and the Keyboard card shifts its four-octave range. The instrument bar shares the patch
-  name/meta, output meter and scope, device status popover, Volume/BPM, ARP strip and the action
-  group. The matrix and Voice · Analysis remain the Routes and Voice secondary views. **Synth
+  name/meta, output monitor with per-channel meters, device status popover, Volume/BPM, the
+  two-line ARP strip and the action group, all on one band at the reference width. The matrix and Voice · Analysis remain the Routes and Voice secondary views. **Synth
   focus mode** is optional and hides the shell rail/top bar for Helm-like window proportions; the
   optional neutral grey Helm skin applies only to the Audio page while vn-core remains the
   default. Recorded deltas that

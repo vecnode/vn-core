@@ -235,6 +235,37 @@ where
     changed
 }
 
+/// The instrument bar's tighter dropdown: the same menu, with the padding and chevron of the
+/// mockup's compact select so the whole ARP strip keeps its one-line widths.
+fn compact_bar_dropdown<T>(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    selected: &mut T,
+    options: &[(T, String)],
+    width: f32,
+) -> bool
+where
+    T: Clone + PartialEq,
+{
+    let width = width.min(ui.available_width().max(40.0));
+    let mut changed = false;
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding = egui::Vec2::new(2.0, 1.0);
+        ui.spacing_mut().icon_width = 11.0;
+        ui.spacing_mut().item_spacing.x = 2.0;
+        ui.allocate_ui_with_layout(
+            egui::Vec2::new(width, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_min_width(width);
+                ui.set_max_width(width);
+                changed = widgets::dropdown(ui, id, selected, options);
+            },
+        );
+    });
+    changed
+}
+
 /// The value line of a summary row.
 fn stat_value(ui: &mut Ui, text: &str) {
     let palette = theme::palette(ui.ctx());
@@ -1136,81 +1167,70 @@ fn synth_instrument_bar(
 ) -> bool {
     let mut changed = false;
     let palette = theme::palette(ui.ctx());
-    let show_brand = true;
+    let outer_width = ui.available_width();
     egui::Frame::new()
         .fill(palette.surface)
         .stroke(egui::Stroke::new(1.0, palette.border))
         .corner_radius(egui::CornerRadius::same(8))
-        .inner_margin(egui::Margin::symmetric(8, 1))
+        .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let width = ui.available_width();
-            let actions_width = 68.0;
-            let wide_threshold = 1_162.0;
-            if width >= wide_threshold {
+            let gap = INSTRUMENT_BAR_GAP;
+            if outer_width >= INSTRUMENT_BAR_ONE_ROW_WIDTH {
+                // The mockup's command bar: brand, patch, monitor, device, master, arp and the
+                // two actions on one band. The patch takes the slack first, up to the mockup's
+                // width, and the monitor is the element that grows after that.
+                let base =
+                    INSTRUMENT_BAR_FIXED_WIDTH + INSTRUMENT_PATCH_MIN_WIDTH + INSTRUMENT_OUTPUT_MIN_WIDTH;
+                let slack = (width - base).max(0.0);
+                let patch_width = (INSTRUMENT_PATCH_MIN_WIDTH + slack * 0.4).min(INSTRUMENT_PATCH_MAX_WIDTH);
+                let output_width = width - (INSTRUMENT_BAR_FIXED_WIDTH + patch_width);
                 ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let brand_width = 100.0;
-                    let patch_width = 310.0_f32.min(width * 0.34);
-                    let output_width = 160.0_f32.min(width * 0.18);
-                    let transport_width = 110.0;
-                    let master_width = 86.0;
-                    let gaps = if show_brand { 48.0 } else { 40.0 };
-                    let arp_width = (width
-                        - brand_width
-                        - patch_width
-                        - output_width
-                        - transport_width
-                        - master_width
-                        - actions_width
-                        - gaps)
-                        .max(280.0);
-                    if show_brand {
-                        synth_brand_block(ui, brand_width);
-                    }
+                    ui.spacing_mut().item_spacing.x = gap;
+                    synth_brand_block(ui, INSTRUMENT_BRAND_WIDTH);
                     synth_patch_block(ui, audio, actions, patch_width);
-                    synth_output_block(ui, audio, meter, output_width);
-                    synth_transport_block(ui, audio, actions, transport_width);
-                    synth_master_block(ui, audio, &mut changed, master_width);
-                    synth_arp_strip(ui, audio, &mut changed, arp_width);
-                    synth_bar_actions(ui, audio, actions, actions_width);
+                    synth_output_block(ui, audio, meter, output_width.max(INSTRUMENT_OUTPUT_MIN_WIDTH));
+                    synth_transport_block(ui, audio, actions, INSTRUMENT_DEVICE_WIDTH);
+                    synth_master_block(ui, audio, &mut changed, INSTRUMENT_MASTER_WIDTH);
+                    synth_arp_strip(ui, audio, &mut changed, INSTRUMENT_ARP_WIDTH);
+                    synth_bar_actions(ui, audio, actions, INSTRUMENT_ACTIONS_WIDTH);
                 });
-            } else if width >= 760.0 {
+            } else if outer_width >= INSTRUMENT_BAR_TWO_ROW_WIDTH {
+                // Below the one-band width the package keeps its two most important pairs
+                // intact: brand + patch on the first row, monitor + device + master + arp on
+                // the second. The device no longer floats up alone beside a sparse first row.
                 ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let brand_width = 100.0;
-                    let transport_width = 130.0_f32.min(width * 0.4);
-                    let patch_width =
-                        (width - brand_width - transport_width - actions_width - 24.0).max(180.0);
-                    synth_brand_block(ui, brand_width);
-                    synth_patch_block(ui, audio, actions, patch_width);
-                    synth_transport_block(ui, audio, actions, transport_width);
-                    synth_bar_actions(ui, audio, actions, actions_width);
+                    ui.spacing_mut().item_spacing.x = gap;
+                    let patch_width = width - (INSTRUMENT_BRAND_WIDTH + INSTRUMENT_ACTIONS_WIDTH + 2.0 * gap);
+                    synth_brand_block(ui, INSTRUMENT_BRAND_WIDTH);
+                    synth_patch_block(ui, audio, actions, patch_width.max(220.0));
+                    synth_bar_actions(ui, audio, actions, INSTRUMENT_ACTIONS_WIDTH);
                 });
                 ui.add_space(4.0);
                 ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let output_width = 240.0_f32.min(width * 0.35);
-                    let master_width = 90.0;
-                    let arp_width = (width - output_width - master_width - 16.0).max(200.0);
-                    synth_output_block(ui, audio, meter, output_width);
-                    synth_master_block(ui, audio, &mut changed, master_width);
-                    synth_arp_strip(ui, audio, &mut changed, arp_width);
+                    ui.spacing_mut().item_spacing.x = gap;
+                    let fixed =
+                        INSTRUMENT_DEVICE_WIDTH + INSTRUMENT_MASTER_WIDTH + INSTRUMENT_ARP_WIDTH + 3.0 * gap;
+                    synth_output_block(ui, audio, meter, (width - fixed).max(200.0));
+                    synth_transport_block(ui, audio, actions, INSTRUMENT_DEVICE_WIDTH);
+                    synth_master_block(ui, audio, &mut changed, INSTRUMENT_MASTER_WIDTH);
+                    synth_arp_strip(ui, audio, &mut changed, INSTRUMENT_ARP_WIDTH);
                 });
             } else {
-                synth_brand_block(ui, 100.0);
+                synth_brand_block(ui, INSTRUMENT_BRAND_WIDTH);
                 ui.add_space(4.0);
                 synth_patch_block(ui, audio, actions, width);
                 ui.add_space(4.0);
                 synth_output_block(ui, audio, meter, width);
                 ui.add_space(4.0);
-                synth_transport_block(ui, audio, actions, width);
+                synth_transport_block(ui, audio, actions, INSTRUMENT_DEVICE_WIDTH);
                 ui.add_space(4.0);
-                synth_master_block(ui, audio, &mut changed, width);
+                synth_master_block(ui, audio, &mut changed, INSTRUMENT_MASTER_WIDTH);
                 ui.add_space(4.0);
-                synth_arp_strip(ui, audio, &mut changed, width);
+                synth_arp_strip(ui, audio, &mut changed, INSTRUMENT_ARP_WIDTH);
                 ui.add_space(4.0);
-                synth_bar_actions(ui, audio, actions, width);
+                synth_bar_actions(ui, audio, actions, INSTRUMENT_ACTIONS_WIDTH);
             }
         });
     if let Some(notice) = &audio.patch_notice {
@@ -1222,23 +1242,41 @@ fn synth_instrument_bar(
     changed
 }
 
-/// The focus-mode brand block in the instrument bar. It fills the place the suite chrome
-/// leaves when the Synth page hides the rail and host top bar.
+/// The brand block in the instrument bar, with the mockup's divider on its right.
+///
+/// The tile and the two text lines are centred as one unit, so the kicker sits beside the
+/// tile rather than under it when the bar is narrow.
 fn synth_brand_block(ui: &mut Ui, width: f32) {
     let palette = theme::palette(ui.ctx());
-    ui.allocate_ui_with_layout(
+    let response = ui.allocate_ui_with_layout(
         egui::Vec2::new(width, INSTRUMENT_BLOCK_HEIGHT),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.set_width(width);
-            ui.spacing_mut().item_spacing.x = 6.0;
-            crate::brand::tile_inline(ui, 26.0, &crate::look::BRAND.mark);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(RichText::new("vn-core").size(12.0).strong().color(palette.text));
-                ui.label(RichText::new("Audio · Synth").size(8.5).color(palette.text_3));
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                crate::brand::tile_inline(ui, 26.0, &crate::look::BRAND.mark);
+                // An explicit row height keeps the two lines centred beside the tile: inside
+                // the fixed-height bar a bare `vertical` claims the row's full height and
+                // pins its labels to the top.
+                let text_width = (width - 26.0 - 6.0 - 4.0).max(40.0);
+                ui.allocate_ui_with_layout(
+                    egui::Vec2::new(text_width, 28.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(text_width);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(RichText::new("vn-core").size(12.0).strong().color(palette.text));
+                        ui.label(RichText::new("Audio · Synth").size(8.5).color(palette.text_3));
+                    },
+                );
             });
         },
+    );
+    ui.painter().vline(
+        response.response.rect.right() - 0.5,
+        response.response.rect.y_range(),
+        egui::Stroke::new(1.0, palette.border),
     );
 }
 
@@ -1267,7 +1305,38 @@ fn synth_bar_actions(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
 }
 
 /// The instrument bar's fixed height for the modules that share its row.
-const INSTRUMENT_BLOCK_HEIGHT: f32 = 74.0;
+///
+/// The bar's frame adds 8 px above and below, so the whole command bar matches the mockup's
+/// 76 px band at its smallest.
+const INSTRUMENT_BLOCK_HEIGHT: f32 = 60.0;
+
+/// The content width at which the whole instrument bar returns to one band.
+///
+/// This is the page content width, including the bar frame's two 10 px horizontal margins.
+/// Below it the bar folds to two rows; below 760 px it stacks.
+const INSTRUMENT_BAR_MARGIN_X: f32 = 10.0;
+const INSTRUMENT_BAR_TWO_ROW_WIDTH: f32 = 760.0;
+const INSTRUMENT_BAR_GAP: f32 = 6.0;
+const INSTRUMENT_BRAND_WIDTH: f32 = 92.0;
+const INSTRUMENT_PATCH_MIN_WIDTH: f32 = 244.0;
+const INSTRUMENT_PATCH_MAX_WIDTH: f32 = 310.0;
+const INSTRUMENT_OUTPUT_MIN_WIDTH: f32 = 180.0;
+const INSTRUMENT_DEVICE_WIDTH: f32 = 92.0;
+const INSTRUMENT_MASTER_WIDTH: f32 = 88.0;
+const INSTRUMENT_ARP_WIDTH: f32 = 250.0;
+const INSTRUMENT_ACTIONS_WIDTH: f32 = 66.0;
+/// Everything on the bar except the patch and the monitor, including the six gaps.
+const INSTRUMENT_BAR_FIXED_WIDTH: f32 = INSTRUMENT_BRAND_WIDTH
+    + INSTRUMENT_DEVICE_WIDTH
+    + INSTRUMENT_MASTER_WIDTH
+    + INSTRUMENT_ARP_WIDTH
+    + INSTRUMENT_ACTIONS_WIDTH
+    + INSTRUMENT_BAR_GAP * 6.0;
+/// The smallest content width that still holds the one-band bar.
+const INSTRUMENT_BAR_ONE_ROW_WIDTH: f32 = INSTRUMENT_BAR_FIXED_WIDTH
+    + INSTRUMENT_PATCH_MIN_WIDTH
+    + INSTRUMENT_OUTPUT_MIN_WIDTH
+    + 2.0 * INSTRUMENT_BAR_MARGIN_X;
 
 fn patch_initials(name: &str) -> String {
     let mut initials = String::new();
@@ -1354,6 +1423,38 @@ fn deck_button(ui: &mut Ui, label: &str, width: f32) -> bool {
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
+/// A compact chevron button for the patch name row.
+fn deck_arrow(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool) -> egui::Response {
+    let palette = theme::palette(ui.ctx());
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(20.0), sense);
+    if ui.is_rect_visible(rect) {
+        if enabled && (response.hovered() || response.is_pointer_button_down_on()) {
+            ui.painter()
+                .rect_filled(rect, egui::CornerRadius::same(4), palette.surface_2);
+        }
+        let colour = if !enabled {
+            palette.text_4
+        } else if response.hovered() {
+            palette.text
+        } else {
+            palette.text_3
+        };
+        icons::draw(ui.painter(), rect.shrink(3.0), colour, icon);
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tooltip));
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    response.on_hover_text(tooltip)
+}
+
 fn patch_meta(audio: &AudioUi) -> String {
     let count = if audio.patch_entries.is_empty() {
         audio.patch_names.len()
@@ -1403,32 +1504,35 @@ fn synth_patch_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
     let next = patch_neighbor_name(&audio.patch_entries, &audio.patch_name, true);
     let meta = patch_meta(audio);
     let initials = patch_initials(&audio.patch_name);
-    let action_width = 64.0;
+    let action_width = 52.0;
     let mark_width = 40.0;
+    let arrow_width = 20.0;
     let gap = 6.0;
     let copy_width = (width - action_width - mark_width - gap * 2.0).max(90.0);
     ui.allocate_ui_with_layout(
         egui::Vec2::new(width, INSTRUMENT_BLOCK_HEIGHT),
-        egui::Layout::left_to_right(egui::Align::Min),
+        egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing.x = gap;
             patch_mark(ui, &initials);
             ui.allocate_ui_with_layout(
-                egui::Vec2::new(copy_width, 0.0),
+                egui::Vec2::new(copy_width, INSTRUMENT_BLOCK_HEIGHT),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     ui.set_width(copy_width);
                     ui.spacing_mut().item_spacing.y = 1.0;
+                    // The copy row holds a name and one meta line; these ten pixels centre it
+                    // against the 60 px band so the name sits near the monitor's header.
+                    ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
-                        if widgets::icon_button(ui, Icon::ChevronLeft, "Previous patch", previous.is_some())
-                            .clicked()
+                        if deck_arrow(ui, Icon::ChevronLeft, "Previous patch", previous.is_some()).clicked()
                             && let Some(name) = &previous
                         {
                             actions.push(Action::AudioPatchLoad { name: name.clone() });
                         }
-                        let name_width = (copy_width - 56.0).max(60.0);
+                        let name_width = (copy_width - arrow_width * 2.0).max(48.0);
                         ui.add(
                             egui::TextEdit::singleline(&mut audio.patch_name)
                                 .frame(egui::Frame::NONE)
@@ -1436,26 +1540,13 @@ fn synth_patch_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
                                 .desired_width(name_width)
                                 .font(egui::FontId::new(14.0, vn_ui::fonts::semibold())),
                         );
-                        if widgets::icon_button(ui, Icon::ChevronRight, "Next patch", next.is_some())
-                            .clicked()
+                        if deck_arrow(ui, Icon::ChevronRight, "Next patch", next.is_some()).clicked()
                             && let Some(name) = &next
                         {
                             actions.push(Action::AudioPatchLoad { name: name.clone() });
                         }
                     });
                     mono_caption(ui, &meta, palette.text_3);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        if deck_button(ui, "Export", 54.0) {
-                            open_helm_io(audio, HelmIoKind::ExportPatch);
-                        }
-                        if deck_button(ui, "Init", 38.0) {
-                            audio.patch_notice = Some(match audio.load_init_patch() {
-                                Ok(()) => "Loaded Init.".to_owned(),
-                                Err(error) => error,
-                            });
-                        }
-                    });
                 },
             );
             ui.allocate_ui_with_layout(
@@ -1496,41 +1587,121 @@ fn patch_neighbor_name(entries: &[PatchEntry], current: &str, forward: bool) -> 
     entries.get(index).map(|entry| entry.name.clone())
 }
 
-/// The output block: peak dBFS, a level bar and the scope, at the patch block's height.
+/// The output monitor: a nested card with the scope, the two channel peaks and live state.
+///
+/// The bar's monitor follows the mockup rather than the wider page charts: the scope is bare
+/// (the card is the surface) and each channel has its own bar and true peak reading.
 fn synth_output_block(ui: &mut Ui, audio: &AudioUi, meter: Option<MeterReading>, width: f32) {
     let palette = theme::palette(ui.ctx());
-    let peak = meter.map_or(0.0, |reading| reading.left.max(reading.right));
+    let open = audio.is_running();
+    let (left, right) = meter.map_or((0.0, 0.0), |reading| (reading.left, reading.right));
     ui.allocate_ui_with_layout(
         egui::Vec2::new(width, INSTRUMENT_BLOCK_HEIGHT),
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
             ui.set_width(width);
-            ui.horizontal(|ui| {
-                micro_label(ui, "Output", palette.text_4);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    mono_caption(ui, &format!("{} dBFS", format_db(peak)), palette.text_2);
+            egui::Frame::new()
+                .fill(palette.surface_2)
+                .corner_radius(egui::CornerRadius::same(6))
+                .inner_margin(egui::Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.set_width((width - 20.0).max(80.0));
+                    ui.set_height(INSTRUMENT_BLOCK_HEIGHT - 12.0);
+                    ui.spacing_mut().item_spacing = egui::Vec2::new(6.0, 4.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        micro_label(ui, "Output", palette.text_4);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (dot, state) = if open {
+                                (palette.ok, "LIVE")
+                            } else {
+                                (palette.text_4, "OFFLINE")
+                            };
+                            ui.label(
+                                RichText::new(state)
+                                    .size(7.5)
+                                    .family(vn_ui::fonts::semibold())
+                                    .color(dot),
+                            );
+                            let (dot_rect, _) =
+                                ui.allocate_exact_size(egui::Vec2::splat(7.0), egui::Sense::hover());
+                            ui.painter().circle_filled(dot_rect.center(), 2.5, dot);
+                        });
+                    });
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let meters_width = 86.0;
+                        let scope_width = (ui.available_width() - meters_width - 8.0).max(60.0);
+                        ui.allocate_ui_with_layout(
+                            egui::Vec2::new(scope_width, 34.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(scope_width);
+                                ScopeView::new(audio.scope_samples()).bare().height(34.0).show(ui);
+                            },
+                        );
+                        ui.allocate_ui_with_layout(
+                            egui::Vec2::new(meters_width, 34.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(meters_width);
+                                ui.spacing_mut().item_spacing.y = 4.0;
+                                synth_meter_row(ui, "L", left, &palette);
+                                synth_meter_row(ui, "R", right, &palette);
+                            },
+                        );
+                    });
                 });
-            });
-            let (rect, _) =
-                ui.allocate_exact_size(egui::Vec2::new(ui.available_width(), 5.0), egui::Sense::hover());
-            ui.painter()
-                .rect_filled(rect, egui::CornerRadius::same(2), palette.surface_3);
-            let fraction = peak.clamp(0.0, 1.0) as f32;
-            ui.painter().rect_filled(
-                egui::Rect::from_min_size(rect.min, egui::Vec2::new(rect.width() * fraction, rect.height())),
-                egui::CornerRadius::same(2),
-                palette.accent,
-            );
-            ui.painter().rect_stroke(
-                rect,
-                egui::CornerRadius::same(2),
-                egui::Stroke::new(1.0, palette.border),
-                egui::StrokeKind::Inside,
-            );
-            ui.add_space(2.0);
-            ScopeView::new(audio.scope_samples()).height(30.0).show(ui);
         },
     );
+}
+
+/// One channel of the instrument bar's meter: label, bar and the true peak.
+fn synth_meter_row(ui: &mut Ui, label: &str, peak: f64, palette: &theme::Palette) {
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(ui.available_width(), 10.0), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.text(
+        egui::pos2(rect.left(), rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::new(7.5, egui::FontFamily::Monospace),
+        palette.text_3,
+    );
+    let db = format_db(peak);
+    let db_galley = painter.layout_no_wrap(
+        db,
+        egui::FontId::new(7.5, egui::FontFamily::Monospace),
+        palette.text_2,
+    );
+    painter.galley(
+        egui::pos2(
+            rect.right() - db_galley.size().x,
+            rect.center().y - db_galley.size().y / 2.0,
+        ),
+        db_galley.clone(),
+        palette.text_2,
+    );
+    let bar_left = rect.left() + 10.0;
+    let bar_right = (rect.right() - db_galley.size().x - 6.0).max(bar_left + 8.0);
+    let bar = egui::Rect::from_min_max(
+        egui::pos2(bar_left, rect.center().y - 2.0),
+        egui::pos2(bar_right, rect.center().y + 2.0),
+    );
+    painter.rect_filled(bar, egui::CornerRadius::same(2), palette.border);
+    // The bar uses a square-root visual scale so quiet-but-audible material is visible at
+    // this size; the number beside it is the true peak in dBFS.
+    let fraction = if peak.is_finite() && peak > 0.0 {
+        peak.clamp(0.0, 1.0).sqrt() as f32
+    } else {
+        0.0
+    };
+    if fraction > 0.0 {
+        painter.rect_filled(
+            egui::Rect::from_min_size(bar.min, egui::Vec2::new(bar.width() * fraction, bar.height())),
+            egui::CornerRadius::same(2),
+            palette.accent,
+        );
+    }
 }
 
 /// The device transport as a compact status popover: rate, block, state and its actions.
@@ -1554,102 +1725,135 @@ fn synth_transport_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Act
     } else {
         "silent"
     };
-    ui.allocate_ui_with_layout(
+    let value = format!("{rate} · {state}");
+    let status = if open { palette.ok } else { palette.text_4 };
+    let (rect, response) = ui.allocate_exact_size(
         egui::Vec2::new(width, INSTRUMENT_BLOCK_HEIGHT),
-        egui::Layout::top_down(egui::Align::Min),
-        |ui| {
-            ui.set_width(width);
-            micro_label(ui, "Device", palette.text_4);
-            widgets::menu_button(
-                ui,
-                RichText::new(format!("{rate} · {state}"))
-                    .size(10.5)
-                    .color(palette.text_2),
-                |ui| {
-                    ui.set_min_width(250.0);
-                    audio_status_chips(ui, sample_rate, audio.buffer_frames, open, sounding);
-                    ui.separator();
-                    if widgets::button_with(
-                        ui,
-                        ButtonKind::Ghost,
-                        Some(Icon::Refresh),
-                        "Refresh",
-                        !audio.refreshing,
-                    )
-                    .clicked()
-                    {
-                        audio.refreshing = true;
-                        actions.push(Action::AudioRefreshDevices);
-                        ui.close();
-                    }
-                    if widgets::button_with(
-                        ui,
-                        ButtonKind::Secondary,
-                        Some(Icon::Stop),
-                        "Close output",
-                        audio.is_active(),
-                    )
-                    .clicked()
-                    {
-                        actions.push(Action::AudioStop);
-                        ui.close();
-                    }
-                    let start_label = if audio.starting {
-                        "Opening…"
-                    } else if audio.is_running() {
-                        "Restart output"
-                    } else {
-                        "Open output"
-                    };
-                    let start_kind = if audio.is_running() {
-                        ButtonKind::Secondary
-                    } else {
-                        ButtonKind::Primary
-                    };
-                    if widgets::button_with(ui, start_kind, Some(Icon::Play), start_label, !audio.starting)
-                        .clicked()
-                    {
-                        audio.starting = true;
-                        actions.push(Action::AudioStart {
-                            device: audio.device.clone(),
-                            sample_rate: audio.sample_rate,
-                            buffer_frames: audio.buffer_frames,
-                        });
-                        ui.close();
-                    }
-                },
-            );
-        },
+        egui::Sense::click(),
     );
+    if ui.is_rect_visible(rect) {
+        if response.hovered() || response.is_pointer_button_down_on() {
+            ui.painter()
+                .rect_filled(rect.shrink(2.0), egui::CornerRadius::same(5), palette.surface_2);
+        }
+        let left = rect.left() + 6.0;
+        let painter = ui.painter();
+        painter.text(
+            egui::pos2(left, rect.center().y - 8.0),
+            egui::Align2::LEFT_CENTER,
+            "DEVICE",
+            egui::FontId::new(7.5, vn_ui::fonts::semibold()),
+            palette.text_4,
+        );
+        painter.circle_filled(egui::pos2(left + 2.5, rect.center().y + 8.0), 2.5, status);
+        painter.text(
+            egui::pos2(left + 10.0, rect.center().y + 8.0),
+            egui::Align2::LEFT_CENTER,
+            &value,
+            egui::FontId::new(8.5, egui::FontFamily::Monospace),
+            palette.text_2,
+        );
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Audio device: {value}"))
+    });
+    let response = response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("Audio output: rate, buffer and device actions");
+    egui::Popup::menu(&response)
+        .frame(
+            egui::Frame::new()
+                .fill(palette.surface)
+                .stroke(egui::Stroke::new(1.0, palette.border))
+                .corner_radius(egui::CornerRadius::same(6))
+                .inner_margin(egui::Margin::symmetric(10, 8)),
+        )
+        .show(|ui| {
+            ui.set_min_width(250.0);
+            audio_status_chips(ui, sample_rate, audio.buffer_frames, open, sounding);
+            ui.separator();
+            if widgets::button_with(
+                ui,
+                ButtonKind::Ghost,
+                Some(Icon::Refresh),
+                "Refresh",
+                !audio.refreshing,
+            )
+            .clicked()
+            {
+                audio.refreshing = true;
+                actions.push(Action::AudioRefreshDevices);
+                ui.close();
+            }
+            if widgets::button_with(
+                ui,
+                ButtonKind::Secondary,
+                Some(Icon::Stop),
+                "Close output",
+                audio.is_active(),
+            )
+            .clicked()
+            {
+                actions.push(Action::AudioStop);
+                ui.close();
+            }
+            let start_label = if audio.starting {
+                "Opening…"
+            } else if audio.is_running() {
+                "Restart output"
+            } else {
+                "Open output"
+            };
+            let start_kind = if audio.is_running() {
+                ButtonKind::Secondary
+            } else {
+                ButtonKind::Primary
+            };
+            if widgets::button_with(ui, start_kind, Some(Icon::Play), start_label, !audio.starting).clicked()
+            {
+                audio.starting = true;
+                actions.push(Action::AudioStart {
+                    device: audio.device.clone(),
+                    sample_rate: audio.sample_rate,
+                    buffer_frames: audio.buffer_frames,
+                });
+                ui.close();
+            }
+        });
 }
 
 /// Volume and BPM: the two global controls the Helm instrument bar keeps beside the patch.
 fn synth_master_block(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, width: f32) {
-    ui.allocate_ui_with_layout(
+    let palette = theme::palette(ui.ctx());
+    let response = ui.allocate_ui_with_layout(
         egui::Vec2::new(width, INSTRUMENT_BLOCK_HEIGHT),
-        egui::Layout::top_down(egui::Align::Min),
+        egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.set_width(width);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                if let Some(description) = descriptor(Mixer::PARAMETERS, MASTER_GAIN_DB) {
-                    let volume = Knob::from_descriptor(description, &mut audio.master_gain_db)
-                        .label("Volume")
-                        .small()
-                        .width(44.0);
-                    *changed |=
-                        attach_modulation_menu(volume, ui, Some(ModulationTarget::MasterGain)).show(ui);
-                }
-                if let Some(description) = descriptor(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM) {
-                    *changed |= Knob::from_descriptor(description, &mut audio.synth.tempo_bpm)
-                        .label("BPM")
-                        .small()
-                        .width(44.0)
-                        .show(ui);
-                }
-            });
+            ui.spacing_mut().item_spacing.x = 2.0;
+            if let Some(description) = descriptor(Mixer::PARAMETERS, MASTER_GAIN_DB) {
+                let volume = Knob::from_descriptor(description, &mut audio.master_gain_db)
+                    .label("Volume")
+                    .small()
+                    .width(42.0);
+                *changed |= attach_modulation_menu(volume, ui, Some(ModulationTarget::MasterGain)).show(ui);
+            }
+            if let Some(description) = descriptor(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM) {
+                // The mockup calls the control BPM and prints the tempo alone; the descriptor's
+                // unit is also BPM, so keeping it would read "120.00 BPM" under a "BPM" label.
+                *changed |= Knob::from_descriptor(description, &mut audio.synth.tempo_bpm)
+                    .label("BPM")
+                    .unit("")
+                    .small()
+                    .width(42.0)
+                    .show(ui);
+            }
         },
     );
+    let rect = response.response.rect;
+    let stroke = egui::Stroke::new(1.0, palette.border);
+    ui.painter().vline(rect.left() + 0.5, rect.y_range(), stroke);
+    ui.painter().vline(rect.right() - 0.5, rect.y_range(), stroke);
 }
 
 /// The Helm ARP strip: power, pattern, rate, trigger, gate and octaves in the top bar.
@@ -1667,39 +1871,40 @@ fn synth_arp_strip(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, width: 
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
             ui.set_width(width);
-            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.add_space(7.0);
+            ui.spacing_mut().item_spacing.y = 2.0;
             let enabled = audio.synth.arp.enabled;
             let mut toggle = false;
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().item_spacing.x = 3.0;
                 micro_label(ui, "ARP", palette.text_4);
                 if widgets::switch(ui, enabled, "On") {
                     toggle = true;
                 }
-                if compact_dropdown(
+                if compact_bar_dropdown(
                     ui,
                     "synth-arp-pattern",
                     &mut audio.synth.arp.pattern,
                     &pattern_options,
-                    80.0,
+                    58.0,
                 ) {
                     *changed = true;
                 }
-                compact_dropdown(
+                let sync = TempoSync::from_code(audio.synth.arp.sync).unwrap_or(TempoSync::Seconds);
+                compact_bar_dropdown(
                     ui,
                     "synth-arp-sync",
                     &mut audio.synth.arp.sync,
                     &sync_options,
-                    72.0,
+                    68.0,
                 );
-                let sync = TempoSync::from_code(audio.synth.arp.sync).unwrap_or(TempoSync::Seconds);
                 if sync.is_synced() {
-                    compact_dropdown(
+                    compact_bar_dropdown(
                         ui,
                         "synth-arp-division",
                         &mut audio.synth.arp.tempo,
                         &divisions,
-                        60.0,
+                        52.0,
                     );
                 }
             });
@@ -1709,49 +1914,181 @@ fn synth_arp_strip(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, width: 
             }
             let sync = TempoSync::from_code(audio.synth.arp.sync).unwrap_or(TempoSync::Seconds);
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                if sync.is_synced() {
-                    *changed |= Knob::new("Gate", &mut audio.synth.arp.gate_percent, 0.0, 100.0)
-                        .unit("%")
-                        .decimals(0)
-                        .small()
-                        .width(42.0)
-                        .show(ui);
-                    *changed |= Knob::new("Octaves", &mut audio.synth.arp.octaves, 1.0, 4.0)
-                        .decimals(0)
-                        .small()
-                        .width(42.0)
-                        .show(ui);
-                } else {
-                    *changed |= Knob::new("Free", &mut audio.synth.arp.free_hz, 0.5, 20.0)
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if !sync.is_synced() {
+                    *changed |= InlineValue::new("Free", &mut audio.synth.arp.free_hz, 0.5, 20.0)
                         .unit("Hz")
                         .decimals(2)
                         .logarithmic(true)
-                        .small()
-                        .width(48.0)
-                        .show(ui);
-                    *changed |= Knob::new("Gate", &mut audio.synth.arp.gate_percent, 0.0, 100.0)
-                        .unit("%")
-                        .decimals(0)
-                        .small()
-                        .width(42.0)
-                        .show(ui);
-                    *changed |= Knob::new("Octaves", &mut audio.synth.arp.octaves, 1.0, 4.0)
-                        .decimals(0)
-                        .small()
-                        .width(42.0)
+                        .width(56.0)
                         .show(ui);
                 }
-                compact_dropdown(
+                *changed |= InlineValue::new("Gate", &mut audio.synth.arp.gate_percent, 0.0, 100.0)
+                    .unit("%")
+                    .width(44.0)
+                    .show(ui);
+                *changed |= InlineValue::new("Oct", &mut audio.synth.arp.octaves, 1.0, 4.0)
+                    .width(24.0)
+                    .show(ui);
+                compact_bar_dropdown(
                     ui,
                     "synth-arp-retrigger",
                     &mut audio.synth.arp.retrigger,
                     &retriggers,
-                    86.0,
+                    78.0,
                 );
             });
         },
     );
+}
+
+/// A compact numeric readout for the instrument bar: `Gate 50%`, `Oct 1`, `Free 5.00 Hz`.
+///
+/// The mockup's ARP strip prints these as text rather than as dials, but the strip still has
+/// to change the engine. A horizontal drag or the arrow keys changes the value; the painted
+/// text and the accessible slider name carry the same words as the mockup.
+struct InlineValue<'a> {
+    label: &'a str,
+    value: &'a mut f64,
+    min: f64,
+    max: f64,
+    unit: &'a str,
+    decimals: usize,
+    logarithmic: bool,
+    width: f32,
+}
+
+impl<'a> InlineValue<'a> {
+    fn new(label: &'a str, value: &'a mut f64, min: f64, max: f64) -> Self {
+        Self {
+            label,
+            value,
+            min,
+            max,
+            unit: "",
+            decimals: 0,
+            logarithmic: false,
+            width: 48.0,
+        }
+    }
+
+    fn unit(mut self, unit: &'a str) -> Self {
+        self.unit = unit;
+        self
+    }
+
+    fn decimals(mut self, decimals: usize) -> Self {
+        self.decimals = decimals;
+        self
+    }
+
+    fn logarithmic(mut self, logarithmic: bool) -> Self {
+        self.logarithmic = logarithmic;
+        self
+    }
+
+    fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    fn show(self, ui: &mut Ui) -> bool {
+        let palette = theme::palette(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(egui::Vec2::new(self.width, 18.0), egui::Sense::click_and_drag());
+        let start = *self.value;
+        let mut value = if start.is_finite() {
+            start.clamp(self.min, self.max)
+        } else {
+            self.min
+        };
+        let mut fraction = inline_fraction(value, self.min, self.max, self.logarithmic);
+        let mut changed = false;
+        if response.dragged() {
+            let delta = f64::from(response.drag_delta().x) / 140.0;
+            if delta != 0.0 {
+                fraction = (fraction + delta).clamp(0.0, 1.0);
+                changed = true;
+            }
+        }
+        if response.has_focus() {
+            let step = 0.01;
+            let up = ui.input(|input| {
+                input.key_pressed(egui::Key::ArrowUp) || input.key_pressed(egui::Key::ArrowRight)
+            });
+            let down = ui.input(|input| {
+                input.key_pressed(egui::Key::ArrowDown) || input.key_pressed(egui::Key::ArrowLeft)
+            });
+            if up {
+                fraction = (fraction + step).clamp(0.0, 1.0);
+                changed = true;
+            }
+            if down {
+                fraction = (fraction - step).clamp(0.0, 1.0);
+                changed = true;
+            }
+        }
+        if changed {
+            value = inline_from_fraction(fraction, self.min, self.max, self.logarithmic);
+            *self.value = value;
+        }
+        let text = inline_value_text(value, self.unit, self.decimals);
+        let colour = if response.hovered() || response.dragged() {
+            palette.text_2
+        } else {
+            palette.text_3
+        };
+        ui.painter().text(
+            egui::pos2(rect.left() + 1.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            format!("{} {text}", self.label),
+            egui::FontId::new(7.5, egui::FontFamily::Monospace),
+            colour,
+        );
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        if response.clicked() {
+            response.request_focus();
+        }
+        let description = format!("{}: {text}", self.label);
+        response.widget_info(|| egui::WidgetInfo::slider(true, value, description.clone()));
+        response
+            .on_hover_text(format!("{description} — drag horizontally or use the arrow keys"))
+            .changed()
+            || changed
+    }
+}
+
+fn inline_value_text(value: f64, unit: &str, decimals: usize) -> String {
+    let number = format!("{value:.decimals$}");
+    if unit.is_empty() {
+        number
+    } else if unit == "%" {
+        format!("{number}%")
+    } else {
+        format!("{number} {unit}")
+    }
+}
+
+fn inline_fraction(value: f64, min: f64, max: f64, logarithmic: bool) -> f64 {
+    let fraction = if logarithmic && min > 0.0 && max > 0.0 {
+        (value / min).ln() / (max / min).ln()
+    } else if max > min {
+        (value - min) / (max - min)
+    } else {
+        0.0
+    };
+    fraction.clamp(0.0, 1.0)
+}
+
+fn inline_from_fraction(fraction: f64, min: f64, max: f64, logarithmic: bool) -> f64 {
+    let fraction = fraction.clamp(0.0, 1.0);
+    if logarithmic && min > 0.0 && max > 0.0 {
+        min * (max / min).powf(fraction)
+    } else {
+        min + (max - min) * fraction
+    }
 }
 
 const FACTORY_FOLDERS: &[&str] = &["Pads", "Leads", "Bass", "Keys", "Rhythmic"];
@@ -1872,11 +2209,24 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
             }
             let palette = theme::palette(ui.ctx());
             let width = ui.available_width();
-            ui.add(
-                egui::TextEdit::singleline(&mut audio.patch_search)
-                    .hint_text("search patches")
-                    .desired_width(width),
-            );
+            let init_width = 76.0;
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut audio.patch_search)
+                        .hint_text("search patches")
+                        .desired_width((width - init_width - 8.0).max(120.0)),
+                );
+                // Init is the default patch rather than a bank entry, so its reset lives with
+                // the patch-level actions in the browser instead of taking a third row in the
+                // command bar's patch block.
+                if widgets::button(ui, "Init patch").clicked() {
+                    audio.patch_notice = Some(match audio.load_init_patch() {
+                        Ok(()) => "Loaded Init.".to_owned(),
+                        Err(error) => error,
+                    });
+                    audio.patch_browser_open = false;
+                }
+            });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 micro_label(ui, "Helm exchange", palette.text_4);
@@ -8331,6 +8681,55 @@ mod tests {
     }
 
     #[test]
+    fn the_instrument_bar_holds_one_band_at_the_shell_narrow_content_width() {
+        // The 1440 px window with the rail visible leaves about 1,100 px of content; the
+        // command bar must stay on one band there instead of folding under the brand.
+        let drawn = vn_ui_test::draw(1100.0, 5200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            let _ = show(&mut window, ui, &world);
+        });
+        let patch = drawn.rect_of("Init").expect("patch name");
+        let output = drawn.rect_of("OUTPUT").expect("output label");
+        let brand = drawn.rect_of("Audio · Synth").expect("brand kicker");
+        assert!(
+            brand.left() < patch.left() && patch.left() < output.left(),
+            "the brand, patch and monitor share the command band: {brand:?} {patch:?} {output:?}"
+        );
+        assert!(
+            (patch.top() - output.top()).abs() < 8.0,
+            "the monitor stays beside the patch on one band: {patch:?} {output:?}"
+        );
+        for expected in [
+            "Audio · Synth",
+            "Up",
+            "Tempo",
+            "1/16",
+            "Gate 50%",
+            "Oct 1",
+            "Retrigger",
+            "OFFLINE",
+            "48 kHz · closed",
+        ] {
+            assert!(
+                drawn.contains(expected),
+                "missing {expected:?} in the narrow command bar: {}",
+                drawn.transcript()
+            );
+        }
+        for expected in ["Gate: 50%", "Oct: 1"] {
+            assert!(
+                drawn
+                    .accessible
+                    .iter()
+                    .any(|(role, label)| { *role == egui::Role::Slider && label == expected }),
+                "the ARP readout is an accessible slider {expected:?}: {:?}",
+                drawn.accessible
+            );
+        }
+    }
+
+    #[test]
     fn the_optional_helm_skin_is_scoped_to_the_audio_page() {
         let context = egui::Context::default();
         let world = World::default();
@@ -8494,8 +8893,8 @@ mod tests {
     }
 
     #[test]
-    fn the_patch_bar_offers_previous_next_and_init() {
-        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+    fn the_patch_bar_offers_previous_next_and_browse_owns_init_and_export() {
+        let bar = vn_ui_test::draw(1400.0, 4200.0, |ui| {
             let world = World::default();
             let mut window = Window::new(ui.ctx(), &world);
             window.audio.set_patch_entries(vec![PatchEntry {
@@ -8507,17 +8906,38 @@ mod tests {
             window.audio.patch_name = "Glass Horizon".to_owned();
             let _ = show(&mut window, ui, &world);
         });
-        for expected in ["Previous patch", "Next patch", "Export"] {
+        for expected in ["Previous patch", "Next patch"] {
             assert!(
-                drawn.accessible.iter().any(|(_, label)| label == expected),
+                bar.accessible.iter().any(|(_, label)| label == expected),
                 "missing {expected:?} in the patch bar: {:?}",
-                drawn.accessible
+                bar.accessible
             );
         }
         assert!(
-            drawn.accessible.iter().any(|(_, label)| label == "Init"),
-            "the Init shortcut should be accessible"
+            !bar.accessible.iter().any(|(_, label)| label == "Export"),
+            "Export moved into the browser with the other Helm patch actions: {:?}",
+            bar.accessible
         );
+        let browser = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.set_patch_entries(vec![PatchEntry {
+                name: "Glass Horizon".to_owned(),
+                factory: true,
+                user: false,
+                folder: String::new(),
+            }]);
+            window.audio.patch_name = "Glass Horizon".to_owned();
+            window.audio.patch_browser_open = true;
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in ["Init patch", "Export .helm"] {
+            assert!(
+                browser.accessible.iter().any(|(_, label)| label == expected),
+                "missing {expected:?} in the patch browser: {:?}",
+                browser.accessible
+            );
+        }
     }
 
     #[test]
