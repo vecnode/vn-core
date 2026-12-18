@@ -1,14 +1,14 @@
 # Helm port gap register
 
 **Status (2026-12-18):** E1–E10 are implemented on `dev` after the 0.5.6 release and are
-guarded by `crates/vn-audio/tests/helm.rs`; U1–U5 (the remaining UI and interaction rows) are
-now delivered as well, except the update check that X2 keeps deliberately out of scope. The
-remaining register starts at the control, patch and host rows. The Helm reference remains a
-measurement and behaviour target, not a dependency. This file is the complete register of what
-Helm has or does that the pure safe real-time Rust port does not yet implement or does not yet
-match. The UI-only remaining list is [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md); the
-execution order for those UI rows is [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md). The measured-engine
-record is [`AUDIO-HELM.md`](AUDIO-HELM.md), and the current engine contract is
+guarded by `crates/vn-audio/tests/helm.rs`; U1–U5 and the H1–H14 interface rows are delivered
+as well, except the update check that X2 keeps deliberately out of scope. The remaining
+register starts at the control, patch and host rows. The Helm reference remains a measurement
+and behaviour target, not a dependency. This file is the complete register of what Helm has or
+does that the pure safe real-time Rust port does not yet implement or does not yet match. The
+UI difference list is closed in [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md); the delivered
+interface plan is [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md). The measured-engine record is
+[`AUDIO-HELM.md`](AUDIO-HELM.md), and the current engine contract is
 [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md).
 
 Sources checked for this register: the Helm feature list in the
@@ -119,7 +119,7 @@ decisions rather than engine defects.
    and lock-free.
 3. **Preset parity:** P1–P4, then the full-window browser P5/U5. Keep the vn-core JSON bank as
    the default; a Helm-compatible reader/writer is a separate, explicitly tested layer.
-4. **UI parity:** complete H1–H14; the U1–U5 interaction rows are now delivered.
+4. **UI parity:** H1–H14 and U1–U5 are delivered; the UI difference list is closed.
 5. **Host/product work:** X1–X3 only after a deliberate scope decision.
 
 ## Non-negotiable boundaries for the Rust port

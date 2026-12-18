@@ -736,6 +736,9 @@ impl App {
         #[cfg(feature = "audio")]
         let audio_header_active = self.chrome.screen_slug() == Screen::Audio.slug();
         #[cfg(feature = "audio")]
+        self.chrome
+            .set_focus_mode(audio_header_active && self.pages.audio.synth_focus_mode);
+        #[cfg(feature = "audio")]
         let audio_header_values = (
             self.pages.audio.sample_rate,
             self.pages.audio.buffer_frames,

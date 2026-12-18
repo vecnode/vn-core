@@ -13,18 +13,18 @@ use vn_audio::{
     MODULATION_SOURCE_GATE, MODULATION_SOURCE_KEY, MODULATION_SOURCE_LFO_1, MODULATION_SOURCE_LFO_2,
     MODULATION_SOURCE_MOD_WHEEL, MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_PITCH_WHEEL,
     MODULATION_SOURCE_POLY_LFO, MODULATION_SOURCE_RANDOM, MODULATION_SOURCE_STEP_SEQUENCER,
-    MODULATION_SOURCE_TIMBRE, MODULATION_SOURCE_VELOCITY, Mixer, ModulationRoute, ModulationSource,
-    ModulationSourceKind, ModulationTarget, ModulationTargetKind, NUM_STEPS as STEP_NUM_STEPS, NodeKey,
-    OSC_B_DETUNE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD, OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON,
-    OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK, OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT,
-    OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION,
-    OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_TRANSPOSE, OSC_TUNE,
-    OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN, PATTERN_BPM, ParameterDescriptor, ParameterId, ParameterKind,
-    PortamentoType, Q, RELEASE, REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX,
-    REVERB_PARAMETERS, RouteFeatures, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS, STUTTER_ENABLED,
-    STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE, STUTTER_SOFTNESS, SUSTAIN, SYNC_DIVISION_LABELS,
-    Signal, StepPositionReadback, Tail, TempoSync, VoiceMode, VoicePhase, WAVEFORM, Waveform, synced_hz,
-    validate_voice_routes,
+    MODULATION_SOURCE_TIMBRE, MODULATION_SOURCE_VELOCITY, Mixer, ModulationReadback, ModulationRoute,
+    ModulationSource, ModulationSourceKind, ModulationTarget, ModulationTargetKind,
+    NUM_STEPS as STEP_NUM_STEPS, NodeKey, OSC_B_DETUNE, OSC_B_LEVEL, OSC_B_RATIO, OSC_B_SPREAD,
+    OSC_B_TRANSPOSE, OSC_B_TUNE, OSC_B_UNISON, OSC_B_WAVEFORM, OSC_DETUNE, OSC_FEEDBACK,
+    OSC_FEEDBACK_TRANSPOSE, OSC_FEEDBACK_TUNE, OSC_FM_AMOUNT, OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS,
+    OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION, OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE,
+    OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_TRANSPOSE, OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, OscWaveform, PAN,
+    PATTERN_BPM, ParameterDescriptor, ParameterId, ParameterKind, PortamentoType, Q, RELEASE, REVERB_DAMPING,
+    REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, RouteFeatures, STEP_SEQUENCER_PARAMETERS,
+    STEP_SMOOTHING_MS, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE,
+    STUTTER_SOFTNESS, SUSTAIN, SYNC_DIVISION_LABELS, Signal, StepPositionReadback, Tail, TempoSync,
+    VoiceMode, VoicePhase, WAVEFORM, Waveform, synced_hz, validate_voice_routes,
 };
 
 use crate::action::{Action, Screen};
@@ -32,7 +32,7 @@ use crate::audio::{
     AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, EnvelopeControls, FADE_MS, GraphTransition, LfoControls,
     MAX_BLOCK_FRAMES, MeterReading, PatchBank, PatchEntry, SAMPLE_RATES, SPECTRUM_SMOOTHING,
     SPECTRUM_WINDOWS, SYNTH_ROUTE_LIMIT, SYNTH_SHARED_LFOS, SYNTH_VOICES, SpectrumChannel, SynthRoute,
-    SynthUi,
+    SynthSkin, SynthUi, SynthView,
 };
 use crate::icons::Icon;
 use crate::theme;
@@ -75,26 +75,6 @@ fn audio_status_chips(ui: &mut Ui, sample_rate: u32, buffer_frames: Option<u32>,
     );
     let (label, tone) = if !open {
         ("output closed", Tone::Slate)
-    } else if sounding {
-        ("sounding", Tone::Ok)
-    } else {
-        ("silent", Tone::Slate)
-    };
-    chip(ui, label, tone);
-}
-
-/// The same live state in the shorter labels that fit beside the device actions inside the
-/// instrument bar.
-fn audio_status_chips_compact(ui: &mut Ui, sample_rate: u32, open: bool, sounding: bool) {
-    let rate = if sample_rate >= 1_000 && sample_rate.is_multiple_of(1_000) {
-        format!("{} kHz", sample_rate / 1_000)
-    } else {
-        format!("{sample_rate} Hz")
-    };
-    chip(ui, &rate, Tone::Na);
-    chip(ui, "stereo", Tone::Na);
-    let (label, tone) = if !open {
-        ("closed", Tone::Slate)
     } else if sounding {
         ("sounding", Tone::Ok)
     } else {
@@ -338,6 +318,11 @@ fn engine_rows(ui: &mut Ui, audio: &mut AudioUi, last: EngineRowsLast) {
 /// Draw the Audio page and return the control changes the shell must carry out.
 pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
+    let base_theme = theme::theme(ui.ctx());
+    let helm_skin = window.audio.synth_skin == SynthSkin::Helm;
+    if helm_skin {
+        theme::apply_theme(ui.ctx(), &helm_neutral_theme(&base_theme));
+    }
     {
         let audio = &mut window.audio;
         audio.reclaim_retired();
@@ -388,7 +373,51 @@ pub fn show(window: &mut Window, ui: &mut Ui, _world: &World) -> Vec<Action> {
                 });
         }
     }
+    if helm_skin {
+        theme::apply_theme(ui.ctx(), &base_theme);
+    }
     actions
+}
+
+/// The optional neutral grey Helm-style palette, applied only while the Audio page draws.
+fn helm_neutral_theme(base: &theme::Theme) -> theme::Theme {
+    let mut palette = base.palette;
+    if base.dark {
+        palette.bg = egui::Color32::from_rgb(0x1e, 0x1f, 0x20);
+        palette.surface = egui::Color32::from_rgb(0x2b, 0x2c, 0x2d);
+        palette.surface_2 = egui::Color32::from_rgb(0x33, 0x34, 0x35);
+        palette.surface_3 = egui::Color32::from_rgb(0x3b, 0x3c, 0x3d);
+        palette.border = egui::Color32::from_rgb(0x45, 0x46, 0x47);
+        palette.border_2 = egui::Color32::from_rgb(0x5c, 0x5d, 0x5e);
+        palette.text = egui::Color32::from_rgb(0xe6, 0xe7, 0xe8);
+        palette.text_2 = egui::Color32::from_rgb(0xc4, 0xc5, 0xc6);
+        palette.text_3 = egui::Color32::from_rgb(0x9c, 0x9d, 0x9e);
+        palette.text_4 = egui::Color32::from_rgb(0x84, 0x85, 0x86);
+        palette.accent = egui::Color32::from_rgb(0x98, 0x99, 0x9a);
+        palette.accent_2 = egui::Color32::from_rgb(0xb6, 0xb7, 0xb8);
+        palette.accent_bg = egui::Color32::from_rgb(0x3a, 0x3b, 0x3c);
+        palette.accent_border = egui::Color32::from_rgb(0x6a, 0x6b, 0x6c);
+        palette.scroll = egui::Color32::from_rgb(0x4a, 0x4b, 0x4c);
+        palette.scroll_hover = egui::Color32::from_rgb(0x64, 0x65, 0x66);
+    } else {
+        palette.bg = egui::Color32::from_rgb(0xee, 0xee, 0xed);
+        palette.surface = egui::Color32::from_rgb(0xfa, 0xfa, 0xf9);
+        palette.surface_2 = egui::Color32::from_rgb(0xf1, 0xf1, 0xf0);
+        palette.surface_3 = egui::Color32::from_rgb(0xe5, 0xe5, 0xe4);
+        palette.border = egui::Color32::from_rgb(0xd2, 0xd2, 0xd1);
+        palette.border_2 = egui::Color32::from_rgb(0xb2, 0xb2, 0xb1);
+        palette.text = egui::Color32::from_rgb(0x1c, 0x1d, 0x1e);
+        palette.text_2 = egui::Color32::from_rgb(0x3c, 0x3d, 0x3e);
+        palette.text_3 = egui::Color32::from_rgb(0x5a, 0x5b, 0x5c);
+        palette.text_4 = egui::Color32::from_rgb(0x6a, 0x6b, 0x6c);
+        palette.accent = egui::Color32::from_rgb(0x50, 0x51, 0x52);
+        palette.accent_2 = egui::Color32::from_rgb(0x36, 0x37, 0x38);
+        palette.accent_bg = egui::Color32::from_rgb(0xdd, 0xdd, 0xdc);
+        palette.accent_border = egui::Color32::from_rgb(0x9c, 0x9d, 0x9e);
+        palette.scroll = egui::Color32::from_rgb(0xc5, 0xc6, 0xc6);
+        palette.scroll_hover = egui::Color32::from_rgb(0xa8, 0xa9, 0xa9);
+    }
+    theme::Theme { palette, ..*base }
 }
 
 /// The Audio surface's compact top bar: the live rate/state chips on the left and the device
@@ -450,61 +479,72 @@ fn synth_tab(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
     if let Some(error) = audio.synth_error.clone() {
         caption(ui, &format!("Synth graph: {error}"));
     }
-    ui.add_space(4.0);
+    ui.add_space(2.0);
+    synth_view_tabs(ui, audio);
+    ui.add_space(2.0);
     // The instrument bar stays fixed like the mockup; only the instrument surface scrolls.
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .id_salt("audio-synth-body")
         .show(ui, |ui| {
             let width = ui.available_width();
-            // The actual Helm board starts with the three 2-column groups; the shell rail
-            // leaves a typical desktop window just over 1,050 px of content, so the older
-            // fallback should not engage until the Helm-shaped board genuinely no longer fits.
-            if width >= 1_050.0 {
-                // The Helm board: three 2-column groups on top, a 2x3 envelope band, then
-                // LFOs/step/matrix and the voice/keyboard strip.
-                synth_helm_top_band(ui, audio, sample_rate, &mut changed);
-                ui.add_space(8.0);
-                synth_helm_envelope_row(ui, &mut audio.synth, &mut changed);
-                ui.add_space(8.0);
-                synth_helm_lfo_row(ui, audio, &mut changed);
-            } else if width >= 760.0 {
-                ui.columns(2, |columns| {
-                    synth_column_one(&mut columns[0], audio, &mut changed);
-                    synth_column_two(&mut columns[1], audio, sample_rate, &mut changed);
-                });
-                ui.add_space(8.0);
-                ui.columns(2, |columns| {
-                    synth_column_three(&mut columns[0], audio, &mut changed);
-                    synth_column_four(&mut columns[1], audio, &mut changed);
-                });
-            } else {
-                synth_column_one(ui, audio, &mut changed);
-                ui.add_space(8.0);
-                synth_column_two(ui, audio, sample_rate, &mut changed);
-                ui.add_space(8.0);
-                synth_column_three(ui, audio, &mut changed);
-                ui.add_space(8.0);
-                synth_column_four(ui, audio, &mut changed);
+            match audio.synth_view {
+                SynthView::Board => {
+                    // The actual Helm board starts with the three 2-column groups; the shell rail
+                    // leaves a typical desktop window just over 1,050 px of content, so the older
+                    // fallback should not engage until the Helm-shaped board genuinely no longer fits.
+                    if width >= 1_050.0 {
+                        // The Helm board: three 2-column groups on top, a 2x3 envelope band, then
+                        // LFOs/step and the voice/keyboard strip.
+                        synth_helm_top_band(ui, audio, sample_rate, &mut changed);
+                        ui.add_space(8.0);
+                        synth_helm_envelope_row(ui, &mut audio.synth, &mut changed);
+                        ui.add_space(8.0);
+                        synth_helm_lfo_row(ui, audio, &mut changed);
+                    } else if width >= 760.0 {
+                        ui.columns(2, |columns| {
+                            synth_column_one(&mut columns[0], audio, &mut changed);
+                            synth_column_two(&mut columns[1], audio, sample_rate, &mut changed);
+                        });
+                        ui.add_space(8.0);
+                        ui.columns(2, |columns| {
+                            synth_column_three(&mut columns[0], audio, &mut changed);
+                            synth_column_four(&mut columns[1], audio, &mut changed);
+                        });
+                    } else {
+                        synth_column_one(ui, audio, &mut changed);
+                        ui.add_space(8.0);
+                        synth_column_two(ui, audio, sample_rate, &mut changed);
+                        ui.add_space(8.0);
+                        synth_column_three(ui, audio, &mut changed);
+                        ui.add_space(8.0);
+                        synth_column_four(ui, audio, &mut changed);
+                    }
+                    ui.add_space(8.0);
+                    synth_bottom_row(ui, audio, &mut changed, actions);
+                    ui.add_space(12.0);
+                    widgets::footnote(
+                        ui,
+                        "The voice allocator, two shared LFOs plus one per-voice LFO, three envelopes, \
+             the route-based modulation matrix, live modulation-source meters, the tempo-synced step \
+             sequencer, the held-note arpeggiator and the five-node effects chain are live in this \
+             graph. Polyphony, velocity track, portamento type and the LFO/pattern/effect sync \
+             selectors are live; the step sequencer is a route source. The Routes and Voice views \
+             hold the matrix and the per-voice traces; the older Signal and Analysis views are \
+             kept in code for a later tab and are not offered here for now.",
+                    );
+                }
+                SynthView::Routes => {
+                    synth_matrix_card(ui, audio, &mut changed);
+                    ui.add_space(8.0);
+                    synth_overlay_card(ui, &audio.synth);
+                    ui.add_space(8.0);
+                    synth_all_sources_card(ui, &mut audio.synth);
+                }
+                SynthView::Voice => {
+                    synth_voice_analysis_card(ui, &mut audio.synth);
+                }
             }
-            ui.add_space(8.0);
-            synth_bottom_row(ui, audio, &mut changed, actions);
-            if width < 1_050.0 {
-                ui.add_space(8.0);
-                synth_arp_card(ui, audio, &mut changed);
-            }
-            ui.add_space(8.0);
-            synth_voice_analysis_strip(ui, &mut audio.synth);
-            ui.add_space(12.0);
-            widgets::footnote(
-                ui,
-                "The voice allocator, two shared LFOs plus one per-voice LFO, three envelopes, the \
-         route-based modulation matrix, live modulation-source meters, the tempo-synced step \
-         sequencer, the held-note arpeggiator and the five-node effects chain are live in this \
-         graph. Polyphony, velocity track, portamento type and the LFO/pattern/effect sync \
-         selectors are live; the step sequencer is a route source. The older Signal and \
-         Analysis views are kept in the code for a later tab and are not offered here for now.",
-            );
         });
     if apply_modulation_menu_actions(ui, audio) {
         changed = true;
@@ -528,13 +568,88 @@ fn synth_helm_top_band(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, chang
         columns[1].add_space(8.0);
         synth_filter_card(&mut columns[1], audio, sample_rate, changed);
         columns[1].add_space(8.0);
-        synth_matrix_card(&mut columns[1], audio, changed);
+        synth_extra_modulation_card(&mut columns[1], &mut audio.synth);
 
         synth_effects_card(&mut columns[2], &mut audio.synth, changed, sample_rate_f64);
-        columns[2].add_space(8.0);
-        synth_extra_modulation_card(&mut columns[2], &mut audio.synth);
-        columns[2].add_space(8.0);
-        synth_arp_card(&mut columns[2], audio, changed);
+    });
+}
+
+fn synth_view_tabs(ui: &mut Ui, audio: &mut AudioUi) {
+    let palette = theme::palette(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        micro_label(ui, "View", palette.text_4);
+        for view in SynthView::ALL {
+            if widgets::chip(ui, audio.synth_view == view, view.label()).clicked() {
+                audio.synth_view = view;
+            }
+        }
+    });
+}
+
+/// The Routes view's destination overlay: every route that reaches the selected target.
+fn synth_overlay_card(ui: &mut Ui, synth: &SynthUi) {
+    let Some(target) = synth.selected_mod_target.clone() else {
+        return;
+    };
+    let label = ModulationTarget::from_key(&target).map_or(target.as_str(), |target| target.label());
+    let rows: Vec<ModulationOverlayRow<'_>> = synth
+        .routes
+        .iter()
+        .filter(|route| route.target == target)
+        .map(|route| ModulationOverlayRow {
+            source: route_source_label(route),
+            depth: route.depth,
+        })
+        .collect();
+    synth_card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header_info(
+            ui,
+            "Destination overlay",
+            "routes to one target",
+            "Every route that reaches the selected destination, with a signed bar per contributing \
+             source. Select Overlay on a matrix row to change the destination.",
+        );
+        ModulationOverlay::new(label, &rows).show(ui);
+    });
+}
+
+/// The secondary Routes view's full source drawer: every engine source remains reachable here.
+fn synth_all_sources_card(ui: &mut Ui, synth: &mut SynthUi) {
+    synth_card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header_info(
+            ui,
+            "All modulation sources",
+            "secondary drawer",
+            "Every modulation source the engine declares, including the shared LFOs, envelopes, \
+             step sequencer, gate, pitch-bend and MPE timbre that are not on the main board's \
+             Keyboard mod card. Selecting one makes it the matrix manager's source and highlights \
+             its destination controls.",
+        );
+        let selected = synth.selected_mod_source;
+        let readback = synth.modulation.clone();
+        egui::Grid::new("synth-all-mod-sources")
+            .num_columns(3)
+            .spacing(egui::Vec2::new(4.0, 4.0))
+            .show(ui, |ui| {
+                for (index, (label, slot)) in MOD_SOURCES.iter().enumerate() {
+                    let is_selected = selected == Some(*label);
+                    let (main, detail) = mod_source_parts(label);
+                    let level = readback.as_ref().map_or(0.0, |readback| readback.value(*slot));
+                    if ModSourceButton::new(main, detail, level)
+                        .selected(is_selected)
+                        .show(ui)
+                        .clicked()
+                    {
+                        synth.selected_mod_source = if is_selected { None } else { Some(*label) };
+                    }
+                    if index % 3 == 2 {
+                        ui.end_row();
+                    }
+                }
+            });
     });
 }
 
@@ -547,9 +662,11 @@ fn synth_helm_envelope_row(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool)
 }
 
 fn synth_helm_lfo_row(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
-    ui.columns(2, |columns| {
-        synth_lfo_card(&mut columns[0], &mut audio.synth, changed);
-        synth_step_card(&mut columns[1], &mut audio.synth, changed);
+    ui.columns(4, |columns| {
+        synth_lfo_card_single(&mut columns[0], &mut audio.synth, 0, changed);
+        synth_lfo_card_single(&mut columns[1], &mut audio.synth, 1, changed);
+        synth_lfo_card_single(&mut columns[2], &mut audio.synth, 2, changed);
+        synth_step_card(&mut columns[3], &mut audio.synth, changed);
     });
 }
 
@@ -572,30 +689,38 @@ fn synth_column_two(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed:
 }
 
 fn synth_column_three(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
-    synth_lfo_card(ui, &mut audio.synth, changed);
+    synth_lfo_card_single(ui, &mut audio.synth, 0, changed);
+    ui.add_space(8.0);
+    synth_lfo_card_single(ui, &mut audio.synth, 1, changed);
+    ui.add_space(8.0);
+    synth_lfo_card_single(ui, &mut audio.synth, 2, changed);
     ui.add_space(8.0);
     synth_step_card(ui, &mut audio.synth, changed);
-    ui.add_space(8.0);
-    synth_matrix_card(ui, audio, changed);
 }
 
 fn synth_column_four(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
     let sample_rate = f64::from(audio.sample_rate);
-    synth_extra_modulation_card(ui, &mut audio.synth);
-    ui.add_space(8.0);
     synth_effects_card(ui, &mut audio.synth, changed, sample_rate);
+    ui.add_space(8.0);
+    synth_extra_modulation_card(ui, &mut audio.synth);
 }
 
-fn synth_voice_analysis_strip(ui: &mut Ui, synth: &mut SynthUi) {
-    let palette = theme::palette(ui.ctx());
-    let header = RichText::new("VOICE · ANALYSIS")
-        .font(egui::FontId::new(9.5, egui::FontFamily::Monospace))
-        .color(palette.text_2);
-    egui::CollapsingHeader::new(header)
-        .default_open(true)
-        .show(ui, |ui| {
-            synth_voice_analysis_content(ui, synth);
-        });
+/// The Voice view: the per-voice trace and waveform readback, moved off the main board.
+fn synth_voice_analysis_card(ui: &mut Ui, synth: &mut SynthUi) {
+    synth_card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        card_header_info(
+            ui,
+            "Voice · analysis",
+            "32 voices · recent window",
+            "Select one of the 32 voices to draw its amplitude, filter and modulation envelope \
+             histories, its poly-LFO history and its bounded waveform trace. The histories are \
+             sampled once per UI frame from the lock-free readback; the waveform is the engine's \
+             decimated per-voice ring, so it is a short recent window rather than a full note \
+             capture.",
+        );
+        synth_voice_analysis_content(ui, synth);
+    });
 }
 
 fn synth_instrument_bar(
@@ -605,46 +730,60 @@ fn synth_instrument_bar(
     meter: Option<MeterReading>,
 ) -> bool {
     let mut changed = false;
-    let width = ui.available_width();
-    let gap = 8.0;
-    if width >= 900.0 {
-        let monitor_width = 210.0_f32.min(width * 0.22);
-        let controls_width = 290.0_f32.min(width * 0.28);
-        let patch_width = (width - monitor_width - controls_width - gap * 2.0).max(220.0);
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            ui.allocate_ui_with_layout(
-                egui::Vec2::new(patch_width, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.set_width(patch_width);
-                    synth_patch_bar(ui, audio, actions);
-                },
-            );
-            ui.allocate_ui_with_layout(
-                egui::Vec2::new(monitor_width, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.set_width(monitor_width);
-                    synth_output_monitor(ui, audio, meter);
-                },
-            );
-            ui.allocate_ui_with_layout(
-                egui::Vec2::new(controls_width, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.set_width(controls_width);
-                    synth_top_controls(ui, audio, &mut changed);
-                },
-            );
+    let palette = theme::palette(ui.ctx());
+    egui::Frame::new()
+        .fill(palette.surface_2)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(theme::radius_small())
+        .inner_margin(egui::Margin::symmetric(8, 5))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let width = ui.available_width();
+            if width >= 1_060.0 {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let patch_width = 310.0_f32.min(width * 0.30);
+                    let output_width = 210.0_f32.min(width * 0.20);
+                    let transport_width = 116.0;
+                    let master_width = 92.0;
+                    let arp_width =
+                        (width - patch_width - output_width - transport_width - master_width - 32.0)
+                            .max(240.0);
+                    synth_patch_block(ui, audio, actions, patch_width);
+                    synth_output_block(ui, audio, meter, output_width);
+                    synth_transport_block(ui, audio, actions, transport_width);
+                    synth_master_block(ui, audio, &mut changed, master_width);
+                    synth_arp_strip(ui, audio, &mut changed, arp_width);
+                });
+            } else if width >= 760.0 {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let transport_width = 130.0_f32.min(width * 0.5);
+                    synth_patch_block(ui, audio, actions, (width - transport_width - 8.0).max(0.0));
+                    synth_transport_block(ui, audio, actions, transport_width);
+                });
+                ui.add_space(4.0);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let output_width = 240.0_f32.min(width * 0.35);
+                    let master_width = 90.0;
+                    let arp_width = (width - output_width - master_width - 16.0).max(200.0);
+                    synth_output_block(ui, audio, meter, output_width);
+                    synth_master_block(ui, audio, &mut changed, master_width);
+                    synth_arp_strip(ui, audio, &mut changed, arp_width);
+                });
+            } else {
+                synth_patch_block(ui, audio, actions, width);
+                ui.add_space(4.0);
+                synth_output_block(ui, audio, meter, width);
+                ui.add_space(4.0);
+                synth_transport_block(ui, audio, actions, width);
+                ui.add_space(4.0);
+                synth_master_block(ui, audio, &mut changed, width);
+                ui.add_space(4.0);
+                synth_arp_strip(ui, audio, &mut changed, width);
+            }
         });
-    } else {
-        synth_patch_bar(ui, audio, actions);
-        ui.add_space(gap);
-        synth_output_monitor(ui, audio, meter);
-        ui.add_space(gap);
-        synth_top_controls(ui, audio, &mut changed);
-    }
     if let Some(notice) = &audio.patch_notice {
         caption(ui, notice);
     }
@@ -653,23 +792,21 @@ fn synth_instrument_bar(
     changed
 }
 
-fn synth_patch_bar(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) {
+/// The instrument bar's fixed height for the modules that share its row.
+const INSTRUMENT_BLOCK_HEIGHT: f32 = 74.0;
+
+/// The patch viewer in the instrument bar: mark, name, bank meta and the patch actions.
+fn synth_patch_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>, width: f32) {
     let palette = theme::palette(ui.ctx());
-    let sample_rate = audio
-        .handle
-        .as_ref()
-        .map_or(audio.sample_rate, |handle| handle.info().sample_rate);
-    let open = audio.is_running();
-    let sounding = audio.signal_on;
-    egui::Frame::new()
-        .fill(palette.surface_2)
-        .stroke(egui::Stroke::new(1.0, palette.border))
-        .corner_radius(theme::radius_small())
-        .inner_margin(egui::Margin::symmetric(8, 6))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+    ui.allocate_ui_with_layout(
+        egui::Vec2::new(width, INSTRUMENT_BLOCK_HEIGHT),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = 2.0;
             ui.horizontal(|ui| {
-                micro_label(ui, "Synth", palette.text_4);
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.label(RichText::new("Synth").size(8.5).color(palette.text_4));
                 egui::Frame::new()
                     .fill(palette.surface_3)
                     .stroke(egui::Stroke::new(1.0, palette.border_2))
@@ -686,7 +823,7 @@ fn synth_patch_bar(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) 
                     ui.add(
                         egui::TextEdit::singleline(&mut audio.patch_name)
                             .hint_text("patch name")
-                            .desired_width(180.0)
+                            .desired_width((width - 86.0).clamp(100.0, 220.0))
                             .font(egui::FontId::proportional(12.0)),
                     );
                     let count = audio.patch_names.len();
@@ -697,86 +834,179 @@ fn synth_patch_bar(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>) 
                     };
                     caption(ui, &meta);
                 });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if widgets::button(ui, "Save").clicked() {
-                        actions.push(Action::AudioPatchSave {
-                            name: audio.patch_name.clone(),
-                        });
-                    }
-                    let browse = if audio.patch_names.is_empty() {
-                        "Browse".to_owned()
-                    } else {
-                        format!("Browse {}", audio.patch_names.len())
-                    };
-                    if widgets::button(ui, &browse).clicked() {
-                        audio.patch_browser_open = true;
-                    }
-                    if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Info), "Info", true).clicked() {
-                        audio.info_open = true;
-                    }
-                });
             });
-            ui.add_space(1.0);
-            let row_width = ui.available_width();
-            if row_width >= 460.0 {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    audio_status_chips_compact(ui, sample_rate, open, sounding);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        engine_action_buttons(ui, audio, actions);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if widgets::button(ui, "Save").clicked() {
+                    actions.push(Action::AudioPatchSave {
+                        name: audio.patch_name.clone(),
                     });
-                });
-            } else {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    audio_status_chips_compact(ui, sample_rate, open, sounding);
-                });
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        engine_action_buttons(ui, audio, actions);
-                    });
-                });
-            }
-        });
+                }
+                let browse = if audio.patch_names.is_empty() {
+                    "Browse".to_owned()
+                } else {
+                    format!("Browse {}", audio.patch_names.len())
+                };
+                if widgets::button(ui, &browse).clicked() {
+                    audio.patch_browser_open = true;
+                }
+                if widgets::button_with(ui, ButtonKind::Ghost, Some(Icon::Info), "Info", true).clicked() {
+                    audio.info_open = true;
+                }
+                let focus_label = if audio.synth_focus_mode {
+                    "Exit focus"
+                } else {
+                    "Focus"
+                };
+                if widgets::button_with(ui, ButtonKind::Ghost, None, focus_label, true).clicked() {
+                    audio.synth_focus_mode = !audio.synth_focus_mode;
+                }
+            });
+        },
+    );
 }
 
-fn synth_output_monitor(ui: &mut Ui, audio: &AudioUi, meter: Option<MeterReading>) {
+/// The output block: peak dBFS, a level bar and the scope, at the patch block's height.
+fn synth_output_block(ui: &mut Ui, audio: &AudioUi, meter: Option<MeterReading>, width: f32) {
     let palette = theme::palette(ui.ctx());
     let peak = meter.map_or(0.0, |reading| reading.left.max(reading.right));
-    egui::Frame::new()
-        .fill(palette.surface_2)
-        .stroke(egui::Stroke::new(1.0, palette.border))
-        .corner_radius(theme::radius_small())
-        .inner_margin(egui::Margin::symmetric(8, 5))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+    ui.allocate_ui_with_layout(
+        egui::Vec2::new(width, INSTRUMENT_BLOCK_HEIGHT),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_width(width);
             ui.horizontal(|ui| {
                 micro_label(ui, "Output", palette.text_4);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     mono_caption(ui, &format!("{} dBFS", format_db(peak)), palette.text_2);
                 });
             });
+            let (rect, _) =
+                ui.allocate_exact_size(egui::Vec2::new(ui.available_width(), 5.0), egui::Sense::hover());
+            ui.painter()
+                .rect_filled(rect, egui::CornerRadius::same(2), palette.surface_3);
+            let fraction = peak.clamp(0.0, 1.0) as f32;
+            ui.painter().rect_filled(
+                egui::Rect::from_min_size(rect.min, egui::Vec2::new(rect.width() * fraction, rect.height())),
+                egui::CornerRadius::same(2),
+                palette.accent,
+            );
+            ui.painter().rect_stroke(
+                rect,
+                egui::CornerRadius::same(2),
+                egui::Stroke::new(1.0, palette.border),
+                egui::StrokeKind::Inside,
+            );
             ui.add_space(2.0);
-            ScopeView::new(audio.scope_samples()).height(42.0).show(ui);
-        });
+            ScopeView::new(audio.scope_samples()).height(30.0).show(ui);
+        },
+    );
 }
 
-fn synth_top_controls(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
+/// The device transport as a compact status popover: rate, block, state and its actions.
+fn synth_transport_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>, width: f32) {
     let palette = theme::palette(ui.ctx());
-    egui::Frame::new()
-        .fill(palette.surface_2)
-        .stroke(egui::Stroke::new(1.0, palette.border))
-        .corner_radius(theme::radius_small())
-        .inner_margin(egui::Margin::symmetric(8, 5))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            // Tighten the row's gaps before the instrument bar has to stack its three columns.
-            ui.spacing_mut().item_spacing.x = if ui.available_width() < 280.0 { 4.0 } else { 6.0 };
+    let sample_rate = audio
+        .handle
+        .as_ref()
+        .map_or(audio.sample_rate, |handle| handle.info().sample_rate);
+    let open = audio.is_running();
+    let sounding = audio.signal_on;
+    let rate = if sample_rate >= 1_000 && sample_rate.is_multiple_of(1_000) {
+        format!("{} kHz", sample_rate / 1_000)
+    } else {
+        format!("{sample_rate} Hz")
+    };
+    let state = if !open {
+        "closed"
+    } else if sounding {
+        "sounding"
+    } else {
+        "silent"
+    };
+    ui.allocate_ui_with_layout(
+        egui::Vec2::new(width, INSTRUMENT_BLOCK_HEIGHT),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_width(width);
+            micro_label(ui, "Device", palette.text_4);
+            widgets::menu_button(
+                ui,
+                RichText::new(format!("{rate} · {state}"))
+                    .size(10.5)
+                    .color(palette.text_2),
+                |ui| {
+                    ui.set_min_width(250.0);
+                    audio_status_chips(ui, sample_rate, audio.buffer_frames, open, sounding);
+                    ui.separator();
+                    if widgets::button_with(
+                        ui,
+                        ButtonKind::Ghost,
+                        Some(Icon::Refresh),
+                        "Refresh",
+                        !audio.refreshing,
+                    )
+                    .clicked()
+                    {
+                        audio.refreshing = true;
+                        actions.push(Action::AudioRefreshDevices);
+                        ui.close();
+                    }
+                    if widgets::button_with(
+                        ui,
+                        ButtonKind::Secondary,
+                        Some(Icon::Stop),
+                        "Close output",
+                        audio.is_active(),
+                    )
+                    .clicked()
+                    {
+                        actions.push(Action::AudioStop);
+                        ui.close();
+                    }
+                    let start_label = if audio.starting {
+                        "Opening…"
+                    } else if audio.is_running() {
+                        "Restart output"
+                    } else {
+                        "Open output"
+                    };
+                    let start_kind = if audio.is_running() {
+                        ButtonKind::Secondary
+                    } else {
+                        ButtonKind::Primary
+                    };
+                    if widgets::button_with(ui, start_kind, Some(Icon::Play), start_label, !audio.starting)
+                        .clicked()
+                    {
+                        audio.starting = true;
+                        actions.push(Action::AudioStart {
+                            device: audio.device.clone(),
+                            sample_rate: audio.sample_rate,
+                            buffer_frames: audio.buffer_frames,
+                        });
+                        ui.close();
+                    }
+                },
+            );
+        },
+    );
+}
+
+/// Volume and BPM: the two global controls the Helm instrument bar keeps beside the patch.
+fn synth_master_block(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, width: f32) {
+    ui.allocate_ui_with_layout(
+        egui::Vec2::new(width, INSTRUMENT_BLOCK_HEIGHT),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_width(width);
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
                 if let Some(description) = descriptor(Mixer::PARAMETERS, MASTER_GAIN_DB) {
                     let volume = Knob::from_descriptor(description, &mut audio.master_gain_db)
                         .label("Volume")
-                        .small();
+                        .small()
+                        .width(44.0);
                     *changed |=
                         attach_modulation_menu(volume, ui, Some(ModulationTarget::MasterGain)).show(ui);
                 }
@@ -784,23 +1014,114 @@ fn synth_top_controls(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
                     *changed |= Knob::from_descriptor(description, &mut audio.synth.tempo_bpm)
                         .label("BPM")
                         .small()
+                        .width(44.0)
                         .show(ui);
                 }
-                let polyphony_before = audio.synth.polyphony;
-                *changed |= Knob::new("Voices", &mut audio.synth.polyphony, 1.0, SYNTH_VOICES as f64)
-                    .decimals(0)
-                    .small()
-                    .show(ui);
-                if (audio.synth.polyphony - polyphony_before).abs() > 1e-9 {
-                    audio.set_synth_polyphony(audio.synth.polyphony);
+            });
+        },
+    );
+}
+
+/// The Helm ARP strip: power, pattern, rate, trigger, gate and octaves in the top bar.
+fn synth_arp_strip(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, width: f32) {
+    let palette = theme::palette(ui.ctx());
+    let pattern_options: Vec<(f64, String)> = ArpPattern::ALL
+        .iter()
+        .map(|pattern| (pattern.code(), arp_pattern_label(*pattern).to_owned()))
+        .collect();
+    let sync_options = tempo_sync_options();
+    let divisions = division_options();
+    let retriggers = retrigger_options();
+    ui.allocate_ui_with_layout(
+        egui::Vec2::new(width, INSTRUMENT_BLOCK_HEIGHT),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = 1.0;
+            let enabled = audio.synth.arp.enabled;
+            let mut toggle = false;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                micro_label(ui, "ARP", palette.text_4);
+                if widgets::switch(ui, enabled, "On") {
+                    toggle = true;
                 }
-                let arp = audio.synth.arp.enabled;
-                if widgets::switch(ui, arp, "ARP") {
-                    audio.set_synth_arp(!arp);
+                if compact_dropdown(
+                    ui,
+                    "synth-arp-pattern",
+                    &mut audio.synth.arp.pattern,
+                    &pattern_options,
+                    80.0,
+                ) {
                     *changed = true;
                 }
+                compact_dropdown(
+                    ui,
+                    "synth-arp-sync",
+                    &mut audio.synth.arp.sync,
+                    &sync_options,
+                    72.0,
+                );
+                let sync = TempoSync::from_code(audio.synth.arp.sync).unwrap_or(TempoSync::Seconds);
+                if sync.is_synced() {
+                    compact_dropdown(
+                        ui,
+                        "synth-arp-division",
+                        &mut audio.synth.arp.tempo,
+                        &divisions,
+                        60.0,
+                    );
+                }
             });
-        });
+            if toggle {
+                audio.set_synth_arp(!audio.synth.arp.enabled);
+                *changed = true;
+            }
+            let sync = TempoSync::from_code(audio.synth.arp.sync).unwrap_or(TempoSync::Seconds);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if sync.is_synced() {
+                    *changed |= Knob::new("Gate", &mut audio.synth.arp.gate_percent, 0.0, 100.0)
+                        .unit("%")
+                        .decimals(0)
+                        .small()
+                        .width(42.0)
+                        .show(ui);
+                    *changed |= Knob::new("Octaves", &mut audio.synth.arp.octaves, 1.0, 4.0)
+                        .decimals(0)
+                        .small()
+                        .width(42.0)
+                        .show(ui);
+                } else {
+                    *changed |= Knob::new("Free", &mut audio.synth.arp.free_hz, 0.5, 20.0)
+                        .unit("Hz")
+                        .decimals(2)
+                        .logarithmic(true)
+                        .small()
+                        .width(48.0)
+                        .show(ui);
+                    *changed |= Knob::new("Gate", &mut audio.synth.arp.gate_percent, 0.0, 100.0)
+                        .unit("%")
+                        .decimals(0)
+                        .small()
+                        .width(42.0)
+                        .show(ui);
+                    *changed |= Knob::new("Octaves", &mut audio.synth.arp.octaves, 1.0, 4.0)
+                        .decimals(0)
+                        .small()
+                        .width(42.0)
+                        .show(ui);
+                }
+                compact_dropdown(
+                    ui,
+                    "synth-arp-retrigger",
+                    &mut audio.synth.arp.retrigger,
+                    &retriggers,
+                    86.0,
+                );
+            });
+        },
+    );
 }
 
 const FACTORY_FOLDERS: &[&str] = &["Pads", "Leads", "Bass", "Keys", "Rhythmic"];
@@ -898,9 +1219,10 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
         ui.ctx(),
         "audio-patch-browser",
         "Patch browser",
-        vn_ui::modal::Size::fixed(720.0, 420.0),
+        vn_ui::modal::Size::window(),
         &labels,
         |ui| {
+            ui.set_min_height((ui.ctx().content_rect().height() - 2.0 * vn_ui::modal::EDGE).max(300.0));
             let catalogue = patch_catalogue(audio);
             if catalogue.is_empty() {
                 caption(ui, "No patches in the bank; name this one and press Save.");
@@ -971,7 +1293,7 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
                 }
                 egui::ScrollArea::vertical()
                     .id_salt("patch-browser-list")
-                    .max_height(280.0)
+                    .max_height((columns[2].available_height() - 10.0).max(120.0))
                     .show(&mut columns[2], |ui| {
                         for entry in matches {
                             let selected = audio.patch_name.trim() == entry.name;
@@ -1061,6 +1383,31 @@ fn synth_info_panel(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>)
                         ui,
                         "Animate the oscilloscope, envelopes, LFOs and modulation meters.",
                     );
+                    let focus = audio.synth_focus_mode;
+                    if widgets::switch(ui, focus, "Synth focus mode") {
+                        audio.synth_focus_mode = !focus;
+                    }
+                    caption(
+                        ui,
+                        "Hide the shell rail and top bar for Helm-like full-window proportions. The \
+                         patch block's Focus button toggles the same mode from the instrument bar.",
+                    );
+                    let neutral = audio.synth_skin == SynthSkin::Helm;
+                    if widgets::switch(ui, neutral, "Helm neutral skin") {
+                        audio.synth_skin = if neutral {
+                            SynthSkin::VnCore
+                        } else {
+                            SynthSkin::Helm
+                        };
+                    }
+                    caption(
+                        ui,
+                        &format!(
+                            "Current skin: {}. The optional neutral grey Helm-style variant for this \
+                             Audio page; vn-core remains the default.",
+                            audio.synth_skin.label()
+                        ),
+                    );
                     ui.add_space(4.0);
                     let default = crate::look::BRAND.geometry.window_start;
                     let current = ui
@@ -1149,124 +1496,84 @@ fn synth_oscillators_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) 
              feedback has its own card.",
         );
         let palette = theme::palette(ui.ctx());
-        let stacked = ui.available_width() < 210.0;
-
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            micro_label(ui, "OSC 1", palette.text_3);
-            let harmonize = synth.osc.a_harmonize;
-            if widgets::switch(ui, harmonize, "Harmonize") {
-                synth.osc.a_harmonize = !harmonize;
-                *changed = true;
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                *changed |= parameter_cycler_width(
-                    ui,
-                    OSC_PARAMETERS,
-                    OSC_WAVEFORM,
-                    &mut synth.osc.waveform,
-                    "synth-osc-wave",
-                    96.0,
-                );
-            });
-        });
+        let width = ui.available_width();
         let primary = OscWaveform::from_code(synth.osc.waveform).unwrap_or(OscWaveform::Sine);
+        let secondary = OscWaveform::from_code(synth.osc.b_waveform).unwrap_or(OscWaveform::Sine);
         let pulse_width = synth.osc.pulse_width;
-        if stacked {
-            WaveView::from_oscillator(primary, pulse_width)
-                .height(50.0)
-                .show(ui);
-            ui.add_space(2.0);
-            synth_oscillator_controls(ui, synth, changed, false);
-        } else {
-            let width = ui.available_width();
-            // Keep the 138 px controls column at the reference width; a narrower card gives
-            // the wave room before the dials shrink, and only then stacks.
-            let controls = 138.0_f32.min((width - 110.0).max(88.0));
-            let wave_width = (width - controls - 9.0).max(40.0);
+        let gap = 6.0;
+        if width >= 260.0 {
+            let mod_width = 52.0_f32;
+            let wave_width = ((width - mod_width - gap * 2.0) / 2.0).max(40.0);
             ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 9.0;
+                ui.spacing_mut().item_spacing.x = gap;
                 ui.allocate_ui_with_layout(
                     egui::Vec2::new(wave_width, 0.0),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.set_width(wave_width);
                         WaveView::from_oscillator(primary, pulse_width)
-                            .height(62.0)
+                            .height(56.0)
                             .show(ui);
                     },
                 );
                 ui.allocate_ui_with_layout(
-                    egui::Vec2::new(controls, 0.0),
-                    egui::Layout::top_down(egui::Align::Min),
+                    egui::Vec2::new(mod_width, 0.0),
+                    egui::Layout::top_down(egui::Align::Center),
                     |ui| {
-                        ui.set_width(controls);
-                        synth_oscillator_controls(ui, synth, changed, false);
+                        ui.set_width(mod_width);
+                        ui.add_space(12.0);
+                        *changed |=
+                            parameter_knob_small(ui, OSC_PARAMETERS, OSC_FM_AMOUNT, &mut synth.osc.fm_amount);
+                        caption(ui, "MOD");
                     },
                 );
-            });
-        }
-        ui.add_space(4.0);
-
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            micro_label(ui, "OSC 2", palette.text_3);
-            let harmonize = synth.osc.b_harmonize;
-            if widgets::switch(ui, harmonize, "Harmonize") {
-                synth.osc.b_harmonize = !harmonize;
-                *changed = true;
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                *changed |= parameter_cycler_width(
-                    ui,
-                    OSC_PARAMETERS,
-                    OSC_B_WAVEFORM,
-                    &mut synth.osc.b_waveform,
-                    "synth-b-wave",
-                    96.0,
-                );
-            });
-        });
-        let secondary = OscWaveform::from_code(synth.osc.b_waveform).unwrap_or(OscWaveform::Sine);
-        let pulse_width = synth.osc.pulse_width;
-        if stacked {
-            WaveView::from_oscillator(secondary, pulse_width)
-                .height(50.0)
-                .show(ui);
-            ui.add_space(2.0);
-            synth_oscillator_controls(ui, synth, changed, true);
-        } else {
-            let width = ui.available_width();
-            // Keep the 138 px controls column at the reference width; a narrower card gives
-            // the wave room before the dials shrink, and only then stacks.
-            let controls = 138.0_f32.min((width - 110.0).max(88.0));
-            let wave_width = (width - controls - 9.0).max(40.0);
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 9.0;
                 ui.allocate_ui_with_layout(
                     egui::Vec2::new(wave_width, 0.0),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.set_width(wave_width);
                         WaveView::from_oscillator(secondary, pulse_width)
-                            .height(62.0)
+                            .height(56.0)
                             .show(ui);
                     },
                 );
-                ui.allocate_ui_with_layout(
-                    egui::Vec2::new(controls, 0.0),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ui.set_width(controls);
-                        synth_oscillator_controls(ui, synth, changed, true);
-                    },
-                );
             });
+        } else {
+            WaveView::from_oscillator(primary, pulse_width)
+                .height(44.0)
+                .show(ui);
+            ui.horizontal(|ui| {
+                micro_label(ui, "MOD", palette.text_4);
+                *changed |= parameter_knob_small(ui, OSC_PARAMETERS, OSC_FM_AMOUNT, &mut synth.osc.fm_amount);
+            });
+            WaveView::from_oscillator(secondary, pulse_width)
+                .height(44.0)
+                .show(ui);
         }
+        ui.add_space(4.0);
+        let column_width = ((width - 8.0) / 2.0).max(90.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.allocate_ui_with_layout(
+                egui::Vec2::new(column_width, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(column_width);
+                    synth_oscillator_column(ui, synth, changed, false);
+                },
+            );
+            ui.allocate_ui_with_layout(
+                egui::Vec2::new(column_width, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(column_width);
+                    synth_oscillator_column(ui, synth, changed, true);
+                },
+            );
+        });
         ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            *changed |= parameter_knob_small(ui, OSC_PARAMETERS, OSC_FM_AMOUNT, &mut synth.osc.fm_amount);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_SPREAD, &mut synth.osc.spread);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_SPREAD, &mut synth.osc.b_spread);
             let menu = compact_menu_button(ui, "…", |ui| {
@@ -1286,20 +1593,56 @@ fn synth_oscillators_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) 
     });
 }
 
-fn synth_oscillator_controls(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool, second: bool) {
-    ui.spacing_mut().item_spacing.x = 4.0;
+fn synth_oscillator_column(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool, second: bool) {
+    let palette = theme::palette(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        micro_label(ui, if second { "OSC 2" } else { "OSC 1" }, palette.text_3);
+        let harmonize = if second {
+            synth.osc.b_harmonize
+        } else {
+            synth.osc.a_harmonize
+        };
+        if widgets::switch(ui, harmonize, "Harmonize") {
+            if second {
+                synth.osc.b_harmonize = !harmonize;
+            } else {
+                synth.osc.a_harmonize = !harmonize;
+            }
+            *changed = true;
+        }
+    });
+    ui.horizontal(|ui| {
+        *changed |= parameter_cycler_width(
+            ui,
+            OSC_PARAMETERS,
+            if second { OSC_B_WAVEFORM } else { OSC_WAVEFORM },
+            if second {
+                &mut synth.osc.b_waveform
+            } else {
+                &mut synth.osc.waveform
+            },
+            if second { "synth-b-wave" } else { "synth-osc-wave" },
+            88.0,
+        );
+    });
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
         if second {
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_TRANSPOSE, &mut synth.osc.b_transpose);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_TUNE, &mut synth.osc.b_tune);
-            // Helm presents the unison count as a text slider, not a dial. The descriptor still
-            // supplies its range, precision and accessible label.
+        } else {
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TRANSPOSE, &mut synth.osc.a_transpose);
+            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TUNE, &mut synth.osc.a_tune);
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if second {
             *changed |=
                 parameter_text_slider(ui, OSC_PARAMETERS, OSC_B_UNISON, &mut synth.osc.b_unison, 64.0);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_B_DETUNE, &mut synth.osc.b_detune);
         } else {
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TRANSPOSE, &mut synth.osc.a_transpose);
-            *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_TUNE, &mut synth.osc.a_tune);
             *changed |= parameter_text_slider(ui, OSC_PARAMETERS, OSC_UNISON, &mut synth.osc.unison, 64.0);
             *changed |= parameter_knob(ui, OSC_PARAMETERS, OSC_DETUNE, &mut synth.osc.detune);
         }
@@ -1519,7 +1862,7 @@ fn synth_envelope_panel(
         ui.set_width(ui.available_width());
         card_header_info(ui, title, meta, info);
         if ui.available_width() >= 300.0 {
-            let controls_width = 136.0;
+            let controls_width = 150.0;
             let gap = 8.0;
             let graph_width = (ui.available_width() - controls_width - gap).max(120.0);
             ui.horizontal_top(|ui| {
@@ -1529,7 +1872,7 @@ fn synth_envelope_panel(
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.set_width(graph_width);
-                        *changed |= envelope_editor_sized(ui, envelope, 96.0);
+                        *changed |= envelope_editor_sized(ui, envelope, 100.0);
                     },
                 );
                 ui.allocate_ui_with_layout(
@@ -1537,34 +1880,32 @@ fn synth_envelope_panel(
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.set_width(controls_width);
-                        envelope_knob_grid(ui, family, envelope, changed);
+                        envelope_bar_controls(ui, family, envelope, changed);
                     },
                 );
             });
         } else {
             *changed |= envelope_editor(ui, envelope);
-            envelope_primary_row(ui, family, envelope, changed);
+            envelope_bar_controls(ui, family, envelope, changed);
         }
     });
 }
 
-fn envelope_knob_grid(
+fn envelope_bar_controls(
     ui: &mut Ui,
     family: EnvelopeFamily,
     envelope: &mut EnvelopeControls,
     changed: &mut bool,
 ) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        *changed |= parameter_envelope_knob(ui, family, ATTACK, &mut envelope.attack_ms);
-        *changed |= parameter_envelope_knob(ui, family, DECAY, &mut envelope.decay_ms);
+    let width = ui.available_width();
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        *changed |= parameter_envelope_bar(ui, family, ATTACK, &mut envelope.attack_ms, width);
+        *changed |= parameter_envelope_bar(ui, family, DECAY, &mut envelope.decay_ms, width);
+        *changed |= parameter_envelope_bar(ui, family, SUSTAIN, &mut envelope.sustain_percent, width);
+        *changed |= parameter_envelope_bar(ui, family, RELEASE, &mut envelope.release_ms, width);
     });
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        *changed |= parameter_envelope_knob(ui, family, SUSTAIN, &mut envelope.sustain_percent);
-        *changed |= parameter_envelope_knob(ui, family, RELEASE, &mut envelope.release_ms);
-        envelope_extra_menu(ui, family, envelope, changed);
-    });
+    envelope_extra_menu(ui, family, envelope, changed);
 }
 
 fn envelope_editor(ui: &mut Ui, envelope: &mut EnvelopeControls) -> bool {
@@ -1628,11 +1969,11 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
             "Filter",
             &filter_meta,
             "The Synth graph has a filter in every voice. Choose the response and whether it is \
-             a 1-pole or biquad form, then set cutoff, Q, drive, keytrack and blend. The power \
-             button in the header turns the filter off and restores the last response. Shelf \
-             gain and the DC blocker live in the menu beside the knobs. Env depth is the \
-             dedicated filter envelope amount in semitones. The prepared-node swap controls \
-             belong to the older Signal view, which is not offered here for now.",
+             a 1-pole or biquad form, then set cutoff, Q, drive, keytrack, blend, shelf gain and \
+             the DC blocker inline. The power button in the header turns the filter off and \
+             restores the last response. Env depth is the dedicated filter envelope amount in \
+             semitones. The prepared-node swap controls belong to the older Signal view, which is \
+             not offered here for now.",
             powered,
         );
         if toggled && audio.toggle_filter_power() {
@@ -1667,17 +2008,13 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
                 FILTER_ENV_DEPTH,
                 &mut audio.filter_env_depth,
             );
-            let menu = compact_menu_button(ui, "…", |ui| {
-                ui.set_min_width(180.0);
-                *changed |= parameter_knob(
-                    ui,
-                    Filter::PARAMETERS,
-                    FILTER_SHELF_GAIN,
-                    &mut audio.filter_shelf_gain,
-                );
-                *changed |= parameter_switch(ui, DcBlocker::PARAMETERS, ENABLED, &mut audio.dc_enabled);
-            });
-            menu.response.on_hover_text("Shelf gain and DC blocker");
+            *changed |= parameter_knob(
+                ui,
+                Filter::PARAMETERS,
+                FILTER_SHELF_GAIN,
+                &mut audio.filter_shelf_gain,
+            );
+            *changed |= parameter_switch(ui, DcBlocker::PARAMETERS, ENABLED, &mut audio.dc_enabled);
         });
         ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
@@ -1704,60 +2041,53 @@ fn synth_filter_card(ui: &mut Ui, audio: &mut AudioUi, sample_rate: u32, changed
     });
 }
 
-fn synth_lfo_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+fn synth_lfo_card_single(ui: &mut Ui, synth: &mut SynthUi, index: usize, changed: &mut bool) {
+    let title = match index {
+        0 => "Mono LFO 1",
+        1 => "Mono LFO 2",
+        _ => "Poly LFO",
+    };
+    let meta = if index + 1 == synth.lfos.len() {
+        "per voice"
+    } else {
+        "shared"
+    };
+    let info = if index < SYNTH_SHARED_LFOS {
+        "A shared mono LFO runs before the voices; it can run free or sync to the shared BPM and \
+         choose Free, Retrigger or Sync to playhead. The depth control sets how much reaches its \
+         routes."
+    } else {
+        "The polyphonic LFO restarts inside each voice on note-on; it can run free or sync to the \
+         shared BPM. The depth control sets how much reaches its routes."
+    };
+    let tempo_bpm = synth.tempo_bpm;
     synth_card(ui, |ui| {
         ui.set_width(ui.available_width());
-        card_header_info(
-            ui,
-            "LFOs",
-            "2 mono + 1 poly",
-            "Two shared mono LFOs run before the voices and the third LFO restarts inside each \
-             voice on note-on. Each LFO can run free or sync to the shared BPM; the mono LFOs \
-             also choose Free, Retrigger or Sync to playhead. The matrix below decides how much \
-             of each reaches the cutoff.",
-        );
-        let tempo_bpm = synth.tempo_bpm;
+        card_header_info(ui, title, meta, info);
         let sync_options = tempo_sync_options();
         let divisions = division_options();
         let retriggers = retrigger_options();
-        let lfo_count = synth.lfos.len();
         let context = LfoCardContext {
-            lfo_count,
             tempo_bpm,
             sync_options: &sync_options,
             divisions: &divisions,
             retriggers: &retriggers,
         };
-        let width = ui.available_width();
-        if width.is_finite() && width < 230.0 {
-            // Three columns cannot hold their controls here; stack only after the card and the
-            // sub-cards have already tightened their own margins and gaps.
-            for (index, lfo) in synth.lfos.iter_mut().enumerate() {
-                synth_lfo_subcard(ui, index, lfo, &context, changed);
-                if index + 1 < lfo_count {
-                    ui.add_space(4.0);
-                }
-            }
-        } else {
-            ui.spacing_mut().item_spacing.x = if width < 330.0 { 2.0 } else { 6.0 };
-            ui.columns(lfo_count, |columns| {
-                for (index, lfo) in synth.lfos.iter_mut().enumerate() {
-                    synth_lfo_subcard(&mut columns[index], index, lfo, &context, changed);
-                }
-            });
-        }
+        let Some(lfo) = synth.lfos.get_mut(index) else {
+            return;
+        };
+        synth_lfo_controls(ui, index, lfo, &context, changed);
     });
 }
 
 struct LfoCardContext<'a> {
-    lfo_count: usize,
     tempo_bpm: f64,
     sync_options: &'a [(f64, String)],
     divisions: &'a [(f64, String)],
     retriggers: &'a [(f64, String)],
 }
 
-fn synth_lfo_subcard(
+fn synth_lfo_controls(
     ui: &mut Ui,
     index: usize,
     lfo: &mut LfoControls,
@@ -1765,7 +2095,6 @@ fn synth_lfo_subcard(
     changed: &mut bool,
 ) {
     let palette = theme::palette(ui.ctx());
-    let margin = if ui.available_width() < 90.0 { 2 } else { 4 };
     let (rate_target, depth_target) = match index {
         0 => (
             ModulationTarget::MonoLfo1Frequency,
@@ -1780,120 +2109,100 @@ fn synth_lfo_subcard(
             ModulationTarget::PolyLfoAmplitude,
         ),
     };
-    egui::Frame::new()
-        .fill(palette.surface_2)
-        .stroke(egui::Stroke::new(1.0, palette.border))
-        .corner_radius(egui::CornerRadius::same(4))
-        .inner_margin(egui::Margin::symmetric(margin, margin))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let scope = if index + 1 == context.lfo_count {
-                "Poly LFO"
-            } else {
-                "Mono LFO"
-            };
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!("LFO {}", index + 1))
-                        .size(8.5)
-                        .color(palette.text_4),
-                )
-                .on_hover_text(scope);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    compact_menu_button(ui, "…", |ui| {
-                        ui.set_min_width(180.0);
-                        *changed |= parameter_cycler_choice(
-                            ui,
-                            LFO_PARAMETERS,
-                            LFO_WAVEFORM,
-                            &mut lfo.waveform,
-                            &format!("synth-lfo-wave-{index}"),
-                        );
-                        ui.horizontal(|ui| {
-                            micro_label(ui, "sync", palette.text_4);
-                            *changed |= compact_dropdown(
-                                ui,
-                                format!("synth-lfo-sync-{index}"),
-                                &mut lfo.sync,
-                                context.sync_options,
-                                84.0,
-                            );
-                            let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
-                            if sync.is_synced() {
-                                *changed |= compact_dropdown(
-                                    ui,
-                                    format!("synth-lfo-division-{index}"),
-                                    &mut lfo.tempo,
-                                    context.divisions,
-                                    64.0,
-                                );
-                            }
-                        });
-                        if index < SYNTH_SHARED_LFOS {
-                            ui.horizontal(|ui| {
-                                micro_label(ui, "trigger", palette.text_4);
-                                *changed |= compact_dropdown(
-                                    ui,
-                                    format!("synth-lfo-retrigger-{index}"),
-                                    &mut lfo.retrigger,
-                                    context.retriggers,
-                                    108.0,
-                                );
-                            });
-                        }
-                        *changed |=
-                            parameter_knob_small(ui, LFO_PARAMETERS, LFO_PHASE, &mut lfo.phase_percent);
-                        let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
-                        if sync.is_synced() {
-                            let hz = synced_hz(
-                                context.tempo_bpm,
-                                lfo.tempo.round().clamp(0.0, 11.0) as usize,
-                                sync,
-                            );
-                            caption(ui, &format!("{hz:.2} Hz"));
-                        }
-                    })
-                    .response
-                    .on_hover_text("Waveform, sync, trigger and phase");
-                });
-            });
-            let waveform = LfoWaveform::from_code(lfo.waveform).unwrap_or(LfoWaveform::Sine);
-            LfoView::new(waveform)
-                .cycles(2)
-                .depth_percent(lfo.depth_percent)
-                .height(30.0)
-                .show(ui);
-            let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                if sync.is_synced() {
-                    *changed |= compact_dropdown(
-                        ui,
-                        format!("synth-lfo-division-{index}"),
-                        &mut lfo.tempo,
-                        context.divisions,
-                        36.0,
-                    );
-                } else {
-                    *changed |= parameter_knob_narrow(
-                        ui,
-                        LFO_PARAMETERS,
-                        LFO_RATE,
-                        &mut lfo.rate_hz,
-                        Some(rate_target),
-                        35.0,
-                    );
-                }
-                *changed |= parameter_knob_narrow(
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            compact_menu_button(ui, "…", |ui| {
+                ui.set_min_width(180.0);
+                *changed |= parameter_cycler_choice(
                     ui,
                     LFO_PARAMETERS,
-                    LFO_DEPTH,
-                    &mut lfo.depth_percent,
-                    Some(depth_target),
-                    35.0,
+                    LFO_WAVEFORM,
+                    &mut lfo.waveform,
+                    &format!("synth-lfo-wave-{index}"),
                 );
-            });
+                ui.horizontal(|ui| {
+                    micro_label(ui, "sync", palette.text_4);
+                    *changed |= compact_dropdown(
+                        ui,
+                        format!("synth-lfo-sync-{index}"),
+                        &mut lfo.sync,
+                        context.sync_options,
+                        84.0,
+                    );
+                    let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
+                    if sync.is_synced() {
+                        *changed |= compact_dropdown(
+                            ui,
+                            format!("synth-lfo-division-{index}"),
+                            &mut lfo.tempo,
+                            context.divisions,
+                            64.0,
+                        );
+                    }
+                });
+                if index < SYNTH_SHARED_LFOS {
+                    ui.horizontal(|ui| {
+                        micro_label(ui, "trigger", palette.text_4);
+                        *changed |= compact_dropdown(
+                            ui,
+                            format!("synth-lfo-retrigger-{index}"),
+                            &mut lfo.retrigger,
+                            context.retriggers,
+                            108.0,
+                        );
+                    });
+                }
+                *changed |= parameter_knob_small(ui, LFO_PARAMETERS, LFO_PHASE, &mut lfo.phase_percent);
+                let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
+                if sync.is_synced() {
+                    let hz = synced_hz(
+                        context.tempo_bpm,
+                        lfo.tempo.round().clamp(0.0, 11.0) as usize,
+                        sync,
+                    );
+                    caption(ui, &format!("{hz:.2} Hz"));
+                }
+            })
+            .response
+            .on_hover_text("Waveform, sync, trigger and phase");
         });
+    });
+    let waveform = LfoWaveform::from_code(lfo.waveform).unwrap_or(LfoWaveform::Sine);
+    LfoView::new(waveform)
+        .cycles(2)
+        .depth_percent(lfo.depth_percent)
+        .height(30.0)
+        .show(ui);
+    let sync = TempoSync::from_code(lfo.sync).unwrap_or(TempoSync::Seconds);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if sync.is_synced() {
+            *changed |= compact_dropdown(
+                ui,
+                format!("synth-lfo-division-{index}"),
+                &mut lfo.tempo,
+                context.divisions,
+                36.0,
+            );
+        } else {
+            *changed |= parameter_knob_narrow(
+                ui,
+                LFO_PARAMETERS,
+                LFO_RATE,
+                &mut lfo.rate_hz,
+                Some(rate_target),
+                35.0,
+            );
+        }
+        *changed |= parameter_knob_narrow(
+            ui,
+            LFO_PARAMETERS,
+            LFO_DEPTH,
+            &mut lfo.depth_percent,
+            Some(depth_target),
+            35.0,
+        );
+    });
 }
 
 fn synth_step_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
@@ -2007,94 +2316,6 @@ fn synth_step_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
             })
             .response
             .on_hover_text("Sync, division, free rate and trigger");
-        });
-    });
-}
-
-fn synth_arp_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
-    synth_card(ui, |ui| {
-        ui.set_width(ui.available_width());
-        card_header_info(
-            ui,
-            "Arpeggiator",
-            "held notes · control-side clock",
-            "While the arpeggiator is on, the keyboard holds notes for it instead of playing \
-             them directly. Retrigger restarts the step on a new phrase; Sync to playhead aligns \
-             the next step to the tempo grid; Free keeps a running step grid while no note is \
-             held. Toggling releases every sounding note.",
-        );
-        let palette = theme::palette(ui.ctx());
-        let options: Vec<(f64, String)> = ArpPattern::ALL
-            .iter()
-            .map(|pattern| (pattern.code(), arp_pattern_label(*pattern).to_owned()))
-            .collect();
-        let mut toggle_arp = false;
-        let row_width = ui.available_width();
-        let pattern_width = (row_width - 64.0).max(120.0);
-        ui.horizontal(|ui| {
-            ui.allocate_ui_with_layout(
-                egui::Vec2::new(pattern_width, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.set_width(pattern_width);
-                    if widgets::dropdown(ui, "synth-arp-pattern", &mut audio.synth.arp.pattern, &options) {
-                        *changed = true;
-                    }
-                },
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let enabled = audio.synth.arp.enabled;
-                if widgets::switch(ui, enabled, "On") {
-                    toggle_arp = true;
-                }
-            });
-        });
-        if toggle_arp {
-            audio.set_synth_arp(!audio.synth.arp.enabled);
-            *changed = true;
-        }
-        let synth = &mut audio.synth;
-        let sync_options = tempo_sync_options();
-        let divisions = division_options();
-        let retriggers = retrigger_options();
-        ui.horizontal_wrapped(|ui| {
-            ui.horizontal(|ui| {
-                micro_label(ui, "sync", palette.text_4);
-                *changed |= compact_dropdown(ui, "synth-arp-sync", &mut synth.arp.sync, &sync_options, 80.0);
-                let sync = TempoSync::from_code(synth.arp.sync).unwrap_or(TempoSync::Seconds);
-                if sync.is_synced() {
-                    *changed |=
-                        compact_dropdown(ui, "synth-arp-division", &mut synth.arp.tempo, &divisions, 64.0);
-                } else {
-                    *changed |= Knob::new("Free", &mut synth.arp.free_hz, 0.5, 20.0)
-                        .unit("Hz")
-                        .decimals(2)
-                        .logarithmic(true)
-                        .small()
-                        .show(ui);
-                }
-            });
-            ui.horizontal(|ui| {
-                micro_label(ui, "trigger", palette.text_4);
-                *changed |= compact_dropdown(
-                    ui,
-                    "synth-arp-retrigger",
-                    &mut synth.arp.retrigger,
-                    &retriggers,
-                    96.0,
-                );
-            });
-        });
-        ui.horizontal_wrapped(|ui| {
-            *changed |= Knob::new("Octaves", &mut synth.arp.octaves, 1.0, 4.0)
-                .decimals(0)
-                .small()
-                .show(ui);
-            *changed |= Knob::new("Gate", &mut synth.arp.gate_percent, 0.0, 100.0)
-                .unit("%")
-                .decimals(0)
-                .small()
-                .show(ui);
         });
     });
 }
@@ -2844,31 +3065,75 @@ fn synth_bottom_row(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, action
         synth_voice_dynamics_card(ui, audio, changed);
         ui.add_space(10.0);
         synth_keyboard_card(ui, audio, actions);
+        ui.add_space(10.0);
+        synth_portamento_card(ui, audio, changed);
         return;
     }
-    // Helm's footer is 2/6 voice controls and 4/6 keyboard; the same six-column measure as
-    // the module board above keeps the two grids aligned.
+    // Helm's footer is 2/6 voice controls, 3/6 keyboard, then a separate 1/6 Portamento module;
+    // the same six-column measure as the module board above keeps the grids aligned.
     let column = (width - GAP * 5.0) / 6.0;
-    let left_width = (column * 2.0 + GAP).max(320.0);
-    let right_width = (width - GAP - left_width).max(0.0);
+    let voice_width = column * 2.0 + GAP;
+    let keyboard_width = column * 3.0 + GAP * 2.0;
+    let portamento_width = column;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
         ui.allocate_ui_with_layout(
-            egui::Vec2::new(left_width, 0.0),
+            egui::Vec2::new(voice_width, 0.0),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
-                ui.set_width(left_width);
+                ui.set_width(voice_width);
                 synth_voice_dynamics_card(ui, audio, changed);
             },
         );
         ui.allocate_ui_with_layout(
-            egui::Vec2::new(right_width, 0.0),
+            egui::Vec2::new(keyboard_width, 0.0),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
-                ui.set_width(right_width);
+                ui.set_width(keyboard_width);
                 synth_keyboard_card(ui, audio, actions);
             },
         );
+        ui.allocate_ui_with_layout(
+            egui::Vec2::new(portamento_width, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(portamento_width);
+                synth_portamento_card(ui, audio, changed);
+            },
+        );
+    });
+}
+
+/// The footer's 1/6 Portamento module: the glide type and time, separate from the voice card.
+fn synth_portamento_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool) {
+    synth_card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let palette = theme::palette(ui.ctx());
+        card_header_info(
+            ui,
+            "Portamento",
+            "glide",
+            "Porta type gates the pitch glide (Off, Auto on a reused or legato voice, On for every \
+             note); Portamento is the glide time in milliseconds. The step sequencer and LFO \
+             timing are separate controls.",
+        );
+        ui.horizontal_wrapped(|ui| {
+            micro_label(ui, "porta type", palette.text_4);
+            *changed |= widgets::dropdown(
+                ui,
+                "synth-portamento-type",
+                &mut audio.synth.portamento_type,
+                &portamento_options(),
+            );
+        });
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(
+                ui,
+                OSC_PARAMETERS,
+                OSC_PORTAMENTO_MS,
+                &mut audio.synth.osc.portamento_ms,
+            );
+        });
     });
 }
 
@@ -2881,12 +3146,11 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
             "Voice · dynamics",
             &header,
             "Poly, mono and legato set the allocator's note policy; Polyphony limits how many \
-             voices of the prepared thirty-two may be allocated. Porta type gates the pitch \
-             glide (Off, Auto on a reused/legato voice, On for every note), and Vel track \
-             interpolates amplitude from raw velocity (1) to full level (0). Velocity, \
-             aftertouch, mod wheel, pitch bend and the raw pitch wheel reach the sounding \
-             voices through the voice signal; the pitch wheel is a matrix source and the bend \
-             remains the performance gesture.",
+             voices of the prepared thirty-two may be allocated. Vel track interpolates amplitude \
+             from raw velocity (1) to full level (0). Velocity, aftertouch, mod wheel, pitch bend \
+             and the raw pitch wheel reach the sounding voices through the voice signal; the \
+             pitch wheel is a matrix source and the bend remains the performance gesture. The \
+             Portamento module beside this card owns the glide type and time.",
         );
         let palette = theme::palette(ui.ctx());
         ui.horizontal(|ui| {
@@ -2913,17 +3177,8 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
             audio.set_synth_mode(mode);
         }
         ui.horizontal_wrapped(|ui| {
-            micro_label(ui, "porta type", palette.text_4);
-            *changed |= widgets::dropdown(
-                ui,
-                "synth-portamento-type",
-                &mut audio.synth.portamento_type,
-                &portamento_options(),
-            );
-        });
-        ui.horizontal_wrapped(|ui| {
             let polyphony_before = audio.synth.polyphony;
-            *changed |= Knob::new("Polyphony", &mut audio.synth.polyphony, 1.0, SYNTH_VOICES as f64)
+            *changed |= Knob::new("Voices", &mut audio.synth.polyphony, 1.0, SYNTH_VOICES as f64)
                 .decimals(0)
                 .size(30.0)
                 .show(ui);
@@ -2980,12 +3235,6 @@ fn synth_voice_dynamics_card(ui: &mut Ui, audio: &mut AudioUi, changed: &mut boo
             if (audio.synth.pitch_bend_range - range_before).abs() > 1e-9 {
                 audio.set_synth_pitch_bend(audio.synth.pitch_bend);
             }
-            *changed |= parameter_knob(
-                ui,
-                OSC_PARAMETERS,
-                OSC_PORTAMENTO_MS,
-                &mut audio.synth.osc.portamento_ms,
-            );
         });
         ui.horizontal_wrapped(|ui| {
             let sustain = audio.synth.sustain;
@@ -3147,312 +3396,379 @@ fn synth_keyboard_card(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
     });
 }
 
+const KEYBOARD_MOD_SOURCES: [&str; 6] = [
+    "Aftertouch",
+    "Mod wheel",
+    "Note",
+    "Pitch wheel",
+    "Velocity",
+    "Random",
+];
+
+fn mod_source_slot(label: &str) -> Option<usize> {
+    MOD_SOURCES
+        .iter()
+        .find(|(name, _)| *name == label)
+        .map(|(_, slot)| *slot)
+}
+
+fn keyboard_mod_button(
+    ui: &mut Ui,
+    label: &str,
+    selected: Option<&str>,
+    readback: Option<&ModulationReadback>,
+) -> bool {
+    let Some(slot) = mod_source_slot(label) else {
+        return false;
+    };
+    let is_selected = selected == Some(label);
+    let (main, detail) = mod_source_parts(label);
+    let level = readback.map_or(0.0, |readback| readback.value(slot));
+    ModSourceButton::new(main, detail, level)
+        .selected(is_selected)
+        .show(ui)
+        .clicked()
+}
+
+/// Helm's Keyboard Mod card: the six performance sources on the main board, with the rest in
+/// a secondary drawer so every engine source remains reachable.
 fn synth_extra_modulation_card(ui: &mut Ui, synth: &mut SynthUi) {
     synth_card(ui, |ui| {
         ui.set_width(ui.available_width());
         card_header_info(
             ui,
-            "Extra modulation",
-            "sources · live readback",
+            "Keyboard mod",
+            "six performance sources",
             "Click a source to highlight its matrix rows and every destination control it reaches; \
              the line under each button is the latest block-rate readback. While a source is \
              selected, drag a compatible control to set its route depth, right-click the control \
-             to connect or disconnect it, or use the control's modulation badge; the matrix card \
-             becomes that source's modulation manager with a depth strip per route and the valid \
-             free destinations in its add menu. Selecting a route's Overlay shows every route \
-             that reaches that destination, with a signed bar for each contributing source.",
+             to connect or disconnect it, or use the control's modulation badge. The Routes view \
+             holds the destination manager and matrix; the remaining engine sources are in the \
+             More sources drawer below.",
         );
-        let selected = synth.selected_mod_source;
         let readback = synth.modulation.clone();
-        egui::Grid::new("synth-extra-mod-sources")
-            .num_columns(3)
+        egui::Grid::new("synth-keyboard-mod-sources")
+            .num_columns(2)
             .spacing(egui::Vec2::new(4.0, 4.0))
             .show(ui, |ui| {
-                for (index, (label, slot)) in MOD_SOURCES.iter().enumerate() {
-                    let is_selected = selected == Some(*label);
-                    let (main, detail) = mod_source_parts(label);
-                    let level = readback.as_ref().map_or(0.0, |readback| readback.value(*slot));
-                    if ModSourceButton::new(main, detail, level)
-                        .selected(is_selected)
-                        .show(ui)
-                        .clicked()
-                    {
-                        synth.selected_mod_source = if is_selected { None } else { Some(*label) };
+                for row in KEYBOARD_MOD_SOURCES.chunks(2) {
+                    for label in row {
+                        let clicked =
+                            keyboard_mod_button(ui, label, synth.selected_mod_source, readback.as_ref());
+                        if clicked {
+                            synth.selected_mod_source = if synth.selected_mod_source == Some(*label) {
+                                None
+                            } else {
+                                Some(*label)
+                            };
+                        }
                     }
-                    if index % 3 == 2 {
-                        ui.end_row();
-                    }
+                    ui.end_row();
                 }
             });
-        if let Some(target) = synth.selected_mod_target.clone() {
-            let label = ModulationTarget::from_key(&target).map_or(target.as_str(), |target| target.label());
-            let rows: Vec<ModulationOverlayRow<'_>> = synth
-                .routes
-                .iter()
-                .filter(|route| route.target == target)
-                .map(|route| ModulationOverlayRow {
-                    source: route_source_label(route),
-                    depth: route.depth,
-                })
-                .collect();
+        ui.add_space(2.0);
+        if widgets::chip(ui, synth.more_sources_open, "More sources").clicked() {
+            synth.more_sources_open = !synth.more_sources_open;
+        }
+        if synth.more_sources_open {
             ui.add_space(4.0);
-            ModulationOverlay::new(label, &rows).show(ui);
+            ui.separator();
+            let remaining: Vec<(&str, usize)> = MOD_SOURCES
+                .iter()
+                .copied()
+                .filter(|(label, _)| !KEYBOARD_MOD_SOURCES.contains(label))
+                .collect();
+            egui::Grid::new("synth-more-mod-sources")
+                .num_columns(3)
+                .spacing(egui::Vec2::new(4.0, 4.0))
+                .show(ui, |ui| {
+                    for (index, (label, slot)) in remaining.into_iter().enumerate() {
+                        let is_selected = synth.selected_mod_source == Some(label);
+                        let (main, detail) = mod_source_parts(label);
+                        let level = readback.as_ref().map_or(0.0, |readback| readback.value(slot));
+                        if ModSourceButton::new(main, detail, level)
+                            .selected(is_selected)
+                            .show(ui)
+                            .clicked()
+                        {
+                            synth.selected_mod_source = if is_selected { None } else { Some(label) };
+                        }
+                        if index % 3 == 2 {
+                            ui.end_row();
+                        }
+                    }
+                });
         }
     });
 }
 
 fn synth_effects_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool, sample_rate: f64) {
+    let wide = ui.available_width() >= 340.0;
+    if wide {
+        // Four small effect cards share a 2×2 grid; the taller Formant card spans the group
+        // below them, which keeps the top band close to the height of the oscillator/filter
+        // groups instead of stretching it with five stacked cards.
+        ui.columns(2, |columns| {
+            synth_distortion_card(&mut columns[0], synth, changed);
+            columns[0].add_space(6.0);
+            synth_delay_card(&mut columns[0], synth, changed);
+            synth_reverb_card(&mut columns[1], synth, changed);
+            columns[1].add_space(6.0);
+            synth_stutter_card(&mut columns[1], synth, changed);
+        });
+        ui.add_space(6.0);
+        synth_formant_card(ui, synth, changed, sample_rate);
+    } else {
+        synth_distortion_card(ui, synth, changed);
+        ui.add_space(6.0);
+        synth_delay_card(ui, synth, changed);
+        ui.add_space(6.0);
+        synth_reverb_card(ui, synth, changed);
+        ui.add_space(6.0);
+        synth_formant_card(ui, synth, changed, sample_rate);
+        ui.add_space(6.0);
+        synth_stutter_card(ui, synth, changed);
+    }
+}
+
+fn synth_distortion_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
     synth_card(ui, |ui| {
-        ui.set_width(ui.available_width());
-        card_header_info(
+        let effects = &mut synth.effects;
+        let title = descriptor(DISTORTION_PARAMETERS, DISTORTION_ENABLED)
+            .map_or("Distortion", |description| description.name);
+        if card_header_info_power(
             ui,
-            "Effects",
-            "master tail · five nodes",
-            "The five nodes run after the shared DC blocker in the order distortion, delay, \
-             reverb, formant, stutter; every node starts bypassed. Distortion offers the four \
-             Helm shapes, delay is one feedback line, reverb is a damped comb/all-pass network, \
-             formant morphs four vowel bands on X/Y, and stutter captures at Resample and loops \
-             at Repeat rate. Delay time, repeat rate and resample rate each switch between \
-             Seconds and a tempo division (plain, dotted or triplet); the division is converted \
-             from the shared BPM. Click an effect name to open or close its inspector. The buttons \
-             write live targets; the dry path is untouched while a switch is off. The pad moves the \
-             four vowel bands (A top-left, O top-right, I \
-             bottom-left, E bottom-right); the dedicated four-band tuner board below the response \
-             holds each band's tune, resonance and level, which then offset its own morphed value. \
-             The response is the same parallel-band equation the render path runs.",
-        );
+            title,
+            "sat · four shapes",
+            "Helm's four shaper shapes; Drive and Mix are live targets. The node is bypassed while \
+             its power button is off.",
+            effects.distortion_enabled,
+        ) {
+            effects.distortion_enabled = !effects.distortion_enabled;
+            *changed = true;
+        }
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_choice(
+                ui,
+                DISTORTION_PARAMETERS,
+                DISTORTION_TYPE,
+                &mut effects.distortion_type,
+                "synth-distortion-type",
+            );
+            *changed |= parameter_knob(
+                ui,
+                DISTORTION_PARAMETERS,
+                DISTORTION_DRIVE,
+                &mut effects.distortion_drive,
+            );
+            *changed |= parameter_knob(
+                ui,
+                DISTORTION_PARAMETERS,
+                DISTORTION_MIX,
+                &mut effects.distortion_mix,
+            );
+        });
+    });
+}
+
+fn synth_delay_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+    synth_card(ui, |ui| {
         let palette = theme::palette(ui.ctx());
+        let effects = &mut synth.effects;
         let sync_options = tempo_sync_options();
         let divisions = division_options();
-        let mut selected = synth.selected_effect.min(4);
-        let mut open = synth.effects_open;
-        {
-            let effects = &mut synth.effects;
-            let distortion = descriptor(DISTORTION_PARAMETERS, DISTORTION_ENABLED)
-                .map_or("Distortion", |description| description.name);
-            let delay =
-                descriptor(DELAY_PARAMETERS, DELAY_ENABLED).map_or("Delay", |description| description.name);
-            let reverb = descriptor(REVERB_PARAMETERS, REVERB_ENABLED)
-                .map_or("Reverb", |description| description.name);
-            let formant = descriptor(FORMANT_PARAMETERS, FORMANT_ENABLED)
-                .map_or("Formant", |description| description.name);
-            let stutter = descriptor(STUTTER_PARAMETERS, STUTTER_ENABLED)
-                .map_or("Stutter", |description| description.name);
-            ui.horizontal(|ui| {
-                *changed |= effect_rail_row(
-                    ui,
-                    distortion,
-                    &mut effects.distortion_enabled,
-                    0,
-                    &mut selected,
-                    &mut open,
-                );
-            });
-            ui.horizontal(|ui| {
-                *changed |=
-                    effect_rail_row(ui, delay, &mut effects.delay_enabled, 1, &mut selected, &mut open);
-            });
-            ui.horizontal(|ui| {
-                *changed |= effect_rail_row(
-                    ui,
-                    reverb,
-                    &mut effects.reverb_enabled,
-                    2,
-                    &mut selected,
-                    &mut open,
-                );
-            });
-            ui.horizontal(|ui| {
-                *changed |= effect_rail_row(
-                    ui,
-                    formant,
-                    &mut effects.formant_enabled,
-                    3,
-                    &mut selected,
-                    &mut open,
-                );
-            });
-            ui.horizontal(|ui| {
-                *changed |= effect_rail_row(
-                    ui,
-                    stutter,
-                    &mut effects.stutter_enabled,
-                    4,
-                    &mut selected,
-                    &mut open,
-                );
-            });
+        let title =
+            descriptor(DELAY_PARAMETERS, DELAY_ENABLED).map_or("Delay", |description| description.name);
+        if card_header_info_power(
+            ui,
+            title,
+            "feedback line",
+            "One feedback line. Delay time switches between Seconds and a tempo division \
+             (plain, dotted or triplet) converted from the shared BPM.",
+            effects.delay_enabled,
+        ) {
+            effects.delay_enabled = !effects.delay_enabled;
+            *changed = true;
         }
-        synth.selected_effect = selected;
-        synth.effects_open = open;
-        if synth.effects_open {
-            ui.add_space(3.0);
-            ui.separator();
-            ui.add_space(3.0);
-            let controls = &mut synth.effects;
-            if selected == 0 {
-                ui.horizontal_wrapped(|ui| {
-                    *changed |= parameter_choice(
-                        ui,
-                        DISTORTION_PARAMETERS,
-                        DISTORTION_TYPE,
-                        &mut controls.distortion_type,
-                        "synth-distortion-type",
-                    );
-                    *changed |= parameter_knob(
-                        ui,
-                        DISTORTION_PARAMETERS,
-                        DISTORTION_DRIVE,
-                        &mut controls.distortion_drive,
-                    );
-                    *changed |= parameter_knob(
-                        ui,
-                        DISTORTION_PARAMETERS,
-                        DISTORTION_MIX,
-                        &mut controls.distortion_mix,
-                    );
-                });
+        ui.horizontal_wrapped(|ui| {
+            micro_label(ui, "delay sync", palette.text_4);
+            *changed |= compact_dropdown(
+                ui,
+                "synth-delay-sync",
+                &mut effects.delay_sync,
+                &sync_options,
+                86.0,
+            );
+            let sync = TempoSync::from_code(effects.delay_sync).unwrap_or(TempoSync::Seconds);
+            if sync.is_synced() {
+                *changed |= compact_dropdown(
+                    ui,
+                    "synth-delay-division",
+                    &mut effects.delay_tempo,
+                    &divisions,
+                    72.0,
+                );
+            } else {
+                *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_TIME_MS, &mut effects.delay_time_ms);
             }
-            ui.add_space(3.0);
-            if selected == 1 {
-                ui.horizontal_wrapped(|ui| {
-                    micro_label(ui, "delay sync", palette.text_4);
-                    *changed |= compact_dropdown(
-                        ui,
-                        "synth-delay-sync",
-                        &mut controls.delay_sync,
-                        &sync_options,
-                        86.0,
-                    );
-                    let sync = TempoSync::from_code(controls.delay_sync).unwrap_or(TempoSync::Seconds);
-                    if sync.is_synced() {
-                        *changed |= compact_dropdown(
-                            ui,
-                            "synth-delay-division",
-                            &mut controls.delay_tempo,
-                            &divisions,
-                            72.0,
-                        );
-                    } else {
-                        *changed |=
-                            parameter_knob(ui, DELAY_PARAMETERS, DELAY_TIME_MS, &mut controls.delay_time_ms);
-                    }
-                    *changed |=
-                        parameter_knob(ui, DELAY_PARAMETERS, DELAY_FEEDBACK, &mut controls.delay_feedback);
-                    *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_MIX, &mut controls.delay_mix);
-                });
-            }
-            ui.add_space(3.0);
-            if selected == 2 {
-                ui.horizontal_wrapped(|ui| {
-                    *changed |= parameter_knob(
-                        ui,
-                        REVERB_PARAMETERS,
-                        REVERB_DAMPING,
-                        &mut controls.reverb_damping,
-                    );
-                    *changed |= parameter_knob(
-                        ui,
-                        REVERB_PARAMETERS,
-                        REVERB_FEEDBACK,
-                        &mut controls.reverb_feedback,
-                    );
-                    *changed |= parameter_knob(ui, REVERB_PARAMETERS, REVERB_MIX, &mut controls.reverb_mix);
-                });
-            }
-            ui.add_space(3.0);
-            if selected == 3 {
-                let tuning = FormantTuning {
-                    tune_semitones: controls.formant_band_tune,
-                    resonance_percent: controls.formant_band_resonance,
-                    level_db: controls.formant_band_level,
-                };
-                ui.horizontal_top(|ui| {
-                    *changed |= XyPad::new("Vowel XY", &mut controls.formant_x, &mut controls.formant_y)
-                        .size(104.0)
-                        .modulation(
-                            mod_depth(ui, ModulationTarget::FormantX),
-                            mod_depth(ui, ModulationTarget::FormantY),
-                        )
-                        .modulation_menus(
-                            modulation_menu_for(ui, ModulationTarget::FormantX),
-                            modulation_menu_for(ui, ModulationTarget::FormantY),
-                        )
-                        .show(ui);
-                    ui.vertical(|ui| {
-                        FormantResponseView::new(controls.formant_x, controls.formant_y, tuning, sample_rate)
-                            .height(70.0)
-                            .show(ui);
-                        caption(ui, "Formant tuner · four bands");
-                    });
-                });
-                ui.add_space(2.0);
-                *changed |= FormantTuner::new(
-                    &mut controls.formant_band_tune,
-                    &mut controls.formant_band_resonance,
-                    &mut controls.formant_band_level,
+            *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_FEEDBACK, &mut effects.delay_feedback);
+            *changed |= parameter_knob(ui, DELAY_PARAMETERS, DELAY_MIX, &mut effects.delay_mix);
+        });
+    });
+}
+
+fn synth_reverb_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+    synth_card(ui, |ui| {
+        let effects = &mut synth.effects;
+        let title =
+            descriptor(REVERB_PARAMETERS, REVERB_ENABLED).map_or("Reverb", |description| description.name);
+        if card_header_info_power(
+            ui,
+            title,
+            "damped comb / all-pass",
+            "A damped comb/all-pass network. Damping, Feedback and Mix are live targets.",
+            effects.reverb_enabled,
+        ) {
+            effects.reverb_enabled = !effects.reverb_enabled;
+            *changed = true;
+        }
+        ui.horizontal_wrapped(|ui| {
+            *changed |= parameter_knob(ui, REVERB_PARAMETERS, REVERB_DAMPING, &mut effects.reverb_damping);
+            *changed |= parameter_knob(
+                ui,
+                REVERB_PARAMETERS,
+                REVERB_FEEDBACK,
+                &mut effects.reverb_feedback,
+            );
+            *changed |= parameter_knob(ui, REVERB_PARAMETERS, REVERB_MIX, &mut effects.reverb_mix);
+        });
+    });
+}
+
+fn synth_formant_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool, sample_rate: f64) {
+    synth_card(ui, |ui| {
+        let effects = &mut synth.effects;
+        let title =
+            descriptor(FORMANT_PARAMETERS, FORMANT_ENABLED).map_or("Formant", |description| description.name);
+        if card_header_info_power(
+            ui,
+            title,
+            "vowel XY",
+            "The pad morphs four vowel bands (A top-left, O top-right, I bottom-left, E \
+             bottom-right); the tuner offsets each band's own tune, resonance and level. The \
+             response is the same parallel-band equation the render path runs.",
+            effects.formant_enabled,
+        ) {
+            effects.formant_enabled = !effects.formant_enabled;
+            *changed = true;
+        }
+        let tuning = FormantTuning {
+            tune_semitones: effects.formant_band_tune,
+            resonance_percent: effects.formant_band_resonance,
+            level_db: effects.formant_band_level,
+        };
+        ui.horizontal_top(|ui| {
+            *changed |= XyPad::new("Vowel XY", &mut effects.formant_x, &mut effects.formant_y)
+                .size(116.0)
+                .modulation(
+                    mod_depth(ui, ModulationTarget::FormantX),
+                    mod_depth(ui, ModulationTarget::FormantY),
+                )
+                .modulation_menus(
+                    modulation_menu_for(ui, ModulationTarget::FormantX),
+                    modulation_menu_for(ui, ModulationTarget::FormantY),
                 )
                 .show(ui);
-            }
-            ui.add_space(3.0);
-            if selected == 4 {
-                ui.horizontal_wrapped(|ui| {
-                    micro_label(ui, "repeat sync", palette.text_4);
-                    *changed |= compact_dropdown(
-                        ui,
-                        "synth-stutter-sync",
-                        &mut controls.stutter_sync,
-                        &sync_options,
-                        86.0,
-                    );
-                    let sync = TempoSync::from_code(controls.stutter_sync).unwrap_or(TempoSync::Seconds);
-                    if sync.is_synced() {
-                        *changed |= compact_dropdown(
-                            ui,
-                            "synth-stutter-division",
-                            &mut controls.stutter_tempo,
-                            &divisions,
-                            72.0,
-                        );
-                    } else {
-                        *changed |=
-                            parameter_knob(ui, STUTTER_PARAMETERS, STUTTER_RATE, &mut controls.stutter_rate);
-                    }
-                    micro_label(ui, "resample sync", palette.text_4);
-                    *changed |= compact_dropdown(
-                        ui,
-                        "synth-stutter-resample-sync",
-                        &mut controls.stutter_resample_sync,
-                        &sync_options,
-                        86.0,
-                    );
-                    let resample_sync =
-                        TempoSync::from_code(controls.stutter_resample_sync).unwrap_or(TempoSync::Seconds);
-                    if resample_sync.is_synced() {
-                        *changed |= compact_dropdown(
-                            ui,
-                            "synth-stutter-resample-division",
-                            &mut controls.stutter_resample_tempo,
-                            &divisions,
-                            72.0,
-                        );
-                    } else {
-                        *changed |= parameter_knob(
-                            ui,
-                            STUTTER_PARAMETERS,
-                            STUTTER_RESAMPLE_RATE,
-                            &mut controls.stutter_resample_rate,
-                        );
-                    }
-                    *changed |= parameter_knob(
-                        ui,
-                        STUTTER_PARAMETERS,
-                        STUTTER_SOFTNESS,
-                        &mut controls.stutter_softness,
-                    );
-                });
-            }
+            ui.vertical(|ui| {
+                FormantResponseView::new(effects.formant_x, effects.formant_y, tuning, sample_rate)
+                    .height(70.0)
+                    .show(ui);
+                caption(ui, "Formant tuner · four bands");
+            });
+        });
+        ui.add_space(2.0);
+        *changed |= FormantTuner::new(
+            &mut effects.formant_band_tune,
+            &mut effects.formant_band_resonance,
+            &mut effects.formant_band_level,
+        )
+        .show(ui);
+    });
+}
+
+fn synth_stutter_card(ui: &mut Ui, synth: &mut SynthUi, changed: &mut bool) {
+    synth_card(ui, |ui| {
+        let palette = theme::palette(ui.ctx());
+        let effects = &mut synth.effects;
+        let sync_options = tempo_sync_options();
+        let divisions = division_options();
+        let title =
+            descriptor(STUTTER_PARAMETERS, STUTTER_ENABLED).map_or("Stutter", |description| description.name);
+        if card_header_info_power(
+            ui,
+            title,
+            "capture · loop",
+            "Captures at Resample and loops at Repeat rate; sync or free seconds for both. \
+             Softness shapes the capture and loop edges.",
+            effects.stutter_enabled,
+        ) {
+            effects.stutter_enabled = !effects.stutter_enabled;
+            *changed = true;
         }
+        ui.horizontal_wrapped(|ui| {
+            micro_label(ui, "repeat sync", palette.text_4);
+            *changed |= compact_dropdown(
+                ui,
+                "synth-stutter-sync",
+                &mut effects.stutter_sync,
+                &sync_options,
+                86.0,
+            );
+            let sync = TempoSync::from_code(effects.stutter_sync).unwrap_or(TempoSync::Seconds);
+            if sync.is_synced() {
+                *changed |= compact_dropdown(
+                    ui,
+                    "synth-stutter-division",
+                    &mut effects.stutter_tempo,
+                    &divisions,
+                    72.0,
+                );
+            } else {
+                *changed |= parameter_knob(ui, STUTTER_PARAMETERS, STUTTER_RATE, &mut effects.stutter_rate);
+            }
+            micro_label(ui, "resample sync", palette.text_4);
+            *changed |= compact_dropdown(
+                ui,
+                "synth-stutter-resample-sync",
+                &mut effects.stutter_resample_sync,
+                &sync_options,
+                86.0,
+            );
+            let resample_sync =
+                TempoSync::from_code(effects.stutter_resample_sync).unwrap_or(TempoSync::Seconds);
+            if resample_sync.is_synced() {
+                *changed |= compact_dropdown(
+                    ui,
+                    "synth-stutter-resample-division",
+                    &mut effects.stutter_resample_tempo,
+                    &divisions,
+                    72.0,
+                );
+            } else {
+                *changed |= parameter_knob(
+                    ui,
+                    STUTTER_PARAMETERS,
+                    STUTTER_RESAMPLE_RATE,
+                    &mut effects.stutter_resample_rate,
+                );
+            }
+            *changed |= parameter_knob(
+                ui,
+                STUTTER_PARAMETERS,
+                STUTTER_SOFTNESS,
+                &mut effects.stutter_softness,
+            );
+        });
     });
 }
 
@@ -3550,59 +3866,81 @@ fn info_button(ui: &mut Ui, text: &str) -> egui::Response {
     response.on_hover_text(text)
 }
 
+/// Whether a module header's power control is a fixed on indicator or a clickable toggle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModulePower {
+    /// The module has no bypass; its power icon is always on and not clickable.
+    AlwaysOn,
+    /// The module's power can be toggled, and the flag is its current state.
+    Toggle(bool),
+}
+
 fn card_header(ui: &mut Ui, title: &str, meta: &str) {
-    card_header_info(ui, title, meta, "");
+    let _ = module_header(ui, title, meta, "", ModulePower::AlwaysOn);
 }
 
 fn card_header_info(ui: &mut Ui, title: &str, meta: &str, info: &str) {
-    let palette = theme::palette(ui.ctx());
-    let row = ui.horizontal(|ui| {
-        micro_label(ui, title, palette.text_2);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if !info.is_empty() {
-                info_button(ui, info);
-            }
-            if !meta.is_empty() {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(meta)
-                            .font(egui::FontId::new(8.5, egui::FontFamily::Monospace))
-                            .color(palette.text_4),
-                    )
-                    .truncate(),
-                )
-                .on_hover_text(meta);
-            }
-        });
-    });
-    let rect = row.response.rect;
-    ui.painter().hline(
-        rect.x_range(),
-        rect.bottom() + 2.0,
-        egui::Stroke::new(1.0, palette.border),
-    );
-    ui.add_space(4.0);
+    let _ = module_header(ui, title, meta, info, ModulePower::AlwaysOn);
 }
 
-/// The Helm-style power symbol in a module header: on uses the accent, off the muted border.
-fn power_button(ui: &mut Ui, on: bool, label: &str) -> bool {
+/// Draw a module header with Helm's top-left power mark and a centered uppercase title.
+///
+/// The meta line and the explanation are no longer painted into the title row: they live in
+/// hover and accessible labels, while the title itself is the only painted header text. A
+/// module with a bypass uses [`ModulePower::Toggle`] and returns whether the power control was
+/// activated; an always-on module paints the same on mark without a click target.
+fn module_header(ui: &mut Ui, title: &str, meta: &str, info: &str, power: ModulePower) -> bool {
     let palette = theme::palette(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(width, 20.0), egui::Sense::hover());
+
+    let title_response = ui.interact(
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 20.0, rect.top()),
+            egui::pos2(rect.right() - 20.0, rect.bottom()),
+        ),
+        ui.make_persistent_id(("module-title", title)),
+        egui::Sense::hover(),
+    );
+    let mut toggled = false;
+    let interactive = matches!(power, ModulePower::Toggle(_));
+    let on = match power {
+        ModulePower::AlwaysOn => true,
+        ModulePower::Toggle(on) => on,
+    };
+    let power_id = ui.make_persistent_id(("module-power", title));
+    let power_rect = egui::Rect::from_min_size(rect.left_top(), egui::Vec2::splat(18.0));
+    let power_response = ui.interact(
+        power_rect,
+        power_id,
+        if interactive {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        },
+    );
+    if interactive {
+        let activated = power_response.clicked()
+            || (power_response.has_focus()
+                && ui.input(|input| {
+                    input.key_pressed(egui::Key::Enter) || input.key_pressed(egui::Key::Space)
+                }));
+        toggled = activated;
+    }
     let (fill, border, colour) = if on {
         (palette.accent_bg, palette.accent_border, palette.accent)
     } else {
         (palette.surface_3, palette.border_2, palette.text_4)
     };
-    let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, egui::CornerRadius::same(2), fill);
+    let painter = ui.painter().with_clip_rect(power_rect);
+    painter.rect_filled(power_rect, egui::CornerRadius::same(2), fill);
     painter.rect_stroke(
-        rect,
+        power_rect,
         egui::CornerRadius::same(2),
         egui::Stroke::new(1.0, border),
         egui::StrokeKind::Inside,
     );
-    let center = rect.center();
+    let center = power_rect.center();
     let start = -std::f32::consts::FRAC_PI_2 + 0.65;
     let end = start + std::f32::consts::TAU - 1.3;
     let points: Vec<egui::Pos2> = (0..=16)
@@ -3619,40 +3957,62 @@ fn power_button(ui: &mut Ui, on: bool, label: &str) -> bool {
         ],
         egui::Stroke::new(1.3, colour),
     );
-    let clicked = response.clicked();
-    let state = if on { "on" } else { "off" };
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{label} power: {state}"))
+    let state = if interactive {
+        if on { "on" } else { "off" }
+    } else {
+        "always on"
+    };
+    power_response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, interactive, format!("{title} power: {state}"))
     });
-    let _ = response.on_hover_text(format!("{label} power: {state}"));
-    clicked
-}
+    if interactive {
+        let _ = power_response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(format!("{title} power: {state}"));
+    }
 
-/// A card header with Helm's top-left power control and the usual title, meta and info mark.
-fn card_header_info_power(ui: &mut Ui, title: &str, meta: &str, info: &str, on: bool) -> bool {
-    let palette = theme::palette(ui.ctx());
-    let mut toggled = false;
-    let row = ui.horizontal(|ui| {
-        toggled = power_button(ui, on, title);
-        micro_label(ui, title, palette.text_2);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if !info.is_empty() {
-                info_button(ui, info);
-            }
-            if !meta.is_empty() {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(meta)
-                            .font(egui::FontId::new(8.5, egui::FontFamily::Monospace))
-                            .color(palette.text_4),
-                    )
-                    .truncate(),
-                )
-                .on_hover_text(meta);
-            }
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        title.to_uppercase(),
+        egui::FontId::new(9.5, egui::FontFamily::Monospace),
+        palette.text_2,
+    );
+    let label = if meta.is_empty() {
+        title.to_owned()
+    } else {
+        format!("{title} · {meta}")
+    };
+    title_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label.clone()));
+    let _ = title_response.on_hover_text(label);
+
+    let info_text = if info.is_empty() { meta } else { info };
+    if !info_text.is_empty() {
+        let info_rect = egui::Rect::from_min_size(
+            egui::pos2(rect.right() - 18.0, rect.top()),
+            egui::Vec2::splat(18.0),
+        );
+        let info_response = ui.interact(
+            info_rect,
+            ui.make_persistent_id(("module-info", title)),
+            egui::Sense::click(),
+        );
+        let info_response = info_response.on_hover_cursor(egui::CursorIcon::Help);
+        ui.painter()
+            .circle_stroke(info_rect.center(), 7.0, egui::Stroke::new(1.0, palette.text_4));
+        ui.painter().text(
+            info_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "i",
+            egui::FontId::new(9.5, egui::FontFamily::Monospace),
+            palette.text_4,
+        );
+        info_response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Info: {info_text}"))
         });
-    });
-    let rect = row.response.rect;
+        let _ = info_response.on_hover_text(info_text);
+    }
+
     ui.painter().hline(
         rect.x_range(),
         rect.bottom() + 2.0,
@@ -3660,6 +4020,11 @@ fn card_header_info_power(ui: &mut Ui, title: &str, meta: &str, info: &str, on: 
     );
     ui.add_space(4.0);
     toggled
+}
+
+/// A card header with a clickable power control for a module that has a bypass.
+fn card_header_info_power(ui: &mut Ui, title: &str, meta: &str, info: &str, on: bool) -> bool {
+    module_header(ui, title, meta, info, ModulePower::Toggle(on))
 }
 
 fn spectrum_card(ui: &mut Ui, audio: &mut AudioUi) {
@@ -5224,6 +5589,29 @@ fn parameter_envelope_knob(ui: &mut Ui, family: EnvelopeFamily, id: ParameterId,
     knob.show(ui)
 }
 
+fn parameter_envelope_bar(
+    ui: &mut Ui,
+    family: EnvelopeFamily,
+    id: ParameterId,
+    value: &mut f64,
+    width: f32,
+) -> bool {
+    let Some(description) = descriptor(Envelope::PARAMETERS, id) else {
+        return false;
+    };
+    if description.kind != ParameterKind::Number {
+        return false;
+    }
+    let mut slider = TextSlider::from_descriptor(description, value).width(width);
+    if let Some(target) = envelope_target(family, id) {
+        slider = slider.modulation(mod_depth(ui, target));
+        if let Some(menu) = modulation_menu_for(ui, target) {
+            slider = slider.modulation_menu(menu);
+        }
+    }
+    slider.show(ui)
+}
+
 fn envelope_extra_menu(
     ui: &mut Ui,
     family: EnvelopeFamily,
@@ -5237,22 +5625,6 @@ fn envelope_extra_menu(
         *changed |= parameter_envelope_knob(ui, family, CURVE, &mut envelope.curve_percent);
     });
     menu.response.on_hover_text("Delay, hold and curve");
-}
-
-fn envelope_primary_row(
-    ui: &mut Ui,
-    family: EnvelopeFamily,
-    envelope: &mut EnvelopeControls,
-    changed: &mut bool,
-) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        *changed |= parameter_envelope_knob(ui, family, ATTACK, &mut envelope.attack_ms);
-        *changed |= parameter_envelope_knob(ui, family, DECAY, &mut envelope.decay_ms);
-        *changed |= parameter_envelope_knob(ui, family, SUSTAIN, &mut envelope.sustain_percent);
-        *changed |= parameter_envelope_knob(ui, family, RELEASE, &mut envelope.release_ms);
-        envelope_extra_menu(ui, family, envelope, changed);
-    });
 }
 
 fn parameter_knob_small(
@@ -5333,6 +5705,9 @@ fn parameter_text_slider(
     }
     if let Some(target) = modulation_target_for(parameters, id) {
         slider = slider.modulation(mod_depth(ui, target));
+        if let Some(menu) = modulation_menu_for(ui, target) {
+            slider = slider.modulation_menu(menu);
+        }
     }
     slider.show(ui)
 }
@@ -5388,41 +5763,6 @@ fn parameter_switch(
         return false;
     };
     ParameterSwitch::from_descriptor(description, on).show(ui)
-}
-
-fn effect_rail_row(
-    ui: &mut Ui,
-    name: &str,
-    enabled: &mut bool,
-    index: usize,
-    selected: &mut usize,
-    open: &mut bool,
-) -> bool {
-    let palette = theme::palette(ui.ctx());
-    let before = *enabled;
-    if widgets::switch(ui, *enabled, "") {
-        *enabled = !*enabled;
-    }
-    let label = egui::RichText::new(name.to_uppercase())
-        .font(egui::FontId::new(8.0, egui::FontFamily::Monospace))
-        .color(if *selected == index {
-            palette.accent_2
-        } else {
-            palette.text_3
-        });
-    if ui
-        .selectable_label(*selected == index, label)
-        .on_hover_text("Open or close this effect's inspector")
-        .clicked()
-    {
-        if *selected == index {
-            *open = !*open;
-        } else {
-            *selected = index;
-            *open = true;
-        }
-    }
-    before != *enabled
 }
 
 fn buffer_label(frames: Option<u32>) -> String {
@@ -5844,6 +6184,9 @@ mod tests {
             "BPM",
             "Voices",
             "ARP",
+            "Board",
+            "Routes",
+            "Voice",
             "OSCILLATOR",
             "SUB",
             "MIXER",
@@ -5853,33 +6196,30 @@ mod tests {
             "MODULATION ENVELOPE",
             "FILTER",
             "OUTPUT",
-            "EFFECTS",
-            "LFOS",
-            "MODULATION MATRIX",
+            "DISTORTION",
+            "DELAY",
+            "REVERB",
+            "FORMANT",
+            "STUTTER",
+            "KEYBOARD MOD",
+            "MONO LFO 1",
+            "MONO LFO 2",
+            "POLY LFO",
             "KEYBOARD",
             "STEP SEQUENCER",
-            "ARPEGGIATOR",
-            "VOICE · ANALYSIS",
             "VOICE · DYNAMICS",
+            "Portamento",
             "MIDI input",
             "MIDI inputs",
             "MIDI / MPE",
             "Bend range",
-            "Portamento",
-            "Polyphony",
             "Vel track",
             "Retrigger",
             "Mod wheel",
             "1/16",
-            "Step seq",
-            "Open output",
+            "48 kHz · closed",
             "Cutoff",
             "Velocity",
-            "LFO 1",
-            "Poly LFO",
-            "Amp gain",
-            "Remove",
-            "Add route",
             "Env depth",
             "Biquad",
             "Sustain",
@@ -5890,14 +6230,9 @@ mod tests {
             "NOISE",
             "Amount",
             "Aftertouch",
-            "DISTORTION",
-            "REVERB",
-            "FORMANT",
-            "STUTTER",
             "MPE ZONES",
             "RPN BEND RANGE",
             "HARDWARE CAPTURE",
-            "Voice waveform (every 8th sample)",
             "Timbre",
         ] {
             assert!(
@@ -5945,7 +6280,7 @@ mod tests {
         let top = [
             drawn.rect_of("OSCILLATOR").expect("oscillator card"),
             drawn.rect_of("FEEDBACK").expect("feedback card"),
-            drawn.rect_of("EFFECTS").expect("effects card"),
+            drawn.rect_of("DISTORTION").expect("effects card"),
         ];
         for pair in top.windows(2) {
             assert!(
@@ -5968,14 +6303,16 @@ mod tests {
         );
         assert!(sub.left() < mixer.left(), "Sub sits left of Mixer");
         let filter = drawn.rect_of("FILTER").expect("filter card");
-        let extra = drawn.rect_of("EXTRA MODULATION").expect("extra modulation card");
-        let matrix = drawn.rect_of("MODULATION MATRIX").expect("matrix card");
+        let keyboard_mod = drawn.rect_of("KEYBOARD MOD").expect("keyboard mod card");
         assert!(filter.top() > top[1].top(), "Filter sits below Feedback");
         assert!(
-            matrix.top() > filter.top(),
-            "Matrix sits under Filter in the middle group"
+            keyboard_mod.top() > filter.top(),
+            "Keyboard Mod sits under Filter in the middle group"
         );
-        assert!(extra.top() > top[2].top(), "Extra modulation sits below Effects");
+        assert!(
+            !drawn.contains("MODULATION MATRIX"),
+            "the matrix is a Routes view, not a board card"
+        );
 
         let envelopes = [
             drawn.rect_of("AMPLITUDE ENVELOPE").expect("amplitude envelope"),
@@ -5996,27 +6333,40 @@ mod tests {
         }
 
         let lfos = [
-            drawn.rect_of("LFOS").expect("lfo card"),
+            drawn.rect_of("MONO LFO 1").expect("mono lfo 1 card"),
+            drawn.rect_of("MONO LFO 2").expect("mono lfo 2 card"),
+            drawn.rect_of("POLY LFO").expect("poly lfo card"),
             drawn.rect_of("STEP SEQUENCER").expect("step card"),
         ];
-        assert!(
-            lfos[0].left() < lfos[1].left(),
-            "the Helm LFO/step band is not left to right: {lfos:?}"
-        );
+        for pair in lfos.windows(2) {
+            assert!(
+                pair[0].left() < pair[1].left(),
+                "the Helm LFO/step band is not left to right: {lfos:?}"
+            );
+        }
         for row in &lfos {
             assert!(
                 (row.top() - lfos[0].top()).abs() < 8.0,
-                "LFOs and step do not share a band: {lfos:?}"
+                "the LFO cards and step do not share a band: {lfos:?}"
             );
         }
 
         let voice = drawn.rect_of("VOICE · DYNAMICS").expect("voice card");
-        let keyboard = drawn.rect_of("KEYBOARD").expect("keyboard card");
-        assert!(voice.left() < keyboard.left());
-        assert!(
-            (voice.top() - keyboard.top()).abs() < 8.0,
-            "voice and keyboard share the footer band: {voice:?} {keyboard:?}"
-        );
+        let keyboard = drawn
+            .text
+            .iter()
+            .zip(&drawn.text_rects)
+            .find(|(text, _)| text.as_str() == "KEYBOARD")
+            .map(|(_, rect)| *rect)
+            .expect("keyboard card");
+        let portamento = drawn.rect_of("PORTAMENTO").expect("portamento card");
+        assert!(voice.left() < keyboard.left() && keyboard.left() < portamento.left());
+        for card in [keyboard, portamento] {
+            assert!(
+                (voice.top() - card.top()).abs() < 8.0,
+                "the footer cards share a band: {voice:?} {card:?}"
+            );
+        }
     }
 
     #[test]
@@ -6059,45 +6409,49 @@ mod tests {
     }
 
     #[test]
-    fn the_effects_rail_selects_the_inspector_panel() {
-        for (index, expected) in [
-            (0, None),
-            (1, Some("DELAY SYNC")),
-            (2, Some("Damping")),
-            (3, Some("Vowel X")),
-            (4, Some("REPEAT SYNC")),
+    fn each_effect_is_its_own_card_with_inline_controls_and_power() {
+        let drawn = vn_ui_test::draw(1400.0, 5200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            let _ = show(&mut window, ui, &world);
+        });
+        for title in ["DISTORTION", "DELAY", "REVERB", "FORMANT", "STUTTER"] {
+            assert!(
+                drawn.contains(title),
+                "missing effect card title {title:?}: {}",
+                drawn.transcript()
+            );
+        }
+        for label in [
+            "Distortion power: off",
+            "Delay power: off",
+            "Reverb power: off",
+            "Formant power: off",
+            "Stutter power: off",
         ] {
-            let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
-                let world = World::default();
-                let mut window = Window::new(ui.ctx(), &world);
-                window.audio.synth.selected_effect = index;
-                window.audio.synth.effects_open = true;
-                let _ = show(&mut window, ui, &world);
-            });
-            if let Some(expected) = expected {
-                assert!(
-                    drawn.contains(expected),
-                    "missing {expected:?} for selected effect {index}: {}",
-                    drawn.transcript()
-                );
-            } else {
-                for hidden in ["DELAY SYNC", "Damping", "Vowel X", "REPEAT SYNC"] {
-                    assert!(
-                        !drawn.contains(hidden),
-                        "{hidden:?} should not be painted for the distortion inspector"
-                    );
-                }
-            }
+            assert!(
+                drawn
+                    .accessible
+                    .iter()
+                    .any(|(role, text)| *role == egui::Role::Button && text == label),
+                "missing effect power toggle {label:?}: {:?}",
+                drawn.accessible
+            );
+        }
+        for inline in ["DELAY SYNC", "Vowel XY", "REPEAT SYNC"] {
+            assert!(
+                drawn.contains(inline),
+                "missing always-visible control {inline:?}: {}",
+                drawn.transcript()
+            );
         }
     }
 
     #[test]
     fn the_formant_inspector_shows_the_xy_pad_four_band_tuner_and_response() {
-        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+        let drawn = vn_ui_test::draw(1400.0, 5200.0, |ui| {
             let world = World::default();
             let mut window = Window::new(ui.ctx(), &world);
-            window.audio.synth.selected_effect = 3;
-            window.audio.synth.effects_open = true;
             let _ = show(&mut window, ui, &world);
         });
         assert!(drawn.contains("Vowel XY"));
@@ -6130,6 +6484,7 @@ mod tests {
             let world = World::default();
             let mut window = Window::new(ui.ctx(), &world);
             window.audio.synth.selected_mod_target = Some("cutoff".to_owned());
+            window.audio.synth_view = SynthView::Routes;
             let _ = show(&mut window, ui, &world);
         });
         assert!(
@@ -6155,11 +6510,12 @@ mod tests {
             "vn-core bank",
             "OSCILLATOR",
             "FILTER",
-            "LFOS",
-            "ARPEGGIATOR",
+            "MONO LFO 1",
+            "STEP SEQUENCER",
             "KEYBOARD",
-            "VOICE · ANALYSIS",
-            "Open output",
+            "KEYBOARD MOD",
+            "ARP",
+            "48 kHz · closed",
         ] {
             assert!(
                 drawn.contains(expected),
@@ -6195,11 +6551,12 @@ mod tests {
             "vn-core bank",
             "OSCILLATOR",
             "FILTER",
-            "LFOS",
-            "MODULATION MATRIX",
-            "ARPEGGIATOR",
+            "MONO LFO 1",
+            "STEP SEQUENCER",
             "KEYBOARD",
-            "VOICE · ANALYSIS",
+            "KEYBOARD MOD",
+            "ARP",
+            "48 kHz · closed",
         ] {
             assert!(
                 drawn.contains(expected),
@@ -6219,35 +6576,42 @@ mod tests {
 
     #[test]
     fn selecting_a_source_manages_its_routes_and_highlights_destination_controls() {
-        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+        let board = vn_ui_test::draw(1400.0, 4200.0, |ui| {
             let world = World::default();
             let mut window = Window::new(ui.ctx(), &world);
             window.audio.synth.selected_mod_source = Some("Step seq");
             let _ = show(&mut window, ui, &world);
         });
         assert!(
-            drawn.contains("Modulation manager · Step seq"),
-            "the matrix card becomes the source's manager: {}",
-            drawn.transcript()
-        );
-        assert!(
-            drawn.contains("Add destination"),
-            "the manager offers the valid free destinations: {}",
-            drawn.transcript()
-        );
-        assert!(
-            drawn.contains("Depth"),
-            "the manager shows the dedicated depth strip: {}",
-            drawn.transcript()
-        );
-        assert!(
-            drawn.accessible.iter().any(|(role, label)| {
+            board.accessible.iter().any(|(role, label)| {
                 *role == egui::Role::Slider
                     && label.starts_with("Cutoff")
                     && label.contains("modulated +0.50")
             }),
             "the destination control carries its route depth: {:?}",
-            drawn.accessible
+            board.accessible
+        );
+        let routes = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.synth.selected_mod_source = Some("Step seq");
+            window.audio.synth_view = SynthView::Routes;
+            let _ = show(&mut window, ui, &world);
+        });
+        assert!(
+            routes.contains("Modulation manager · Step seq"),
+            "the matrix card becomes the source's manager: {}",
+            routes.transcript()
+        );
+        assert!(
+            routes.contains("Add destination"),
+            "the manager offers the valid free destinations: {}",
+            routes.transcript()
+        );
+        assert!(
+            routes.contains("Depth"),
+            "the manager shows the dedicated depth strip: {}",
+            routes.transcript()
         );
     }
 
@@ -6262,10 +6626,12 @@ mod tests {
             "vn-core bank",
             "OSCILLATOR",
             "FILTER",
-            "LFOS",
-            "ARPEGGIATOR",
+            "MONO LFO 1",
+            "STEP SEQUENCER",
             "KEYBOARD",
-            "VOICE · ANALYSIS",
+            "KEYBOARD MOD",
+            "ARP",
+            "48 kHz · closed",
         ] {
             assert!(
                 drawn.contains(expected),
@@ -6302,9 +6668,9 @@ mod tests {
                 "vn-core bank",
                 "OSCILLATOR",
                 "FILTER",
-                "LFOS",
+                "MONO LFO 1",
                 "KEYBOARD",
-                "VOICE · ANALYSIS",
+                "KEYBOARD MOD",
             ] {
                 assert!(
                     drawn.contains(expected),
@@ -6410,7 +6776,7 @@ mod tests {
             "MIXER",
             "FILTER",
             "AMPLITUDE ENVELOPE",
-            "LFOS",
+            "MONO LFO 1",
             "STEP SEQUENCER",
             "KEYBOARD",
         ] {
@@ -6442,7 +6808,7 @@ mod tests {
         );
         assert!(
             info.iter()
-                .any(|label| label.contains("The five nodes run after the shared DC blocker")),
+                .any(|label| label.contains("Helm's four shaper shapes")),
             "the effects explanation is exposed: {info:?}"
         );
         assert!(
@@ -6462,7 +6828,6 @@ mod tests {
         });
         for expected in [
             "SPECTRUM",
-            "SpectrumAnalyzer · vn-audio-analysis",
             "channel",
             "window",
             "smoothing",
@@ -6481,6 +6846,14 @@ mod tests {
                 drawn.transcript()
             );
         }
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .any(|(_, label)| label.contains("SpectrumAnalyzer · vn-audio-analysis")),
+            "the analyzer metadata is exposed in the accessible label: {:?}",
+            drawn.accessible
+        );
         assert!(
             !drawn.contains("Play signal"),
             "the analysis tab must not duplicate the signal controls"
@@ -6849,6 +7222,8 @@ mod tests {
         });
         for expected in [
             "Animate Graphics",
+            "Synth focus mode",
+            "Helm neutral skin",
             "WINDOW SIZE",
             "AUDIO OUTPUT",
             "ACTIVE MIDI INPUTS",
@@ -6929,6 +7304,171 @@ mod tests {
                 user.transcript()
             );
         }
+    }
+
+    #[test]
+    fn every_module_header_has_an_on_mark_and_bypassable_ones_toggle() {
+        let drawn = vn_ui_test::draw(1400.0, 5600.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            let _ = show(&mut window, ui, &world);
+        });
+        for label in [
+            "Oscillators power: always on",
+            "Sub power: always on",
+            "Mixer power: always on",
+            "Feedback power: always on",
+            "Filter power: on",
+            "Amplitude envelope power: always on",
+            "Filter envelope power: always on",
+            "Modulation envelope power: always on",
+            "Mono LFO 1 power: always on",
+            "Mono LFO 2 power: always on",
+            "Poly LFO power: always on",
+            "Step sequencer power: always on",
+            "Keyboard mod power: always on",
+            "Voice · dynamics power: always on",
+            "Keyboard power: always on",
+            "Portamento power: always on",
+            "Distortion power: off",
+            "Delay power: off",
+            "Reverb power: off",
+            "Formant power: off",
+            "Stutter power: off",
+        ] {
+            assert!(
+                drawn
+                    .accessible
+                    .iter()
+                    .any(|(role, text)| { *role == egui::Role::Button && text == label }),
+                "missing module power mark {label:?}: {:?}",
+                drawn.accessible
+            );
+        }
+    }
+
+    #[test]
+    fn the_secondary_views_hold_the_matrix_and_voice_panels() {
+        let routes = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.synth_view = SynthView::Routes;
+            let _ = show(&mut window, ui, &world);
+        });
+        assert!(routes.contains("MODULATION MATRIX"), "{}", routes.transcript());
+        assert!(
+            routes.contains("ALL MODULATION SOURCES"),
+            "{}",
+            routes.transcript()
+        );
+        assert!(
+            !routes.contains("OSCILLATORS"),
+            "the board modules are not in the Routes view: {}",
+            routes.transcript()
+        );
+        let voice = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.synth_view = SynthView::Voice;
+            let _ = show(&mut window, ui, &world);
+        });
+        assert!(voice.contains("VOICE · ANALYSIS"), "{}", voice.transcript());
+        assert!(
+            voice.contains("Voice waveform (every 8th sample)"),
+            "{}",
+            voice.transcript()
+        );
+    }
+
+    #[test]
+    fn keyboard_mod_keeps_six_sources_and_the_rest_in_a_drawer() {
+        let board = vn_ui_test::draw(1400.0, 5200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            let _ = show(&mut window, ui, &world);
+        });
+        for label in [
+            "AFTER TOUCH",
+            "MOD WHEEL",
+            "Note",
+            "PITCH WHEEL",
+            "Velocity",
+            "Random",
+        ] {
+            assert!(
+                board
+                    .accessible
+                    .iter()
+                    .any(|(role, text)| *role == egui::Role::Button && text.trim() == label),
+                "missing Keyboard Mod source {label:?}: {:?}",
+                board.accessible
+            );
+        }
+        assert!(
+            !board.accessible.iter().any(|(_, text)| text.trim() == "STEP SEQ"),
+            "the remaining sources stay behind the More sources drawer"
+        );
+        let drawer = vn_ui_test::draw(1400.0, 5200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.synth.more_sources_open = true;
+            let _ = show(&mut window, ui, &world);
+        });
+        for label in [
+            "Gate",
+            "LFO 1",
+            "LFO 2",
+            "POLY LFO",
+            "FILTER ENV",
+            "MOD ENV",
+            "AMP ENV",
+            "STEP SEQ",
+            "Timbre",
+        ] {
+            assert!(
+                drawer
+                    .accessible
+                    .iter()
+                    .any(|(role, text)| *role == egui::Role::Button && text.trim() == label),
+                "missing drawer source {label:?}: {:?}",
+                drawer.accessible
+            );
+        }
+    }
+
+    #[test]
+    fn the_instrument_bar_keeps_patch_and_output_on_one_band() {
+        let drawn = vn_ui_test::draw(1400.0, 5200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            let _ = show(&mut window, ui, &world);
+        });
+        let patch = drawn.rect_of("Synth").expect("patch label");
+        let output = drawn.rect_of("OUTPUT").expect("output label");
+        assert!(patch.left() < output.left(), "the patch is left of the output");
+        assert!(
+            (patch.top() - output.top()).abs() < 8.0,
+            "the output block shares the patch block's top: {patch:?} {output:?}"
+        );
+        assert!(drawn.contains("48 kHz · closed"));
+    }
+
+    #[test]
+    fn the_optional_helm_skin_is_scoped_to_the_audio_page() {
+        let context = egui::Context::default();
+        let world = World::default();
+        let mut window = Window::new(&context, &world);
+        let base = theme::theme(&context);
+        window.audio.synth_skin = SynthSkin::Helm;
+        let drawn = vn_ui_test::step(&context, 1400.0, 4200.0, |ui| {
+            let _ = show(&mut window, ui, &world);
+        });
+        assert!(drawn.contains("OSCILLATOR"), "{}", drawn.transcript());
+        assert_eq!(
+            theme::theme(&context).palette,
+            base.palette,
+            "the Helm skin must be restored before the shell draws its own chrome"
+        );
     }
 
     #[test]

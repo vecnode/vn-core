@@ -1167,6 +1167,7 @@ pub struct TextSlider<'a> {
     stacked: bool,
     enabled: bool,
     modulation: Option<f64>,
+    modulation_menu: Option<ModulationMenu<'a>>,
 }
 
 impl<'a> TextSlider<'a> {
@@ -1181,6 +1182,7 @@ impl<'a> TextSlider<'a> {
             stacked: false,
             enabled: true,
             modulation: None,
+            modulation_menu: None,
         }
     }
 
@@ -1209,6 +1211,17 @@ impl<'a> TextSlider<'a> {
     #[must_use]
     pub fn modulation(mut self, depth: Option<f64>) -> Self {
         self.modulation = depth;
+        self
+    }
+
+    /// Attach the per-control modulation menu, badge and drag gesture.
+    ///
+    /// The gesture rules match the knob: while a compatible source is selected, a vertical drag
+    /// adjusts that source's route depth, a plain click connects it, a double click removes it
+    /// and the right-click menu offers the same items plus reset.
+    #[must_use]
+    pub fn modulation_menu(mut self, menu: ModulationMenu<'a>) -> Self {
+        self.modulation_menu = Some(menu);
         self
     }
 
@@ -1265,7 +1278,26 @@ impl<'a> TextSlider<'a> {
                 rect.top() + if self.stacked { 24.0 } else { 26.0 },
             ),
         );
-        if (response.clicked() || response.dragged())
+        let menu = self.modulation_menu;
+        let modulating = menu.is_some_and(|menu| menu.source.is_some() && menu.compatible);
+        if modulating && response.dragged() {
+            let delta = -f64::from(response.drag_delta().y) / 120.0;
+            if delta != 0.0
+                && let Some(menu) = menu
+                && let Some(source) = menu.source
+            {
+                queue_modulation_action(
+                    ui,
+                    ModulationMenuAction::Adjust {
+                        target: menu.target,
+                        source: source.to_owned(),
+                        delta,
+                    },
+                );
+            }
+        }
+        if !modulating
+            && (response.clicked() || response.dragged())
             && let Some(pointer) = response.interact_pointer_pos()
         {
             fraction = f64::from(((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0));
@@ -1288,7 +1320,40 @@ impl<'a> TextSlider<'a> {
                 changed = true;
             }
         }
-        if response.double_clicked() && self.descriptor.default.is_finite() {
+        if response.double_clicked() {
+            if modulating
+                && let Some(menu) = menu
+                && menu.connected
+                && let Some(source) = menu.source
+            {
+                queue_modulation_action(
+                    ui,
+                    ModulationMenuAction::Disconnect {
+                        target: menu.target,
+                        source: source.to_owned(),
+                    },
+                );
+            } else if self.descriptor.default.is_finite() {
+                value = self.descriptor.default.clamp(min, max);
+                fraction = value_fraction(value, min, max, logarithmic);
+                changed = true;
+            }
+        } else if response.clicked()
+            && modulating
+            && let Some(menu) = menu
+            && !menu.connected
+            && let Some(source) = menu.source
+        {
+            queue_modulation_action(
+                ui,
+                ModulationMenuAction::Connect {
+                    target: menu.target,
+                    source: source.to_owned(),
+                },
+            );
+        }
+        let reset = control_popup(&response, Some(self.descriptor.default), menu);
+        if reset && self.descriptor.default.is_finite() {
             value = self.descriptor.default.clamp(min, max);
             fraction = value_fraction(value, min, max, logarithmic);
             changed = true;
@@ -1306,6 +1371,7 @@ impl<'a> TextSlider<'a> {
         if let Some(depth) = self.modulation {
             ModulationHighlight::new(depth).paint_rect(ui, rect.shrink(1.0));
         }
+        paint_modulation_badge(ui, rect, menu);
         let label = self.display_label.unwrap_or(self.descriptor.name);
         if self.stacked {
             painter.text(
@@ -1360,10 +1426,15 @@ impl<'a> TextSlider<'a> {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
         let note = modulation_suffix(self.modulation);
+        let badge_note = modulation_badge_note(menu, self.modulation);
         response.widget_info(|| {
-            egui::WidgetInfo::slider(true, value, format!("{}: {text}{note}", self.descriptor.name))
+            egui::WidgetInfo::slider(
+                true,
+                value,
+                format!("{}: {text}{note}{badge_note}", self.descriptor.name),
+            )
         });
-        response.on_hover_text(format!("{}: {text}{note}", self.descriptor.name));
+        response.on_hover_text(format!("{}: {text}{note}{badge_note}", self.descriptor.name));
         changed
     }
 }
@@ -3627,8 +3698,8 @@ impl<'a> XyPad<'a> {
         painter.circle_stroke(point, 5.0, Stroke::new(1.0, palette.accent_2));
         let value_font = FontId::new(9.5, egui::FontFamily::Monospace);
         ui.painter().text(
-            pos2(outer.center().x, outer.bottom() - 2.0),
-            Align2::CENTER_BOTTOM,
+            pos2(outer.right() - 2.0, outer.bottom() - 2.0),
+            Align2::RIGHT_BOTTOM,
             format!("{x:.2}, {y:.2}"),
             value_font,
             palette.text_2,

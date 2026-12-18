@@ -80,6 +80,7 @@ pub struct Chrome {
     applied_dark: Option<bool>,
     last_screen: Option<String>,
     reset_scroll: u8,
+    focus_mode: bool,
     labels: Labels,
 }
 
@@ -128,6 +129,7 @@ impl Chrome {
             applied_dark: None,
             last_screen: None,
             reset_scroll: 4,
+            focus_mode: false,
             labels,
         }
     }
@@ -152,6 +154,15 @@ impl Chrome {
     #[must_use]
     pub fn is_dark(&self) -> bool {
         self.dark
+    }
+
+    /// Show or hide the shell rail and top bar for a focus surface.
+    ///
+    /// A focus mode is the application's own decision: the page keeps a control that turns it
+    /// back off, and the shell only leaves out its own chrome while it is on. The screen and
+    /// the page callback are unchanged, so the surface still receives the full window.
+    pub fn set_focus_mode(&mut self, focus: bool) {
+        self.focus_mode = focus;
     }
 
     /// Switch the palette without rebuilding the chrome.
@@ -196,8 +207,10 @@ impl Chrome {
             self.reset_scroll = 4;
         }
 
-        self.top_bar(root, view, &mut events);
-        self.rail(root, view, &mut events);
+        if !self.focus_mode {
+            self.top_bar(root, view, &mut events);
+            self.rail(root, view, &mut events);
+        }
 
         let actions = self.content(root, view, page);
         self.notice(&context, view, &mut events);
@@ -621,6 +634,30 @@ mod tests {
         assert!(drawn.contains("Second"), "{}", drawn.transcript());
         assert!(drawn.contains("TESTS"), "the rail group heading");
         assert!(drawn.contains("Data stays"), "the foot");
+    }
+
+    #[test]
+    fn focus_mode_keeps_the_page_and_hides_the_rail_and_top_bar() {
+        let mut chrome = chrome();
+        chrome.set_focus_mode(true);
+        let drawn = vn_ui_test::draw(1_200.0, 800.0, |ui| {
+            let view = View::<TestScreen>::default();
+            let _ = chrome.show(ui, &view, &mut |ui, _screen| {
+                ui.label("focus body");
+                Vec::<()>::new()
+            });
+        });
+        assert!(drawn.contains("focus body"), "{}", drawn.transcript());
+        assert!(
+            !drawn.contains("Data stays"),
+            "the rail is not painted in focus mode: {}",
+            drawn.transcript()
+        );
+        assert!(
+            !drawn.contains("Third"),
+            "the rail rows are not painted in focus mode: {}",
+            drawn.transcript()
+        );
     }
 
     #[test]

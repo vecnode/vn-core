@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — Helm engine, DSP and UI parity (E1–E10, U1–U5)
+## Unreleased — Helm engine, DSP and UI parity (E1–E10, U1–U5, H1–H14)
 
 ### Changed
 
@@ -54,7 +54,19 @@ The suite follows a single workspace version: every crate is released together.
   patch browser has Banks, Folders, Patches and Patch info columns (`PatchEntry`, `PatchBank`,
   `patches::catalogue`). The update check in the Info panel stays disabled under X2 so `vn-net`
   remains separate.
+- **Helm interface parity H1–H14** — the Audio page now separates Distortion/Delay/Reverb/
+  Formant/Stutter into five inline cards with header power toggles, splits the three LFOs into
+  `MONO LFO 1`/`MONO LFO 2`/`POLY LFO` cards, and moves the board to the Keyboard Mod card with
+  a More sources drawer. Envelopes use A/D/S/R bars beside the graph, the oscillators share one
+  display with MOD between the shapes, and every module header carries a power mark
+  (always-on modules fixed on, bypassable ones clickable). The instrument bar holds the patch
+  viewer, output level bar and scope, device status popover, Volume/BPM and ARP strip; the
+  matrix and Voice · Analysis move to Board/Routes/Voice secondary views; the footer splits
+  2/6 voice, 3/6 keyboard, 1/6 Portamento; and the patch browser is window-sized.
+  `Chrome::set_focus_mode` hides the shell rail/top bar for Synth focus mode, and the optional
+  neutral grey Helm skin is local to the Audio page.
 - **Docs** — `AUDIO-HELM-GAPS.md` marks E1–E10 and U1–U5 resolved and records the E6 decision;
+  `AUDIO-HELM-PARITY.md` and `AUDIO-UI-PLAN.md` record that H1–H14 are delivered;
   `AUDIO-HELM-PARITY.md`, `AUDIO-UI-PLAN.md` and `AUDIO-UI.md` describe the per-control
   modulation workflow, cyclers, power button, Info panel and four-column browser;
   `AUDIO-HELM.md` carries the new vn-core measurements; `AUDIO-SYNTH.md`, `AUDIO.md`,

@@ -885,13 +885,10 @@ pub struct SynthUi {
     /// Whether the modulation matrix's full route editor is expanded when no source manager
     /// is showing. The matrix table always stays visible.
     pub routes_editor_open: bool,
-    /// Whether the selected effect's inspector is expanded below the effects rail.
-    pub effects_open: bool,
+    /// Whether the secondary "more sources" drawer on the Keyboard Mod card is open.
+    pub more_sources_open: bool,
     /// Controls for the five master effects.
     pub effects: EffectsControls,
-    /// The effect shown in the Synth page's effects inspector: distortion, delay, reverb,
-    /// formant or stutter.
-    pub selected_effect: usize,
     /// The shared transport tempo in beats per minute.
     pub tempo_bpm: f64,
     /// The tempo-synced step-sequencer controls.
@@ -956,9 +953,8 @@ impl Default for SynthUi {
             selected_mod_source: None,
             selected_mod_target: None,
             routes_editor_open: false,
-            effects_open: false,
+            more_sources_open: false,
             effects: EffectsControls::default(),
-            selected_effect: 0,
             tempo_bpm: default_of(STEP_SEQUENCER_PARAMETERS, PATTERN_BPM),
             step: StepControls::default(),
             step_position: None,
@@ -1117,6 +1113,54 @@ impl PatchBank {
         match self {
             Self::Factory => "Factory",
             Self::User => "User",
+        }
+    }
+}
+
+/// Which Synth surface is showing: the Helm board or one of the two secondary views.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SynthView {
+    /// The Helm board: oscillators, modules, envelopes, LFOs, step and the footer.
+    #[default]
+    Board,
+    /// The modulation route editor and its source manager.
+    Routes,
+    /// The per-voice readback and waveform traces.
+    Voice,
+}
+
+impl SynthView {
+    /// Every secondary view in tab order.
+    pub const ALL: [Self; 3] = [Self::Board, Self::Routes, Self::Voice];
+
+    /// The view's label in the tab strip.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Board => "Board",
+            Self::Routes => "Routes",
+            Self::Voice => "Voice",
+        }
+    }
+}
+
+/// The Audio page's presentation skin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SynthSkin {
+    /// The vn-core theme, the default.
+    #[default]
+    VnCore,
+    /// The optional neutral grey Helm-style variant.
+    Helm,
+}
+
+impl SynthSkin {
+    /// The skin's label in the Info panel.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::VnCore => "vn-core",
+            Self::Helm => "Helm neutral",
         }
     }
 }
@@ -1507,6 +1551,12 @@ pub struct AudioUi {
     pub handle: Option<OutputHandle>,
     /// The Synth surface's controls, allocator and active graph addresses.
     pub synth: SynthUi,
+    /// Which Synth surface is showing: the Helm board or a secondary view.
+    pub synth_view: SynthView,
+    /// The Audio page's presentation skin.
+    pub synth_skin: SynthSkin,
+    /// Whether the Synth focus mode hides the shell rail and top bar.
+    pub synth_focus_mode: bool,
     /// Which prepared graph the running stream carries; `None` while stopped.
     pub active_graph: Option<ActiveGraph>,
     /// The last control-side refusal while preparing or installing the Synth graph.
@@ -1619,6 +1669,9 @@ impl Default for AudioUi {
             signal_on: false,
             handle: None,
             synth,
+            synth_view: SynthView::Board,
+            synth_skin: SynthSkin::VnCore,
+            synth_focus_mode: false,
             active_graph: None,
             synth_error: None,
             patch_name: "Init".to_owned(),
