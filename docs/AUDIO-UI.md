@@ -204,11 +204,12 @@ spectrum's claim limits.
 ## 4. Visual verification, DPI and performance (U1.7)
 
 - **Real-window captures.** The Synth page was captured from the running `vn-core-demo` window
-  on 2026-12-17 (Windows, host scale 150%) at the reference content width and at a narrow
+  on 2026-12-18 (Windows, host scale 150%) at the reference content width and at a narrow
   content width: [`screenshots/audio-synth-reference.png`](screenshots/audio-synth-reference.png)
   and [`screenshots/audio-synth-narrow.png`](screenshots/audio-synth-narrow.png); the same
   board in the light theme is
-  [`screenshots/audio-synth-light.png`](screenshots/audio-synth-light.png). The reference window
+  [`screenshots/audio-synth-light.png`](screenshots/audio-synth-light.png). The captures were
+  refreshed after the U1–U5 pass and show the Info button and filter power toggle. The reference window
   is 1684 px wide (about 1360 px of content after the shell rail); the narrow window is
   1440 px (about 1100 px of content) and uses the Helm-shaped six-column board. The captures
   are the window's own painted output, not a composited mockup.
