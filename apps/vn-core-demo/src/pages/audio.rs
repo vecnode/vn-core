@@ -32,7 +32,7 @@ use crate::audio::{
     AudioTab, AudioUi, BUFFER_FRAMES, ChannelUi, EnvelopeControls, FADE_MS, GraphTransition, LfoControls,
     MAX_BLOCK_FRAMES, MeterReading, PatchBank, PatchEntry, SAMPLE_RATES, SPECTRUM_SMOOTHING,
     SPECTRUM_WINDOWS, SYNTH_ROUTE_LIMIT, SYNTH_SHARED_LFOS, SYNTH_VOICES, SignalStage, SpectrumChannel,
-    SynthRoute, SynthSkin, SynthUi, SynthView,
+    SynthPatch, SynthRoute, SynthSkin, SynthUi, SynthView,
 };
 use crate::domain::settings::Theme;
 use crate::icons::{self, Icon};
@@ -1197,6 +1197,8 @@ const INSTRUMENT_BLOCK_HEIGHT: f32 = 74.0;
 /// The patch viewer in the instrument bar: mark, name, bank meta and the patch actions.
 fn synth_patch_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>, width: f32) {
     let palette = theme::palette(ui.ctx());
+    let previous = patch_neighbor_name(&audio.patch_entries, &audio.patch_name, false);
+    let next = patch_neighbor_name(&audio.patch_entries, &audio.patch_name, true);
     ui.allocate_ui_with_layout(
         egui::Vec2::new(width, INSTRUMENT_BLOCK_HEIGHT),
         egui::Layout::top_down(egui::Align::Min),
@@ -1204,14 +1206,25 @@ fn synth_patch_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if widgets::icon_button(ui, Icon::ChevronLeft, "Previous patch", previous.is_some()).clicked()
+                {
+                    if let Some(name) = &previous {
+                        actions.push(Action::AudioPatchLoad { name: name.clone() });
+                    }
+                }
                 ui.label(RichText::new("Synth").size(8.5).color(palette.text_4));
                 ui.add(
                     egui::TextEdit::singleline(&mut audio.patch_name)
                         .hint_text("patch name")
-                        .desired_width((width - 52.0).clamp(120.0, 240.0))
+                        .desired_width((width - 32.0 * 2.0 - 44.0).clamp(90.0, 220.0))
                         .font(egui::FontId::proportional(13.0)),
                 );
+                if widgets::icon_button(ui, Icon::ChevronRight, "Next patch", next.is_some()).clicked() {
+                    if let Some(name) = &next {
+                        actions.push(Action::AudioPatchLoad { name: name.clone() });
+                    }
+                }
             });
             let count = audio.patch_names.len();
             let meta = if count == 0 {
@@ -1235,9 +1248,33 @@ fn synth_patch_block(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
                 if widgets::button(ui, &browse).clicked() {
                     audio.patch_browser_open = true;
                 }
+                if widgets::button(ui, "Init").clicked() {
+                    audio.patch_notice = Some(match audio.load_init_patch() {
+                        Ok(()) => "Loaded Init.".to_owned(),
+                        Err(error) => error,
+                    });
+                }
             });
         },
     );
+}
+
+/// The patch before or after the current name in the browser's catalogue.
+///
+/// Arrows wrap at both ends; a name the catalogue does not hold (an edited or unsaved name)
+/// lands on the first patch going forward and the last patch going back.
+fn patch_neighbor_name(entries: &[PatchEntry], current: &str, forward: bool) -> Option<String> {
+    if entries.is_empty() {
+        return None;
+    }
+    let current_index = entries.iter().position(|entry| entry.name == current);
+    let index = match (current_index, forward) {
+        (Some(index), true) => (index + 1) % entries.len(),
+        (Some(index), false) => (index + entries.len() - 1) % entries.len(),
+        (None, true) => 0,
+        (None, false) => entries.len() - 1,
+    };
+    entries.get(index).map(|entry| entry.name.clone())
 }
 
 /// The output block: peak dBFS, a level bar and the scope, at the patch block's height.
@@ -1713,8 +1750,21 @@ fn synth_patch_browser(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Actio
                     if entry.user {
                         caption(&mut columns[3], "Folder: Saved");
                     }
-                    caption(&mut columns[3], "Author: not stored");
-                    caption(&mut columns[3], "License: not stored");
+                    let field_width = (columns[3].available_width() - 8.0).max(90.0);
+                    columns[3].label(RichText::new("Author").size(9.0).color(palette.text_3));
+                    columns[3].add(
+                        egui::TextEdit::singleline(&mut audio.patch_author)
+                            .hint_text("not stored")
+                            .desired_width(field_width)
+                            .font(egui::FontId::proportional(11.0)),
+                    );
+                    columns[3].label(RichText::new("License").size(9.0).color(palette.text_3));
+                    columns[3].add(
+                        egui::TextEdit::singleline(&mut audio.patch_license)
+                            .hint_text("not stored")
+                            .desired_width(field_width)
+                            .font(egui::FontId::proportional(11.0)),
+                    );
                 } else {
                     caption(
                         &mut columns[3],
@@ -7661,7 +7711,9 @@ mod tests {
             "Pads (1)",
             "Glass Horizon",
             "Folder: Pads",
-            "Author: not stored",
+            "Author",
+            "License",
+            "not stored",
         ] {
             assert!(
                 factory.contains(expected),
@@ -7943,6 +7995,86 @@ mod tests {
                 drawn.transcript()
             );
         }
+    }
+
+    #[test]
+    fn patch_navigation_wraps_and_handles_an_unsaved_name() {
+        let entries = vec![
+            PatchEntry {
+                name: "Glass Horizon".to_owned(),
+                factory: true,
+                user: false,
+            },
+            PatchEntry {
+                name: "Neon Reed".to_owned(),
+                factory: true,
+                user: false,
+            },
+            PatchEntry {
+                name: "Saved Lead".to_owned(),
+                factory: false,
+                user: true,
+            },
+        ];
+        assert_eq!(
+            patch_neighbor_name(&entries, "Glass Horizon", false).as_deref(),
+            Some("Saved Lead")
+        );
+        assert_eq!(
+            patch_neighbor_name(&entries, "Glass Horizon", true).as_deref(),
+            Some("Neon Reed")
+        );
+        assert_eq!(
+            patch_neighbor_name(&entries, "Neon Reed", true).as_deref(),
+            Some("Saved Lead")
+        );
+        assert_eq!(
+            patch_neighbor_name(&entries, "Saved Lead", true).as_deref(),
+            Some("Glass Horizon")
+        );
+        assert_eq!(
+            patch_neighbor_name(&entries, "unsaved", true).as_deref(),
+            Some("Glass Horizon")
+        );
+        assert_eq!(
+            patch_neighbor_name(&entries, "unsaved", false).as_deref(),
+            Some("Saved Lead")
+        );
+        assert_eq!(patch_neighbor_name(&[], "Init", true), None);
+    }
+
+    #[test]
+    fn the_init_shortcut_resets_the_patch_controls_and_name() {
+        let mut audio = AudioUi::default();
+        audio.patch_name = "Changed".to_owned();
+        audio.filter_cutoff_hz = 12_345.0;
+        audio.load_init_patch().expect("the Init patch applies");
+        assert_eq!(audio.patch_name, "Init");
+        assert_ne!(audio.filter_cutoff_hz, 12_345.0);
+        assert_eq!(audio.filter_cutoff_hz, SynthPatch::default().filter_cutoff_hz);
+    }
+
+    #[test]
+    fn the_patch_bar_offers_previous_next_and_init() {
+        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.set_patch_entries(vec![PatchEntry {
+                name: "Glass Horizon".to_owned(),
+                factory: true,
+                user: false,
+            }]);
+            window.audio.patch_name = "Glass Horizon".to_owned();
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in ["Previous patch", "Next patch"] {
+            assert!(
+                drawn.accessible.iter().any(|(_, label)| label == expected),
+                "missing {expected:?} in the patch bar: {:?}",
+                drawn.accessible
+            );
+        }
+        assert!(drawn.contains("Init"), "the Init shortcut should be painted");
     }
 
     #[test]

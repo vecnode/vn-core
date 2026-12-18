@@ -24,6 +24,11 @@ pub const BANK_VERSION: u32 = 1;
 /// from any working directory and without an installation step.
 const FACTORY_BANK_JSON: &str = include_str!("../../../../presets/factory.json");
 
+/// The factory patches' attribution when the embedded document does not record one.
+const FACTORY_AUTHOR: &str = "vecnode";
+/// The licence the embedded factory bank ships under.
+const FACTORY_LICENSE: &str = "AGPL-3.0-only";
+
 /// One on-disk bank.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -73,6 +78,12 @@ fn read_factory() -> Result<PatchBank, String> {
     }
     for patch in &mut bank.patches {
         patch.upgrade();
+        if patch.author.trim().is_empty() {
+            patch.author = FACTORY_AUTHOR.to_owned();
+        }
+        if patch.license.trim().is_empty() {
+            patch.license = FACTORY_LICENSE.to_owned();
+        }
     }
     Ok(bank)
 }
@@ -546,5 +557,29 @@ mod tests {
                 .filter_cutoff_hz,
             1234.0
         );
+    }
+
+    #[test]
+    fn factory_patches_carry_attribution_and_a_saved_patch_keeps_its_metadata() {
+        let bank = read_factory().expect("the embedded factory bank");
+        for patch in &bank.patches {
+            assert_eq!(patch.author, FACTORY_AUTHOR, "{}", patch.name);
+            assert_eq!(patch.license, FACTORY_LICENSE, "{}", patch.name);
+        }
+
+        let root = a_folder();
+        let paths = paths_in(root.path());
+        let mut patch = SynthPatch {
+            name: "Metadata Round Trip".to_owned(),
+            author: "A Composer".to_owned(),
+            license: "CC BY 4.0".to_owned(),
+            ..SynthPatch::default()
+        };
+        patch.filter_cutoff_hz = 1234.0;
+        save(&paths, patch).expect("the saved patch");
+        let loaded = load(&paths, "Metadata Round Trip").expect("the loaded patch");
+        assert_eq!(loaded.author, "A Composer");
+        assert_eq!(loaded.license, "CC BY 4.0");
+        assert_eq!(loaded.filter_cutoff_hz, 1234.0);
     }
 }

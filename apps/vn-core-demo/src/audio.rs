@@ -633,6 +633,12 @@ pub struct SynthPatch {
     pub version: u32,
     /// The patch name inside the bank.
     pub name: String,
+    /// The patch author, empty when the document does not record one.
+    #[serde(default)]
+    pub author: String,
+    /// The patch licence text, empty when the document does not record one.
+    #[serde(default)]
+    pub license: String,
     /// Oscillator-stack controls.
     pub osc: OscControls,
     /// Amplitude-envelope controls.
@@ -695,6 +701,8 @@ impl Default for SynthPatch {
         Self {
             version: PATCH_VERSION,
             name: "Init".to_owned(),
+            author: String::new(),
+            license: String::new(),
             osc: OscControls::default(),
             envelope: EnvelopeControls::default(),
             filter_envelope: EnvelopeControls::default(),
@@ -1605,6 +1613,10 @@ pub struct AudioUi {
     pub synth_error: Option<String>,
     /// The name the Synth page saves a patch under.
     pub patch_name: String,
+    /// The author saved with the current patch, editable in the patch browser.
+    pub patch_author: String,
+    /// The licence saved with the current patch, editable in the patch browser.
+    pub patch_license: String,
     /// The patch names found in the bank.
     pub patch_names: Vec<String>,
     /// The patch catalogue with its bank membership.
@@ -1717,6 +1729,8 @@ impl Default for AudioUi {
             active_graph: None,
             synth_error: None,
             patch_name: "Init".to_owned(),
+            patch_author: String::new(),
+            patch_license: String::new(),
             patch_names: Vec::new(),
             patch_entries: Vec::new(),
             patch_bank: PatchBank::Factory,
@@ -3173,6 +3187,8 @@ impl AudioUi {
         SynthPatch {
             version: PATCH_VERSION,
             name: self.patch_name.trim().to_owned(),
+            author: self.patch_author.clone(),
+            license: self.patch_license.clone(),
             osc: self.synth.osc,
             envelope: self.synth.envelope,
             filter_envelope: self.synth.filter_envelope,
@@ -3262,8 +3278,22 @@ impl AudioUi {
         self.filter_env_depth = patch.filter_env_depth;
         self.synth.pitch_bend_range = patch.pitch_bend_range;
         self.patch_name = patch.name.clone();
+        self.patch_author = patch.author.clone();
+        self.patch_license = patch.license.clone();
         self.push_parameters();
         Ok(())
+    }
+
+    /// Replace every control with the Init patch, including its name.
+    ///
+    /// The mini patch browser's Init shortcut uses this rather than a file load: it is the
+    /// in-memory default the app starts from, so a saved patch named "Init" cannot shadow it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same route/version error an ordinary patch apply can return.
+    pub fn load_init_patch(&mut self) -> Result<(), String> {
+        self.apply_synth_patch(&SynthPatch::default())
     }
 
     /// Turn the filter module off or restore the response it had before.
