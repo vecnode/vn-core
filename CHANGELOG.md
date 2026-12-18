@@ -2,6 +2,36 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## Unreleased
+
+### Changed
+
+- **Audio: idle voices sleep** — the built-in voice chain now shares a per-voice activity flag.
+  The voice signal raises it on a gate, the amplitude envelope lowers it when its release
+  reaches silence, and the oscillator, filter, gain, channel strip, matrix, per-voice LFO and
+  filter/modulation envelopes write silence without running their DSP while it is down.
+  Parameter events are still absorbed, so a control changed before the next note is not lost.
+  This cuts an idle 32-voice Synth graph from more than a full core to a small fraction of one
+  and removes the constant callback starvation behind the clicks on development builds.
+- **Audio: late-callback observation** — the output callback now compares consecutive host
+  callback timestamps against the previous block's duration and counts noticeable gaps; the
+  Analysis diagnostics show the count and the largest gap so a device starvation can be told
+  apart from a controlled click.
+- **Command bar right side** — the ARP selects use the mockup's 8 px text and 20 px boxes, the
+  power switch is the compact uppercase ON/OFF control, the Volume/BPM pair carries the
+  mockup's wider master strip and rules, and Info/theme use the 27 px top actions.
+- **Development audio builds** — `vn-audio` and `vn-audio-io` are compiled at opt-level 3 in
+  the dev profile (still 0 in the CI profile), so `cargo run` keeps up with the Synth graph.
+
+### Added
+
+- **Signal test bench and WAV export** — the Info panel can reopen the existing Signal & mixer
+  test bench and the Analysis view, each with a route back to Synth. It can also render a known
+  440 Hz reference tone or the current Synth patch offline (48 kHz / 24-bit stereo) and write a
+  WAV to downloads (or the data folder), so a vn-core render can be compared with the same
+  patch or tone played in Helm. The patch export holds C4 for 1.5 s with a 2 s tail; the test
+  tone is two seconds of 440 Hz with short edge fades and uses the same engine block path.
+
 ## 0.5.7 — Helm parity and the Signal Deck command bar (2026-12-18)
 
 ### Changed

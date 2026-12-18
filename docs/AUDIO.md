@@ -7,7 +7,7 @@ the adapters do, and what is deliberately out of scope.
 - The synthesizer nodes and the 32-voice voice graph are described in
   [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the proposed live modulation-routing contract is in
   [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
-- The Audio page, its current single Synth tab (with the older Signal/Analysis views kept in code) and its mockup are described in [`AUDIO-UI.md`](AUDIO-UI.md).
+- The Audio page, its Synth surface (with the Signal test bench and Analysis views reached from Info), its WAV export and its mockup are described in [`AUDIO-UI.md`](AUDIO-UI.md).
 - Timing, targets and the offline driver are specified in
   [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md).
 - The conformance harness and measurement baseline are in
@@ -64,29 +64,33 @@ threads.
 
 ## 3. Signal path in the reference application
 
-The Audio page currently exposes one tab, **Synth**. The Signal & mixer and Analysis views
-remain in the code for a later tab.
+The Audio page opens on **Synth**. The Info panel reopens the Signal & mixer test bench and
+the Analysis view, and each of those views carries a **← Synth** button back to the instrument.
 
 - **Synth** is the 32-voice polyphonic instrument. The keyboard and MIDI input drive a
   `VoiceAllocator`; two shared mono LFOs, one per-voice LFO, three envelopes and a route-based
   modulation matrix (up to 32 voice routes) feed each voice. Each voice has a two-oscillator
   `OscStack`, a sub oscillator, noise, feedback, a filter with 12/24 dB pass and shelf
-  responses, and the shared master tail: distortion, delay, reverb, formant and stutter. The
-  step sequencer is a route source; the arpeggiator schedules held notes through the allocator.
+  responses, and the shared master tail: distortion, delay, reverb, formant and stutter. An
+  idle voice's oscillator, filter, gain, channel strip, matrix, per-voice LFO and follower
+  envelopes write silence and absorb parameter events without running their DSP until the next
+  gate; the voice signal and amplitude envelope stay awake to detect that gate. The step
+  sequencer is a route source; the arpeggiator schedules held notes through the allocator.
   The page also carries a version-3 patch document with a route list, an embedded factory bank
   of original patches, a local user bank, a playable keyboard with a Hold latch, MIDI/MPE input
   routing and a selected-voice envelope trace. The full inventory is in
   [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) and
   [`AUDIO-UI.md`](AUDIO-UI.md).
-- **Signal & mixer** (code-only for now) is the older two-voice test signal: each voice has a source, an ADSR
+- **Signal & mixer** (reached from Info) is the older two-voice test signal: each voice has a source, an ADSR
   envelope, gain and pan; a mixer, master gain, DC blocker and filter follow. A source can change
   between ten shapes — including filtered white, pink and brown noise, DC, impulses and a
   logarithmic sweep — while sounding, through a short crossfade. Its stereo meter shows
   per-channel peaks, a decaying peak hold and a latched clip count; the hold and the latch stay
   on the control side.
-- **Analysis** (code-only for now) reads the bounded output tap and draws a spectrum with selectable L/R channel,
+- **Analysis** (reached from Info) reads the bounded output tap and draws a spectrum with selectable L/R channel,
   window length and smoothing. A missing output reads as closed instead of showing zero. The
-  page also states the sample rate, block size and engine state.
+  page also states the sample rate, block size and engine state, and its diagnostics count output
+  callbacks that arrive beyond the previous block's duration.
 
 The Synth tab installs its prepared plan at a block boundary. If the older Signal or Analysis
 view is selected programmatically (for its tests), it keeps its existing plan-selection rule.

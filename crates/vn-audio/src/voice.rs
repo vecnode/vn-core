@@ -10,6 +10,9 @@
 //! [`VoiceAssignment`] and [`VoiceRelease`] values into scheduled gate and frequency events
 //! without allocating, so a control side can keep the allocator and the graph in step.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::arpeggiator::{ArpReadback, ArpeggiatorNode};
 use crate::channel::ChannelStrip;
 use crate::clip::{HardClip, MASTER_CLIP_LIMIT};
@@ -47,6 +50,35 @@ use crate::routing::{
 };
 use crate::signal::{Signal, Waveform};
 use crate::trace::VoiceTraceReadback;
+
+/// The built-in voice chain's "still sounding" flag.
+///
+/// Every prepared voice renders on every block, but an idle voice has nothing audible to
+/// compute. The voice signal raises this flag when a gate opens; the amplitude envelope lowers
+/// it once its release reaches silence. While the flag is down the oscillator stack, filter,
+/// gain, channel strip, modulation matrix, per-voice LFO and follower envelopes write silence
+/// without running their DSP, while still absorbing parameter events. The amplitude envelope
+/// and voice signal keep running so the next gate can wake the voice. The flag is shared by
+/// reference, so constructing a voice does not allocate anything on the audio path; the
+/// callback only loads and stores the atomic.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct VoiceActivity {
+    active: Arc<AtomicBool>,
+}
+
+impl VoiceActivity {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        self.active.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set(&self, active: bool) {
+        self.active.store(active, Ordering::Relaxed);
+    }
+}
 
 /// The number of stable keys reserved for one voice.
 ///
@@ -188,6 +220,7 @@ pub struct VoiceKeySpace {
     envelope_time_modulation: bool,
     modulation_readback: Option<ModulationReadback>,
     voice_trace: Option<VoiceTraceReadback>,
+    activity: VoiceActivity,
 }
 
 impl VoiceKeySpace {
@@ -289,6 +322,14 @@ impl VoiceKeySpace {
         self.voice_trace.as_ref()
     }
 
+    /// The built-in chain's activity flag for this voice.
+    ///
+    /// A custom template never sees this; the default templates share it between their voice
+    /// signal, amplitude envelope and oscillator stack so an idle voice can stop generating.
+    pub(crate) fn activity(&self) -> VoiceActivity {
+        self.activity.clone()
+    }
+
     /// The shared step sequencer's compiled node, when the builder added one.
     #[must_use]
     pub const fn step_sequencer_node(&self) -> Option<NodeId> {
@@ -363,7 +404,7 @@ fn voice_strip(keys: &VoiceKeySpace, voice: usize) -> ChannelStrip {
     if let Some(trace) = keys.voice_trace_readback() {
         strip = strip.with_trace(trace.clone(), voice);
     }
-    strip
+    strip.with_activity(keys.activity())
 }
 
 /// The default voice chain: voice signal, velocity matrix, oscillator stack, envelope, filter,
@@ -379,21 +420,30 @@ impl VoiceTemplate for SimpleVoice {
         builder: &mut EngineBuilder,
     ) -> Result<VoiceNodes, GraphError> {
         let readback = keys.modulation_readback().cloned();
-        let mut signal = VoiceSignal::new().with_seed(voice as u64 + 1);
+        let activity = keys.activity();
+        let mut signal = VoiceSignal::new()
+            .with_seed(voice as u64 + 1)
+            .with_activity(activity.clone());
         if let Some(readback) = &readback {
             signal = signal.with_readback(readback.clone(), voice);
         }
         let signal = builder.add(keys.key(0), Box::new(signal));
         let oscillator = builder.add(
             keys.key(2),
-            Box::new(OscStack::new(2).with_frequency_modulation()),
+            Box::new(
+                OscStack::new(2)
+                    .with_frequency_modulation()
+                    .with_activity(activity.clone()),
+            ),
         );
         let lfo_count = keys.shared_lfo_count();
         let has_filter_envelope = keys.has_filter_envelope();
         let has_mod_envelope = keys.has_mod_envelope();
         let time_modulation = keys.has_envelope_time_modulation();
         let poly_lfo = if keys.has_poly_lfo() {
-            let mut lfo = Lfo::new(1, LfoWaveform::Sine).with_seed(voice as u64 + 1);
+            let mut lfo = Lfo::new(1, LfoWaveform::Sine)
+                .with_seed(voice as u64 + 1)
+                .with_activity(activity.clone());
             if let Some(readback) = &readback {
                 lfo = lfo.with_readback(readback.clone(), voice, MODULATION_SOURCE_POLY_LFO);
             }
@@ -411,6 +461,7 @@ impl VoiceTemplate for SimpleVoice {
             if let Some(readback) = &readback {
                 envelope = envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_FILTER_ENVELOPE);
             }
+            envelope = envelope.with_follower_activity(activity.clone());
             let envelope = builder.add(keys.key(8), Box::new(envelope));
             if let Some(source) = envelope_source {
                 builder.connect(envelope, 0, Source::node(source, 0))?;
@@ -425,6 +476,7 @@ impl VoiceTemplate for SimpleVoice {
                 envelope =
                     envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_MODULATION_ENVELOPE);
             }
+            envelope = envelope.with_follower_activity(activity.clone());
             let envelope = builder.add(keys.key(9), Box::new(envelope));
             if let Some(source) = envelope_source {
                 builder.connect(envelope, 0, Source::node(source, 0))?;
@@ -515,7 +567,7 @@ impl VoiceTemplate for SimpleVoice {
         } else if time_modulation && lfo_count > 0 {
             let _ = matrix.add_row(1, MATRIX_TARGET_AMP_ATTACK, 0.0, false);
         }
-        let matrix = builder.add(keys.key(1), Box::new(matrix));
+        let matrix = builder.add(keys.key(1), Box::new(matrix.with_activity(activity.clone())));
         let envelope = {
             let mut envelope = if time_modulation {
                 Envelope::new(2).with_modulation()
@@ -526,9 +578,13 @@ impl VoiceTemplate for SimpleVoice {
                 envelope =
                     envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_AMPLITUDE_ENVELOPE);
             }
+            envelope = envelope.with_activity(activity.clone());
             builder.add(keys.key(3), Box::new(envelope))
         };
-        let mut filter = Filter::new(2).with_cutoff(20_000.0).with_keytrack_modulation();
+        let mut filter = Filter::new(2)
+            .with_cutoff(20_000.0)
+            .with_keytrack_modulation()
+            .with_activity(activity.clone());
         if modulates_cutoff {
             filter = filter.with_cutoff_modulation();
         }
@@ -542,7 +598,8 @@ impl VoiceTemplate for SimpleVoice {
                 Gain::new(2, 1.0)
                     .with_smoothing_seconds(0.0)
                     .with_gain_modulation()
-                    .with_linear_modulation(),
+                    .with_linear_modulation()
+                    .with_activity(activity.clone()),
             ),
         );
         let strip = builder.add(keys.key(6), Box::new(voice_strip(&keys, keys.voice())));
@@ -759,7 +816,10 @@ impl VoiceTemplate for RoutedVoice {
         builder: &mut EngineBuilder,
     ) -> Result<VoiceNodes, GraphError> {
         let readback = keys.modulation_readback().cloned();
-        let mut signal = VoiceSignal::new().with_seed(voice as u64 + 1);
+        let activity = keys.activity();
+        let mut signal = VoiceSignal::new()
+            .with_seed(voice as u64 + 1)
+            .with_activity(activity.clone());
         if let Some(readback) = &readback {
             signal = signal.with_readback(readback.clone(), voice);
         }
@@ -767,7 +827,9 @@ impl VoiceTemplate for RoutedVoice {
         let has_filter_envelope = keys.has_filter_envelope();
         let has_mod_envelope = keys.has_mod_envelope();
         let mut poly_lfo = if keys.has_poly_lfo() && self.lfo_modulation.is_empty() {
-            let mut lfo = Lfo::new(1, LfoWaveform::Sine).with_seed(voice as u64 + 1);
+            let mut lfo = Lfo::new(1, LfoWaveform::Sine)
+                .with_seed(voice as u64 + 1)
+                .with_activity(activity.clone());
             if let Some(readback) = &readback {
                 lfo = lfo.with_readback(readback.clone(), voice, MODULATION_SOURCE_POLY_LFO);
             }
@@ -785,6 +847,7 @@ impl VoiceTemplate for RoutedVoice {
             if let Some(readback) = &readback {
                 envelope = envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_FILTER_ENVELOPE);
             }
+            envelope = envelope.with_follower_activity(activity.clone());
             let envelope = builder.add(keys.key(8), Box::new(envelope));
             builder.connect(envelope, 0, Source::node(envelope_source, 0))?;
             filter_envelope = Some(envelope);
@@ -796,6 +859,7 @@ impl VoiceTemplate for RoutedVoice {
                 envelope =
                     envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_MODULATION_ENVELOPE);
             }
+            envelope = envelope.with_follower_activity(activity.clone());
             let envelope = builder.add(keys.key(9), Box::new(envelope));
             builder.connect(envelope, 0, Source::node(envelope_source, 0))?;
             mod_envelope = Some(envelope);
@@ -814,6 +878,7 @@ impl VoiceTemplate for RoutedVoice {
                 envelope =
                     envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_AMPLITUDE_ENVELOPE);
             }
+            envelope = envelope.with_activity(activity.clone());
             let node = builder.add(keys.key(3), Box::new(envelope));
             builder.connect(node, 0, Source::node(envelope_source, 0))?;
             amp_envelope = Some(node);
@@ -823,7 +888,7 @@ impl VoiceTemplate for RoutedVoice {
         for row in &self.rows {
             let _ = matrix.add_row(row.source, row.target, row.depth.abs(), row.depth < 0.0);
         }
-        let matrix = builder.add(keys.key(1), Box::new(matrix));
+        let matrix = builder.add(keys.key(1), Box::new(matrix.with_activity(activity.clone())));
 
         // Only sources that the route list actually uses consume a matrix input. An optional
         // node that the builder disabled is refused by validation before this point.
@@ -865,7 +930,8 @@ impl VoiceTemplate for RoutedVoice {
             Box::new(
                 OscStack::new(2)
                     .with_frequency_modulation()
-                    .with_modulation_inputs(self.osc_modulation),
+                    .with_modulation_inputs(self.osc_modulation)
+                    .with_activity(activity.clone()),
             ),
         );
         for target in OscModulationTarget::ALL {
@@ -879,7 +945,9 @@ impl VoiceTemplate for RoutedVoice {
             )?;
         }
         if keys.has_poly_lfo() && !self.lfo_source_used && !self.lfo_modulation.is_empty() {
-            let mut lfo = Lfo::new(1, LfoWaveform::Sine).with_seed(voice as u64 + 1);
+            let mut lfo = Lfo::new(1, LfoWaveform::Sine)
+                .with_seed(voice as u64 + 1)
+                .with_activity(activity.clone());
             if let Some(readback) = &readback {
                 lfo = lfo.with_readback(readback.clone(), voice, MODULATION_SOURCE_POLY_LFO);
             }
@@ -914,6 +982,7 @@ impl VoiceTemplate for RoutedVoice {
                     envelope =
                         envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_AMPLITUDE_ENVELOPE);
                 }
+                envelope = envelope.with_activity(activity.clone());
                 let node = builder.add(keys.key(3), Box::new(envelope));
                 builder.connect(node, 0, Source::node(envelope_source, 0))?;
                 node
@@ -925,7 +994,8 @@ impl VoiceTemplate for RoutedVoice {
                 Gain::new(2, 1.0)
                     .with_smoothing_seconds(0.0)
                     .with_gain_modulation()
-                    .with_linear_modulation(),
+                    .with_linear_modulation()
+                    .with_activity(activity.clone()),
             ),
         );
         if has_filter_envelope && !self.filter_source_used {
@@ -937,6 +1007,7 @@ impl VoiceTemplate for RoutedVoice {
             if let Some(readback) = &readback {
                 envelope = envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_FILTER_ENVELOPE);
             }
+            envelope = envelope.with_follower_activity(activity.clone());
             let envelope = builder.add(keys.key(8), Box::new(envelope));
             builder.connect(envelope, 0, Source::node(envelope_source, 0))?;
             filter_envelope = Some(envelope);
@@ -951,11 +1022,15 @@ impl VoiceTemplate for RoutedVoice {
                 envelope =
                     envelope.with_readback(readback.clone(), voice, MODULATION_SOURCE_MODULATION_ENVELOPE);
             }
+            envelope = envelope.with_follower_activity(activity.clone());
             let envelope = builder.add(keys.key(9), Box::new(envelope));
             builder.connect(envelope, 0, Source::node(envelope_source, 0))?;
             mod_envelope = Some(envelope);
         }
-        let mut filter = Filter::new(2).with_cutoff(20_000.0).with_keytrack_modulation();
+        let mut filter = Filter::new(2)
+            .with_cutoff(20_000.0)
+            .with_keytrack_modulation()
+            .with_activity(activity.clone());
         if self.cutoff_target {
             filter = filter.with_cutoff_modulation();
         }
@@ -995,7 +1070,8 @@ impl VoiceTemplate for RoutedVoice {
                 Gain::new(2, 1.0)
                     .with_smoothing_seconds(0.0)
                     .with_gain_modulation()
-                    .with_linear_modulation(),
+                    .with_linear_modulation()
+                    .with_activity(activity.clone()),
             ),
         );
         let strip = builder.add(keys.key(6), Box::new(voice_strip(&keys, keys.voice())));
@@ -1616,6 +1692,7 @@ impl VoiceBuilder {
                 envelope_time_modulation: self.envelope_time_modulation,
                 modulation_readback: modulation_readback.clone(),
                 voice_trace: voice_trace.clone(),
+                activity: VoiceActivity::new(),
             };
             nodes.push(template.add(voice, keys, &mut builder)?);
         }

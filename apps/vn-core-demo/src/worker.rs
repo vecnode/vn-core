@@ -686,6 +686,61 @@ impl State {
         }
     }
 
+    #[cfg(feature = "audio")]
+    fn save_test_tone_wav(&self, requested: &str) {
+        match crate::audio::render_test_tone_wav() {
+            Ok(bytes) => self.write_wav(requested, &bytes),
+            Err(error) => self.notice(format!("The test tone was not rendered: {error}"), Tone::Danger),
+        }
+    }
+
+    #[cfg(feature = "audio")]
+    fn save_patch_wav(&self, requested: &str, patch_json: &str) {
+        let patch = match serde_json::from_str::<crate::audio::SynthPatch>(patch_json) {
+            Ok(patch) => patch,
+            Err(error) => {
+                self.notice(
+                    format!("The patch document was not readable: {error}"),
+                    Tone::Danger,
+                );
+                return;
+            }
+        };
+        match crate::audio::render_patch_wav(&patch) {
+            Ok(bytes) => self.write_wav(requested, &bytes),
+            Err(error) => self.notice(format!("The patch was not rendered: {error}"), Tone::Danger),
+        }
+    }
+
+    #[cfg(feature = "audio")]
+    fn write_wav(&self, requested: &str, bytes: &[u8]) {
+        let relative = std::path::Path::new(requested);
+        let path = if relative.is_absolute() {
+            relative.to_path_buf()
+        } else {
+            self.paths.home.join(relative)
+        };
+        if let Some(parent) = path.parent()
+            && let Err(error) = std::fs::create_dir_all(parent)
+        {
+            self.notice(
+                format!("Could not create {}: {error}", parent.display()),
+                Tone::Danger,
+            );
+            return;
+        }
+        match std::fs::write(&path, bytes) {
+            Ok(()) => {
+                self.line(LogEntry::Info(format!("[AUDIO] saved WAV {}", path.display())));
+                self.notice(format!("Saved WAV: {}.", path.display()), Tone::Ok);
+            }
+            Err(error) => self.notice(
+                format!("Could not write {}: {error}", path.display()),
+                Tone::Danger,
+            ),
+        }
+    }
+
     fn handle(&mut self, action: Action) {
         match action {
             // The reference application's own demonstrations are carried out by the frame,
@@ -716,6 +771,10 @@ impl State {
             Action::AudioMidiStart { ports } => self.start_midi(ports),
             #[cfg(feature = "audio")]
             Action::AudioMidiStop => self.stop_midi(),
+            #[cfg(feature = "audio")]
+            Action::AudioRenderTestTone { path } => self.save_test_tone_wav(&path),
+            #[cfg(feature = "audio")]
+            Action::AudioRenderPatchWav { path, patch } => self.save_patch_wav(&path, &patch),
             Action::SetPage(page) => {
                 self.config.ui.last_page = page.slug().to_owned();
                 let _ = store::save(&self.paths, &self.config);

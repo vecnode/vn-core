@@ -585,14 +585,29 @@ where
     let mut retired = Some(retired);
     let mut input = input;
     let mut tap = tap;
+    let sample_rate = engine.sample_rate().max(1.0);
+    let mut last_callback: Option<(u64, u64)> = None;
     device
         .build_output_stream::<T, _, _>(
             config,
             move |data, info| {
                 crate::with_allocation_guard(|| {
                     let timing = info.timestamp();
-                    status
-                        .store_output_timing(instant_nanos(timing.callback), instant_nanos(timing.playback));
+                    let callback_nanos = instant_nanos(timing.callback);
+                    status.store_output_timing(callback_nanos, instant_nanos(timing.playback));
+                    let frames = data.len().checked_div(channels).unwrap_or(0);
+                    if let Some((previous_nanos, previous_frames)) = last_callback
+                        && previous_nanos != 0
+                        && callback_nanos != 0
+                    {
+                        let expected =
+                            (u128::from(previous_frames) * 1_000_000_000 / sample_rate as u128) as u64;
+                        status.record_callback_interval(
+                            callback_nanos.saturating_sub(previous_nanos),
+                            expected,
+                        );
+                    }
+                    last_callback = Some((callback_nanos, frames as u64));
                     render_with_plans_and_input_and_tap(
                         &mut engine,
                         &mut queue,

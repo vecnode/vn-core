@@ -5,6 +5,7 @@
 //! share one live parameter path. A real application replaces [`test_signal_engine`] with its
 //! own modules and keeps the same `Engine` / `OutputHandle` arrangement.
 
+use std::io::Cursor;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
@@ -18,7 +19,7 @@ use vn_audio::{
     EngineBuilder, Envelope, FILTER_BLEND, FILTER_DRIVE, FILTER_ENV_DEPTH, FILTER_FORM, FILTER_KEYTRACK,
     FILTER_SHELF_GAIN, FILTER_TYPE, FORMANT_BAND_COUNT, FORMANT_BAND_LEVEL, FORMANT_BAND_RESONANCE,
     FORMANT_BAND_TUNE, FORMANT_ENABLED, FORMANT_PARAMETERS, FORMANT_X, FORMANT_Y, FREQUENCY, Filter, GAIN_DB,
-    GATE, GraphPlan, HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_RESET,
+    GATE, Gain, GraphPlan, HOLD, InstallOptions, LFO_DEPTH, LFO_PARAMETERS, LFO_PHASE, LFO_RATE, LFO_RESET,
     LFO_WAVEFORM, MASTER_GAIN_DB, MAX_MODULATION_ROWS, MAX_PATTERN_STEPS as SYNTH_STEPS, MAX_SHARED_LFOS,
     MAX_SHARED_MODULATION_ROWS, MAX_VOICES, MODULATION_SOURCE_AMPLITUDE_ENVELOPE,
     MODULATION_SOURCE_FILTER_ENVELOPE, MODULATION_SOURCE_MODULATION_ENVELOPE, MODULATION_SOURCE_POLY_LFO,
@@ -29,15 +30,16 @@ use vn_audio::{
     OSC_LEVEL, OSC_NOISE_LEVEL, OSC_PARAMETERS, OSC_PORTAMENTO_MS, OSC_PULSE_WIDTH, OSC_SATURATION,
     OSC_SPREAD, OSC_SUB_LEVEL, OSC_SUB_OCTAVE, OSC_SUB_SHUFFLE, OSC_SUB_WAVEFORM, OSC_SYNC, OSC_TRANSPOSE,
     OSC_TUNE, OSC_UNISON, OSC_WAVEFORM, PAN, PATTERN_BPM, PERFORMANCE_MOD_WHEEL, PERFORMANCE_PITCH_WHEEL,
-    ParameterDescriptor, ParameterId, ParameterScale, PortamentoType, Q, RELEASE, REVERB_DAMPING,
-    REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, RPN_MPE_CONFIGURATION,
+    ParameterDescriptor, ParameterId, ParameterScale, ParameterTarget, PortamentoType, Q, RELEASE,
+    REVERB_DAMPING, REVERB_ENABLED, REVERB_FEEDBACK, REVERB_MIX, REVERB_PARAMETERS, RPN_MPE_CONFIGURATION,
     RPN_PITCH_BEND_SENSITIVITY, STEP_PARAMETERS, STEP_RESET, STEP_SEQUENCER_PARAMETERS, STEP_SMOOTHING_MS,
     STEPS_PER_BEAT, STUTTER_ENABLED, STUTTER_PARAMETERS, STUTTER_RATE, STUTTER_RESAMPLE_RATE,
-    STUTTER_SOFTNESS, SUSTAIN, ScheduledEvent, Signal, Source, StepPositionReadback, Tail, TempoSync,
+    STUTTER_SOFTNESS, SUSTAIN, ScheduledEvent, Signal, Sine, Source, StepPositionReadback, Tail, TempoSync,
     VoiceAllocator, VoiceAssignment, VoiceAtlas, VoiceBuilder, VoiceGraph, VoiceMode, VoicePhase,
     VoiceTraceReadback, WAVEFORM, Waveform, step_timing, synced_hz, synced_ms, tracked_velocity,
 };
 use vn_audio_analysis::{DEFAULT_WINDOW_FRAMES, SpectrumAnalyzer, SpectrumPeak};
+use vn_audio_file::{AudioSpec, Limits, SampleFormat, WavEncoder};
 use vn_audio_io::{OutputDevice, OutputHandle, OutputTapHandle};
 
 /// How fast the meter's peak-hold mark falls, in dB per second.
@@ -90,25 +92,9 @@ pub enum AudioTab {
     /// The Helm-shaped instrument surface over the live graph.
     #[default]
     Synth,
-    /// The existing signal, mixer, filter and meter page.
-    // The Audio page currently offers only Synth. These variants and their views are kept for
-    // a later tab, and the page tests construct them to keep that code covered.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "kept for a later Audio tab; only the page tests construct it"
-        )
-    )]
+    /// The signal test bench: two clean voices, ADSR, mixer and filter.
     Signal,
     /// The compact spectrum and essential engineering view.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "kept for a later Audio tab; only the page tests construct it"
-        )
-    )]
     Analysis,
 }
 
@@ -1532,6 +1518,150 @@ pub fn synth_layout(sample_rate: u32) -> Result<VoiceAtlas, String> {
     synth_graph(sample_rate).map(|graph| graph.atlas)
 }
 
+/// Sample rate used by an offline WAV export.
+pub const RENDER_SAMPLE_RATE: u32 = 48_000;
+/// The note held by a patch export: middle C.
+const RENDER_NOTE: u8 = 60;
+/// The velocity of the export note.
+const RENDER_VELOCITY: f64 = 0.8;
+/// How long the export note is held.
+pub const RENDER_HOLD_MS: u32 = 1_500;
+/// The tail rendered after the export note is released.
+pub const RENDER_TAIL_MS: u32 = 2_000;
+/// Frames of fade at the edge of the bare test tone, so the file boundary is silent.
+const TEST_TONE_FADE_FRAMES: usize = 240;
+
+/// Render the current Synth patch to a stereo 24-bit WAV.
+///
+/// The render uses the same prepared plan, parameter targets and note events the live page
+/// uses, just through [`Engine::render_offline`]. It holds C4 for 1.5 s and keeps a 2 s tail;
+/// it never opens an output device, so it is deterministic and suitable for comparing a
+/// vn-core render with the same patch played in Helm.
+///
+/// # Errors
+///
+/// Returns a route, graph or codec refusal as a sentence for the page's notice.
+pub fn render_patch_wav(patch: &SynthPatch) -> Result<Vec<u8>, String> {
+    let routes = patch.engine_routes()?;
+    let graph = synth_graph_with_routes(RENDER_SAMPLE_RATE, &routes)?;
+    let atlas = graph.atlas.clone();
+    let mut audio = AudioUi {
+        sample_rate: RENDER_SAMPLE_RATE,
+        ..AudioUi::default()
+    };
+    audio.apply_synth_patch(patch)?;
+    audio.synth.layout = Some(atlas.clone());
+    let targets = audio.synth_parameter_targets();
+
+    let mut allocator = VoiceAllocator::new(SYNTH_VOICES);
+    let polyphony = patch.polyphony.round().clamp(1.0, SYNTH_VOICES as f64) as usize;
+    allocator.set_polyphony(polyphony);
+    let assignment = allocator.note_on(RENDER_NOTE, RENDER_VELOCITY);
+    let mut events = Vec::new();
+    events.extend_from_slice(atlas.note_on(assignment, 0).as_slice());
+    let hold_frames = u64::from(RENDER_SAMPLE_RATE) * u64::from(RENDER_HOLD_MS) / 1_000;
+    if let Some(release) = allocator.note_off(RENDER_NOTE) {
+        events.extend_from_slice(atlas.note_off(release, hold_frames).as_slice());
+    }
+
+    let mut engine = Engine::new(graph.plan);
+    let total_frames = u64::from(RENDER_SAMPLE_RATE) * u64::from(RENDER_HOLD_MS + RENDER_TAIL_MS) / 1_000;
+    let (left, right) = render_channels(&mut engine, &events, &targets, total_frames)?;
+    encode_wav(&left, &right)
+}
+
+/// Render a 440 Hz sine through a prepared engine: the known reference for A/B listening.
+///
+/// The tone is two seconds long, which is 880 whole cycles at 440 Hz. It goes through the same
+/// engine block path as the Synth graph, so it exercises the vn-core render path without any
+/// patch or modulation. A short fade at each edge keeps the file itself from clicking. Use the
+/// same tone in Helm to separate a device or driver problem from a Synth-graph problem.
+///
+/// # Errors
+///
+/// Returns a graph or codec refusal as a sentence for the page's notice.
+pub fn render_test_tone_wav() -> Result<Vec<u8>, String> {
+    let mut builder = EngineBuilder::new(f64::from(RENDER_SAMPLE_RATE), MAX_BLOCK_FRAMES, 0, 2)
+        .map_err(|error| error.to_string())?;
+    let tone = builder.add(NodeKey::new(1), Box::new(Sine::new(2, 440.0)));
+    let gain = builder.add(NodeKey::new(2), Box::new(Gain::new(2, 0.25)));
+    for channel in 0..2 {
+        builder
+            .connect(gain, channel, Source::node(tone, channel))
+            .map_err(|error| error.to_string())?;
+        builder
+            .connect_output(channel, Source::node(gain, channel))
+            .map_err(|error| error.to_string())?;
+    }
+    let mut engine = builder.build().map_err(|error| error.to_string())?;
+    let frames = u64::from(RENDER_SAMPLE_RATE) * 2;
+    let (mut left, mut right) = render_channels(&mut engine, &[], &[], frames)?;
+    let fade = TEST_TONE_FADE_FRAMES.min(left.len() / 2);
+    let last = left.len().saturating_sub(1);
+    for index in 0..fade {
+        let scale = index as f64 / fade as f64;
+        left[index] *= scale;
+        left[last - index] *= scale;
+        right[index] *= scale;
+        right[last - index] *= scale;
+    }
+    encode_wav(&left, &right)
+}
+
+fn render_channels(
+    engine: &mut Engine,
+    events: &[ScheduledEvent],
+    targets: &[ParameterTarget],
+    total_frames: u64,
+) -> Result<(Vec<f64>, Vec<f64>), String> {
+    let block_frames = MAX_BLOCK_FRAMES.min(engine.max_block_frames());
+    let total = usize::try_from(total_frames).map_err(|_| "the render is too long".to_owned())?;
+    let mut left = vec![0.0_f64; total];
+    let mut right = vec![0.0_f64; total];
+    let mut block_left = vec![0.0_f64; block_frames];
+    let mut block_right = vec![0.0_f64; block_frames];
+    let mut rendered = 0usize;
+    let mut first = true;
+    while rendered < total {
+        let frames = (total - rendered).min(block_frames);
+        let mut outputs: [&mut [f64]; 2] = [&mut block_left[..frames], &mut block_right[..frames]];
+        engine
+            .render_offline(
+                &[],
+                &mut outputs,
+                frames,
+                if first { events } else { &[] },
+                if first { targets } else { &[] },
+            )
+            .map_err(|error| error.to_string())?;
+        left[rendered..rendered + frames].copy_from_slice(&block_left[..frames]);
+        right[rendered..rendered + frames].copy_from_slice(&block_right[..frames]);
+        rendered += frames;
+        first = false;
+    }
+    Ok((left, right))
+}
+
+fn encode_wav(left: &[f64], right: &[f64]) -> Result<Vec<u8>, String> {
+    let spec =
+        AudioSpec::new(RENDER_SAMPLE_RATE, 2, SampleFormat::Pcm24).map_err(|error| error.to_string())?;
+    let mut cursor = Cursor::new(Vec::new());
+    let mut encoder =
+        WavEncoder::new(&mut cursor, spec, Limits::default()).map_err(|error| error.to_string())?;
+    const CHUNK: usize = 4_096;
+    let mut start = 0usize;
+    while start < left.len() {
+        let frames = (left.len() - start).min(CHUNK);
+        let end = start + frames;
+        encoder
+            .write_planar(&[&left[start..end], &right[start..end]], frames)
+            .map_err(|error| error.to_string())?;
+        start = end;
+    }
+    encoder.finalize().map_err(|error| error.to_string())?;
+    Ok(cursor.into_inner())
+}
+
 /// The controls for one source/mixer channel.
 ///
 /// Every value is in the unit its parameter descriptor declares: the waveform is a
@@ -1908,6 +2038,19 @@ impl AudioUi {
         self.reset_spectrum();
         self.push_parameters();
         self.ensure_graph_for_tab();
+    }
+
+    /// Move the Audio page to one of its views and install that view's prepared graph.
+    ///
+    /// The test bench and the analysis view are reachable from the Info panel; moving back to
+    /// Synth reinstalls the Helm-shaped graph before the page draws its controls.
+    pub fn set_tab(&mut self, tab: AudioTab) {
+        if self.tab == tab {
+            return;
+        }
+        self.tab = tab;
+        self.ensure_graph_for_tab();
+        self.push_parameters();
     }
 
     fn ensure_graph_for_tab(&mut self) {
@@ -3684,6 +3827,27 @@ impl AudioUi {
     }
 
     fn push_synth_parameters(&self) {
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        self.visit_synth_parameters(|node, parameter, value| {
+            let _ = handle.set_parameter(node, parameter, value);
+        });
+    }
+
+    /// Every Synth control as a target the engine can consume.
+    ///
+    /// The live stream pushes these through the output target table; an offline WAV render feeds
+    /// the same list to the engine, so a saved render uses exactly the controls the page shows.
+    pub(crate) fn synth_parameter_targets(&self) -> Vec<ParameterTarget> {
+        let mut targets = Vec::new();
+        self.visit_synth_parameters(|node, parameter, value| {
+            targets.push(ParameterTarget::new(node, parameter, value));
+        });
+        targets
+    }
+
+    fn visit_synth_parameters(&self, mut emit: impl FnMut(NodeKey, ParameterId, f64)) {
         let Some(layout) = self.synth.layout.as_ref() else {
             return;
         };
@@ -3692,65 +3856,65 @@ impl AudioUi {
                 continue;
             };
             let oscillator = nodes.oscillator;
-            self.send_parameter(oscillator, OSC_WAVEFORM, self.synth.osc.waveform);
-            self.send_parameter(oscillator, OSC_UNISON, self.synth.osc.unison);
-            self.send_parameter(oscillator, OSC_DETUNE, self.synth.osc.detune);
-            self.send_parameter(oscillator, OSC_SPREAD, self.synth.osc.spread);
-            self.send_parameter(oscillator, OSC_SUB_LEVEL, self.synth.osc.sub_level);
-            self.send_parameter(oscillator, OSC_SUB_WAVEFORM, self.synth.osc.sub_waveform);
-            self.send_parameter(oscillator, OSC_SUB_SHUFFLE, self.synth.osc.sub_shuffle);
-            self.send_parameter(oscillator, OSC_SUB_OCTAVE, self.synth.osc.sub_octave);
-            self.send_parameter(oscillator, OSC_NOISE_LEVEL, self.synth.osc.noise_level);
-            self.send_parameter(oscillator, OSC_B_WAVEFORM, self.synth.osc.b_waveform);
-            self.send_parameter(oscillator, OSC_B_RATIO, self.synth.osc.b_ratio);
-            self.send_parameter(oscillator, OSC_B_LEVEL, self.synth.osc.b_level);
-            self.send_parameter(oscillator, OSC_B_UNISON, self.synth.osc.b_unison);
-            self.send_parameter(oscillator, OSC_B_DETUNE, self.synth.osc.b_detune);
-            self.send_parameter(oscillator, OSC_B_SPREAD, self.synth.osc.b_spread);
-            self.send_parameter(oscillator, OSC_TRANSPOSE, self.synth.osc.a_transpose);
-            self.send_parameter(oscillator, OSC_TUNE, self.synth.osc.a_tune);
-            self.send_parameter(
+            emit(oscillator, OSC_WAVEFORM, self.synth.osc.waveform);
+            emit(oscillator, OSC_UNISON, self.synth.osc.unison);
+            emit(oscillator, OSC_DETUNE, self.synth.osc.detune);
+            emit(oscillator, OSC_SPREAD, self.synth.osc.spread);
+            emit(oscillator, OSC_SUB_LEVEL, self.synth.osc.sub_level);
+            emit(oscillator, OSC_SUB_WAVEFORM, self.synth.osc.sub_waveform);
+            emit(oscillator, OSC_SUB_SHUFFLE, self.synth.osc.sub_shuffle);
+            emit(oscillator, OSC_SUB_OCTAVE, self.synth.osc.sub_octave);
+            emit(oscillator, OSC_NOISE_LEVEL, self.synth.osc.noise_level);
+            emit(oscillator, OSC_B_WAVEFORM, self.synth.osc.b_waveform);
+            emit(oscillator, OSC_B_RATIO, self.synth.osc.b_ratio);
+            emit(oscillator, OSC_B_LEVEL, self.synth.osc.b_level);
+            emit(oscillator, OSC_B_UNISON, self.synth.osc.b_unison);
+            emit(oscillator, OSC_B_DETUNE, self.synth.osc.b_detune);
+            emit(oscillator, OSC_B_SPREAD, self.synth.osc.b_spread);
+            emit(oscillator, OSC_TRANSPOSE, self.synth.osc.a_transpose);
+            emit(oscillator, OSC_TUNE, self.synth.osc.a_tune);
+            emit(
                 oscillator,
                 OSC_HARMONIZE,
                 if self.synth.osc.a_harmonize { 1.0 } else { 0.0 },
             );
-            self.send_parameter(oscillator, OSC_LEVEL, self.synth.osc.level);
-            self.send_parameter(oscillator, OSC_B_TRANSPOSE, self.synth.osc.b_transpose);
-            self.send_parameter(oscillator, OSC_B_TUNE, self.synth.osc.b_tune);
-            self.send_parameter(
+            emit(oscillator, OSC_LEVEL, self.synth.osc.level);
+            emit(oscillator, OSC_B_TRANSPOSE, self.synth.osc.b_transpose);
+            emit(oscillator, OSC_B_TUNE, self.synth.osc.b_tune);
+            emit(
                 oscillator,
                 OSC_B_HARMONIZE,
                 if self.synth.osc.b_harmonize { 1.0 } else { 0.0 },
             );
-            self.send_parameter(oscillator, OSC_FM_AMOUNT, self.synth.osc.fm_amount);
-            self.send_parameter(oscillator, OSC_SYNC, if self.synth.osc.sync { 1.0 } else { 0.0 });
-            self.send_parameter(oscillator, OSC_FEEDBACK, self.synth.osc.feedback);
-            self.send_parameter(
+            emit(oscillator, OSC_FM_AMOUNT, self.synth.osc.fm_amount);
+            emit(oscillator, OSC_SYNC, if self.synth.osc.sync { 1.0 } else { 0.0 });
+            emit(oscillator, OSC_FEEDBACK, self.synth.osc.feedback);
+            emit(
                 oscillator,
                 OSC_FEEDBACK_TRANSPOSE,
                 self.synth.osc.feedback_transpose,
             );
-            self.send_parameter(oscillator, OSC_FEEDBACK_TUNE, self.synth.osc.feedback_tune);
-            self.send_parameter(oscillator, OSC_SATURATION, self.synth.osc.saturation);
-            self.send_parameter(oscillator, OSC_PULSE_WIDTH, self.synth.osc.pulse_width);
-            self.send_parameter(oscillator, OSC_PORTAMENTO_MS, self.synth.osc.portamento_ms);
-            push_envelope_controls(self, nodes.envelope, &self.synth.envelope);
+            emit(oscillator, OSC_FEEDBACK_TUNE, self.synth.osc.feedback_tune);
+            emit(oscillator, OSC_SATURATION, self.synth.osc.saturation);
+            emit(oscillator, OSC_PULSE_WIDTH, self.synth.osc.pulse_width);
+            emit(oscillator, OSC_PORTAMENTO_MS, self.synth.osc.portamento_ms);
+            emit_envelope_controls(&mut emit, nodes.envelope, &self.synth.envelope);
             if let Some(filter_envelope) = nodes.filter_envelope {
-                push_envelope_controls(self, filter_envelope, &self.synth.filter_envelope);
+                emit_envelope_controls(&mut emit, filter_envelope, &self.synth.filter_envelope);
             }
             if let Some(mod_envelope) = nodes.mod_envelope {
-                push_envelope_controls(self, mod_envelope, &self.synth.mod_envelope);
+                emit_envelope_controls(&mut emit, mod_envelope, &self.synth.mod_envelope);
             }
             if let Some(filter) = nodes.filter {
-                self.send_parameter(filter, FILTER_TYPE, self.filter_type);
-                self.send_parameter(filter, FILTER_FORM, self.filter_form);
-                self.send_parameter(filter, CUTOFF, self.filter_cutoff_hz);
-                self.send_parameter(filter, Q, self.filter_q);
-                self.send_parameter(filter, FILTER_DRIVE, self.filter_drive);
-                self.send_parameter(filter, FILTER_KEYTRACK, self.filter_keytrack);
-                self.send_parameter(filter, FILTER_BLEND, self.filter_blend);
-                self.send_parameter(filter, FILTER_SHELF_GAIN, self.filter_shelf_gain);
-                self.send_parameter(filter, FILTER_ENV_DEPTH, self.filter_env_depth);
+                emit(filter, FILTER_TYPE, self.filter_type);
+                emit(filter, FILTER_FORM, self.filter_form);
+                emit(filter, CUTOFF, self.filter_cutoff_hz);
+                emit(filter, Q, self.filter_q);
+                emit(filter, FILTER_DRIVE, self.filter_drive);
+                emit(filter, FILTER_KEYTRACK, self.filter_keytrack);
+                emit(filter, FILTER_BLEND, self.filter_blend);
+                emit(filter, FILTER_SHELF_GAIN, self.filter_shelf_gain);
+                emit(filter, FILTER_ENV_DEPTH, self.filter_env_depth);
             }
             if let Some(matrix) = nodes.matrix {
                 let mut row = 0_usize;
@@ -3759,7 +3923,7 @@ impl AudioUi {
                         .target_enum()
                         .is_some_and(|target| target.kind() == ModulationTargetKind::Voice)
                     {
-                        self.send_parameter(matrix, ParameterId::new(row as u16), route.depth);
+                        emit(matrix, ParameterId::new(row as u16), route.depth);
                         row += 1;
                     }
                 }
@@ -3772,136 +3936,136 @@ impl AudioUi {
                     .target_enum()
                     .is_some_and(|target| target.kind() == ModulationTargetKind::Shared)
                 {
-                    self.send_parameter(matrix, ParameterId::new(row as u16), route.depth);
+                    emit(matrix, ParameterId::new(row as u16), route.depth);
                     row += 1;
                 }
             }
         }
         if let Some(performance) = layout.shared_performance() {
-            self.send_parameter(performance, PERFORMANCE_MOD_WHEEL, self.synth.mod_wheel);
-            self.send_parameter(performance, PERFORMANCE_PITCH_WHEEL, self.synth.pitch_bend);
+            emit(performance, PERFORMANCE_MOD_WHEEL, self.synth.mod_wheel);
+            emit(performance, PERFORMANCE_PITCH_WHEEL, self.synth.pitch_bend);
         }
         for (index, lfo_key) in layout.shared_lfos().iter().enumerate() {
             let Some(lfo) = self.synth.lfos.get(index) else {
                 continue;
             };
-            self.send_parameter(*lfo_key, LFO_WAVEFORM, lfo.waveform);
-            self.send_parameter(*lfo_key, LFO_RATE, self.lfo_effective_rate(lfo));
-            self.send_parameter(*lfo_key, LFO_DEPTH, lfo.depth_percent);
-            self.send_parameter(*lfo_key, LFO_PHASE, lfo.phase_percent);
+            emit(*lfo_key, LFO_WAVEFORM, lfo.waveform);
+            emit(*lfo_key, LFO_RATE, self.lfo_effective_rate(lfo));
+            emit(*lfo_key, LFO_DEPTH, lfo.depth_percent);
+            emit(*lfo_key, LFO_PHASE, lfo.phase_percent);
         }
         if let Some(poly_lfo_settings) = self.synth.lfos.get(SYNTH_SHARED_LFOS) {
             for voice in 0..layout.voice_count() {
                 let Some(poly_lfo) = layout.voice(voice).and_then(|nodes| nodes.poly_lfo) else {
                     continue;
                 };
-                self.send_parameter(poly_lfo, LFO_WAVEFORM, poly_lfo_settings.waveform);
-                self.send_parameter(poly_lfo, LFO_RATE, self.lfo_effective_rate(poly_lfo_settings));
-                self.send_parameter(poly_lfo, LFO_DEPTH, poly_lfo_settings.depth_percent);
-                self.send_parameter(poly_lfo, LFO_PHASE, poly_lfo_settings.phase_percent);
+                emit(poly_lfo, LFO_WAVEFORM, poly_lfo_settings.waveform);
+                emit(poly_lfo, LFO_RATE, self.lfo_effective_rate(poly_lfo_settings));
+                emit(poly_lfo, LFO_DEPTH, poly_lfo_settings.depth_percent);
+                emit(poly_lfo, LFO_PHASE, poly_lfo_settings.phase_percent);
             }
         }
-        self.send_parameter(layout.mixer(), MASTER_GAIN_DB, self.master_gain_db);
-        self.send_parameter(layout.dc(), ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
+        emit(layout.mixer(), MASTER_GAIN_DB, self.master_gain_db);
+        emit(layout.dc(), ENABLED, if self.dc_enabled { 1.0 } else { 0.0 });
         if let Some(step) = layout.step_sequencer() {
             let (bpm, steps_per_beat) = self.step_effective_timing();
-            self.send_parameter(step, PATTERN_BPM, bpm);
-            self.send_parameter(step, STEP_NUM_STEPS, self.synth.step.num_steps);
-            self.send_parameter(step, STEPS_PER_BEAT, steps_per_beat);
-            self.send_parameter(step, STEP_SMOOTHING_MS, self.synth.step.smoothing_ms);
+            emit(step, PATTERN_BPM, bpm);
+            emit(step, STEP_NUM_STEPS, self.synth.step.num_steps);
+            emit(step, STEPS_PER_BEAT, steps_per_beat);
+            emit(step, STEP_SMOOTHING_MS, self.synth.step.smoothing_ms);
             for (index, value) in self.synth.step.pattern.iter().enumerate() {
-                self.send_parameter(step, STEP_PARAMETERS[index], *value);
+                emit(step, STEP_PARAMETERS[index], *value);
             }
         }
         if let Some(effects) = layout.effects() {
             let controls = &self.synth.effects;
-            self.send_parameter(
+            emit(
                 effects.distortion,
                 DISTORTION_ENABLED,
                 if controls.distortion_enabled { 1.0 } else { 0.0 },
             );
-            self.send_parameter(effects.distortion, DISTORTION_TYPE, controls.distortion_type);
-            self.send_parameter(effects.distortion, DISTORTION_DRIVE, controls.distortion_drive);
-            self.send_parameter(effects.distortion, DISTORTION_MIX, controls.distortion_mix);
-            self.send_parameter(
+            emit(effects.distortion, DISTORTION_TYPE, controls.distortion_type);
+            emit(effects.distortion, DISTORTION_DRIVE, controls.distortion_drive);
+            emit(effects.distortion, DISTORTION_MIX, controls.distortion_mix);
+            emit(
                 effects.delay,
                 DELAY_ENABLED,
                 if controls.delay_enabled { 1.0 } else { 0.0 },
             );
-            self.send_parameter(effects.delay, DELAY_TIME_MS, self.delay_effective_ms());
-            self.send_parameter(effects.delay, DELAY_FEEDBACK, controls.delay_feedback);
-            self.send_parameter(effects.delay, DELAY_MIX, controls.delay_mix);
-            self.send_parameter(
+            emit(effects.delay, DELAY_TIME_MS, self.delay_effective_ms());
+            emit(effects.delay, DELAY_FEEDBACK, controls.delay_feedback);
+            emit(effects.delay, DELAY_MIX, controls.delay_mix);
+            emit(
                 effects.reverb,
                 REVERB_ENABLED,
                 if controls.reverb_enabled { 1.0 } else { 0.0 },
             );
-            self.send_parameter(effects.reverb, REVERB_DAMPING, controls.reverb_damping);
-            self.send_parameter(effects.reverb, REVERB_FEEDBACK, controls.reverb_feedback);
-            self.send_parameter(effects.reverb, REVERB_MIX, controls.reverb_mix);
-            self.send_parameter(
+            emit(effects.reverb, REVERB_DAMPING, controls.reverb_damping);
+            emit(effects.reverb, REVERB_FEEDBACK, controls.reverb_feedback);
+            emit(effects.reverb, REVERB_MIX, controls.reverb_mix);
+            emit(
                 effects.formant,
                 FORMANT_ENABLED,
                 if controls.formant_enabled { 1.0 } else { 0.0 },
             );
-            self.send_parameter(effects.formant, FORMANT_X, controls.formant_x);
-            self.send_parameter(effects.formant, FORMANT_Y, controls.formant_y);
+            emit(effects.formant, FORMANT_X, controls.formant_x);
+            emit(effects.formant, FORMANT_Y, controls.formant_y);
             for band in 0..FORMANT_BAND_COUNT {
-                self.send_parameter(
+                emit(
                     effects.formant,
                     FORMANT_BAND_TUNE[band],
                     controls.formant_band_tune[band],
                 );
-                self.send_parameter(
+                emit(
                     effects.formant,
                     FORMANT_BAND_RESONANCE[band],
                     controls.formant_band_resonance[band],
                 );
-                self.send_parameter(
+                emit(
                     effects.formant,
                     FORMANT_BAND_LEVEL[band],
                     controls.formant_band_level[band],
                 );
             }
-            self.send_parameter(
+            emit(
                 effects.stutter,
                 STUTTER_ENABLED,
                 if controls.stutter_enabled { 1.0 } else { 0.0 },
             );
-            self.send_parameter(effects.stutter, STUTTER_RATE, self.stutter_effective_hz());
-            self.send_parameter(
+            emit(effects.stutter, STUTTER_RATE, self.stutter_effective_hz());
+            emit(
                 effects.stutter,
                 STUTTER_RESAMPLE_RATE,
                 self.stutter_resample_effective_hz(),
             );
-            self.send_parameter(effects.stutter, STUTTER_SOFTNESS, controls.stutter_softness);
+            emit(effects.stutter, STUTTER_SOFTNESS, controls.stutter_softness);
         }
         if let Some(arp) = layout.arpeggiator() {
-            self.send_parameter(arp, ARP_ENABLED, if self.synth.arp.enabled { 1.0 } else { 0.0 });
-            self.send_parameter(arp, ARP_RATE_HZ, self.arp_effective_hz());
-            self.send_parameter(arp, ARP_PATTERN, self.synth.arp.pattern);
-            self.send_parameter(arp, ARP_OCTAVES, self.synth.arp.octaves);
-            self.send_parameter(arp, ARP_GATE_PERCENT, self.synth.arp.gate_percent);
-            self.send_parameter(arp, ARP_RETRIGGER, self.synth.arp.retrigger);
-            self.send_parameter(arp, ARP_MODE, self.synth.mode.code());
-            self.send_parameter(arp, ARP_POLYPHONY, self.synth.polyphony);
-            self.send_parameter(arp, ARP_VELOCITY_TRACK, self.synth.velocity_track);
-            self.send_parameter(arp, ARP_PORTAMENTO_TYPE, self.synth.portamento_type);
-            self.send_parameter(arp, ARP_PORTAMENTO_MS, self.synth.osc.portamento_ms);
-            self.send_parameter(arp, ARP_AFTERTOUCH, self.synth.aftertouch);
-            self.send_parameter(
+            emit(arp, ARP_ENABLED, if self.synth.arp.enabled { 1.0 } else { 0.0 });
+            emit(arp, ARP_RATE_HZ, self.arp_effective_hz());
+            emit(arp, ARP_PATTERN, self.synth.arp.pattern);
+            emit(arp, ARP_OCTAVES, self.synth.arp.octaves);
+            emit(arp, ARP_GATE_PERCENT, self.synth.arp.gate_percent);
+            emit(arp, ARP_RETRIGGER, self.synth.arp.retrigger);
+            emit(arp, ARP_MODE, self.synth.mode.code());
+            emit(arp, ARP_POLYPHONY, self.synth.polyphony);
+            emit(arp, ARP_VELOCITY_TRACK, self.synth.velocity_track);
+            emit(arp, ARP_PORTAMENTO_TYPE, self.synth.portamento_type);
+            emit(arp, ARP_PORTAMENTO_MS, self.synth.osc.portamento_ms);
+            emit(arp, ARP_AFTERTOUCH, self.synth.aftertouch);
+            emit(
                 arp,
                 ARP_PITCH_BEND,
                 self.synth.pitch_bend * self.synth.pitch_bend_range,
             );
-            self.send_parameter(arp, ARP_PITCH_WHEEL, self.synth.pitch_bend);
-            self.send_parameter(arp, ARP_MOD_WHEEL, self.synth.mod_wheel);
-            self.send_parameter(arp, ARP_TIMBRE, self.synth.timbre);
+            emit(arp, ARP_PITCH_WHEEL, self.synth.pitch_bend);
+            emit(arp, ARP_MOD_WHEEL, self.synth.mod_wheel);
+            emit(arp, ARP_TIMBRE, self.synth.timbre);
             for (index, parameter) in ARP_LFO_RETRIGGER.iter().enumerate() {
                 let value = self.synth.lfos.get(index).map_or(0.0, |lfo| lfo.retrigger);
-                self.send_parameter(arp, *parameter, value);
+                emit(arp, *parameter, value);
             }
-            self.send_parameter(arp, ARP_STEP_RETRIGGER, self.synth.step.retrigger);
+            emit(arp, ARP_STEP_RETRIGGER, self.synth.step.retrigger);
         }
     }
 
@@ -3919,14 +4083,18 @@ impl AudioUi {
     }
 }
 
-fn push_envelope_controls(audio: &AudioUi, node: NodeKey, controls: &EnvelopeControls) {
-    audio.send_parameter(node, ATTACK, controls.attack_ms);
-    audio.send_parameter(node, DECAY, controls.decay_ms);
-    audio.send_parameter(node, SUSTAIN, controls.sustain_percent);
-    audio.send_parameter(node, RELEASE, controls.release_ms);
-    audio.send_parameter(node, DELAY, controls.delay_ms);
-    audio.send_parameter(node, HOLD, controls.hold_ms);
-    audio.send_parameter(node, CURVE, controls.curve_percent);
+fn emit_envelope_controls(
+    emit: &mut impl FnMut(NodeKey, ParameterId, f64),
+    node: NodeKey,
+    controls: &EnvelopeControls,
+) {
+    emit(node, ATTACK, controls.attack_ms);
+    emit(node, DECAY, controls.decay_ms);
+    emit(node, SUSTAIN, controls.sustain_percent);
+    emit(node, RELEASE, controls.release_ms);
+    emit(node, DELAY, controls.delay_ms);
+    emit(node, HOLD, controls.hold_ms);
+    emit(node, CURVE, controls.curve_percent);
 }
 
 #[cfg(test)]
@@ -4679,5 +4847,40 @@ mod tests {
                     .map_or(0.0, |parameter| parameter.max)
                     - 1e-9
         );
+    }
+
+    #[test]
+    fn the_offline_wav_renderers_produce_stereo_pcm24_at_48k() {
+        let tone = render_test_tone_wav().expect("the test tone renders");
+        let patch = render_patch_wav(&SynthPatch::default()).expect("the patch renders");
+        for (bytes, expected_frames) in [(&tone, 96_000_u64), (&patch, 168_000)] {
+            let mut decoder = vn_audio_file::WavDecoder::new(Cursor::new(bytes), Limits::default())
+                .expect("a readable WAV");
+            assert_eq!(decoder.spec().sample_rate, RENDER_SAMPLE_RATE);
+            assert_eq!(decoder.spec().channels, 2);
+            assert_eq!(decoder.spec().format, SampleFormat::Pcm24);
+            assert_eq!(decoder.frames(), expected_frames);
+            let total = usize::try_from(decoder.frames()).expect("a bounded frame count");
+            let mut left = vec![0.0; 4_096];
+            let mut right = vec![0.0; 4_096];
+            let mut energy = 0.0;
+            let mut read = 0usize;
+            while read < total {
+                let want = (total - read).min(4_096);
+                let mut slices: [&mut [f64]; 2] = [&mut left[..want], &mut right[..want]];
+                let count = decoder.read_into(&mut slices, want).expect("WAV frames");
+                if count == 0 {
+                    break;
+                }
+                energy += left[..count]
+                    .iter()
+                    .chain(right[..count].iter())
+                    .map(|sample| sample * sample)
+                    .sum::<f64>();
+                read += count;
+            }
+            assert_eq!(read, total);
+            assert!(energy > 1e-6, "the render is silent");
+        }
     }
 }

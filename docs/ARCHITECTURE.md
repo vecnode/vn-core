@@ -353,9 +353,8 @@ per-band tuner) and route list through the application's data folder while an em
 original factory patches sits beside it. Its MIDI/MPE byte parser decodes RPN data entry and
 the channel router applies the MPE zones and timbre; it is in-process; the app lists MIDI inputs and opens the selected port through `midir` on its worker,
 forwarding raw bytes to that parser rather than into the audio callback. Plugin hosting is
-deferred. The Audio page offers only the Synth tab for now; installing its prepared plan
-happens at a block boundary, and the older Signal & mixer/Analysis views remain in code for a
-later tab.
+deferred. The Audio page opens on Synth; installing its prepared plan happens at a block
+boundary, and the Info panel reaches the Signal & mixer test bench and Analysis view.
 
 `vn-audio-io` is the only crate that opens an audio device. `output_devices` lists cpal outputs.
 `Output::start(request, engine)` checks the engine's shape, builds one target slot per declared

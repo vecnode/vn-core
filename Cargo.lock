@@ -5018,6 +5018,7 @@ dependencies = [
  "url",
  "vn-audio",
  "vn-audio-analysis",
+ "vn-audio-file",
  "vn-audio-io",
  "vn-core",
  "vn-doc",

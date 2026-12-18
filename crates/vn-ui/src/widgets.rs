@@ -901,6 +901,36 @@ pub fn dropdown<T>(
 where
     T: Clone + PartialEq,
 {
+    dropdown_with_text_size(ui, id, selected, options, 9.5)
+}
+
+/// The same dropdown at the instrument bar's 8 px select size.
+///
+/// The command bar's ARP strip follows the mockup's 20 px selects; a full 9.5 px dropdown
+/// needs wider boxes and steals width from the output monitor. The menu, surface and
+/// selection language are shared with [`dropdown`]; only the text is smaller.
+pub fn dropdown_compact<T>(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    selected: &mut T,
+    options: &[(T, String)],
+) -> bool
+where
+    T: Clone + PartialEq,
+{
+    dropdown_with_text_size(ui, id, selected, options, 8.0)
+}
+
+fn dropdown_with_text_size<T>(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    selected: &mut T,
+    options: &[(T, String)],
+    text_size: f32,
+) -> bool
+where
+    T: Clone + PartialEq,
+{
     let theme = theme::theme(ui.ctx());
     let palette = theme.palette;
     let selected_text = options
@@ -945,14 +975,14 @@ where
         egui::ComboBox::from_id_salt(id)
             .width(ui.available_width())
             .truncate()
-            .selected_text(RichText::new(selected_text).size(9.5).color(palette.text_2))
+            .selected_text(RichText::new(selected_text).size(text_size).color(palette.text_2))
             .show_ui(ui, |ui| {
                 for (value, label) in options {
                     changed |= ui
                         .selectable_value(
                             selected,
                             value.clone(),
-                            RichText::new(label).size(9.5).color(palette.text_2),
+                            RichText::new(label).size(text_size).color(palette.text_2),
                         )
                         .changed();
                 }
@@ -1850,10 +1880,20 @@ fn button_style(ui: &mut Ui, primary: bool) {
 /// with no word is a guess, and the tooltip is where the guess is answered. An empty
 /// string draws no tooltip at all.
 pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool) -> egui::Response {
+    icon_button_sized(ui, icon, tooltip, enabled, 32.0)
+}
+
+/// The same icon button at a chosen square size.
+///
+/// The instrument bar's top actions use the mockup's 27 px target instead of the default
+/// 32 px one. The glyph stays proportional; the hit rectangle never drops below the 24 px
+/// accessible minimum.
+pub fn icon_button_sized(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool, size: f32) -> egui::Response {
+    let size = size.clamp(24.0, 64.0);
     let theme = theme::theme(ui.ctx());
     let palette = theme.palette;
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(32.0), sense);
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
 
     if ui.is_rect_visible(rect) {
         if enabled && (response.hovered() || response.is_pointer_button_down_on()) {
@@ -1871,7 +1911,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str, enabled: bool) -> egu
         } else {
             palette.text_2
         };
-        icons::draw(ui.painter(), rect.shrink(8.0), colour, icon);
+        icons::draw(ui.painter(), rect.shrink(size * 0.25), colour, icon);
     }
 
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tooltip));

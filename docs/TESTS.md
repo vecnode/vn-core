@@ -129,8 +129,8 @@ Audio subcategory detail:
 6. **The spectrum has L/R, window and smoothing controls, not a full analyser.** Mid/Side,
    dual traces, overlap/zero-padding, a window-shape choice and a calibrated measurement claim
    are not implemented. Those are extension work, not hidden behavior.
-7. **The UI test suite is headless and behavioral, not visual.** The Audio page now exposes
-   only the Synth tab; the Signal and Analysis views remain code-only. The Synth tab has
+7. **The UI test suite is headless and behavioral, not visual.** The Audio page opens on
+   Synth and reaches the Signal and Analysis views from Info. The Synth tab has
    headless render tests at reference/narrow/small widths and at 100/125/150% scale, plus
    real-window captures in `docs/screenshots/audio-synth-reference.png` and
    `docs/screenshots/audio-synth-narrow.png`; pixel/visual-regression comparison with the

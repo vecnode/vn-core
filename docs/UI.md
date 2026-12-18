@@ -232,8 +232,8 @@ The reference application's Audio page exposes the **Synth** instrument surface 
 release over a 32-voice prepared voice graph with a live 1–32 polyphony limit. The
 Audio screen is its own full-width surface: no shell page heading and no one-tab strip, with one
 compact status/device bar above the instrument bar. The older **Signal & mixer** (engine test
-page) and **Analysis** (spectrum, device, latency and diagnostics) views remain in the code and
-their tests but are not currently offered. The Synth surface's keyboard, allocator, two shared
+bench) and **Analysis** (spectrum, device, latency and diagnostics) views are reached from the
+Info panel, with a **← Synth** button back to the instrument. The Synth surface's keyboard, allocator, two shared
 LFOs plus one per-voice LFO, three envelopes, route-based
 modulation matrix with a source/target/depth editor, source chips and live source meters,
 oscillator (with noise, sub octave

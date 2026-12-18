@@ -8,6 +8,7 @@ use crate::parameter::{
 };
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 use crate::smooth;
+use crate::voice::VoiceActivity;
 
 /// The envelope gate: values at or above `0.5` open it and lower values close it.
 pub const GATE: ParameterId = ParameterId::new(0);
@@ -228,6 +229,8 @@ pub struct Envelope {
     gate: bool,
     modulation_inputs: bool,
     readback: Option<ModulationTap>,
+    activity: Option<VoiceActivity>,
+    activity_sets: bool,
 }
 
 impl Envelope {
@@ -255,6 +258,8 @@ impl Envelope {
             gate: false,
             modulation_inputs: false,
             readback: None,
+            activity: None,
+            activity_sets: true,
         }
     }
 
@@ -267,6 +272,28 @@ impl Envelope {
     #[must_use]
     pub fn with_readback(mut self, readback: ModulationReadback, voice: usize, source: usize) -> Self {
         self.readback = readback.tap(voice, source);
+        self
+    }
+
+    /// Publish this envelope's activity to the built-in voice chain's oscillator gate.
+    ///
+    /// The flag is true while the envelope is outside its idle stage, so an amplitude envelope
+    /// that has finished its release wakes no oscillator until the next gate. A custom voice
+    /// template is not given this handle; only the default templates wire it.
+    pub(crate) fn with_activity(mut self, activity: VoiceActivity) -> Self {
+        self.activity = Some(activity);
+        self.activity_sets = true;
+        self
+    }
+
+    /// Follow the built-in voice chain's activity without ever setting it.
+    ///
+    /// The filter and modulation envelopes stop rendering while the voice is idle but leave the
+    /// flag's state to the amplitude envelope, so a longer modulation release cannot keep the
+    /// voice awake after the amplitude has gone silent.
+    pub(crate) fn with_follower_activity(mut self, activity: VoiceActivity) -> Self {
+        self.activity = Some(activity);
+        self.activity_sets = false;
         self
     }
 
@@ -401,12 +428,18 @@ impl Processor for Envelope {
         self.stage_elapsed_ms = 0.0;
         self.level = 0.0;
         self.gate = false;
+        if let Some(activity) = &self.activity {
+            activity.set(false);
+        }
     }
 
     fn reset(&mut self) {
         self.stage = Stage::Idle;
         self.stage_elapsed_ms = 0.0;
         self.level = 0.0;
+        if let Some(activity) = &self.activity {
+            activity.set(false);
+        }
         // The gate is a parameter target. Keeping an open gate lets the next block start a
         // fresh attack; reset clears the envelope's history, not the owner's control value.
     }
@@ -419,6 +452,47 @@ impl Processor for Envelope {
         events: &[Event],
     ) {
         let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        if let Some(activity) = &self.activity
+            && !activity.is_active()
+            && matches!(self.stage, Stage::Idle)
+            && !self.gate
+        {
+            let opening = events.iter().any(|event| {
+                let Event::Parameter { parameter, value, .. } = *event;
+                parameter == GATE && value.is_finite() && value >= 0.5
+            });
+            if opening && self.activity_sets {
+                activity.set(true);
+            } else {
+                for event in events {
+                    let Event::Parameter { parameter, value, .. } = *event;
+                    if !value.is_finite() {
+                        continue;
+                    }
+                    if parameter == ATTACK {
+                        self.attack_ms = clamp_time(value, self.attack_ms);
+                    } else if parameter == DECAY {
+                        self.decay_ms = clamp_time(value, self.decay_ms);
+                    } else if parameter == SUSTAIN {
+                        self.sustain_percent = value.clamp(0.0, 100.0);
+                    } else if parameter == RELEASE {
+                        self.release_ms = clamp_time(value, self.release_ms);
+                    } else if parameter == DELAY {
+                        self.delay_ms = clamp_time(value, self.delay_ms);
+                    } else if parameter == HOLD {
+                        self.hold_ms = clamp_time(value, self.hold_ms);
+                    } else if parameter == CURVE {
+                        self.curve_percent = value.clamp(0.0, 100.0);
+                    }
+                }
+                for channel in 0..channels {
+                    if let Some(output) = outputs.channel_mut(channel) {
+                        output.fill(0.0);
+                    }
+                }
+                return;
+            }
+        }
         let starting_stage = if self.gate && matches!(self.stage, Stage::Idle) {
             if self.delay_ms > 0.0 {
                 Stage::Delay
@@ -611,6 +685,11 @@ impl Processor for Envelope {
             self.stage_elapsed_ms = elapsed_ms;
             self.level = level;
             self.gate = gate;
+        }
+        if self.activity_sets
+            && let Some(activity) = &self.activity
+        {
+            activity.set(!matches!(self.stage, Stage::Idle));
         }
     }
 }

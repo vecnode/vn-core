@@ -140,7 +140,7 @@ platform binary and no signing. Only the newest release keeps its attached zip.
 | [`docs/AUDIO-CONTROL.md`](docs/AUDIO-CONTROL.md) | the timing and control contract: absolute time, scheduled events, final targets, readback, reset and the offline driver |
 | [`docs/AUDIO-CONFORMANCE.md`](docs/AUDIO-CONFORMANCE.md) | the audio conformance harness, contract check map and current measurement baseline |
 | [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
-| [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the current single-tab Audio page (the Synth surface), the older Signal/Analysis views kept in code, the spectrum implementation and its current limits |
+| [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the Audio page (Synth, with the Signal test bench and Analysis reachable from Info), the spectrum implementation and its current limits |
 | [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the synthesizer core: voice graph, route-based matrix, effects, patterns, patch documents, tests and current limits |
 | [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md) | the live modulation-routing contract (R1–R4, F1/M1 and U1 delivered): route model, target/source inventory, patch migration and tests |
 | [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) | the Helm reference fixture set, measured pitch/harmonic/filter/envelope/effect deltas, tolerances and known differences |

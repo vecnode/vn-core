@@ -21,6 +21,7 @@ use crate::parameter::{
     ParameterChoice, ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale,
 };
 use crate::processor::{PrepareContext, ProcessContext, Processor};
+use crate::voice::VoiceActivity;
 
 /// The voice-signal velocity parameter, in `0..=1`.
 pub const VELOCITY: ParameterId = ParameterId::new(0);
@@ -210,6 +211,7 @@ pub struct VoiceSignal {
     rng_seed: u64,
     rng_state: u64,
     gate_open: bool,
+    activity: Option<VoiceActivity>,
 }
 
 impl VoiceSignal {
@@ -223,7 +225,17 @@ impl VoiceSignal {
             rng_seed: seed,
             rng_state: seed,
             gate_open: false,
+            activity: None,
         }
+    }
+
+    /// Wake the built-in voice chain's oscillator when this signal's gate opens.
+    ///
+    /// The flag is set on a gate event and is lowered by the amplitude envelope once its
+    /// release ends. A custom voice template is not given this handle.
+    pub(crate) fn with_activity(mut self, activity: VoiceActivity) -> Self {
+        self.activity = Some(activity);
+        self
     }
 
     /// Use a deterministic seed for the per-voice random source.
@@ -309,6 +321,28 @@ impl Processor for VoiceSignal {
         events: &[Event],
     ) {
         let channels = outputs.channels().min(SIGNAL_PARAMETERS);
+        if self.gate_open
+            && let Some(activity) = &self.activity
+        {
+            activity.set(true);
+        }
+        if let Some(activity) = &self.activity
+            && !activity.is_active()
+        {
+            let opening = events.iter().any(|event| {
+                let Event::Parameter { parameter, value, .. } = *event;
+                parameter == GATE && value.is_finite() && value >= 0.5
+            });
+            if !opening {
+                for channel in 0..channels {
+                    if let Some(output) = outputs.channel_mut(channel) {
+                        output.fill(0.0);
+                    }
+                }
+                return;
+            }
+            activity.set(true);
+        }
         let starting = self.targets;
         let mut rng_state = self.rng_state;
         let mut remembered_random = starting[RANDOM_INDEX];
@@ -334,6 +368,9 @@ impl Processor for VoiceSignal {
                                 let gate_now = targets[GATE_INDEX] >= 0.5;
                                 if channel == RANDOM_INDEX && gate_now && !gate_open {
                                     targets[RANDOM_INDEX] = next_random(&mut rng_state);
+                                }
+                                if gate_now && let Some(activity) = &self.activity {
+                                    activity.set(true);
                                 }
                                 gate_open = gate_now;
                             }
@@ -642,6 +679,7 @@ pub struct ModulationMatrix {
     targets: usize,
     rows: [ModulationRow; MAX_MODULATION_ROWS],
     row_count: usize,
+    activity: Option<VoiceActivity>,
 }
 
 impl ModulationMatrix {
@@ -658,7 +696,17 @@ impl ModulationMatrix {
                 inverted: false,
             }; MAX_MODULATION_ROWS],
             row_count: 0,
+            activity: None,
         }
+    }
+
+    /// Follow the built-in voice chain's activity and write silence while it is idle.
+    ///
+    /// Row depths are applied even while the voice sleeps, so a route changed before the next
+    /// note is already in place when the voice wakes.
+    pub(crate) fn with_activity(mut self, activity: VoiceActivity) -> Self {
+        self.activity = Some(activity);
+        self
     }
 
     /// Add a row and return `true` when it fit and its depth was finite.
@@ -758,6 +806,30 @@ impl Processor for ModulationMatrix {
     ) {
         let sources = self.sources.min(inputs.channels());
         let targets = self.targets.min(outputs.channels());
+        if let Some(activity) = &self.activity
+            && !activity.is_active()
+        {
+            for event in events {
+                let Event::Parameter { parameter, value, .. } = *event;
+                if !value.is_finite() {
+                    continue;
+                }
+                let row = parameter.get() as usize;
+                if row < self.row_count
+                    && let Some(target_row) = self.rows.get_mut(row)
+                {
+                    let signed = value.clamp(-1.0, 1.0);
+                    target_row.depth = signed.abs();
+                    target_row.inverted = signed < 0.0;
+                }
+            }
+            for target in 0..targets {
+                if let Some(output) = outputs.channel_mut(target) {
+                    output.fill(0.0);
+                }
+            }
+            return;
+        }
         let starting_rows = self.rows;
         for target in 0..targets {
             let Some(output) = outputs.channel_mut(target) else {

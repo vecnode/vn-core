@@ -165,6 +165,15 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 2
 
+# The audio engine is the one hot path a `cargo run` build must keep up with. The generic
+# dependency profile is not enough for a 32-voice graph's per-sample DSP, so the engine and its
+# device callback are optimized even in the development profile.
+[profile.dev.package.vn-audio]
+opt-level = 3
+
+[profile.dev.package.vn-audio-io]
+opt-level = 3
+
 # CI compiles the same code without the development concessions: everything at
 # opt-level 0, line tables only, no incremental artefacts. This is what keeps a
 # cold check at minutes rather than tens of minutes.
@@ -177,6 +186,12 @@ incremental = false
 [profile.ci.package."*"]
 opt-level = 0
 debug = "line-tables-only"
+
+[profile.ci.package.vn-audio]
+opt-level = 0
+
+[profile.ci.package.vn-audio-io]
+opt-level = 0
 
 [profile.release]
 lto = "thin"

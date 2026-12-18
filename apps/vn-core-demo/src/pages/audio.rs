@@ -235,6 +235,58 @@ where
     changed
 }
 
+/// The ARP power switch at the mockup's compact 20 x 11 track and 7 px uppercase state.
+fn arp_switch(ui: &mut Ui, on: bool) -> bool {
+    let palette = theme::palette(ui.ctx());
+    let label = if on { "ON" } else { "OFF" };
+    let colour = if on { palette.accent_2 } else { palette.text_3 };
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        egui::FontId::new(7.0, vn_ui::fonts::semibold()),
+        colour,
+    );
+    let track = egui::Vec2::new(20.0, 11.0);
+    let width = track.x + 4.0 + galley.size().x;
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::new(width, 16.0), egui::Sense::click());
+    let track_rect =
+        egui::Rect::from_center_size(egui::pos2(rect.left() + track.x / 2.0, rect.center().y), track);
+    let fill = if on { palette.accent_bg } else { palette.surface_3 };
+    ui.painter().rect_filled(track_rect, 6.0, fill);
+    ui.painter().rect_stroke(
+        track_rect,
+        6.0,
+        egui::Stroke::new(
+            1.0,
+            if on {
+                palette.accent_border
+            } else {
+                palette.border_2
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+    let knob = if on {
+        track_rect.right() - 6.0
+    } else {
+        track_rect.left() + 5.0
+    };
+    ui.painter().circle_filled(
+        egui::pos2(knob, track_rect.center().y),
+        3.5,
+        if on { palette.accent } else { palette.text_3 },
+    );
+    ui.painter().galley(
+        egui::pos2(track_rect.right() + 4.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        colour,
+    );
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response.clicked()
+}
+
 /// The instrument bar's tighter dropdown: the same menu, with the padding and chevron of the
 /// mockup's compact select so the whole ARP strip keeps its one-line widths.
 fn compact_bar_dropdown<T>(
@@ -250,16 +302,17 @@ where
     let width = width.min(ui.available_width().max(40.0));
     let mut changed = false;
     ui.scope(|ui| {
-        ui.spacing_mut().button_padding = egui::Vec2::new(2.0, 1.0);
-        ui.spacing_mut().icon_width = 11.0;
-        ui.spacing_mut().item_spacing.x = 2.0;
+        ui.spacing_mut().button_padding = egui::Vec2::new(4.0, 0.0);
+        ui.spacing_mut().icon_width = 9.0;
+        ui.spacing_mut().item_spacing.x = 3.0;
+        ui.spacing_mut().interact_size.y = 20.0;
         ui.allocate_ui_with_layout(
             egui::Vec2::new(width, 0.0),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
                 ui.set_min_width(width);
                 ui.set_max_width(width);
-                changed = widgets::dropdown(ui, id, selected, options);
+                changed = widgets::dropdown_compact(ui, id, selected, options);
             },
         );
     });
@@ -499,7 +552,9 @@ fn audio_compact_bar(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
             if width.is_finite() && width >= 820.0 {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    micro_label(ui, "Synth", palette.text_3);
+                    if deck_button(ui, "← Synth", 60.0) {
+                        audio.set_tab(AudioTab::Synth);
+                    }
                     audio_status_chips(ui, sample_rate, buffer_frames, open, sounding);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         engine_action_buttons(ui, audio, actions);
@@ -508,7 +563,9 @@ fn audio_compact_bar(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
             } else {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    micro_label(ui, "Synth", palette.text_3);
+                    if deck_button(ui, "← Synth", 60.0) {
+                        audio.set_tab(AudioTab::Synth);
+                    }
                     audio_status_chips(ui, sample_rate, buffer_frames, open, sounding);
                 });
                 ui.horizontal(|ui| {
@@ -1289,7 +1346,7 @@ fn synth_bar_actions(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
         |ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing.x = 2.0;
-            if widgets::icon_button(ui, Icon::Info, "Info", true).clicked() {
+            if widgets::icon_button_sized(ui, Icon::Info, "Info", true, 27.0).clicked() {
                 audio.info_open = true;
             }
             let (theme_icon, theme_tooltip, next_theme) = if dark {
@@ -1297,7 +1354,7 @@ fn synth_bar_actions(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>
             } else {
                 (Icon::Moon, "Switch to dark theme", Theme::Dark)
             };
-            if widgets::icon_button(ui, theme_icon, theme_tooltip, true).clicked() {
+            if widgets::icon_button_sized(ui, theme_icon, theme_tooltip, true, 27.0).clicked() {
                 actions.push(Action::SetTheme(next_theme));
             }
         },
@@ -1316,15 +1373,15 @@ const INSTRUMENT_BLOCK_HEIGHT: f32 = 60.0;
 /// Below it the bar folds to two rows; below 760 px it stacks.
 const INSTRUMENT_BAR_MARGIN_X: f32 = 10.0;
 const INSTRUMENT_BAR_TWO_ROW_WIDTH: f32 = 760.0;
-const INSTRUMENT_BAR_GAP: f32 = 6.0;
+const INSTRUMENT_BAR_GAP: f32 = 10.0;
 const INSTRUMENT_BRAND_WIDTH: f32 = 92.0;
 const INSTRUMENT_PATCH_MIN_WIDTH: f32 = 244.0;
 const INSTRUMENT_PATCH_MAX_WIDTH: f32 = 310.0;
 const INSTRUMENT_OUTPUT_MIN_WIDTH: f32 = 180.0;
 const INSTRUMENT_DEVICE_WIDTH: f32 = 92.0;
-const INSTRUMENT_MASTER_WIDTH: f32 = 88.0;
-const INSTRUMENT_ARP_WIDTH: f32 = 250.0;
-const INSTRUMENT_ACTIONS_WIDTH: f32 = 66.0;
+const INSTRUMENT_MASTER_WIDTH: f32 = 110.0;
+const INSTRUMENT_ARP_WIDTH: f32 = 216.0;
+const INSTRUMENT_ACTIONS_WIDTH: f32 = 58.0;
 /// Everything on the bar except the patch and the monitor, including the six gaps.
 const INSTRUMENT_BAR_FIXED_WIDTH: f32 = INSTRUMENT_BRAND_WIDTH
     + INSTRUMENT_DEVICE_WIDTH
@@ -1830,7 +1887,10 @@ fn synth_master_block(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, widt
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.set_width(width);
-            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().item_spacing.x = 8.0;
+            // The mockup's master strip has 8 px of air inside its two rules and a wider gap
+            // between the dials; at 2 px the two label/value pairs sat almost edge to edge.
+            ui.add_space(8.0);
             if let Some(description) = descriptor(Mixer::PARAMETERS, MASTER_GAIN_DB) {
                 let volume = Knob::from_descriptor(description, &mut audio.master_gain_db)
                     .label("Volume")
@@ -1871,14 +1931,14 @@ fn synth_arp_strip(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, width: 
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
             ui.set_width(width);
-            ui.add_space(7.0);
-            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.add_space(8.0);
+            ui.spacing_mut().item_spacing.y = 5.0;
             let enabled = audio.synth.arp.enabled;
             let mut toggle = false;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 micro_label(ui, "ARP", palette.text_4);
-                if widgets::switch(ui, enabled, "On") {
+                if arp_switch(ui, enabled) {
                     toggle = true;
                 }
                 if compact_bar_dropdown(
@@ -1886,7 +1946,7 @@ fn synth_arp_strip(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, width: 
                     "synth-arp-pattern",
                     &mut audio.synth.arp.pattern,
                     &pattern_options,
-                    58.0,
+                    44.0,
                 ) {
                     *changed = true;
                 }
@@ -1896,7 +1956,7 @@ fn synth_arp_strip(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, width: 
                     "synth-arp-sync",
                     &mut audio.synth.arp.sync,
                     &sync_options,
-                    68.0,
+                    56.0,
                 );
                 if sync.is_synced() {
                     compact_bar_dropdown(
@@ -1904,7 +1964,7 @@ fn synth_arp_strip(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, width: 
                         "synth-arp-division",
                         &mut audio.synth.arp.tempo,
                         &divisions,
-                        52.0,
+                        44.0,
                     );
                 }
             });
@@ -1935,7 +1995,7 @@ fn synth_arp_strip(ui: &mut Ui, audio: &mut AudioUi, changed: &mut bool, width: 
                     "synth-arp-retrigger",
                     &mut audio.synth.arp.retrigger,
                     &retriggers,
-                    78.0,
+                    68.0,
                 );
             });
         },
@@ -2042,7 +2102,7 @@ impl<'a> InlineValue<'a> {
             egui::pos2(rect.left() + 1.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             format!("{} {text}", self.label),
-            egui::FontId::new(7.5, egui::FontFamily::Monospace),
+            egui::FontId::new(7.0, egui::FontFamily::Monospace),
             colour,
         );
         if response.hovered() || response.dragged() {
@@ -2409,6 +2469,17 @@ fn helm_default_path(audio: &AudioUi, kind: HelmIoKind) -> String {
     }
 }
 
+/// The WAV destination beside the Helm exchange files: downloads, or the data folder.
+fn wav_export_path(audio: &AudioUi, stem: &str) -> String {
+    let file = format!("{stem}.wav");
+    let dir = audio.helm_io_dir.trim();
+    if dir.is_empty() {
+        file
+    } else {
+        std::path::Path::new(dir).join(file).display().to_string()
+    }
+}
+
 fn open_helm_io(audio: &mut AudioUi, kind: HelmIoKind) {
     let path = helm_default_path(audio, kind);
     audio.helm_io = Some(HelmIo { kind, path });
@@ -2584,6 +2655,56 @@ fn synth_info_panel(ui: &mut Ui, audio: &mut AudioUi, actions: &mut Vec<Action>)
                     ui.horizontal_wrapped(|ui| {
                         engine_action_buttons(ui, audio, actions);
                     });
+                    ui.add_space(6.0);
+                    micro_label(ui, "Signal test & WAV", palette.text_3);
+                    ui.horizontal_wrapped(|ui| {
+                        if widgets::button_with(ui, ButtonKind::Secondary, None, "Signal test bench", true)
+                            .clicked()
+                        {
+                            audio.set_tab(AudioTab::Signal);
+                            audio.info_open = false;
+                        }
+                        if widgets::button_with(ui, ButtonKind::Secondary, None, "Analysis", true).clicked() {
+                            audio.set_tab(AudioTab::Analysis);
+                            audio.info_open = false;
+                        }
+                    });
+                    caption(
+                        ui,
+                        "The test bench runs two clean voices and a filter; use the same note and \
+                         waveform in Helm to compare. Analysis shows the spectrum and the callback \
+                         counters.",
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        if widgets::button_with(ui, ButtonKind::Ghost, None, "Save 440 Hz test tone", true)
+                            .clicked()
+                        {
+                            actions.push(Action::AudioRenderTestTone {
+                                path: wav_export_path(audio, "vn-core-test-tone-440"),
+                            });
+                        }
+                        if widgets::button_with(ui, ButtonKind::Ghost, None, "Save current patch", true)
+                            .clicked()
+                        {
+                            let stem = format!("vn-core-{}", helm_safe_stem(&audio.patch_name));
+                            match serde_json::to_string(&audio.synth_patch()) {
+                                Ok(patch) => actions.push(Action::AudioRenderPatchWav {
+                                    path: wav_export_path(audio, &stem),
+                                    patch,
+                                }),
+                                Err(error) => {
+                                    audio.patch_notice =
+                                        Some(format!("the patch was not serialized: {error}"));
+                                }
+                            }
+                        }
+                    });
+                    caption(
+                        ui,
+                        "Writes 48 kHz / 24-bit stereo WAVs to the downloads folder, or to the data \
+                         folder when downloads is unavailable. Patch exports hold C4 for 1.5 s with \
+                         a 2 s tail; the test tone is two seconds of 440 Hz with short edge fades.",
+                    );
                     ui.add_space(6.0);
                     micro_label(ui, "Active MIDI inputs", palette.text_3);
                     midi_input_row(ui, audio, actions, "info-midi-port");
@@ -6989,8 +7110,8 @@ fn buffer_label(frames: Option<u32>) -> String {
 fn diagnostic_card(ui: &mut Ui, audio: &AudioUi, actions: &mut Vec<Action>) {
     widgets::card(ui, |ui| {
         let palette = theme::palette(ui.ctx());
-        let (errors, dropped, clipped, installed, rejected) =
-            audio.handle.as_ref().map_or((0, 0, 0, 0, 0), |handle| {
+        let (errors, dropped, clipped, installed, rejected, late_callbacks, max_gap_nanos) =
+            audio.handle.as_ref().map_or((0, 0, 0, 0, 0, 0, 0), |handle| {
                 let status = handle.status();
                 (
                     status.errors(),
@@ -6998,6 +7119,8 @@ fn diagnostic_card(ui: &mut Ui, audio: &AudioUi, actions: &mut Vec<Action>) {
                     status.clipped(),
                     status.installed_plans(),
                     status.rejected_plans(),
+                    status.callback_gaps(),
+                    status.callback_max_gap_nanos(),
                 )
             });
         ui.horizontal(|ui| {
@@ -7018,6 +7141,12 @@ fn diagnostic_card(ui: &mut Ui, audio: &AudioUi, actions: &mut Vec<Action>) {
             .show(ui, |ui| {
                 info_row(ui, "device errors", &errors.to_string());
                 info_row(ui, "dropped events", &dropped.to_string());
+                info_row(ui, "late callbacks", &late_callbacks.to_string());
+                info_row(
+                    ui,
+                    "largest callback gap",
+                    &format!("{:.1} ms", max_gap_nanos as f64 / 1_000_000.0),
+                );
                 info_row(ui, "samples above 0 dBFS", &clipped.to_string());
                 info_row(
                     ui,
@@ -9088,5 +9217,47 @@ mod tests {
                 drawn.transcript()
             );
         }
+    }
+
+    #[test]
+    fn the_info_panel_opens_the_signal_bench_and_offers_wav_exports() {
+        let drawn = vn_ui_test::draw(1400.0, 4200.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.info_open = true;
+            let _ = show(&mut window, ui, &world);
+        });
+        for expected in [
+            "SIGNAL TEST & WAV",
+            "Signal test bench",
+            "Analysis",
+            "Save 440 Hz test tone",
+            "Save current patch",
+        ] {
+            assert!(
+                drawn.contains(expected)
+                    || drawn.accessible.iter().any(|(_, label)| label.contains(expected)),
+                "missing {expected:?} in the Info panel: {}",
+                drawn.transcript()
+            );
+        }
+    }
+
+    #[test]
+    fn the_test_bench_has_a_way_back_to_the_synth_surface() {
+        let drawn = vn_ui_test::draw(1400.0, 1600.0, |ui| {
+            let world = World::default();
+            let mut window = Window::new(ui.ctx(), &world);
+            window.audio.set_tab(AudioTab::Signal);
+            let _ = show(&mut window, ui, &world);
+        });
+        assert!(
+            drawn
+                .accessible
+                .iter()
+                .any(|(role, label)| { *role == egui::Role::Button && label.contains("Synth") }),
+            "the test bench has no route back to Synth: {:?}",
+            drawn.accessible
+        );
     }
 }
