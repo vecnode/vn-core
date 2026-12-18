@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased — Helm parity (E1–E10, U1–U5, H1–H14, C1–C4, P1–P4)
+## 0.5.7 — Helm parity and the Signal Deck command bar (2026-12-18)
 
 ### Changed
 

@@ -1,7 +1,7 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.5.6 is released; the Helm engine/DSP parity gaps E1–E10 are implemented on
-`dev` after that tag and are guarded by `crates/vn-audio/tests/helm.rs`. The Synth page is the
+**Status:** 0.5.7 is released; the Helm engine/DSP parity gaps E1–E10 are implemented and
+guarded by `crates/vn-audio/tests/helm.rs`. The Synth page is the
 Signal Deck surface with the shell rail reachable by default and focus mode optional; it
 delivers H1–H14, U1–U5, C1–C4 and P1–P4. The delivered interface plan is
 [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md), the closed difference list is
@@ -553,10 +553,10 @@ release adds or removes tests, so the badge never claims a count the tree does n
 A tag publishes the tagged repository as one zip:
 
 ```
-vn-core-0.5.6.zip
+vn-core-0.5.7.zip
 ```
 
-For the current release this is 0.5.6; its zip is `vn-core-0.5.6.zip`.
+For the current release this is 0.5.7; its zip is `vn-core-0.5.7.zip`.
 
 The release job runs on Ubuntu, checks the version, changelog section, README pin and that
 the tag is contained in `main`, runs `git archive` from the tag and attaches the zip. There
@@ -636,7 +636,7 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M5 | Documents | **P1 in 0.1.2, P2–P3 in 0.1.3, P4 in 0.1.4**: `vn-pdf`, the bounded text reader and its fuzz proof |
 | M6 | Tools | **shipped in 0.1.3**: `vn-docker` — validated identifiers, one argv per operation, total parsers; the executor in `vn-platform::docker` |
 | M7 | Desktop | **autostart, detect, watch, elevation and battery in 0.1.4**; `tray` is ahead, and it needs a real desktop session to verify (`tray-icon` on Windows/macOS, `ksni` on Linux) |
-| M8 | The release line | **running**: `v0.1.0` … `v0.5.6` released; one source zip per tag, with only the newest release keeping its zip |
+| M8 | The release line | **running**: `v0.1.0` … `v0.5.7` released; one source zip per tag, with only the newest release keeping its zip |
 | M9 | The real-time-safe core | **delivered in 0.1.5**: `text`, `search`, `color`, `time`, `window`, `diff`, `csv` — the seven modules of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) wave two |
 | M10 | The honest parser | **delivered in 0.1.6**: `report`, `time::parse_iso`, `glob`, `vn-signature`, `vn-binary` — wave three, and the parser door it established |
 | M11 | The rule language | **delivered in 0.1.7**: `compare`, `lines`, `hex` and `vn-binary::import_hash` — one comparison for the two rule languages, one log reader, one name a digest makes |
