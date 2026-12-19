@@ -1,10 +1,10 @@
-# Audio page — Synth, with the older Signal & mixer and Analysis views kept in code
+# Audio page — Synth, with the Signal test bench and Analysis reachable from Info
 
-The Audio page exposes **one page view, the Synth instrument** (the Helm-shaped surface), with no
-page tab strip. Inside that surface a small **Board / Routes / Voice** selector moves the
-non-Helm controls off the main board. The older **Signal & mixer** test page and the
-**Analysis** spectrum page remain in the code and their tests, but they are not reachable from
-the page for now. This note describes what the page actually does. The engine contract is in
+The Audio page opens on the **Synth instrument** (the Helm-shaped surface), with no page tab
+strip. Inside that surface a small **Board / Routes / Voice** selector moves the non-Helm
+controls off the main board. The Info panel reopens the older **Signal & mixer** test bench and
+the **Analysis** spectrum view, and each carries a **← Synth** button back to the instrument.
+This note describes what the page actually does. The engine contract is in
 [`AUDIO.md`](AUDIO.md) and [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md);
 the current Synth design reference is [`mockups/audio-signal-deck.html`](mockups/audio-signal-deck.html)
 ([dark](mockups/audio-signal-deck.png), [light](mockups/audio-signal-deck-light.png)): a
@@ -54,7 +54,7 @@ and label come from the same place as its target.
   jump or re-scale under the pointer. The four handles are the attack peak, decay endpoint,
   sustain midpoint and release start; the release handle sits where the sustain plateau ends and
   dragging it horizontally changes the release time.
-- **Instrument bar** — the mockup's 76 px command band: **one row at about 1,068 px of page
+- **Instrument bar** — the mockup's 76 px command band: **one row at about 1,072 px of page
   content**, with the brand and patch over the monitor, device, master and ARP in a two-row
   fold below that, and the stacked layout below 760 px. The brand block paints the tile beside
   the two text lines and its divider on the right. The patch block carries a 40 px mark, the
@@ -62,19 +62,38 @@ and label come from the same place as its target.
   Browse and Save; it no longer holds Export or Init, so the name and meta centre against the
   monitor header. The output **monitor** is a nested card: a bare scope (a centre line when
   there are no samples), two channel rows with their own bars and true dBFS peaks, and a
-  LIVE/OFFLINE state dot. The flat device-status popover shows the live rate/state with a dot
-  and opens the rate/buffer chips plus Refresh, Close output and Open/Restart output. Volume
-  and BPM knobs sit between the mockup's two rules, and BPM prints the tempo without repeating
-  its label. The ARP strip keeps the power switch, pattern, sync and division/free-rate
-  dropdowns on its first line; Gate, Octaves or Free and the trigger sit on the second as
+  LIVE/OFFLINE state dot. The flat device-status line says `open`/`closed` and the popover keeps
+  the detailed `sounding`/`silent` state with a dot; the popover opens the rate/buffer chips
+  plus Refresh, Close output and Open/Restart output. The page makes one automatic attempt to
+  open the default output when it is first shown; a failed attempt leaves the page offline
+  without retrying, and the manual actions remain in the popover. Volume
+  and BPM knobs sit between the mockup's two wider rules, and BPM prints the tempo without
+  repeating its label. The ARP strip keeps the power switch, pattern, sync and division/free-
+  rate dropdowns on its first line; Gate, Octaves or Free and the trigger sit on the second as
   compact monospace readouts (drag horizontally or use the arrow keys) so the strip is two
-  short lines instead of dials. Focus mode is toggled from the Info panel, not from an eye in
-  the bar. The patch block carries no separate `Synth` label. Browse opens the window-sized
-  four-column patch browser; selecting a patch loads it and each row offers Delete, and the
-  browser's search row also holds **Init patch**. Save writes the current `SynthPatch`;
-  **Export .helm** opens the Helm file modal for the current patch from the browser's Helm
-  exchange row; the patch document stores controls, not graph keys or audio state.
-  "Panic · all notes off" in Voice · Dynamics is the panic path.
+  short lines instead of dials. The right side follows the mockup closely: 8 px text in 20 px
+  select boxes with 4 px corners and the thin line chevron, the compact ON/OFF switch, a 110 px
+  master strip, and 27 px Info/theme actions; the theme action shows the mockup's selected
+  accent tile while the light theme is active.
+  Focus mode is toggled from the Info panel, not from an eye in the bar. The patch block
+  carries no separate `Synth` label. Browse opens the window-sized four-column patch browser;
+  selecting a patch loads it and each row offers Delete, and the browser's search row also
+  holds **Init patch**. Save writes the current `SynthPatch`; **Export .helm** opens the Helm
+  file modal for the current patch from the browser's Helm exchange row; the patch document
+  stores controls, not graph keys or audio state. "Panic · all notes off" in Voice ·
+  Dynamics is the panic path.
+- **Signal test bench and WAV export** — the Info panel reopens the existing Signal & mixer
+  test bench (two clean voices, ADSR, mixer and filter) and the Analysis view (spectrum,
+  callback counters and late-callback diagnostics); the compact bar on those views carries a
+  **← Synth** button back to the instrument. Info also writes two offline 48 kHz / 24-bit stereo
+  WAVs: a two-second 440 Hz reference tone with short edge fades, and the current Synth patch
+  held at C4 for 1.5 s with a 2 s tail. Both use the same engine block path as the live page
+  and go to downloads (or the data folder). The test bench and the known tone are the vn-core
+  side of a Helm comparison; the same patch or tone can be rendered in Helm for an A/B listen.
+  The Analysis diagnostics count callbacks that arrive beyond the previous block's duration
+  (1.5× plus 2 ms), and show the largest observed gap; a rising count beside audible dropouts
+  points at callback starvation, while the idle-voice sleep keeps an idle Synth graph far below
+  the real-time budget.
 - **Patch browser** — a window-sized modal with Banks (Factory and User with counts), Folders
   (multi-select; any number of folders may be active), Patches (search, load and Delete) and
   Patch info (name, bank, folder, read-only state, editable save folder, author and licence).
@@ -228,10 +247,11 @@ and label come from the same place as its target.
   bars resize vertically, and the XY pad shows a crosshair while hovering and a grab hand while
   dragging.
 
-The Synth tab installs its prepared plan at the next block boundary. The older Signal & mixer
-and Analysis views still exist in code for a later tab; they are not part of the current page.
+The Synth tab installs its prepared plan at the next block boundary. The Info panel switches to
+the Signal & mixer test bench or Analysis, each of which installs its own prepared graph or
+leaves the Synth graph in place until the next start.
 
-## 2. Signal & mixer (kept in code, not currently offered)
+## 2. Signal & mixer (test bench, reachable from Info)
 
 The older two-voice test page: each voice has a source, an ADSR envelope, gain and pan; a
 mixer, master gain, DC blocker and one-pole/biquad filter follow. A source's waveform can be
@@ -244,7 +264,7 @@ with the apply/discard controls and a transition label.
 The page's stereo meter shows per-channel peaks, a decaying peak hold and latched clip count.
 The hold and latch stay on the control side.
 
-## 3. Analysis (kept in code, not currently offered)
+## 3. Analysis (reachable from Info)
 
 The analysis tab reads the bounded output tap: the worker opens the output with the tap,
 `AudioUi` drains at most `SPECTRUM_DRAIN_FRAMES` per UI frame, and one `SpectrumAnalyzer` per
@@ -291,9 +311,9 @@ spectrum's claim limits.
   routes** rather than Helm's read-only rows; MIDI Learn, multiple inputs, hot-plug and the
   patch metadata/Helm exchange are delivered, with hardware MIDI capture and the conversion
   limits recorded in [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md); and egui's font metrics differ
-  from both references. The older
-  Signal & mixer and Analysis views are kept in code but are not reachable from the surface.
-  The Signal Deck's HTML and its dark/light captures are the current visual record; the
+  from both references. The Signal & mixer test bench and Analysis view are reachable from
+  Info, with a route back to Synth. The Signal Deck's HTML and its dark/light captures are the
+  current visual record; the
   H1–H14 and U1–U5 rows remain delivered in
   [`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md) and
   [`AUDIO-UI-PLAN.md`](AUDIO-UI-PLAN.md).
@@ -370,7 +390,7 @@ spectrum's claim limits.
   switch, waveform, filter response, envelope editor, LFO, scope, step sequencer, modulation
   matrix, modulation meter, voice meter and playable keyboard. Preview helpers are pure and
   deterministic.
-- **Reference application** — the Synth tab and the code-only Signal/Analysis views draw without a device; the Synth tab's compact instrument
+- **Reference application** — the Synth tab and the Signal/Analysis views draw without a device; the Synth tab's compact instrument
   bar, Helm board groups, separate effect/LFO/Keyboard Mod cards, centered headers and power
   marks, module-header always-on versus bypassable states, envelope bars, the combined
   oscillator display, the footer split and Portamento module, Board/Routes/Voice views, the

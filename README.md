@@ -4,7 +4,7 @@ OSS cross-platform pure Rust application template.
 
 **The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
 
-  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1551 tests" src="https://img.shields.io/badge/tests-1551-brightgreen">
+  <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1629 tests" src="https://img.shields.io/badge/tests-1629-brightgreen">
 
 
 `vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
@@ -71,17 +71,17 @@ is the launch sequence to copy.
 
 ## Using it downstream
 
-Depend on an exact tag, never a branch. The snippet below is the 0.5.7 release wiring:
+Depend on an exact tag, never a branch. The snippet below is the 0.5.8 release wiring:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.7", package = "vn-core" }
-vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.7", package = "vn-doc" }
-vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.7", package = "vn-media" }
-vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.7", package = "vn-net" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.7", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.7", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.7", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-core" }
+vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-doc" }
+vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-media" }
+vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-net" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-shell" }
 ```
 
 ## Running it
@@ -140,7 +140,7 @@ platform binary and no signing. Only the newest release keeps its attached zip.
 | [`docs/AUDIO-CONTROL.md`](docs/AUDIO-CONTROL.md) | the timing and control contract: absolute time, scheduled events, final targets, readback, reset and the offline driver |
 | [`docs/AUDIO-CONFORMANCE.md`](docs/AUDIO-CONFORMANCE.md) | the audio conformance harness, contract check map and current measurement baseline |
 | [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
-| [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the current single-tab Audio page (the Synth surface), the older Signal/Analysis views kept in code, the spectrum implementation and its current limits |
+| [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the Audio page (Synth, with the Signal test bench and Analysis reachable from Info), the spectrum implementation and its current limits |
 | [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the synthesizer core: voice graph, route-based matrix, effects, patterns, patch documents, tests and current limits |
 | [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md) | the live modulation-routing contract (R1–R4, F1/M1 and U1 delivered): route model, target/source inventory, patch migration and tests |
 | [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) | the Helm reference fixture set, measured pitch/harmonic/filter/envelope/effect deltas, tolerances and known differences |

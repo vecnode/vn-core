@@ -6,6 +6,7 @@ use crate::parameter::{ParameterDescriptor, ParameterFormat, ParameterKind, Para
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 use crate::smooth;
 use crate::trace::{VoiceTraceReadback, VoiceTraceTap};
+use crate::voice::VoiceActivity;
 
 /// The channel gain parameter, in decibels.
 pub const GAIN_DB: ParameterId = ParameterId::new(0);
@@ -59,6 +60,7 @@ pub struct ChannelStrip {
     smoothing_seconds: f64,
     coefficient: f64,
     trace: Option<VoiceTraceTap>,
+    activity: Option<VoiceActivity>,
 }
 
 impl ChannelStrip {
@@ -93,7 +95,14 @@ impl ChannelStrip {
             smoothing_seconds: 0.010,
             coefficient: 1.0,
             trace: None,
+            activity: None,
         }
+    }
+
+    /// Follow the built-in voice chain's activity and write silence while it is idle.
+    pub(crate) fn with_activity(mut self, activity: VoiceActivity) -> Self {
+        self.activity = Some(activity);
+        self
     }
 
     /// Publish this strip's left output into one voice's bounded waveform trace.
@@ -179,6 +188,36 @@ impl Processor for ChannelStrip {
         events: &[Event],
     ) {
         let channels = outputs.channels().min(2);
+        if let Some(activity) = &self.activity
+            && !activity.is_active()
+        {
+            for event in events {
+                let Event::Parameter { parameter, value, .. } = *event;
+                if !value.is_finite() {
+                    continue;
+                }
+                if parameter == GAIN_DB {
+                    self.target_gain_db = value.clamp(-120.0, 24.0);
+                    self.target_gain = smooth::decibels_to_linear(self.target_gain_db);
+                } else if parameter == PAN {
+                    self.target_pan = (value / 100.0).clamp(-1.0, 1.0);
+                }
+            }
+            self.current_gain = self.target_gain;
+            self.current_pan = self.target_pan;
+            let frames = outputs.frames();
+            if let Some(trace) = self.trace.as_mut() {
+                for _ in 0..frames {
+                    trace.push(0.0);
+                }
+            }
+            for channel in 0..channels {
+                if let Some(output) = outputs.channel_mut(channel) {
+                    output.fill(0.0);
+                }
+            }
+            return;
+        }
         let pan_modulation = if self.pan_modulation {
             inputs.channel(2)
         } else {

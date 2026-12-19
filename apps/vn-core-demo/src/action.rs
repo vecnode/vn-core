@@ -460,6 +460,20 @@ pub enum Action {
         /// The path typed in the file modal.
         path: String,
     },
+    /// Render the 440 Hz test tone offline and write it as a WAV.
+    #[cfg(feature = "audio")]
+    AudioRenderTestTone {
+        /// Where to write the WAV.
+        path: String,
+    },
+    /// Render the current Synth patch offline and write it as a WAV.
+    #[cfg(feature = "audio")]
+    AudioRenderPatchWav {
+        /// Where to write the WAV.
+        path: String,
+        /// The patch document, as JSON, captured by the page.
+        patch: String,
+    },
 }
 
 #[cfg(test)]

@@ -22,6 +22,13 @@ range. The fixed nodes are:
 - **`VoiceSignal`** — the per-voice control channels: velocity, key, channel aftertouch, gate,
   normalised performance pitch bend, mod wheel (CC 1), raw pitch wheel and a deterministic
   per-voice random. It is both a matrix source and a set of playback-rate control inputs.
+- **Voice activity** — the built-in SimpleVoice and RoutedVoice chains share one atomic flag
+  per voice. `VoiceSignal` raises it when a gate opens and the amplitude envelope lowers it
+  when its release reaches silence. While it is down, `OscStack`, `Filter`, `Gain`,
+  `ChannelStrip`, `ModulationMatrix`, the per-voice `Lfo` and the filter/modulation envelopes
+  write silence without running their DSP, while still applying parameter events. The
+  amplitude envelope and voice signal keep running so the next gate wakes the voice; a custom
+  `VoiceTemplate` is not given the flag and keeps its previous behaviour.
 - **`OscStack`** — two full oscillators, each with twelve band-limited waveforms, unison up to
   15, detune, stereo spread, transpose (±48 semitones), fine tune (±100 cents), harmonize and
   level. Unison uses Helm's `1 / sqrt(floor(voices / 2) + 1)` gain table, and the voice graph
@@ -122,10 +129,10 @@ route-set change prepares a new plan and installs it at a block boundary; a dept
 on the live parameter rail. R2 target inputs on the oscillator, filter and per-voice LFO are
 enabled only when the route list names them.
 
-The Signal & mixer view (kept in code, not currently offered as a tab) keeps its own separate
+The Signal & mixer test bench (reached from the Info panel) keeps its own separate
 two-voice prepared graph. The graphs are prepared off the audio thread and installed at a
-block boundary; the Analysis view (also kept in code) reads the bounded output tap of
-whichever graph is running.
+block boundary; the Analysis view (also reached from Info) reads the bounded output tap of
+whichever graph is running. Both carry a control back to Synth.
 
 ## 3. Patch documents and factory presets
 

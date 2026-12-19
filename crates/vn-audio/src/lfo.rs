@@ -21,6 +21,7 @@ use crate::parameter::{
 };
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 use crate::smooth;
+use crate::voice::VoiceActivity;
 
 /// The waveform parameter. Its value is a [`LfoWaveform::code`].
 pub const WAVEFORM: ParameterId = ParameterId::new(0);
@@ -414,6 +415,7 @@ pub struct Lfo {
     sample_hold: Vec<f64>,
     previous_hold: Vec<f64>,
     readback: Option<ModulationTap>,
+    activity: Option<VoiceActivity>,
 }
 
 impl Lfo {
@@ -448,6 +450,51 @@ impl Lfo {
             sample_hold: Vec::new(),
             previous_hold: Vec::new(),
             readback: None,
+            activity: None,
+        }
+    }
+
+    /// Stop rendering while the built-in voice chain is idle.
+    ///
+    /// A per-voice LFO costs one node per voice even when no note is sounding; this flag lets
+    /// it write silence and apply its parameter events without advancing its phase. The
+    /// shared mono LFOs never get this flag.
+    pub(crate) fn with_activity(mut self, activity: VoiceActivity) -> Self {
+        self.activity = Some(activity);
+        self
+    }
+
+    fn absorb_parameter_events(&mut self, events: &[Event]) {
+        for event in events {
+            let Event::Parameter { parameter, value, .. } = *event;
+            if !value.is_finite() {
+                continue;
+            }
+            match parameter {
+                WAVEFORM => {
+                    if let Some(waveform) = LfoWaveform::from_code(value) {
+                        self.waveform = waveform;
+                        self.snap_waveform();
+                    }
+                }
+                RATE => {
+                    self.rate_target = value.clamp(MIN_RATE_HZ, self.maximum_rate);
+                    self.rate_current = self.rate_target;
+                }
+                DEPTH => {
+                    self.depth_target = value.clamp(0.0, 100.0);
+                    self.depth_current = self.depth_target;
+                }
+                PHASE => {
+                    self.phase_offset_target = value.clamp(0.0, 100.0);
+                    self.phase_offset_current = self.phase_offset_target;
+                }
+                RESET if value >= 0.5 => {
+                    self.phase = 0.0;
+                    self.seed_random();
+                }
+                _ => {}
+            }
         }
     }
 
@@ -609,6 +656,17 @@ impl Processor for Lfo {
             None
         };
         let channels = self.channels.min(outputs.channels());
+        if let Some(activity) = &self.activity
+            && !activity.is_active()
+        {
+            self.absorb_parameter_events(events);
+            for channel in 0..channels {
+                if let Some(output) = outputs.channel_mut(channel) {
+                    output.fill(0.0);
+                }
+            }
+            return;
+        }
         let starting_phase = self.phase;
         let starting_rate = self.rate_current;
         let starting_rate_target = self.rate_target;

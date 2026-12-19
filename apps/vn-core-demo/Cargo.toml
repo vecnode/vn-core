@@ -39,6 +39,7 @@ serde_json = { workspace = true }
 # cpal, the system audio backend or the audio worker.
 vn-audio = { workspace = true, optional = true }
 vn-audio-analysis = { workspace = true, optional = true }
+vn-audio-file = { workspace = true, optional = true }
 vn-audio-io = { workspace = true, optional = true }
 midir = { workspace = true, optional = true }
 # Helm banks are ZIP archives; the reader and writer are both pure Rust.
@@ -59,7 +60,7 @@ default = ["full"]
 # Everything the product ships with, in one word for an application that wants all of it.
 full = ["net", "pdf", "doc", "sys", "audio"]
 # The real-time audio engine: the test tone, its device page and the device worker.
-audio = ["dep:vn-audio", "dep:vn-audio-analysis", "dep:vn-audio-io", "dep:midir", "dep:zip"]
+audio = ["dep:vn-audio", "dep:vn-audio-analysis", "dep:vn-audio-io", "dep:vn-audio-file", "dep:midir", "dep:zip"]
 # The assistant, the network scan, the downloads and the media inspector. The connectivity
 # report reads the machine's interfaces, so this capability carries `sys` with it.
 net = ["dep:vn-net", "dep:vn-media", "dep:url", "vn-ui/markdown", "sys"]

@@ -2,6 +2,62 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.5.8 — Audio quality, modular layout and capability fixes (2026-12-19)
+
+### Changed
+
+- **Audio and UI source layout** — the Audio page, reference-app audio state, worker, Helm
+  exchange, `vn-audio` effects/graph/voice and `vn-ui` audio/widgets were split into focused
+  modules with module-level documentation. The public paths are unchanged.
+- **Audio: idle voices sleep** — the built-in voice chain now shares a per-voice activity flag.
+  The voice signal raises it on a gate, the amplitude envelope lowers it when its release
+  reaches silence, and the oscillator, filter, gain, channel strip, matrix, per-voice LFO and
+  filter/modulation envelopes write silence without running their DSP while it is down.
+  Parameter events are still absorbed, so a control changed before the next note is not lost.
+  This cuts an idle 32-voice Synth graph from more than a full core to a small fraction of one
+  and removes the constant callback starvation behind the clicks on development builds.
+- **Audio: late-callback observation** — the output callback now compares consecutive host
+  callback timestamps against the previous block's duration and counts noticeable gaps; the
+  Analysis diagnostics show the count and the largest gap so a device starvation can be told
+  apart from a controlled click.
+- **Command bar right side** — the selects use the mockup's 4 px corners and thin line chevron,
+  the ARP selects keep the 8 px text and 20 px boxes, the power switch is the compact uppercase
+  ON/OFF control, the Volume/BPM pair carries the mockup's wider master strip and rules, and
+  Info/theme use the 27 px top actions. The theme action shows the mockup's selected accent
+  tile while the light theme is active, and the device line says `open`/`closed` while the
+  popover keeps the detailed `sounding`/`silent` state.
+- **Audio output opens on the first visit** — the Audio page makes one automatic attempt to
+  open the default output when it is first shown; a failed attempt leaves it offline without
+  retrying, and the explicit Open/Restart and Close controls remain in the device popover.
+- **Development audio builds** — `vn-audio` and `vn-audio-io` are compiled at opt-level 3 in
+  the dev profile (still 0 in the CI profile), so `cargo run` keeps up with the Synth graph.
+
+### Added
+
+- **Signal test bench and WAV export** — the Info panel can reopen the existing Signal & mixer
+  test bench and the Analysis view, each with a route back to Synth. It can also render a known
+  440 Hz reference tone or the current Synth patch offline (48 kHz / 24-bit stereo) and write a
+  WAV to downloads (or the data folder), so a vn-core render can be compared with the same
+  patch or tone played in Helm. The patch export holds C4 for 1.5 s with a 2 s tail; the test
+  tone is two seconds of 440 Hz with short edge fades and uses the same engine block path.
+- **Signal-quality and Helm fixture tests** — `crates/vn-audio/tests/quality.rs` guards the
+  sine residual, the band-limited waveform non-harmonic floor and steady DC; the Helm fixture
+  tests now cover oscillator H1–H10 profiles, sub/noise levels, distortion, delay, LFO/step
+  modulation and the amp-envelope-to-cutoff centroid windows. The quality baseline and the
+  remaining saw/square alias gap are recorded in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
+
+### Fixed
+
+- **Tasks job controls** — Cancel now reaches the worker that owns the running job's cancel
+  flag, Clear finished removes completed rows from the task list, and the status bar reports
+  the real running count. The reference app no longer constructs the unused `vn-shell` job
+  board; its worker job list is the single source of truth.
+- **Capability builds** — a build with the assistant (`net`) but without the document
+  capability (`doc`) no longer advertises or dispatches the bibliography tool, which needs
+  the document parser. The worker and tool imports now follow the feature that uses them:
+  every application and `vn-ui` feature combination compiles and passes clippy with warnings
+  denied.
+
 ## 0.5.7 — Helm parity and the Signal Deck command bar (2026-12-18)
 
 ### Changed

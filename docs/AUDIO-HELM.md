@@ -163,30 +163,30 @@ release within 0.1 ms.
 
 | Fixture | Helm modulation | vn-core modulation | Helm centroid range (mean) | vn-core centroid range (mean) |
 | --- | ---: | ---: | ---: | ---: |
-| `lfo_cutoff_2hz` | 1.998 Hz | 1.998 Hz | 465–927 Hz (664) | 476–875 Hz (646) |
-| `step_cutoff_8sps` | 4.001 Hz | 4.000 Hz | 465–974 Hz (722) | 468–887 Hz (694) |
+| `lfo_cutoff_2hz` | 1.983 Hz | 1.984 Hz | 439–595 Hz (500) | 439–595 Hz (500) |
+| `step_cutoff_8sps` | 3.994 Hz | 3.994 Hz | 434–596 Hz (520) | 433–595 Hz (519) |
 
 The step fixture alternates −1 and +1 on consecutive steps at 8 steps/s, so the audible
 modulation is 4 cycles/s; both engines measure the same 4 Hz. The LFO and step modulation
-rates agree to better than 0.002 Hz and the centroid means agree within 3.8%.
+rates agree to better than 0.002 Hz and the centroid means agree within 0.4%. These values
+were re-measured with the 2,048-frame Hann / 512-frame hop centroid analysis used by
+`crates/vn-audio/tests/helm.rs`.
 
 `amp_envelope_cutoff` is the R4a source fixture (ADSR as above; note off at 0.6 s;
 amplitude envelope drives the cutoff by one octave at full level).
 
 | Metric | Helm | vn-core |
 | --- | ---: | ---: |
-| peak | 0.8421 | 0.8862 |
-| RMS over the render | 0.1395 | 0.1670 |
-| centroid, 50–150 ms | 789 Hz | 823 Hz |
-| centroid, 450–550 ms | 745 Hz | 717 Hz |
-| centroid, 650–750 ms | 609 Hz | 275 Hz |
+| peak | 0.8421 | 0.8596 |
+| RMS over the render | 0.1395 | 0.1539 |
+| centroid, 50–150 ms | 545 Hz | 558 Hz |
+| centroid, 450–550 ms | 534 Hz | 548 Hz |
+| centroid, 650–750 ms | 469 Hz | 487 Hz |
 
 Both engines open the filter during the attack and hold the sustain modulation near the same
-centroid. The vn-core centroid in the 650–750 ms window was recorded before the E1 release-law
-change, when its release was faster than Helm's; the envelope now follows Helm's exponential
-release and the E1 fixture in `crates/vn-audio/tests/helm.rs` guards that law. The 0.6 s
-release row was not re-run in this pass; treat the post-note-off centroid as the remaining
-modulation fixture to record at the next change.
+centroid. The vn-core level is +0.85 dB above Helm, and the three centroid windows are 2.4%,
+2.6% and 3.7% higher. The E1 fixture in `crates/vn-audio/tests/helm.rs` guards the release law;
+the centroid windows are now guarded by the routed amp-envelope fixture in that file.
 
 ### 3.5 Effects
 
@@ -243,10 +243,10 @@ Helm).
 | H6/H1 | −27.3 dB | −27.6 dB |
 | H8/H1 | −27.5 dB | −27.7 dB |
 
-The formant has the same vowel family in its low partials (H2/H1 and H3/H1 within about 3 dB,
-H6 within 0.4 dB), but the absolute gain and H5 differ substantially; Helm reaches its hard
-clamp at 2.1 while vn-core stays well below it. This is another recorded effect-gain/partial
-divergence.
+The formant has the same vowel family in its low partials (H2/H1 within about 2.1 dB, H3/H1
+within 0.1 dB, H5/H1 within 0.05 dB) and both voices reach the 2.1 hard clamp. The recorded
+quality difference is the formant's DC offset, which has the opposite sign in the two engines
+(Helm about +0.017, vn-core about −0.016).
 
 **Stutter (8 Hz repeat, 2 Hz resample, 20% softness; sine input):**
 
@@ -260,10 +260,36 @@ divergence.
 The stutter now follows Helm's capture/loop clock and cosine window, including the capture
 pass (E7), so its level and roughness agree within the fixture tolerance.
 
+### 3.6 Signal quality
+
+The non-harmonic floor is the RMS power outside the 440 Hz harmonic bins over the same 1 s
+window (0.5–1.5 s after note-on). It measures aliasing plus numerical noise, not the intentional
+harmonic signal. Both engine outputs were written as 32-bit float for the external run, so the
+vn-core sine residual is at the file floor rather than the engine's true floor.
+
+| Metric | Helm | vn-core |
+| --- | ---: | ---: |
+| Sine residual | −102.1 dBFS | −156.3 dBFS (f32 floor) |
+| Sine SINAD | 99.0 dB | ≥153 dB (f32 floor) |
+| Triangle non-harmonic floor | −105.6 dBFS | −76.7 dBFS |
+| Square non-harmonic floor | −73.7 dBFS | −37.1 dBFS |
+| Saw non-harmonic floor | −76.6 dBFS | −40.4 dBFS |
+| Unison peak | 2.1 | 2.1 |
+| Formant DC | +0.0165 | −0.0151 |
+
+The vn-core sine is much cleaner than Helm's fixed-point lookup, while Helm's band-limited
+triangle, square and saw are markedly cleaner than vn-core's current anti-aliasing at A4. The
+in-repo guards are in `crates/vn-audio/tests/quality.rs`: sine SINAD above 120 dB, saw/square/
+triangle non-harmonic floors at −39/−36/−75 dBFS, and steady oscillator DC below 0.001. The
+Helm values are recorded from the out-of-tree reference run; the saw/square thresholds are a
+regression baseline, not a claim of Helm-level quality. Closing that 29–36 dB gap remains a
+separate DSP task.
+
 ## 4. Tolerances used for future changes
 
-These are reference guards, not CI assertions. A change that moves a value past a guard should
-update this document and explain the change.
+These are reference guards; the rows covered by the hermetic tests in
+`crates/vn-audio/tests/helm.rs` and `crates/vn-audio/tests/quality.rs` are enforced there. A
+change that moves a value past a guard should update this document and explain the change.
 
 | Family | Guard | Observed in this run |
 | --- | --- | --- |

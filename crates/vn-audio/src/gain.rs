@@ -4,6 +4,7 @@ use crate::block::{InputBlock, OutputBlock};
 use crate::event::{Event, ParameterId};
 use crate::parameter::{ParameterDescriptor, ParameterFormat, ParameterKind, ParameterScale};
 use crate::processor::{PrepareContext, ProcessContext, Processor};
+use crate::voice::VoiceActivity;
 
 /// The gain parameter: a linear amplitude, where `1.0` is unity.
 pub const GAIN: ParameterId = ParameterId::new(0);
@@ -43,6 +44,7 @@ pub struct Gain {
     coefficient: f64,
     current: Vec<f64>,
     target: f64,
+    activity: Option<VoiceActivity>,
 }
 
 impl Gain {
@@ -71,7 +73,17 @@ impl Gain {
             coefficient: 1.0,
             current: Vec::new(),
             target,
+            activity: None,
         }
+    }
+
+    /// Follow the built-in voice chain's activity and write silence while it is idle.
+    ///
+    /// The gain keeps its target and smoothing state so a knob change made before the next
+    /// note is still there when the voice wakes.
+    pub(crate) fn with_activity(mut self, activity: VoiceActivity) -> Self {
+        self.activity = Some(activity);
+        self
     }
 
     /// Set the smoother's time constant in seconds. Zero disables smoothing.
@@ -143,6 +155,23 @@ impl Processor for Gain {
         events: &[Event],
     ) {
         let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        if let Some(activity) = &self.activity
+            && !activity.is_active()
+        {
+            for event in events {
+                let Event::Parameter { parameter, value, .. } = *event;
+                if parameter == GAIN && value.is_finite() {
+                    self.target = value.clamp(0.0, MAX_GAIN);
+                }
+            }
+            self.current.fill(self.target);
+            for channel in 0..channels {
+                if let Some(output) = outputs.channel_mut(channel) {
+                    output.fill(0.0);
+                }
+            }
+            return;
+        }
         let modulation = if self.gain_modulation {
             inputs.channel(self.channels)
         } else {

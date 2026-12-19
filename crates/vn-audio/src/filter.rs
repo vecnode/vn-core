@@ -7,6 +7,7 @@ use crate::parameter::{
 };
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 use crate::smooth;
+use crate::voice::VoiceActivity;
 
 /// The filter response parameter: 0 off, 1 low-pass, 2 high-pass, 3 band-pass, 4 notch, 5
 /// low-pass 24 dB, 6 high-pass 24 dB, 7 band-pass 24 dB, 8 12 dB pass blend, 9 24 dB pass
@@ -376,6 +377,7 @@ pub struct Filter {
     band_shelf_ic2: Vec<f64>,
     high_shelf_ic1: Vec<f64>,
     high_shelf_ic2: Vec<f64>,
+    activity: Option<VoiceActivity>,
 }
 
 impl Filter {
@@ -437,6 +439,56 @@ impl Filter {
             band_shelf_ic2: vec![0.0; channels],
             high_shelf_ic1: vec![0.0; channels],
             high_shelf_ic2: vec![0.0; channels],
+            activity: None,
+        }
+    }
+
+    /// Write silence and keep the parameter state while the built-in voice is idle.
+    ///
+    /// The filter's several state-variable forms all run every sample for a warm form change;
+    /// a sleeping voice does not need any of them. Parameter events are still applied so a
+    /// knob change made before the next note is not lost.
+    pub(crate) fn with_activity(mut self, activity: VoiceActivity) -> Self {
+        self.activity = Some(activity);
+        self
+    }
+
+    fn absorb_parameter_events(&mut self, events: &[Event]) {
+        for event in events {
+            let Event::Parameter { parameter, value, .. } = *event;
+            if !value.is_finite() {
+                continue;
+            }
+            if parameter == FILTER_TYPE {
+                if let Some(target) = type_code(value) {
+                    self.type_target = target;
+                    self.type_weights = type_weights(target);
+                }
+            } else if parameter == FILTER_FORM {
+                self.form_parameter = if value >= 0.5 { 1.0 } else { 0.0 };
+                self.current_form = self.form_parameter;
+            } else if parameter == CUTOFF {
+                self.cutoff_target = value.clamp(0.0, self.maximum_cutoff);
+                self.current_cutoff = self.cutoff_target;
+            } else if parameter == Q {
+                self.q_target = value.clamp(MIN_Q, MAX_Q);
+                self.current_q = self.q_target;
+            } else if parameter == DRIVE {
+                self.drive_target = value.clamp(0.0, 100.0);
+                self.current_drive = self.drive_target;
+            } else if parameter == KEYTRACK {
+                self.keytrack_target = value.clamp(-100.0, 100.0);
+                self.current_keytrack = self.keytrack_target;
+            } else if parameter == BLEND {
+                self.blend_target = value.clamp(0.0, 2.0);
+                self.current_blend = self.blend_target;
+            } else if parameter == SHELF_GAIN {
+                self.shelf_gain_target = value.clamp(-24.0, 24.0);
+                self.current_shelf_gain = self.shelf_gain_target;
+            } else if parameter == ENV_DEPTH {
+                self.env_depth_target = value.clamp(-128.0, 128.0);
+                self.current_env_depth = self.env_depth_target;
+            }
         }
     }
 
@@ -827,6 +879,17 @@ impl Processor for Filter {
             return;
         }
         let channels = self.channels.min(inputs.channels()).min(outputs.channels());
+        if let Some(activity) = &self.activity
+            && !activity.is_active()
+        {
+            self.absorb_parameter_events(events);
+            for channel in 0..channels {
+                if let Some(output) = outputs.channel_mut(channel) {
+                    output.fill(0.0);
+                }
+            }
+            return;
+        }
         let cutoff_mod = if self.cutoff_modulation {
             inputs.channel(self.channels)
         } else {

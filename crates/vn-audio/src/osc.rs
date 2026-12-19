@@ -23,6 +23,7 @@ use crate::poly::Portamento;
 use crate::processor::{PrepareContext, ProcessContext, Processor};
 use crate::signal::{poly_blep, sawtooth, square, triangle};
 use crate::smooth;
+use crate::voice::VoiceActivity;
 
 /// The primary waveform parameter, a [`OscWaveform::code`].
 pub const WAVEFORM: ParameterId = ParameterId::new(0);
@@ -862,6 +863,7 @@ pub struct OscStack {
     portamento: Portamento,
     noise_seed: u64,
     noise_state: Vec<u64>,
+    activity: Option<VoiceActivity>,
 }
 
 impl OscStack {
@@ -888,6 +890,49 @@ impl OscStack {
             portamento: Portamento::new(0.0, 0.0, DEFAULT_FREQUENCY),
             noise_seed: DEFAULT_NOISE_SEED,
             noise_state: Vec::new(),
+            activity: None,
+        }
+    }
+
+    /// Gate this stack with the built-in voice chain's activity flag.
+    ///
+    /// While the flag is down the stack writes silence and only applies parameter events, so an
+    /// idle voice does not pay for its oscillators. The flag is raised before this node runs on
+    /// a gate-on and lowered after the amplitude envelope's release, so it never cuts a note.
+    pub(crate) fn with_activity(mut self, activity: VoiceActivity) -> Self {
+        self.activity = Some(activity);
+        self
+    }
+
+    /// Apply all parameter events without generating samples, for an inactive stack.
+    fn absorb_parameter_events(&mut self, events: &[Event]) {
+        for event in events {
+            let Event::Parameter { parameter, value, .. } = *event;
+            if !value.is_finite() {
+                continue;
+            }
+            let index = parameter.get() as usize;
+            if index >= PARAM_COUNT {
+                continue;
+            }
+            let value = clamp_parameter(index, value);
+            self.targets[index] = value;
+            match index {
+                FREQUENCY_INDEX => {
+                    let frequency = value.min(self.maximum_frequency).max(0.0);
+                    self.targets[index] = frequency;
+                    self.portamento.set_target(frequency);
+                }
+                PORTAMENTO_MS_INDEX => {
+                    self.currents[index] = value;
+                    self.portamento.set_seconds(value / 1_000.0);
+                }
+                WAVEFORM_INDEX | UNISON_INDEX | SUB_WAVEFORM_INDEX | B_WAVEFORM_INDEX | SYNC_INDEX
+                | SUB_OCTAVE_INDEX | B_UNISON_INDEX | HARMONIZE_INDEX | B_HARMONIZE_INDEX => {
+                    self.currents[index] = value;
+                }
+                _ => {}
+            }
         }
     }
 
@@ -1078,6 +1123,17 @@ impl Processor for OscStack {
             }
         }
         let channels = self.channels.min(outputs.channels());
+        if let Some(activity) = &self.activity
+            && !activity.is_active()
+        {
+            self.absorb_parameter_events(events);
+            for channel in 0..channels {
+                if let Some(output) = outputs.channel_mut(channel) {
+                    output.fill(0.0);
+                }
+            }
+            return;
+        }
         let starting_targets = self.targets;
         let starting_currents = self.currents;
         let starting_phases = self.phases;

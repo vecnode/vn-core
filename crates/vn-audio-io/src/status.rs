@@ -43,6 +43,8 @@ pub struct OutputStatus {
     clipped: AtomicU64,
     frames: AtomicU64,
     callbacks: AtomicU64,
+    callback_gaps: AtomicU64,
+    callback_max_gap_nanos: AtomicU64,
     errors: AtomicU64,
     dropped_events: AtomicU64,
     installed_plans: AtomicU64,
@@ -106,6 +108,23 @@ impl OutputStatus {
     #[must_use]
     pub fn callbacks(&self) -> u64 {
         self.callbacks.load(Ordering::Relaxed)
+    }
+
+    /// Callbacks that arrived noticeably later than the previous block's duration.
+    ///
+    /// This is an observation of the host's callback instants, not a device underrun counter:
+    /// hosts differ in how much slack they report and in whether a missed deadline produces a
+    /// stream error at all. A rising count alongside audible dropouts is evidence that the
+    /// callback is being starved; a zero count does not prove the device has never clicked.
+    #[must_use]
+    pub fn callback_gaps(&self) -> u64 {
+        self.callback_gaps.load(Ordering::Relaxed)
+    }
+
+    /// The largest interval between two output callbacks, in nanoseconds.
+    #[must_use]
+    pub fn callback_max_gap_nanos(&self) -> u64 {
+        self.callback_max_gap_nanos.load(Ordering::Relaxed)
     }
 
     /// Stream errors reported by the host since the stream started.
@@ -248,6 +267,21 @@ impl OutputStatus {
     pub(crate) fn record_callback(&self, frames: u64) {
         self.callbacks.fetch_add(1, Ordering::Relaxed);
         self.frames.fetch_add(frames, Ordering::Relaxed);
+    }
+
+    pub(crate) fn record_callback_interval(&self, interval_nanos: u64, expected_nanos: u64) {
+        if interval_nanos == 0 || expected_nanos == 0 {
+            return;
+        }
+        self.callback_max_gap_nanos
+            .fetch_max(interval_nanos, Ordering::Relaxed);
+        let allowed = expected_nanos
+            .saturating_mul(3)
+            .saturating_div(2)
+            .saturating_add(2_000_000);
+        if interval_nanos > allowed {
+            self.callback_gaps.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     pub(crate) fn record_error(&self) {
@@ -454,5 +488,24 @@ mod tests {
         assert_eq!(status.input_overruns(), 3);
         assert_eq!(status.input_underruns(), 4);
         assert_eq!(status.input_errors(), 1);
+    }
+
+    #[test]
+    fn a_late_callback_is_counted_and_the_largest_interval_is_kept() {
+        let status = OutputStatus::default();
+        status.record_callback_interval(10_000_000, 10_000_000);
+        assert_eq!(status.callback_gaps(), 0);
+        assert_eq!(status.callback_max_gap_nanos(), 10_000_000);
+
+        status.record_callback_interval(20_000_000, 10_000_000);
+        assert_eq!(status.callback_gaps(), 1);
+        assert_eq!(status.callback_max_gap_nanos(), 20_000_000);
+
+        status.record_callback_interval(15_000_000, 10_000_000);
+        assert_eq!(
+            status.callback_gaps(),
+            1,
+            "an interval inside the 1.5x + 2 ms allowance is ordinary jitter"
+        );
     }
 }
