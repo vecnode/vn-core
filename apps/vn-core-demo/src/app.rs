@@ -15,7 +15,6 @@ use vn_platform::paths::Paths;
 use vn_platform::store::JsonFile;
 use vn_shell::chrome::{Chrome, FrameOutput, ShellEvent, View};
 use vn_shell::geometry::{GeometryLimits, GeometryPrefs, WindowState};
-use vn_shell::jobs::{JobEvent, Jobs};
 use vn_shell::logs::Logs;
 use vn_shell::meta::AppMeta;
 use vn_shell::prefs::Prefs;
@@ -33,10 +32,9 @@ use crate::window::Window as PageState;
 use crate::worker::{Event, Worker};
 use crate::world::{PathsView, World};
 
-/// The application: chrome state, the world, the job board, the preferences and the log.
+/// The application: chrome state, the world, the worker's job list, the preferences and the log.
 pub struct App {
     chrome: Chrome,
-    jobs: Jobs,
     prefs: Prefs,
     geometry: GeometryPrefs,
     window: WindowState,
@@ -122,7 +120,6 @@ impl App {
         let worker = Worker::spawn(host.clone(), config.clone());
         let mut app = Self {
             chrome,
-            jobs: Jobs::new(context),
             notice: None,
             logs: Logs::new(log),
             graph: GraphSession::new(),
@@ -656,31 +653,10 @@ impl App {
         }
     }
 
-    fn record(&mut self, event: JobEvent) {
-        match event {
-            JobEvent::Started(row) => {
-                self.log_line(
-                    "vn_core_demo::jobs",
-                    format!("job {} started: {}", row.id, row.label),
-                );
-                self.world.jobs.push(row);
-            }
-            JobEvent::Progress(id, progress) => {
-                self.log_line("vn_core_demo::jobs", format!("job {id}: {}", progress.label));
-            }
-            JobEvent::Finished(id, outcome) => {
-                self.log_line("vn_core_demo::jobs", format!("job {id} finished"));
-                if let Some(job) = self.world.jobs.iter_mut().find(|job| job.id == id) {
-                    job.outcome = Some(outcome);
-                }
-            }
-        }
-    }
-
     /// How many things a screen holds, for the rail badge.
-    fn count_for(&self, screen: Screen, running: usize, log_lines: usize) -> Option<usize> {
+    fn count_for(&self, screen: Screen, log_lines: usize) -> Option<usize> {
         match screen {
-            Screen::Tasks => Some(running + self.world.running_jobs()),
+            Screen::Tasks => Some(self.world.running_jobs()),
             Screen::Log => Some(log_lines),
             Screen::Activity => (self.world.output.unread > 0).then_some(self.world.output.unread),
             Screen::Documents => self.world.library.ready().map(|library| library.docs.len()),
@@ -738,8 +714,8 @@ impl App {
 
     fn handle(&mut self, action: Action, context: &egui::Context) {
         match action {
-            Action::CancelJob(job) => self.jobs.cancel(job),
-            Action::ClearFinished => self.jobs.clear_finished(),
+            Action::CancelJob(job) => self.worker.send(Action::CancelJob(job)),
+            Action::ClearFinished => self.world.jobs.retain(|job| job.is_running()),
             Action::SaveGraph => self.save_graph(),
             #[cfg(feature = "audio")]
             Action::AudioPatchSave { name } => self.save_synth_patch(&name),
@@ -778,9 +754,6 @@ impl App {
 
     fn frame(&mut self, ui: &mut egui::Ui) {
         self.drain();
-        for event in self.jobs.pump() {
-            self.record(event);
-        }
         #[cfg(feature = "doc")]
         self.accept_dropped(ui.ctx());
         self.shortcuts(ui);
@@ -811,13 +784,13 @@ impl App {
             self.geometry_changed = None;
         }
 
-        let running = self.jobs.running();
+        let running = self.world.running_jobs();
         let log_lines = self.logs.len();
         let uptime = self.started.elapsed().as_secs();
         let notice = self.notice.clone();
         let counts: Vec<Option<usize>> = Screen::ALL
             .iter()
-            .map(|screen| self.count_for(*screen, running, log_lines))
+            .map(|screen| self.count_for(*screen, log_lines))
             .collect();
         let badges = move |screen: Screen| {
             Screen::ALL

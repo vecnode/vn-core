@@ -529,7 +529,7 @@ no GPU and no display.
 ```
 eframe::App::ui(ui)
   └─ DemoApp::frame
-       ├─ jobs.pump()                      drain worker events into the log
+       ├─ self.drain()                     consume worker events into the world/log
        ├─ take_wake()                      a second launch asked to come forward
        ├─ Chrome::show
        │    ├─ theme::apply                 only when the palette changed

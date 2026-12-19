@@ -48,6 +48,10 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Fixed
 
+- **Tasks job controls** — Cancel now reaches the worker that owns the running job's cancel
+  flag, Clear finished removes completed rows from the task list, and the status bar reports
+  the real running count. The reference app no longer constructs the unused `vn-shell` job
+  board; its worker job list is the single source of truth.
 - **Capability builds** — a build with the assistant (`net`) but without the document
   capability (`doc`) no longer advertises or dispatches the bibliography tool, which needs
   the document parser. The worker and tool imports now follow the feature that uses them:
