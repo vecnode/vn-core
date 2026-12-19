@@ -228,7 +228,7 @@ stay in the kit. The Helm panel/widget inventory and its explicit deferrals are 
 
 ## The Audio page
 
-The reference application's Audio page exposes the **Synth** instrument surface in the 0.5.7
+The reference application's Audio page exposes the **Synth** instrument surface in the 0.5.8
 release over a 32-voice prepared voice graph with a live 1–32 polyphony limit. The
 Audio screen is its own full-width surface: no shell page heading and no one-tab strip, with one
 compact status/device bar above the instrument bar. The older **Signal & mixer** (engine test

@@ -2,7 +2,7 @@
 
 The suite follows a single workspace version: every crate is released together.
 
-## Unreleased
+## 0.5.8 — Audio quality, modular layout and capability fixes (2026-12-19)
 
 ### Changed
 
