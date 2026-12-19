@@ -1,19 +1,28 @@
 //! The worker's assistant side: model discovery and pulls, chat sessions and history, the
 //! streaming turn loop, tool calls and the bibliography lookup.
 
+#[cfg(feature = "net")]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "net")]
 use std::sync::{Arc, mpsc};
 use std::thread;
 
 #[cfg(feature = "net")]
 use crate::domain::session::StoredSession;
+#[cfg(feature = "net")]
 use crate::domain::settings::AppConfig;
-use crate::domain::state::{AiStatus, ChatTurn, ChatUsage, Load, Tone, ToolOutcome};
+#[cfg(feature = "doc")]
+use crate::domain::state::Load;
+#[cfg(feature = "net")]
+use crate::domain::state::{AiStatus, ChatTurn, ChatUsage, Tone, ToolOutcome};
 #[cfg(feature = "net")]
 use crate::domain::state::{ChatRole, ToolCallView};
+#[cfg(feature = "net")]
 use vn_core::output::LogEntry;
 
+#[cfg(feature = "net")]
 use crate::action::Action;
+#[cfg(feature = "net")]
 use crate::host::store;
 #[cfg(feature = "doc")]
 use crate::host::{bib, bibscan};

@@ -1,25 +1,32 @@
 //! The worker's media, reader and conversion jobs: opening a PDF, turning pages, downloading
 //! and probing media, previewing sources and converting Markdown.
 
-#[cfg(any(feature = "pdf", feature = "doc", feature = "net"))]
+#[cfg(feature = "doc")]
 use std::path::{Path, PathBuf};
+#[cfg(feature = "pdf")]
 use std::sync::atomic::Ordering;
+#[cfg(feature = "doc")]
 use std::thread;
 
 #[cfg(feature = "doc")]
 use crate::domain::docproc::FolderPrompt;
 #[cfg(feature = "doc")]
 use crate::domain::settings::DocConfig;
-use crate::domain::state::{Load, Tone};
+use crate::domain::state::Load;
+#[cfg(feature = "doc")]
+use crate::domain::state::Tone;
 use vn_core::output::LogEntry;
 #[cfg(feature = "doc")]
 use vn_doc::ConvertOptions;
 
+#[cfg(any(feature = "net", feature = "doc"))]
+use crate::host::browser;
 #[cfg(feature = "doc")]
 use crate::host::docproc;
 #[cfg(feature = "pdf")]
 use crate::host::reader;
-use crate::host::{browser, store};
+#[cfg(feature = "doc")]
+use crate::host::store;
 #[cfg(feature = "net")]
 use crate::host::{downloads, media};
 

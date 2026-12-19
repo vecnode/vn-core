@@ -27,18 +27,20 @@ const MAX_ENTRIES: usize = 200;
 const MAX_FILE_BYTES: usize = 256 * 1024;
 
 /// How much of a bibliography the search reads.
+#[cfg(feature = "doc")]
 const MAX_BIB_BYTES: u64 = 4 * 1024 * 1024;
 
 /// How many lines a file tool writes back.
 const MAX_LINES: usize = 400;
 
 /// How many bibliography rows a search returns.
+#[cfg(feature = "doc")]
 const MAX_HITS: usize = 10;
 
 /// The tools this application offers, in the order the model sees them.
 #[must_use]
 pub fn spec() -> Vec<ToolDef> {
-    vec![
+    let mut tools = vec![
         ToolDef {
             name: "system_info".to_owned(),
             description:
@@ -70,18 +72,21 @@ pub fn spec() -> Vec<ToolDef> {
                 "string",
             )]),
         },
-        ToolDef {
-            name: "bibliography_search".to_owned(),
-            description: "Search the configured .bib bibliography by key, title or author.".to_owned(),
-            parameters: object(&[("query", "What to look for, case-insensitive.", "string")]),
-        },
-        ToolDef {
-            name: "port_lookup".to_owned(),
-            description: "The conventional service for a TCP port, for example 445 is microsoft-ds."
-                .to_owned(),
-            parameters: object(&[("port", "The TCP port, 1 to 65535.", "integer")]),
-        },
-    ]
+    ];
+    // The bibliography search needs the document parser; a build with the assistant but without
+    // the document capability must not advertise a tool it cannot run.
+    #[cfg(feature = "doc")]
+    tools.push(ToolDef {
+        name: "bibliography_search".to_owned(),
+        description: "Search the configured .bib bibliography by key, title or author.".to_owned(),
+        parameters: object(&[("query", "What to look for, case-insensitive.", "string")]),
+    });
+    tools.push(ToolDef {
+        name: "port_lookup".to_owned(),
+        description: "The conventional service for a TCP port, for example 445 is microsoft-ds.".to_owned(),
+        parameters: object(&[("port", "The TCP port, 1 to 65535.", "integer")]),
+    });
+    tools
 }
 
 /// A JSON Schema object with the named string or integer properties.
@@ -126,13 +131,17 @@ pub fn protocol() -> String {
 pub fn is_known(name: &str) -> bool {
     matches!(
         name,
-        "system_info"
-            | "disk_usage"
-            | "list_directory"
-            | "read_text_file"
-            | "bibliography_search"
-            | "port_lookup"
-    )
+        "system_info" | "disk_usage" | "list_directory" | "read_text_file" | "port_lookup"
+    ) || {
+        #[cfg(feature = "doc")]
+        {
+            name == "bibliography_search"
+        }
+        #[cfg(not(feature = "doc"))]
+        {
+            false
+        }
+    }
 }
 
 /// Why a tool did not return a result.
@@ -160,6 +169,8 @@ pub fn run(
     if cancel.load(Ordering::Relaxed) {
         return ToolOutcome::Cancelled;
     }
+    #[cfg(not(feature = "doc"))]
+    let _ = config;
     let parsed: Value = match serde_json::from_str(arguments) {
         Ok(value) => value,
         Err(error) => return ToolOutcome::Failed(format!("the arguments are not JSON: {error}")),
@@ -175,6 +186,7 @@ pub fn run(
             Ok(path) => outcome(read_text_file(&expand(&path, paths), cancel)),
             Err(reason) => ToolOutcome::Failed(reason),
         },
+        #[cfg(feature = "doc")]
         "bibliography_search" => match string_arg(&parsed, "query") {
             Ok(query) => bibliography_search(&query, paths, config, cancel),
             Err(reason) => ToolOutcome::Failed(reason),
@@ -348,6 +360,7 @@ fn read_text_file(path: &Path, cancel: &AtomicBool) -> Result<String, Failure> {
 }
 
 /// Rows of the configured `.bib` whose key, title or authors contain `query`.
+#[cfg(feature = "doc")]
 fn bibliography_search(query: &str, paths: &Paths, config: &AppConfig, cancel: &AtomicBool) -> ToolOutcome {
     if stopped(cancel) {
         return ToolOutcome::Cancelled;
@@ -401,6 +414,7 @@ fn bibliography_search(query: &str, paths: &Paths, config: &AppConfig, cancel: &
 }
 
 /// Read a text file up to a bibliography's cap, checking the cancel flag as it goes.
+#[cfg(feature = "doc")]
 fn read_capped(path: &Path) -> Result<String, Failure> {
     use std::io::Read;
 
@@ -419,7 +433,12 @@ mod tests {
     #[test]
     fn every_tool_has_a_name_a_schema_and_no_duplicate() {
         let tools = spec();
-        assert_eq!(tools.len(), 6);
+        let expected = if cfg!(feature = "doc") { 6 } else { 5 };
+        assert_eq!(tools.len(), expected);
+        assert_eq!(
+            tools.iter().any(|tool| tool.name == "bibliography_search"),
+            cfg!(feature = "doc")
+        );
         for (index, tool) in tools.iter().enumerate() {
             assert!(!tool.name.is_empty());
             assert!(!tool.description.is_empty());

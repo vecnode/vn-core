@@ -46,6 +46,14 @@ The suite follows a single workspace version: every crate is released together.
   modulation and the amp-envelope-to-cutoff centroid windows. The quality baseline and the
   remaining saw/square alias gap are recorded in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
 
+### Fixed
+
+- **Capability builds** — a build with the assistant (`net`) but without the document
+  capability (`doc`) no longer advertises or dispatches the bibliography tool, which needs
+  the document parser. The worker and tool imports now follow the feature that uses them:
+  every application and `vn-ui` feature combination compiles and passes clippy with warnings
+  denied.
+
 ## 0.5.7 — Helm parity and the Signal Deck command bar (2026-12-18)
 
 ### Changed
