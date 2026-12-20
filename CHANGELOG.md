@@ -2,6 +2,23 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.5.9 — Draggable, resizable modals and version-only release files (2026-12-20)
+
+### Changed
+
+- **Modal frame** — the title bar now uses the page background (dark in dark mode and light in
+  light mode) with a hairline underneath, and the title uses the native window title bar's
+  12 px size (`DIALOG_TITLE`). The shared surface, close chip and body padding are unchanged.
+- **Modal placement** — dragging the title bar moves the panel and the lower-right corner grip
+  resizes it. Position and size are remembered per modal id in egui's temporary memory, and
+  the panel is kept inside the window.
+- **Bounded modal body** — the body scrolls vertically inside the panel and the panel is
+  capped to the window, so long content never grows a dialog past the screen edge. `Size::fixed`
+  opens at the requested height; `Size::window` still sizes to its content up to that edge.
+- **Release files** — release titles and attached source zips now use the version alone:
+  `0.5.9` and `0.5.9.zip`, with `0.5.9/` as the archive's top-level folder. Only the newest
+  release keeps its attached zip; older releases lose theirs when a release is published.
+
 ## 0.5.8 — Audio quality, modular layout and capability fixes (2026-12-19)
 
 ### Changed

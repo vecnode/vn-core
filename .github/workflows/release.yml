@@ -7,7 +7,7 @@ name: Release
 # older releases.
 #
 # A tag is still a release: GitHub's own `Source code (zip)` and `(tar.gz)` exist for every
-# one of them. The attached zip is the same tree under a stable file name.
+# one of them. The attached zip is the same tree under a stable version-only file name.
 
 on:
   push:
@@ -19,7 +19,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   GH_REPO: ${{ github.repository }}
-  STEM: vn-core
 
 jobs:
   release:
@@ -68,10 +67,10 @@ jobs:
             echo "release: the changelog section is empty" >&2
             exit 1
           fi
-          printf '\n\n---\n\nThe release asset `%s-%s.zip` is the tagged repository source. GitHub also provides Source code (zip) and (tar.gz) for this tag.\n' "$STEM" "$VERSION" >> notes.md
+          printf '\n\n---\n\nThe release asset `%s.zip` is the tagged repository source. GitHub also provides Source code (zip) and (tar.gz) for this tag.\n' "$VERSION" >> notes.md
           mkdir -p dist
-          git archive --format=zip --prefix="${STEM}-${VERSION}/" -o "dist/${STEM}-${VERSION}.zip" HEAD
-          echo "ASSET=dist/${STEM}-${VERSION}.zip" >> "$GITHUB_ENV"
+          git archive --format=zip --prefix="${VERSION}/" -o "dist/${VERSION}.zip" HEAD
+          echo "ASSET=dist/${VERSION}.zip" >> "$GITHUB_ENV"
           echo "TAG=${TAG}" >> "$GITHUB_ENV"
           echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
           echo "NOTES=notes.md" >> "$GITHUB_ENV"
@@ -90,9 +89,9 @@ jobs:
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET" --clobber
-            gh release edit "$TAG" --notes-file "$NOTES" "${LATEST[@]}"
+            gh release edit "$TAG" --title "${VERSION}" --notes-file "$NOTES" "${LATEST[@]}"
           else
-            gh release create "$TAG" --title "${STEM} ${VERSION}" --notes-file "$NOTES" \
+            gh release create "$TAG" --title "${VERSION}" --notes-file "$NOTES" \
               "${LATEST[@]}" "$ASSET"
           fi
 
