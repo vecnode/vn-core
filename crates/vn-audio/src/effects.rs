@@ -10,7 +10,7 @@
 //! Each node is an ordinary stereo processor: fixed buffers allocated in
 //! [`Processor::prepare`], sample-accurate parameter events and no allocation, lock or I/O in
 //! [`Processor::process`]. The algorithms are Helm-shaped rather than line-for-line ports; the
-//! deliberate differences are recorded in `docs/AUDIO-HELM.md`.
+//! deliberate differences are guarded by the fixtures under `crates/vn-audio/tests/`.
 
 use crate::parameter::ParameterChoice;
 

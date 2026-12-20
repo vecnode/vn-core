@@ -3,7 +3,7 @@
 //! These guard the engine's own audio cleanliness independently of the Helm parity fixtures:
 //! a clean sine residual, the non-harmonic alias floor of the band-limited waveforms, and the
 //! absence of a meaningful DC offset. The Helm reference values printed beside the assertions
-//! are recorded in `docs/AUDIO-HELM.md`; they are not copied from the vn-core measurements.
+//! are recorded reference measurements; they are not copied from the vn-core measurements.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -82,7 +82,7 @@ fn band_limited_waveforms_keep_their_alias_floor() {
     // The current vn-core floors are about -40.4 (saw), -37.1 (square) and -76.7 (triangle)
     // dBFS RMS, measured at A4 after the same 1 s steady window. The Helm reference fixtures
     // are -76.6, -73.7 and -105.6 dBFS, so these guards are a regression baseline, not a claim
-    // of Helm-level anti-aliasing; the recorded gap is in docs/AUDIO-HELM.md.
+    // of Helm-level anti-aliasing.
     let cases = [
         (OscWaveform::Sawtooth, "saw", -39.0),
         (OscWaveform::Square, "square", -36.0),

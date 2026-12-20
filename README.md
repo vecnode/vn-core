@@ -138,17 +138,6 @@ keeps its attached zip.
 | [`docs/PLAN.md`](docs/PLAN.md) | what this repository is, the survey behind it, and the architecture |
 | [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) | the current wave: the graph model, the canvas and the Graph screen |
 | [`docs/AUDIO.md`](docs/AUDIO.md) | the audio foundation's current contract: crates and licences, the engine, devices, tests, limits and non-goals |
-| [`docs/AUDIO-CONTROL.md`](docs/AUDIO-CONTROL.md) | the timing and control contract: absolute time, scheduled events, final targets, readback, reset and the offline driver |
-| [`docs/AUDIO-CONFORMANCE.md`](docs/AUDIO-CONFORMANCE.md) | the audio conformance harness, contract check map and current measurement baseline |
-| [`docs/AUDIO-DEVICE-PROTOCOL.md`](docs/AUDIO-DEVICE-PROTOCOL.md) | how a real audio device run is made, recorded and judged |
-| [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md) | the Audio page (Synth, with the Signal test bench and Analysis reachable from Info), the spectrum implementation and its current limits |
-| [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md) | the synthesizer core: voice graph, route-based matrix, effects, patterns, patch documents, tests and current limits |
-| [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md) | the live modulation-routing contract (R1–R4, F1/M1 and U1 delivered): route model, target/source inventory, patch migration and tests |
-| [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) | the Helm reference fixture set, measured pitch/harmonic/filter/envelope/effect deltas, tolerances and known differences |
-| [`docs/AUDIO-HELM-PARITY.md`](docs/AUDIO-HELM-PARITY.md) | the remaining Helm **UI** differences, H1–H14 |
-| [`docs/AUDIO-HELM-GAPS.md`](docs/AUDIO-HELM-GAPS.md) | the Helm register: delivered parity rows, the Helm exchange limits, hardware/verification gaps and host deferrals |
-| [`docs/AUDIO-UI-PLAN.md`](docs/AUDIO-UI-PLAN.md) | the remaining Helm-interface plan for the Synth page; delivered phase history is in git and the changelog |
-| [`presets/README.md`](presets/README.md) | the 24 original factory Synth patches and how the reference application embeds and lists them |
 | [`docs/TESTS.md`](docs/TESTS.md) | the categorized test inventory, counts and improvement targets |
 | [`docs/MODULES.md`](docs/MODULES.md) | which downstream module lives here, which is next, and which stays downstream |
 | [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md) | every dependency, why it stays, and what was removed |

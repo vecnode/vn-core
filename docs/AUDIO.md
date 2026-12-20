@@ -1,18 +1,11 @@
 # Audio
 
 The audio foundation is six MIT-licensed crates under `crates/`, plus the Audio page of the
-reference application. This page is the current contract: what the engine guarantees, what
-the adapters do, and what is deliberately out of scope.
-
-- The synthesizer nodes and the 32-voice voice graph are described in
-  [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md); the proposed live modulation-routing contract is in
-  [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
-- The Audio page, its Synth surface (with the Signal test bench and Analysis views reached from Info), its WAV export and its mockup are described in [`AUDIO-UI.md`](AUDIO-UI.md).
-- Timing, targets and the offline driver are specified in
-  [`AUDIO-CONTROL.md`](AUDIO-CONTROL.md).
-- The conformance harness and measurement baseline are in
-  [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md); a real-device run is made with
-  [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+reference application. This page is the current audio contract: what the engine guarantees,
+what the adapters do, and what is deliberately out of scope. The engine stays pure, safe and
+real-time: `vn-audio` has no I/O, clock or `unsafe`, and its render path does not allocate,
+lock or wait. Implementation details live in the crate sources; the Helm-shaped fixtures,
+signal-quality guards and real-time checks live under `crates/vn-audio/tests/`.
 
 ## 1. Crates and licences
 
@@ -78,9 +71,9 @@ the Analysis view, and each of those views carries a **← Synth** button back t
   sequencer is a route source; the arpeggiator schedules held notes through the allocator.
   The page also carries a version-3 patch document with a route list, an embedded factory bank
   of original patches, a local user bank, a playable keyboard with a Hold latch, MIDI/MPE input
-  routing and a selected-voice envelope trace. The full inventory is in
-  [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md) and
-  [`AUDIO-UI.md`](AUDIO-UI.md).
+  routing and a selected-voice envelope trace. The engine types and descriptors are in
+  `crates/vn-audio`; the page is in `apps/vn-core-demo/src/pages/audio` and the kit views are
+  in `crates/vn-ui/src/audio`.
 - **Signal & mixer** (reached from Info) is the older two-voice test signal: each voice has a source, an ADSR
   envelope, gain and pan; a mixer, master gain, DC blocker and filter follow. A source can change
   between ten shapes — including filtered white, pink and brown noise, DC, impulses and a
@@ -125,15 +118,12 @@ matrix depths, the five effects, step/arp patterns, MIDI parsing and patch round
 reference application's Audio page tests render its tabs headlessly, drive the Synth
 controls, switch plans and load patches.
 
-The full inventory is in [`TESTS.md`](TESTS.md); the contract check map and the current
-measurement baseline are in [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md). A hardware MIDI
-capture and the 24-hour device soak are not part of the automated suite; they require a
-recorded device run per [`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md).
+The full inventory is in [`TESTS.md`](TESTS.md). A hardware MIDI capture and the 24-hour device
+soak are not part of the automated suite; they require dedicated hardware runs.
 
 ## 6. Limits and non-goals
 
-The complete Helm port gap register, including the measured DSP deltas and the product gaps
-that are deferred rather than fixed, is [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md).
+The limits and non-goals below are current.
 
 - **No plugin host.** VST/AU/LV2/CLAP hosting is deferred by product decision. There is no host
   adapter, and the reference application does not promise plugin state round-trips.
@@ -148,8 +138,7 @@ that are deferred rather than fixed, is [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.m
   R3 adds the shared matrix, the shared performance source and the shared LFO, effect and
   master gain targets (mono sources only). R4a adds the amplitude envelope as a poly route
   source at its control level, with its own time targets refused while it is a source. The Helm
-  reference evidence is recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md); the current contract and
-  work order are in [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md).
+  reference fixtures live in `crates/vn-audio/tests/helm.rs`.
 - **Per-voice analysis is bounded.** The Voice · Analysis card traces amplitude, filter and
   modulation envelopes and the poly-LFO at UI-frame rate from the readback, and draws a
   decimated waveform ring (128 points, every 8th sample) per voice. It is a short recent

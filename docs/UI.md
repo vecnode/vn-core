@@ -223,8 +223,7 @@ and the playable `KeyboardView`. Every view is a value for one frame built from 
 borrowed samples or a row list; none touches the engine, an audio callback or a lock. The wave,
 LFO, filter and formant previews use the pure preview helpers in `vn-audio`; the keyboard returns
 `KeyboardEvent` values for the page's allocator. Generic cards, buttons, dropdowns and sliders
-stay in the kit. The Helm panel/widget inventory and its explicit deferrals are in
-[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md).
+stay in the kit.
 
 ## The Audio page
 
@@ -247,15 +246,12 @@ scope are live; the worker opens every selected operating-system MIDI port and r
 them, while a hardware capture is not part of the automated tests. The Signal Deck rail and
 optional focus mode are the current Synth surface (the shell rail remains visible by default),
 and the patch browser exchanges `.helm`/`.helmbank` files and edits author, licence and folder
-metadata; the conversion limits are in [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). The footer
-splits 2/6 Voice · Dynamics, 3/6 Keyboard and 1/6 Portamento; the
+metadata. The footer splits 2/6 Voice · Dynamics, 3/6 Keyboard and 1/6 Portamento; the
 keyboard carries a Hold latch that shares the sustain state. The knob's margins are density-aware: a
 tight row reduces its top/side padding and label/value depth before stepping the dial down, and
 the 24 px hit target, descriptor label and accessible value survive at every size. The U1.8
 parity widgets (`ModulationHighlight`, `ModulationSlider`, `FormantTuner`, `TextSlider`) and the
-refreshed captures are recorded in [`AUDIO-UI.md`](AUDIO-UI.md) and
-[`AUDIO-HELM-PARITY.md`](AUDIO-HELM-PARITY.md). Plugin hosting is deferred. [`AUDIO-UI.md`](AUDIO-UI.md) records
-the implementation, the design
+refreshed captures are kept in the repository. Plugin hosting is deferred. The design
 reference is [`mockups/audio-signal-deck.html`](mockups/audio-signal-deck.html) with its dark
 and light captures, and the Signal and Analysis screenshots are in
 [`screenshots/audio-signal.png`](screenshots/audio-signal.png) and
