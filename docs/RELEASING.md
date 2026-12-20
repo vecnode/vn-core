@@ -8,7 +8,7 @@ of them have moved.
 
 | Artifact | Built by | Proof |
 | --- | --- | --- |
-| `vn-core-<version>.zip` | one `release` job on Ubuntu, from the tag | the tagged repository tree |
+| `<version>.zip` | one `release` job on Ubuntu, from the tag | the tagged repository tree |
 | the tag's release notes | `CHANGELOG.md` | the section naming the version |
 
 **One source zip, one job.** The release is the tagged repository as a zip, built once on
@@ -40,7 +40,8 @@ release's zip.
 7. **Tag the merge commit** — `git tag v<version> && git push origin v<version>`. The tag
    is what publishes; never tag a branch tip that `main` does not point at. The release
    workflow checks the version, changelog section, README pin and that the tag is contained
-   in `main`; then it attaches `vn-core-<version>.zip` and publishes the release.
+   in `main`; then it attaches `<version>.zip` — titled `<version>`, with `<version>/` as the
+   archive's top-level folder — and publishes the release.
 8. **Verify the release.** `gh release view v<version>` must list the source zip;
    `gh release download v<version>` must give the same tree as `git archive v<version>`.
    The `release-assets.yml` job keeps that zip only on the latest release.

@@ -111,7 +111,7 @@ A tag is a release, and a release is only ever made from `main`:
 2. Tag `main`'s own commit: `git tag -a vX.Y.Z -m "..."`, then `git push origin vX.Y.Z`.
 3. The tag push runs `release.yml` on Ubuntu. It checks the version, changelog section and
    README pin, refuses a tag that is not on `main`, attaches one source zip
-   (`vn-core-X.Y.Z.zip`) and publishes the release. It builds no platform binaries and no
+   (`X.Y.Z.zip`, titled `X.Y.Z`) and publishes the release. It builds no platform binaries and no
    universal launcher.
 4. Reset `dev` to `main` (`git reset --hard origin/main`, push with lease) so the two never
    diverge.

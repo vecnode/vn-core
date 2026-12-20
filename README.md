@@ -71,17 +71,17 @@ is the launch sequence to copy.
 
 ## Using it downstream
 
-Depend on an exact tag, never a branch. The snippet below is the 0.5.8 release wiring:
+Depend on an exact tag, never a branch. The snippet below is the 0.5.9 release wiring:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-core" }
-vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-doc" }
-vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-media" }
-vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-net" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.8", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-core" }
+vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-doc" }
+vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-media" }
+vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-net" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-shell" }
 ```
 
 ## Running it
@@ -125,9 +125,10 @@ The full inventory, per-crate breakdown and improvement targets are in
 
 ## Releases
 
-A `v*` tag publishes **one source zip**: `vn-core-<version>.zip`. It is the tagged repository
-tree; GitHub also keeps its own `Source code (zip)` and `(tar.gz)`. There is no installer, no
-platform binary and no signing. Only the newest release keeps its attached zip.
+A `v*` tag publishes **one source zip**: `<version>.zip`, with `<version>/` as its top-level
+folder. It is the tagged repository tree; GitHub also keeps its own `Source code (zip)` and
+`(tar.gz)`. There is no installer, no platform binary and no signing. Only the newest release
+keeps its attached zip.
 
 
 ## Documentation
