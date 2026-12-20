@@ -812,8 +812,9 @@ pub const MICRO: f32 = 11.0;
 /// The monospace size.
 pub const MONO: f32 = 11.5;
 
-/// The heading size a dialog uses, so a dialog does not read as a page in a box.
-pub const DIALOG_TITLE: f32 = 14.0;
+/// The title size a dialog uses: the native window title bar's size, so a dialog does
+/// not read as a page in a box.
+pub const DIALOG_TITLE: f32 = 12.0;
 
 /// The type scale, with one size the caller may change.
 ///

@@ -5,7 +5,7 @@
 //! the surface, the title row with its way out, and the body's spacing — so the log
 //! window and the confirmation cannot drift apart, and a third one costs a call.
 
-use egui::{Align, Context, Layout, RichText, Ui};
+use egui::{Align, Context, Frame, Layout, Margin, RichText, Stroke, Ui};
 
 use crate::labels::Labels;
 use crate::theme;
@@ -116,7 +116,7 @@ pub fn show_with<R>(
         .fill(palette.surface)
         .stroke(egui::Stroke::new(1.0, palette.border))
         .corner_radius(theme::radius())
-        .inner_margin(egui::Margin::symmetric(20, 8));
+        .inner_margin(Margin::same(0));
     let response = egui::Modal::new(egui::Id::unique(("vn-modal", id)))
         .frame(frame)
         .show(ctx, |ui| {
@@ -124,21 +124,37 @@ pub fn show_with<R>(
             if let Some(height) = fitted.minimum_height() {
                 ui.set_min_height(height);
             }
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(title)
-                        .size(theme::DIALOG_TITLE)
-                        .strong()
-                        .color(palette.text),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::chip_compact(ui, false, labels.close).clicked() {
-                        ui.close();
-                    }
+            // The title bar is window chrome, not content: the page background is the
+            // one colour that reads as a native title bar in both modes (near-black in
+            // dark mode, light in light mode) without adding a palette token.
+            let header = Frame::new()
+                .fill(palette.bg)
+                .inner_margin(Margin::symmetric(16, 5))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(title)
+                                .size(theme::DIALOG_TITLE)
+                                .strong()
+                                .color(palette.text),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if widgets::chip_compact(ui, false, labels.close).clicked() {
+                                ui.close();
+                            }
+                        });
+                    });
                 });
-            });
-            ui.add_space(6.0);
-            add(ui)
+            ui.painter().hline(
+                header.response.rect.x_range(),
+                header.response.rect.max.y,
+                Stroke::new(1.0, palette.border),
+            );
+            Frame::new()
+                .inner_margin(Margin::symmetric(20, 12))
+                .show(ui, |ui| add(ui))
+                .inner
         });
     Shown {
         closed: response.should_close(),
