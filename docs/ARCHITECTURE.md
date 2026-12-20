@@ -442,7 +442,7 @@ the shape is generic, and the first real audio application is the API review.
 | `markdown` | An answer or a note as blocks: `parse` reads the Markdown an answer uses into `Block`/`Span`/`Style` without knowing what a font is, and `document` draws each block at the page's measure in the palette in force. An unclosed fence runs to the end of the input, which is what a streaming answer needs. |
 | `icons` | 39 painter-drawn line icons on a 16-unit grid. No SVG, no glyph font. |
 | `fonts` | Inter (regular and semibold) and JetBrains Mono, embedded; egui's own families remain as fallback. |
-| `modal` | One modal surface: dimmed backdrop, title row, size limits. `show_with` takes the application's labels; `show` is the deprecated Portuguese default. |
+| `modal` | One modal surface: dimmed backdrop, title row, draggable title bar, corner resize grip, bounded body with a vertical scroll area, and size limits. `show_with` takes the application's labels; `show` is the deprecated Portuguese default. |
 | `brand` | The suite crystal: geometry shared, inlay from the brand's `Mark`; the window icon is rasterised from the same numbers. |
 
 The visual customisation of a whole application is the `Brand` value; the theme it
