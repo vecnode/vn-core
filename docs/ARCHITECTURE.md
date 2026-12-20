@@ -409,10 +409,7 @@ bins with `vn-ui::chart::SpectrumChart`. All of these are MIT adapters; only `vn
 a device, and no codec, file, resampler or FFT dependency enters `vn-audio`. The output tap
 adds a bounded callback copy, not an FFT, to the device layer.
 
-The audio contracts are described in [`AUDIO.md`](AUDIO.md),
-[`AUDIO-CONTROL.md`](AUDIO-CONTROL.md), [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md),
-[`AUDIO-UI.md`](AUDIO-UI.md), [`AUDIO-CONFORMANCE.md`](AUDIO-CONFORMANCE.md) and
-[`AUDIO-DEVICE-PROTOCOL.md`](AUDIO-DEVICE-PROTOCOL.md). A `GraphPlan` is prepared off-thread
+The audio contract is described in [`AUDIO.md`](AUDIO.md). A `GraphPlan` is prepared off-thread
 and installed at a block boundary by the engine, with the retiring plan returned to the
 control side; node latency, tails and compensation are compiled into the plan. The engine has
 stable `NodeKey` identity, the `GraphPlan`/`Engine` split, cut/fade install, cut-time processor

@@ -1,8 +1,8 @@
 //! Helm reference-fixture measurements for the E1-E7 engine parity work.
 //!
-//! The expected numbers are the recorded Helm values in `docs/AUDIO-HELM.md`. They are
-//! measurement guards, not byte comparisons: the fixture builds the same routed-style voice
-//! graph, plays A4 at velocity 1.0 after a 1.5 s pre-roll and measures the rendered audio.
+//! The expected numbers are recorded Helm reference measurements. They are measurement guards,
+//! not byte comparisons: the fixture builds the same routed-style voice graph, plays A4 at
+//! velocity 1.0 after a 1.5 s pre-roll and measures the rendered audio.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

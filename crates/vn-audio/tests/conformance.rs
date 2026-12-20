@@ -5,8 +5,8 @@
 //! signal. The schedule includes events on both sides of block boundaries and at the very
 //! last frame of the render.
 //!
-//! These tests are the seed of `docs/AUDIO-CONFORMANCE.md`; they are not a benchmark. A
-//! timing claim belongs in `benches/render.rs`, outside the correctness gate.
+//! These tests are a correctness check, not a benchmark. A timing claim belongs in
+//! `benches/render.rs`, outside the correctness gate.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

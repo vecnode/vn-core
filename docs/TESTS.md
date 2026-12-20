@@ -164,12 +164,11 @@ Audio subcategory detail:
    `crates/vn-audio/tests/quality.rs`; the arpeggiator node, generated events, aftertouch
    fallback and polyphonic legato have their own
    tests, and the full synth no-allocation test drives the arpeggiator node in a block. The
-   Helm evidence is recorded in [`AUDIO-HELM.md`](AUDIO-HELM.md); real Helm patch/bank fixtures
-   are still V5 because Helm assets need licensing/provenance approval, and the Helm exchange's
-   conversion limits are in [`AUDIO-HELM-GAPS.md`](AUDIO-HELM-GAPS.md). The full step/pyramid
-   alias table, a hardware MIDI capture and a running-window Synth capture remain open; see
-   [`AUDIO-ROUTING.md`](AUDIO-ROUTING.md), [`AUDIO-UI.md`](AUDIO-UI.md) and
-   [`AUDIO-SYNTH.md`](AUDIO-SYNTH.md). Plugin hosting is deferred.
+   Helm reference fixtures are guarded by `crates/vn-audio/tests/helm.rs`; real Helm patch/bank
+   fixtures are still V5 because Helm assets need licensing/provenance approval, and the Helm
+   exchange's conversion limits remain part of the code and tests. The full step/pyramid alias
+   table, a hardware MIDI capture and a running-window Synth capture remain open. Plugin hosting
+   is deferred.
 
 ## How to keep the counts current
 

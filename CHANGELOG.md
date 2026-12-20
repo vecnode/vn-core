@@ -61,7 +61,7 @@ The suite follows a single workspace version: every crate is released together.
   sine residual, the band-limited waveform non-harmonic floor and steady DC; the Helm fixture
   tests now cover oscillator H1–H10 profiles, sub/noise levels, distortion, delay, LFO/step
   modulation and the amp-envelope-to-cutoff centroid windows. The quality baseline and the
-  remaining saw/square alias gap are recorded in [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md).
+  remaining saw/square alias gap are recorded in `docs/AUDIO-HELM.md`.
 
 ### Fixed
 
@@ -329,7 +329,7 @@ The suite follows a single workspace version: every crate is released together.
 - **Docs prune** — the Helm UI plan and parity inventory now keep only the remaining interface
   gaps (H1–H14); the completed U1 phase history and old mockup checklist were removed from
   those living documents and remain in git history/changelog.
-- **Helm port gap register** — new [`docs/AUDIO-HELM-GAPS.md`](docs/AUDIO-HELM-GAPS.md) lists
+- **Helm port gap register** — new `docs/AUDIO-HELM-GAPS.md` lists
   every missing or differing Helm feature for next versions: measured DSP deltas (envelope law,
   filter high-frequency response, reverb gain, formant gain/partials, unison normalisation,
   oscillator peaks, stutter), audio-rate arpeggiation, polyphonic steal-legato, aftertouch
@@ -414,7 +414,7 @@ The suite follows a single workspace version: every crate is released together.
 
 ### Added
 
-- **Helm reference evidence (R4b)** — [`docs/AUDIO-HELM.md`](docs/AUDIO-HELM.md) records the
+- **Helm reference evidence (R4b)** — `docs/AUDIO-HELM.md` records the
   out-of-tree Helm fixture set (pinned commit `abdedd527e6e1cf86636f0f1e8a3e75b06ed166a`), the
   18 fixture definitions, measured peak/RMS, harmonic and filter-curve tables, envelope and
   modulation timings, effect comparisons and the documented tolerances. The measurements record
@@ -466,7 +466,7 @@ The suite follows a single workspace version: every crate is released together.
   non-zero response for every effect target, shared route capacity and cycles, the routed
   builder's effect input counts, the editor's mono-source filtering and an allocation-free
   routed render that includes the effect targets. The routing contract and work order are
-  updated in [`docs/AUDIO-ROUTING.md`](docs/AUDIO-ROUTING.md).
+  updated in `docs/AUDIO-ROUTING.md`.
 
 ### Upgrading
 
@@ -788,7 +788,7 @@ The suite follows a single workspace version: every crate is released together.
   per-voice graph with `VoiceSignal`, `ModulationMatrix`, `OscStack`, `Envelope`, `Gain`,
   `Filter`, `ChannelStrip`, `Mixer` and `DcBlocker`.
   The Helm comparison, gaps and remaining A7.3–A7.8 plan are in
-  [`docs/AUDIO-SYNTH.md`](docs/AUDIO-SYNTH.md); the open items inside the delivered A7.3/A7.6
+  `docs/AUDIO-SYNTH.md`; the open items inside the delivered A7.3/A7.6
   slices are listed there (live matrix source/target editing, envelope-time targets, a second
   LFO, master effects, aftertouch/MIDI input, presets and the host path).
 - **Two-tab Audio page and live spectrum** — the Audio page now has the existing
@@ -797,7 +797,7 @@ The suite follows a single workspace version: every crate is released together.
   `push`; `vn-audio-io` adds the bounded `Output::start_with_tap` / `OutputTapHandle` SPSC tap
   whose callback only copies engine output; `vn-ui` adds `chart::SpectrumChart`; and the demo
   drains the tap on the control side, analyzes both channels and offers L/R selection,
-  512–4096-frame Hann windows and 0/50/75/90% power smoothing. [`docs/AUDIO-UI.md`](docs/AUDIO-UI.md)
+  512–4096-frame Hann windows and 0/50/75/90% power smoothing. `docs/AUDIO-UI.md`
   and the former (now retired) `audio-studio` mockup were updated with the implementation status
   and renders. No hardware measurement is claimed, and the spectrum still does not enter
   `Engine::process`.
