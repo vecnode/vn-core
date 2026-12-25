@@ -1,8 +1,7 @@
 # Third-party notices
 
-`vn-core` is under the GNU Affero General Public License v3.0 or later, except the audio
-crates `vn-audio`, `vn-audio-analysis`, `vn-audio-file`, `vn-audio-io`, `vn-audio-rate` and
-`vn-audio-session`, which are MIT. It uses the following third-party work.
+`vn-core` is licensed under MIT OR Apache-2.0, at your option. It uses the following
+third-party work.
 The full transitive set is pinned in `Cargo.lock`, and `deny.toml` is the licence allow-list a
 `cargo deny check` would apply (the tool is not required to build or run the suite). The
 authoritative generated list is [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md).

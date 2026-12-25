@@ -71,17 +71,17 @@ is the launch sequence to copy.
 
 ## Using it downstream
 
-Depend on an exact tag, never a branch. The snippet below is the 0.5.9 release wiring:
+Depend on an exact tag, never a branch. The snippet below is the 0.6.0 release wiring:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-core" }
-vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-doc" }
-vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-media" }
-vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-net" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-shell" }
+vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-core" }
+vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-doc" }
+vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-media" }
+vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-net" }
+vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-platform" }
+vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-ui" }
+vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-shell" }
 ```
 
 ## Running it
@@ -152,20 +152,13 @@ keeps its attached zip.
 
 ## License
 
-**GNU Affero General Public License v3.0 or later** (`AGPL-3.0-only` in the SPDX field,
-with the "or later" application stated in the notice). Copyright (C) 2026 vecnode.
+**MIT OR Apache-2.0**, at your option. Copyright (C) 2026 vecnode.
 
-- [`LICENSE`](LICENSE) is the licence text itself, verbatim and with nothing in front of
-  it. [`NOTICE`](NOTICE) carries the copyright line and the application of version 3 or
-  later.
-- vn-core is **copyleft**. You may run it, study it, change it and share it. A version you
-  distribute, or offer to others over a network, must carry its source under the same
-  licence. The four applications built on it are under the same licence for the same
-  reason: the suite is not to become a closed product on somebody else's bench.
-- **The audio crates are MIT.** `vn-audio`, `vn-audio-analysis`, `vn-audio-file`,
-  `vn-audio-io`, `vn-audio-rate` and `vn-audio-session` carry their own MIT licence in their
-  crate folders so they can be reused without the AGPL; the reference application and the rest
-  of the foundation remain AGPL. See [`docs/AUDIO.md`](docs/AUDIO.md).
+- [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE) are the two licence
+  texts. You may use, modify and redistribute the first-party code under either one.
+  [`NOTICE`](NOTICE) records the copyright line and the scope.
+- The permissive licence applies to the whole first-party workspace, including the audio
+  crates and the reference application. No first-party crate has an extra licence condition.
 - **No `unsafe`** in anything this repository writes: `unsafe_code = "forbid"` is in the
   workspace lint table and `cargo xtask audit` checks the sources. Operating-system access
   goes through safe crates; the audio layer's FFI is inside `cpal`.
@@ -176,10 +169,10 @@ with the "or later" application stated in the notice). Copyright (C) 2026 vecnod
 - **Third-party work keeps its own licence.** The crate tree, with licences, is in
   [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md); the full transitive set is pinned in
   `Cargo.lock` and [`deny.toml`](deny.toml) is the allow-list a `cargo deny check` applies.
-  Nothing there is relicensed by the AGPL.
+  Nothing there is relicensed by this change.
 - **The typefaces** are Inter and JetBrains Mono, both under the SIL Open Font License 1.1.
   Their licence texts are in [`assets/fonts`](assets/fonts) and travel with every release
-  archive; they are not covered by the AGPL.
+  archive; they are not covered by the workspace licence.
 - **The mark** — the girdled crystal — is original vecnode work, drawn from the geometry in
   [`crates/vn-ui/src/brand.rs`](crates/vn-ui/src/brand.rs). The geometry is shared with
   vn-launcher, vn-finance and vn-ranger; only the inlay changes.

@@ -223,7 +223,7 @@ is a `for`.
 | cycles are allowed, then evaluated in id order | a simple graph should be a DAG | `connect` refuses a cycle and names the nodes |
 | `panic!` on `NodeId` exhaustion | a full graph is an error, not a crash | checked allocation |
 | 4 editor tests | a canvas is where a regression hides | pure hit-test tests, headless paint tests, interactions in `egui::Context` |
-| GPL-3.0 licence | this repository is AGPL-3.0-only | a clean implementation of the design, with the provenance recorded; a verbatim copy would carry its own notice and a licence review |
+| GPL-3.0 licence | this repository was AGPL-3.0-only when the port was planned | a clean implementation of the design, with the provenance recorded; a verbatim copy would carry its own notice and a licence review |
 
 The upstream is therefore a **reference for the design**, not a source tree to copy. A clean
 implementation is smaller: the model and evaluation are about 1 500 lines, the canvas and
@@ -827,7 +827,8 @@ beside N3 and N4's undo can follow the rest of the editing. N0 is done: the crat
   frame rate; N6 is where the number exists.
 - **The file format becomes a contract.** `schema` is versioned from the first save, and the
   first save is in N5, not in a later cleanup.
-- **GPL provenance.** The upstream is GPL-3.0 and this repository is AGPL-3.0-only. The
+- **GPL provenance.** The upstream is GPL-3.0. This repository was AGPL-3.0-only when the
+  port was planned and is now MIT OR Apache-2.0. The
   implementation is written from the design; if a file is ever copied, its notice travels
   and the licence review happens before the merge.
 

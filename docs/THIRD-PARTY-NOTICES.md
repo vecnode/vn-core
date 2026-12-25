@@ -1,10 +1,8 @@
 # Third-party notices
 
-The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE) — except the
-audio crates `vn-audio`, `vn-audio-analysis`, `vn-audio-file`, `vn-audio-io`,
-`vn-audio-rate` and `vn-audio-session`, which
-are MIT. This page lists the
-third-party crates the lockfile resolves, with the licence each one declares. The
+The shared core is licensed under MIT OR Apache-2.0 — see
+[LICENSE-MIT](../LICENSE-MIT) and [LICENSE-APACHE](../LICENSE-APACHE). This page lists
+the third-party crates the lockfile resolves, with the licence each one declares. The
 four applications inherit this lockfile, so a dependency added here appears in their
 notices too. The list is conservative: it includes the crates only the tests use. The
 two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font License

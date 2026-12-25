@@ -1,6 +1,6 @@
 # Audio
 
-The audio foundation is six MIT-licensed crates under `crates/`, plus the Audio page of the
+The audio foundation is six crates under `crates/`, plus the Audio page of the
 reference application. This page is the current audio contract: what the engine guarantees,
 what the adapters do, and what is deliberately out of scope. The engine stays pure, safe and
 real-time: `vn-audio` has no I/O, clock or `unsafe`, and its render path does not allocate,
@@ -11,18 +11,16 @@ signal-quality guards and real-time checks live under `crates/vn-audio/tests/`.
 
 | Crate | Licence | Contract |
 | --- | --- | --- |
-| `vn-audio` | MIT | The real-time engine and synth core: blocks, prepared graphs, processors, parameters, the voice allocator, oscillators, LFOs, envelopes, filters, modulation, effects, patterns and offline rendering. No I/O, no clock and no `unsafe`. |
-| `vn-audio-analysis` | MIT | Fixed-window spectrum analysis for the control side. No I/O and no FFT in the engine. |
-| `vn-audio-file` | MIT | Bounded WAV and optional FLAC codecs and the file/live adapters that move blocks through the engine. |
-| `vn-audio-rate` | MIT | Explicit streaming sample-rate conversion with a latency report. |
-| `vn-audio-session` | MIT | File + rate + engine + device playback composition and latency aggregation. |
-| `vn-audio-io` | MIT | The cpal output, capture and duplex layer, the prepared-engine callback and the bounded output tap. It is the only crate that opens an audio device. |
+| `vn-audio` | MIT OR Apache-2.0 | The real-time engine and synth core: blocks, prepared graphs, processors, parameters, the voice allocator, oscillators, LFOs, envelopes, filters, modulation, effects, patterns and offline rendering. No I/O, no clock and no `unsafe`. |
+| `vn-audio-analysis` | MIT OR Apache-2.0 | Fixed-window spectrum analysis for the control side. No I/O and no FFT in the engine. |
+| `vn-audio-file` | MIT OR Apache-2.0 | Bounded WAV and optional FLAC codecs and the file/live adapters that move blocks through the engine. |
+| `vn-audio-rate` | MIT OR Apache-2.0 | Explicit streaming sample-rate conversion with a latency report. |
+| `vn-audio-session` | MIT OR Apache-2.0 | File + rate + engine + device playback composition and latency aggregation. |
+| `vn-audio-io` | MIT OR Apache-2.0 | The cpal output, capture and duplex layer, the prepared-engine callback and the bounded output tap. It is the only crate that opens an audio device. |
 
-The rest of the workspace is AGPL-3.0-only. The MIT exception exists so the engine can be
-reused without the application licence; the reasoning and limits are in the audit notes below
-and in [`NOTICE`](../NOTICE). Dependencies stay explicit: `vn-audio` has no dependency on
-another workspace crate, no `unsafe`, and no access to files, processes, sockets or sleeping
-threads.
+These crates use the same MIT OR Apache-2.0 terms as the rest of the workspace; see
+[`NOTICE`](../NOTICE). Dependencies stay explicit: `vn-audio` has no dependency on another
+workspace crate, no `unsafe`, and no access to files, processes, sockets or sleeping threads.
 
 ## 2. The engine contract
 

@@ -358,11 +358,9 @@ fn notices_page() -> String {
     let mut page = String::new();
     page.push_str("# Third-party notices\n\n");
     page.push_str(
-        "The shared core is licensed AGPL-3.0-only — see [LICENSE](../LICENSE) — except the\n\
-         audio crates `vn-audio`, `vn-audio-analysis`, `vn-audio-file`, `vn-audio-io`,\n\
-         `vn-audio-rate` and `vn-audio-session`, which\n\
-         are MIT. This page lists the\n\
-         third-party crates the lockfile resolves, with the licence each one declares. The\n\
+        "The shared core is licensed under MIT OR Apache-2.0 — see\n\
+         [LICENSE-MIT](../LICENSE-MIT) and [LICENSE-APACHE](../LICENSE-APACHE). This page lists\n\
+         the third-party crates the lockfile resolves, with the licence each one declares. The\n\
          four applications inherit this lockfile, so a dependency added here appears in their\n\
          notices too. The list is conservative: it includes the crates only the tests use. The\n\
          two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font License\n\
@@ -804,7 +802,13 @@ fn dist() -> ExitCode {
         root.join("target/release/vn-core-demo")
     };
     let mut files = vec![binary];
-    for name in ["README.md", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md"] {
+    for name in [
+        "README.md",
+        "LICENSE-APACHE",
+        "LICENSE-MIT",
+        "NOTICE",
+        "THIRD-PARTY-NOTICES.md",
+    ] {
         let path = root.join(name);
         if path.exists() {
             files.push(path);

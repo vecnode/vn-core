@@ -405,7 +405,7 @@ control-side work, and keeps `SessionLatency`'s declared engine/adapter values s
 measured `LatencyReport`. `vn-audio-analysis` is the control-side spectrum adapter: a fixed
 Hann window, preallocated FFT plan/scratch and dBFS bins, driven by samples from
 `vn-audio-io`'s bounded output tap; it has no I/O and no engine dependency. The UI draws those
-bins with `vn-ui::chart::SpectrumChart`. All of these are MIT adapters; only `vn-audio-io` opens
+bins with `vn-ui::chart::SpectrumChart`. All of these are adapters; only `vn-audio-io` opens
 a device, and no codec, file, resampler or FFT dependency enters `vn-audio`. The output tap
 adds a bounded callback copy, not an FFT, to the device layer.
 
@@ -421,7 +421,7 @@ playback/recording adapters, the optional FLAC codec and the explicit resampler 
 compressed formats beyond FLAC, a sample corpus and a device-level file+rate+device session
 remain deferred.
 
-The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in
+The audio crates use the workspace's **MIT OR Apache-2.0** licence, recorded in
 [`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio`, `vn-audio-file`, `vn-audio-io`,
 `vn-audio-rate`, `vn-audio-session` and `vn-audio-analysis` are admitted as a deliberate
 platform exception to the two-consumer rule: the reference application is the first consumer,
@@ -677,4 +677,3 @@ is useful to one application belongs in that application.
   evaluator: typed pins, one wire per input, fan-out, cycles refused with their path, a
   deterministic plan, a report and a budget. The reference application's Graph page is the
   first consumer, and it exercises every control without a line of I/O in the crate.
-

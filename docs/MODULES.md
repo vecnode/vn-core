@@ -105,7 +105,7 @@ next port is the API review.
 | Area | Why it is admitted now | Shape it should take |
 | --- | --- | --- |
 | **Node editor** | The kit has no canvas. The demo is the first surface, and a canvas is where a paint regression hides. | `vn-ui::nodes`: pan/zoom, culling, hit testing, selection, wire dragging, a palette, an inspector and an accessible outline; theme tokens only, no I/O. |
-| **Audio foundation** | The engine is generic and MIT-licensed so audio applications can reuse it; the reference application's Audio screen is the first consumer. The exception is recorded, and the risks/non-goals are in [`AUDIO.md`](AUDIO.md). | `vn-audio` (pure, allocation-free render) and `vn-audio-io` (the only crate that opens a device); a real second audio application is the API review. |
+| **Audio foundation** | The engine is generic so audio applications can reuse it; the reference application's Audio screen is the first consumer. The two-consumer exception is recorded, and the risks/non-goals are in [`AUDIO.md`](AUDIO.md). | `vn-audio` (pure, allocation-free render) and `vn-audio-io` (the only crate that opens a device); a real second audio application is the API review. |
 
 ## Next (interface clear, two consumers)
 

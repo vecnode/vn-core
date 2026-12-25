@@ -2,6 +2,25 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.6.0 — MIT OR Apache-2.0 (2026-12-25)
+
+### Changed
+
+- **Licence** — all first-party source code and documentation in the workspace is now
+  available under either the MIT licence or Apache-2.0, at your option. This includes the
+  audio crates and the reference application; the previous MIT-only audio exception is
+  retired. `LICENSE-APACHE` and `LICENSE-MIT` replace the AGPL licence text, and the Cargo
+  metadata, `NOTICE`, README, architecture documents and dependency allow-list agree on
+  `MIT OR Apache-2.0`.
+- **Release files** — the distribution copy now carries both permissive licence texts.
+  Third-party crates and the bundled typefaces keep their own licences.
+
+### Upgrading
+
+- No API or source change is required. Downstream distributions should replace their AGPL
+  notice with the two new licence files and the updated `NOTICE`, and stop describing
+  vn-core as copyleft.
+
 ## 0.5.9 — Draggable, resizable modals and version-only release files (2026-12-20)
 
 ### Changed
