@@ -27,12 +27,12 @@ and a `Brand`. Nothing domain-specific belongs here.
 
 ```
 crates/
-  vn-audio/       pure real-time audio engine — blocks, processors, graph, no I/O (MIT)
-  vn-audio-file/  bounded WAV/FLAC codecs and file/live adapters through the engine (MIT)
-  vn-audio-io/    cpal output layer, capture/duplex and the bounded output tap (MIT)
-  vn-audio-rate/  explicit streaming sample-rate adapter with a latency report (MIT)
-  vn-audio-session/ file+rate+device playback composition and latency aggregation (MIT)
-  vn-audio-analysis/ fixed-window control-side spectrum analysis, no I/O or engine FFT (MIT)
+  vn-audio/       pure real-time audio engine — blocks, processors, graph, no I/O
+  vn-audio-file/  bounded WAV/FLAC codecs and file/live adapters through the engine
+  vn-audio-io/    cpal output layer, capture/duplex and the bounded output tap
+  vn-audio-rate/  explicit streaming sample-rate adapter with a latency report
+  vn-audio-session/ file+rate+device playback composition and latency aggregation
+  vn-audio-analysis/ fixed-window control-side spectrum analysis, no I/O or engine FFT
   vn-core/        pure primitives — no I/O, no clock, no threads
   vn-docker/      Docker as data — identifiers, argv, JSON parsers, no I/O
   vn-graph/       the headless dataflow graph — nodes, typed pins, links, no I/O
@@ -41,6 +41,8 @@ crates/
   vn-pdf/         bounded PDF text — bytes in, pages out, no I/O
   vn-sys/         one snapshot of the machine (sysinfo)
   vn-ui/          egui kit — theme, widgets, icons, fonts, modal, mark
+  vn-installer-ui/ product interface for VST Craft Installer — rack layout, product theme,
+                  dialogs and screens; a view/intent boundary (one-consumer exception)
   vn-ui-test/     headless egui harness (dev-dependency)
   vn-shell/       eframe shell — launch, chrome, screens, prefs, jobs
 apps/
@@ -70,15 +72,15 @@ xtask/            the repository's own commands
 ## Constraints
 
 - **`unsafe_code = "forbid"` stays.** Never introduce `unsafe`, including in a test.
-- **The layering stays.** `vn-core`, `vn-ui`, `vn-pdf`, `vn-docker`, `vn-graph` and
-  `vn-audio` may not name `std::fs`, `std::process`, `std::net` or `thread::sleep`; `vn-shell`
-  may not name the first three. `xtask audit` enforces it; do not add a check that only the
-  audit would miss. `vn-audio-io` is the only crate that opens an audio device; keep `cpal`
-  behind it rather than making the engine depend on it.
-- **Audio's licence exception is intentional.** `vn-audio`, `vn-audio-file`, `vn-audio-io`,
-  `vn-audio-rate`, `vn-audio-session` and `vn-audio-analysis` are MIT while the rest of the
-  workspace is AGPL-3.0-only. Keep new audio crates MIT unless a deliberate licence review says
-  otherwise, and do not link a copyleft-only audio dependency into them by accident. The reason, the risks and the non-goals are in [`docs/AUDIO.md`](docs/AUDIO.md).
+- **The layering stays.** `vn-core`, `vn-ui`, `vn-installer-ui`, `vn-pdf`, `vn-docker`,
+  `vn-graph` and `vn-audio` may not name `std::fs`, `std::process`, `std::net` or
+  `thread::sleep`; `vn-shell` may not name the first three. `xtask audit` enforces it; do
+  not add a check that only the audit would miss. `vn-audio-io` is the only crate that opens
+  an audio device; keep `cpal` behind it rather than making the engine depend on it.
+- **First-party code carries the workspace licence.** Every workspace crate inherits
+  `MIT OR Apache-2.0`; do not add a per-crate copyleft exception, and do not link a
+  copyleft-only dependency into the workspace by accident. Third-party code and assets keep
+  their own terms, recorded in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
 - **An audio render path must not allocate, lock, log or block.** The engine's contract and its
   `assert_no_alloc` test are the check; a processor that can call the allocator, a mutex or a
   file belongs off the audio callback. A device callback is not a place for error recovery:
@@ -100,7 +102,10 @@ xtask/            the repository's own commands
   here. Add a crate only when at least two of them need it, or when a deliberate exception
   is recorded in [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) §4 and the changelog; `vn-graph`
   is the first such exception, and the audio foundation is the second, recorded in
-  [`docs/AUDIO.md`](docs/AUDIO.md).
+  [`docs/AUDIO.md`](docs/AUDIO.md). `vn-installer-ui` is the third: the maintainer approved
+  it on 2026-12-25 so VST Craft Installer's interface has one upstream owner while `vn-ui`
+  stays domain-free. Its boundary is in [`docs/INSTALLER-UI.md`](docs/INSTALLER-UI.md);
+  it may name the installer's concepts, but it may not depend on the installer or do I/O.
 
 ## Releases
 
@@ -109,8 +114,8 @@ A tag is a release, and a release is only ever made from `main`:
 1. Merge the pull request into `main` - **squash or rebase**; the ruleset forbids merge
    commits and requires linear history.
 2. Tag `main`'s own commit: `git tag -a vX.Y.Z -m "..."`, then `git push origin vX.Y.Z`.
-3. The tag push runs `release.yml` on Ubuntu. It checks the version, changelog section and
-   README pin, refuses a tag that is not on `main`, attaches one source zip
+3. The tag push runs `release.yml` on Ubuntu. It checks the version and changelog section,
+   refuses a tag that is not on `main`, attaches one source zip
    (`X.Y.Z.zip`, titled `X.Y.Z`) and publishes the release. It builds no platform binaries and no
    universal launcher.
 4. Reset `dev` to `main` (`git reset --hard origin/main`, push with lease) so the two never

@@ -1,8 +1,7 @@
 # Third-party notices
 
-`vn-core` is under the GNU Affero General Public License v3.0 or later, except the audio
-crates `vn-audio`, `vn-audio-analysis`, `vn-audio-file`, `vn-audio-io`, `vn-audio-rate` and
-`vn-audio-session`, which are MIT. It uses the following third-party work.
+`vn-core` is licensed under MIT OR Apache-2.0, at your option. It uses the following
+third-party work.
 The full transitive set is pinned in `Cargo.lock`, and `deny.toml` is the licence allow-list a
 `cargo deny check` would apply (the tool is not required to build or run the suite). The
 authoritative generated list is [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md).
@@ -46,9 +45,12 @@ standard library, so an application that only needs the vocabulary inherits noth
 | `assets/fonts/Inter-Regular.ttf` | SIL Open Font License 1.1 |
 | `assets/fonts/Inter-SemiBold.ttf` | SIL Open Font License 1.1 |
 | `assets/fonts/JetBrainsMono-Regular.ttf` | SIL Open Font License 1.1 |
+| `crates/vn-installer-ui/assets/fonts/SchibstedGrotesk-Variable.ttf` | SIL Open Font License 1.1 |
 
 The licence texts are `assets/fonts/LICENSE-Inter.txt` and
-`assets/fonts/LICENSE-JetBrainsMono.txt`, and they travel with every release archive.
+`assets/fonts/LICENSE-JetBrainsMono.txt`, with
+`crates/vn-installer-ui/assets/fonts/LICENSE-SchibstedGrotesk.txt` beside the installer
+interface typeface.
 
 ## Artwork
 

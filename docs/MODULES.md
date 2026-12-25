@@ -88,7 +88,7 @@ interface is clear and at least two applications need it; not yet built), **down
 | Dataflow graph model and engine | the editor needs a headless graph; no downstream consumer yet | `vn-graph`: `NodeId`/`PinId`/`LinkId`, typed pins, one wire per input, fan-out, cycles refused with their path, `Limits`, deterministic `BTreeMap` indexes; `Value`, `Params`, `NodeSpec`/`NodeRegistry`, `Plan`, `Evaluator`, `Report`, `Budget` | `vn-graph` |
 | Real-time audio engine | no downstream audio application exists yet; the reference application is the first consumer and the audio crates are the recorded platform exception | `vn-audio`: planar blocks, `Processor`, a compiled DAG, an absolute scheduled-event timeline, a lossless target rail, a public offline driver, compiled parameter metadata and readback, the reference nodes including `Signal`, `Envelope` (with audio-rate time inputs), `ChannelStrip`, `Mixer`, `DcBlocker` and `Filter` (12/24 dB low/high/band, blended pass and shelf responses), and the A7 `Lfo` (thirteen waveform codes, phase, reset), `OscStack`, `ModulationMatrix`/`VoiceSignal`, voice allocator and `VoiceBuilder`/`VoiceAtlas` (shared and per-voice LFOs, three envelopes, envelope-time targets) plus pure preview helpers; `vn-audio-io`: cpal output, lock-free scheduled events, target table, format conversion and status counters; `vn-audio-analysis`: control-side spectrum; `vn-audio-file`, `vn-audio-rate` and `vn-audio-session`: codecs, rate adapter and composition | `vn-audio`, `vn-audio-io`, `vn-audio-file`, `vn-audio-rate`, `vn-audio-session`, `vn-audio-analysis` |
 
-## Admitted (the demo is the first consumer)
+## Admitted by a recorded exception
 
 The full design, the real-time-safety classes and the priority order for the earlier waves is
 in [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md). Wave one and wave two are closed, and
@@ -105,7 +105,8 @@ next port is the API review.
 | Area | Why it is admitted now | Shape it should take |
 | --- | --- | --- |
 | **Node editor** | The kit has no canvas. The demo is the first surface, and a canvas is where a paint regression hides. | `vn-ui::nodes`: pan/zoom, culling, hit testing, selection, wire dragging, a palette, an inspector and an accessible outline; theme tokens only, no I/O. |
-| **Audio foundation** | The engine is generic and MIT-licensed so audio applications can reuse it; the reference application's Audio screen is the first consumer. The exception is recorded, and the risks/non-goals are in [`AUDIO.md`](AUDIO.md). | `vn-audio` (pure, allocation-free render) and `vn-audio-io` (the only crate that opens a device); a real second audio application is the API review. |
+| **Audio foundation** | The engine is generic so audio applications can reuse it; the reference application's Audio screen is the first consumer. The two-consumer exception is recorded, and the risks/non-goals are in [`AUDIO.md`](AUDIO.md). | `vn-audio` (pure, allocation-free render) and `vn-audio-io` (the only crate that opens a device); a real second audio application is the API review. |
+| **VST Craft installer interface** | Approved by the maintainer on 2026-12-25 as a product-specific exception to the two-consumer rule. `VST_Craft_Installer` is the first consumer. The aim is to shrink installer-owned UI code without putting DAW or plug-in-suite concepts into `vn-ui`. | `vn-installer-ui`: the rack layout, product theme and dialogs; a resolved display snapshot in, owned installer intents out. Depends on `egui` only; no filesystem, network or installer dependency. The boundary is in [`INSTALLER-UI.md`](INSTALLER-UI.md); 0.7.0 added the scaffold and 0.8.0 the renderer. |
 
 ## Next (interface clear, two consumers)
 

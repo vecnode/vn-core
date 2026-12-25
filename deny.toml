@@ -3,12 +3,11 @@
 # The audit in `cargo xtask audit` enforces the three promises a compiler cannot (no
 # unsafe, no side effect in the pure crates, no socket in the reference application's
 # graph). This file answers the questions that need the registry: is a dependency
-# known-vulnerable, is its licence one an AGPL binary can carry, and does the graph come
-# from the registry the suite expects. It runs on every pull request that touches a
-# manifest and once a week (see `.github/workflows/deny.yml`).
+# known-vulnerable, is its licence compatible with this workspace's dual licence, and does
+# the graph come from the registry the suite expects. It runs on every pull request that
+# touches a manifest and once a week (see `.github/workflows/deny.yml`).
 #
-# The suite is AGPL-3.0-only and links statically, so every licence here is checked
-# against one question: can an AGPL binary carry it? The list is the set this workspace
+# The suite is MIT OR Apache-2.0 and links statically. The list is the set this workspace
 # accepts; a crate outside it is a deliberate decision, not an accident.
 #
 # `docs/THIRD-PARTY-NOTICES.md` is generated from the same resolved graph, so the two
@@ -16,7 +15,6 @@
 
 [licenses]
 allow = [
-    "AGPL-3.0-only",
     "MIT",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",

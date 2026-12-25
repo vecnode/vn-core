@@ -2,9 +2,7 @@
 name = "vn-audio-file"
 version.workspace = true
 edition.workspace = true
-# The audio crates are MIT while the application and the rest of the foundation remain
-# AGPL-3.0-only. They contain no application policy and are meant to be reusable.
-license = "MIT"
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 description = "Bounded WAV decoding/encoding and file playback/recording through the vn-audio engine"

@@ -21,6 +21,7 @@ vn-audio-rate  (blocks at one rate → blocks at another; rubato)
 vn-audio-session  (file + rate + engine + device composition; the three audio adapters)
 vn-audio-analysis  (dBFS bins → a bounded spectrum; rustfft, no I/O, no engine dependency)
 vn-audio-io  (a prepared engine → a cpal stream; vn-audio, cpal, rtrb, optional output tap)
+vn-installer-ui  (VST Craft Installer's product surface; egui only, no I/O or eframe)
 ```
 
 | Rule | Why it exists | How it is enforced |
@@ -31,6 +32,8 @@ vn-audio-io  (a prepared engine → a cpal stream; vn-audio, cpal, rtrb, optiona
 | `vn-sys` is separate from `vn-platform` | `sysinfo` is not small, and an application that needs a folder and a lock should not compile it | Manifest |
 | The application is never a dependency | The core is independent; the example implements it | `xtask audit`: every core crate's `cargo tree` must be free of `vn-core-demo` |
 | `vn-ui` depends on `egui` but not `eframe` | A drawing crate can be exercised headlessly; a window cannot | Manifest |
+| `vn-installer-ui` is product-specific, not part of the generic kit | Its rack layout may name installer concepts; `vn-ui` and the shell must stay usable by every suite application | Manifest and code review; [`INSTALLER-UI.md`](INSTALLER-UI.md) records the boundary |
+| `vn-installer-ui` draws only | It receives a display snapshot and returns intents; installation policy and I/O stay in the installer | `xtask audit` (`PURE_CRATES`), manifest and code review |
 | `vn-graph` is pure and headless | The dataflow model must be testable without a window, a file or a clock, and the canvas may depend on it | `xtask audit` (`PURE_CRATES`) and the manifest |
 | `vn-audio` is pure and allocation-free on the render path | A device callback cannot allocate, lock or wait, and the graph must be testable without a device | `xtask audit` (`PURE_CRATES`), `unsafe_code = "forbid"`, and the `assert_no_alloc` render test |
 | `vn-audio-io` is the only crate that opens audio devices | The engine must not know cpal, and an application without the audio feature must not link it | Manifest; the reference application's `audio` feature owns the optional dependency |
@@ -405,7 +408,7 @@ control-side work, and keeps `SessionLatency`'s declared engine/adapter values s
 measured `LatencyReport`. `vn-audio-analysis` is the control-side spectrum adapter: a fixed
 Hann window, preallocated FFT plan/scratch and dBFS bins, driven by samples from
 `vn-audio-io`'s bounded output tap; it has no I/O and no engine dependency. The UI draws those
-bins with `vn-ui::chart::SpectrumChart`. All of these are MIT adapters; only `vn-audio-io` opens
+bins with `vn-ui::chart::SpectrumChart`. All of these are adapters; only `vn-audio-io` opens
 a device, and no codec, file, resampler or FFT dependency enters `vn-audio`. The output tap
 adds a bounded callback copy, not an FFT, to the device layer.
 
@@ -421,7 +424,7 @@ playback/recording adapters, the optional FLAC codec and the explicit resampler 
 compressed formats beyond FLAC, a sample corpus and a device-level file+rate+device session
 remain deferred.
 
-The audio crates are **MIT** while the rest of the workspace is AGPL-3.0-only, recorded in
+The audio crates use the workspace's **MIT OR Apache-2.0** licence, recorded in
 [`AUDIO.md`](AUDIO.md) and the root `NOTICE`. `vn-audio`, `vn-audio-file`, `vn-audio-io`,
 `vn-audio-rate`, `vn-audio-session` and `vn-audio-analysis` are admitted as a deliberate
 platform exception to the two-consumer rule: the reference application is the first consumer,
@@ -455,6 +458,22 @@ compiles the crate with none of them.
 Colour is a contract, not a taste: every text pair clears WCAG AA (4.5:1) in both modes,
 and a control boundary and the scroll handle clear 3:1. Four accent families are tested in
 both modes, so a new brand cannot silently fail the floor.
+
+### 2.4a `vn-installer-ui` — the product interface
+
+This is the upstream home of VST Craft Installer's interface, admitted by the deliberate
+one-consumer exception recorded in [`PLAN-NODES.md`](PLAN-NODES.md) §4. The boundary is
+[`INSTALLER-UI.md`](INSTALLER-UI.md): the installer owns the catalogue, files, workers and
+policy; this crate owns the rack layout, product theme, controls and dialogs, receives a
+resolved display snapshot and returns owned intents. It may name the installer's concepts;
+it must not depend on the installer or move `vn-ui`'s generic kit toward one product.
+
+Version 0.7.0 added the scaffold. Version 0.8.0 contains the renderer after the installer
+cutover. The crate depends on `egui` only, never `eframe`; the installer keeps the window and
+event loop. It is in the purity audit and must not open a file, spawn a process, use a socket
+or sleep. Palette and layout-helper tests live here; the installer keeps the end-to-end
+headless interaction coverage that drives the full application through its view/intent
+adapter.
 
 ### 2.5 `vn-shell` — the window
 
@@ -677,4 +696,3 @@ is useful to one application belongs in that application.
   evaluator: typed pins, one wire per input, fan-out, cycles refused with their path, a
   deterministic plan, a report and a budget. The reference application's Graph page is the
   first consumer, and it exercises every control without a line of I/O in the crate.
-

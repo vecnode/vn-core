@@ -2,9 +2,7 @@
 name = "vn-audio-io"
 version.workspace = true
 edition.workspace = true
-# The audio crates are MIT while the application and the rest of the foundation remain
-# AGPL-3.0-only. The device layer carries no application policy.
-license = "MIT"
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 description = "The suite's audio device layer: cpal output streams, lock-free parameter events and honest overload counters"

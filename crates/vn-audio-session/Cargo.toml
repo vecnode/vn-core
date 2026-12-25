@@ -2,9 +2,7 @@
 name = "vn-audio-session"
 version.workspace = true
 edition.workspace = true
-# The audio crates are MIT while the application and the rest of the foundation remain
-# AGPL-3.0-only. This crate is control-side composition, not application policy.
-license = "MIT"
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 description = "File-to-device session composition and declared-latency aggregation for vn-audio"

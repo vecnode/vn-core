@@ -2,6 +2,74 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.8.0 — Installer UI implementation (2026-12-25)
+
+### Added
+
+- **`vn-installer-ui` renderer** — the product crate now contains the real VST Craft
+  Installer interface: its palette, Schibsted Grotesk type scale, drawn icons and controls,
+  rack layout, plug-in browser, preview pane, install/update confirmation, setup and removal
+  prompts and running-DAW warning. The crate depends on `egui`; the window runtime and
+  preview-decoding cache stay in the installer.
+- **View and intent contract** — `InstallerView` carries resolved display data (catalogue,
+  status, job, log, banners, folders, previews and overlays) and `Intent` carries requests
+  back. The crate has no filesystem, network, process or installer dependency and remains in
+  the purity audit.
+- **Moved product typeface** — Schibsted Grotesk and its SIL OFL 1.1 text now live beside
+  the interface crate that uses them.
+
+### Changed
+
+- **Installer cutover** — `VST_Craft_Installer` now draws through `vn-installer-ui`, keeps
+  only state, policy, worker operations and the view/intent adapters, and no longer carries
+  its own UI module or rack-layout source.
+
+### Upgrading
+
+- No existing workspace API changes. `vn-installer-ui` is new in the 0.7/0.8 line and its
+  contract may still be reshaped by the installer.
+- Distributors of the reference application should include the Schibsted Grotesk OFL notice
+  when they ship the installer-interface crate.
+
+## 0.7.0 — Installer UI boundary (2026-12-25)
+
+### Added
+
+- **`vn-installer-ui` scaffold** — the product interface for `VST_Craft_Installer` now has
+  a crate in the workspace. The 0.7.0 crate is deliberately a scaffold: it has no renderer
+  or UI dependency yet. [`docs/INSTALLER-UI.md`](docs/INSTALLER-UI.md) fixes the ownership
+  boundary: the installer supplies borrowed display data and owns all policy and I/O; the
+  crate will own the rack layout, product theme and dialogs and return intents. The first
+  renderer slice adds only the view and action types it actually uses.
+- **Installer UI exception** — the maintainer admitted the crate ahead of a second consumer
+  as a deliberately product-specific exception. It is recorded in `PLAN-NODES.md` §4:
+  `vn-ui` stays generic, while `vn-installer-ui` may name the installer's concepts.
+
+### Upgrading
+
+- No existing API changes. Do not depend on `vn-installer-ui` for drawing yet; the first
+  rendered surface lands in a later release. `VST_Craft_Installer` keeps its current UI code
+  until each replacement slice is accepted.
+
+## 0.6.0 — MIT OR Apache-2.0 (2026-12-25)
+
+### Changed
+
+- **Licence** — all first-party source code and documentation in the workspace is now
+  available under either the MIT licence or Apache-2.0, at your option. This includes the
+  audio crates and the reference application; the previous MIT-only audio exception is
+  retired. `LICENSE-APACHE` and `LICENSE-MIT` replace the AGPL licence text, and the Cargo
+  metadata, `NOTICE`, README, architecture documents and dependency allow-list agree on
+  `MIT OR Apache-2.0`.
+- **Release files** — the distribution copy now carries both permissive licence texts.
+  Third-party crates and the bundled typefaces keep their own licences.
+
+### Upgrading
+
+- No API or source change is required. Downstream distributions should replace their AGPL
+  notice with the two new licence files and the updated `NOTICE`, and stop describing
+  vn-core as copyleft.
+
 ## 0.5.9 — Draggable, resizable modals and version-only release files (2026-12-20)
 
 ### Changed

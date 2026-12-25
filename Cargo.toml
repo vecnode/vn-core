@@ -12,6 +12,7 @@ members = [
   "crates/vn-docker",
   "crates/vn-doc",
   "crates/vn-graph",
+  "crates/vn-installer-ui",
   "crates/vn-media",
   "crates/vn-platform",
   "crates/vn-net",
@@ -29,9 +30,9 @@ members = [
 default-members = ["apps/vn-core-demo"]
 
 [workspace.package]
-version = "0.5.9"
+version = "0.8.0"
 edition = "2024"
-license = "AGPL-3.0-only"
+license = "MIT OR Apache-2.0"
 rust-version = "1.95"
 repository = "https://github.com/vecnode/vn-core"
 homepage = "https://github.com/vecnode/vn-core"
@@ -197,4 +198,3 @@ opt-level = 0
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
-

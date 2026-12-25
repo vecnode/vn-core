@@ -1,24 +1,14 @@
 # vn-core
 
-OSS cross-platform pure Rust application template.
-
-**The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
+OSS cross-platform pure, safe, real-time Rust application template.
 
   <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1629 tests" src="https://img.shields.io/badge/tests-1629-brightgreen">
 
-
-`vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
-[`vn-ranger`](https://github.com/vecnode/vn-ranger),
-[`vn-personal`](https://github.com/vecnode/vn-personal) and
-[`vn-launcher`](https://github.com/vecnode/vn-launcher). 
-
 It is two things:
 
-1. **twenty crates** — the foundation an application in the suite builds on;
+1. **twenty-one crates** — the foundation for a cross-platform application.
 2. **one reference application** — `vn-core-demo`, a complete desktop app that exercises
-   every shared capability and is the template a new `vn-*` application starts from. It is
-   also the product the ported pages run in: sixteen screens over the same chrome, the
-   worker that fills them and the host half that reads the machine.
+   shared capability.
 
 The dependency law is one-way and enforced by `cargo xtask audit`:
 
@@ -39,50 +29,6 @@ vn-audio  (blocks → a prepared render plan; no vn-* dependency, no I/O)
 vn-audio-io  (a prepared engine → a running cpal stream; vn-audio, cpal, rtrb)
 ```
 
-## What an application supplies
-
-A new `vn-*` application writes its domain, its pages and this:
-
-```rust
-// branding.rs — the entire visual customisation
-pub const BRAND: Brand = Brand {
-    name: "vn-finance",
-    tagline: "A local tax assistant for the self-employed.",
-    accent: Accent::TEAL,
-    mark: Mark::TEAL,
-    geometry: Geometry::SPACIOUS,
-};
-
-// screen.rs — navigation as data
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Screen { Overview, Ledger, Settings }
-
-impl vn_shell::screen::Screen for Screen {
-    const ALL: &'static [Self] = &[Self::Overview, Self::Ledger, Self::Settings];
-    fn slug(self) -> &'static str { /* stable, untranslated */ }
-    fn label(self) -> &'static str { /* the rail */ }
-    fn subtitle(self) -> &'static str { /* the page header */ }
-    fn icon(self) -> Icon { /* painter-drawn */ }
-}
-```
-
-Everything else — the rail, the page header, the notice, the theme switch, the title-bar palette repair, the keyboard map, the job board, the preferences file, the logger, the window icon — comes from the crates. [`apps/vn-core-demo/src/main.rs`](apps/vn-core-demo/src/main.rs)
-is the launch sequence to copy.
-
-## Using it downstream
-
-Depend on an exact tag, never a branch. The snippet below is the 0.5.9 release wiring:
-
-```toml
-[workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-core" }
-vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-doc" }
-vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-media" }
-vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-net" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.5.9", package = "vn-shell" }
-```
 
 ## Running it
 
@@ -144,6 +90,7 @@ keeps its attached zip.
 | [`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) | what the core should be next: the real-time-safe modules, and the three classes that admit one |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | the dependency law, each crate's contract, and what the repository guarantees |
 | [`docs/UI.md`](docs/UI.md) | the design system: brand, palette, type, widgets |
+| [`docs/INSTALLER-UI.md`](docs/INSTALLER-UI.md) | the product UI crate: ownership, frame contract and migration boundary |
 | [`docs/LOG.md`](docs/LOG.md) | the line, the writer, the directives, and how to follow a log from a window or a terminal |
 | [`docs/RELEASING.md`](docs/RELEASING.md) | tag → verify → align the four downstream pins |
 | [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md) | every third-party crate a release resolves, and its licence |
@@ -152,20 +99,13 @@ keeps its attached zip.
 
 ## License
 
-**GNU Affero General Public License v3.0 or later** (`AGPL-3.0-only` in the SPDX field,
-with the "or later" application stated in the notice). Copyright (C) 2026 vecnode.
+**MIT OR Apache-2.0**, at your option. Copyright (C) 2026 vecnode.
 
-- [`LICENSE`](LICENSE) is the licence text itself, verbatim and with nothing in front of
-  it. [`NOTICE`](NOTICE) carries the copyright line and the application of version 3 or
-  later.
-- vn-core is **copyleft**. You may run it, study it, change it and share it. A version you
-  distribute, or offer to others over a network, must carry its source under the same
-  licence. The four applications built on it are under the same licence for the same
-  reason: the suite is not to become a closed product on somebody else's bench.
-- **The audio crates are MIT.** `vn-audio`, `vn-audio-analysis`, `vn-audio-file`,
-  `vn-audio-io`, `vn-audio-rate` and `vn-audio-session` carry their own MIT licence in their
-  crate folders so they can be reused without the AGPL; the reference application and the rest
-  of the foundation remain AGPL. See [`docs/AUDIO.md`](docs/AUDIO.md).
+- [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE) are the two licence
+  texts. You may use, modify and redistribute the first-party code under either one.
+  [`NOTICE`](NOTICE) records the copyright line and the scope.
+- The permissive licence applies to the whole first-party workspace, including the audio
+  crates and the reference application. No first-party crate has an extra licence condition.
 - **No `unsafe`** in anything this repository writes: `unsafe_code = "forbid"` is in the
   workspace lint table and `cargo xtask audit` checks the sources. Operating-system access
   goes through safe crates; the audio layer's FFI is inside `cpal`.
@@ -176,10 +116,11 @@ with the "or later" application stated in the notice). Copyright (C) 2026 vecnod
 - **Third-party work keeps its own licence.** The crate tree, with licences, is in
   [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md); the full transitive set is pinned in
   `Cargo.lock` and [`deny.toml`](deny.toml) is the allow-list a `cargo deny check` applies.
-  Nothing there is relicensed by the AGPL.
-- **The typefaces** are Inter and JetBrains Mono, both under the SIL Open Font License 1.1.
-  Their licence texts are in [`assets/fonts`](assets/fonts) and travel with every release
-  archive; they are not covered by the AGPL.
+  Nothing there is relicensed by this change.
+- **The typefaces** are Inter and JetBrains Mono, plus Schibsted Grotesk for the product
+  installer interface, all under the SIL Open Font License 1.1. Their licence texts sit in
+  [`assets/fonts`](assets/fonts) and [`crates/vn-installer-ui/assets/fonts`](crates/vn-installer-ui/assets/fonts);
+  they are not covered by the workspace licence.
 - **The mark** — the girdled crystal — is original vecnode work, drawn from the geometry in
   [`crates/vn-ui/src/brand.rs`](crates/vn-ui/src/brand.rs). The geometry is shared with
   vn-launcher, vn-finance and vn-ranger; only the inlay changes.

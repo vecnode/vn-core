@@ -1,24 +1,22 @@
 vn-core
 Copyright (C) 2026 vecnode
 
-vn-core is free software: you can redistribute it and/or modify it under the terms of the
-GNU Affero General Public License as published by the Free Software Foundation, either
-version 3 of the License, or (at your option) any later version.
+Except where a file says otherwise, vn-core is licensed under either of
 
-vn-core is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+- the Apache License, Version 2.0 (see LICENSE-APACHE);
+- the MIT license (see LICENSE-MIT);
+
+at your option.
+
+The software is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
 without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-See the GNU Affero General Public License for more details.
+The licences above state the full warranty and liability terms.
 
-The full text of the licence is in LICENSE beside this file, and at
-<https://www.gnu.org/licenses/agpl-3.0.txt>.
+The copyright notice above applies to the first-party source code and documentation,
+including the crates, the reference application and original artwork, except where a file
+says otherwise:
 
-The copyright notice above applies to the whole of this repository, including the crates,
-the reference application and the assets, except where a file says otherwise:
-
-- the audio crates `crates/vn-audio`, `crates/vn-audio-analysis`, `crates/vn-audio-file`,
-  `crates/vn-audio-io`, `crates/vn-audio-rate` and `crates/vn-audio-session` are under the MIT
-  licence, whose text sits beside each crate;
-- the typefaces in assets/fonts are under the SIL Open Font License 1.1, and their licence
-  texts sit beside them;
-- the third-party crates in Cargo.lock keep their own licences, listed in
+- the typefaces in assets/fonts and crates/vn-installer-ui/assets/fonts are under the SIL
+  Open Font License 1.1, and their licence texts sit beside them;
+- third-party crates in Cargo.lock keep their own licences, listed in
   THIRD-PARTY-NOTICES.md.
