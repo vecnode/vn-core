@@ -1,6 +1,6 @@
 # vn-core — the suite's shared core
 
-**Status:** 0.7.0 is released under MIT OR Apache-2.0. The sound engine is a pure, safe,
+**Status:** 0.8.0 is released under MIT OR Apache-2.0. The sound engine is a pure, safe,
 real-time Rust foundation:
 prepared graphs in `vn-audio`, no I/O or clock in the engine, and no allocator, lock or wait on
 the render path. The Synth page is the Signal Deck surface with the shell rail reachable by
@@ -543,11 +543,11 @@ tree does not have.
 A tag publishes the tagged repository as one zip:
 
 ```
-0.7.0.zip
+0.8.0.zip
 ```
 
-For the current release this is 0.7.0; its release title and zip are both the version alone,
-`0.7.0` and `0.7.0.zip`, and the archive's top-level folder is `0.7.0/`.
+For the current release this is 0.8.0; its release title and zip are both the version alone,
+`0.8.0` and `0.8.0.zip`, and the archive's top-level folder is `0.8.0/`.
 
 The release job runs on Ubuntu, checks the version, changelog section, README pin and that
 the tag is contained in `main`, runs `git archive` from the tag and attaches the zip. There
@@ -627,7 +627,7 @@ tag, which is why the phase is the planning unit and the PR is the audit trail.
 | M5 | Documents | **P1 in 0.1.2, P2–P3 in 0.1.3, P4 in 0.1.4**: `vn-pdf`, the bounded text reader and its fuzz proof |
 | M6 | Tools | **shipped in 0.1.3**: `vn-docker` — validated identifiers, one argv per operation, total parsers; the executor in `vn-platform::docker` |
 | M7 | Desktop | **autostart, detect, watch, elevation and battery in 0.1.4**; `tray` is ahead, and it needs a real desktop session to verify (`tray-icon` on Windows/macOS, `ksni` on Linux) |
-| M8 | The release line | **running**: `v0.1.0` … `v0.7.0` released; one source zip per tag, with only the newest release keeping its zip |
+| M8 | The release line | **running**: `v0.1.0` … `v0.8.0` released; one source zip per tag, with only the newest release keeping its zip |
 | M9 | The real-time-safe core | **delivered in 0.1.5**: `text`, `search`, `color`, `time`, `window`, `diff`, `csv` — the seven modules of [`UPSTREAM-CANDIDATES.md`](UPSTREAM-CANDIDATES.md) wave two |
 | M10 | The honest parser | **delivered in 0.1.6**: `report`, `time::parse_iso`, `glob`, `vn-signature`, `vn-binary` — wave three, and the parser door it established |
 | M11 | The rule language | **delivered in 0.1.7**: `compare`, `lines`, `hex` and `vn-binary::import_hash` — one comparison for the two rule languages, one log reader, one name a digest makes |

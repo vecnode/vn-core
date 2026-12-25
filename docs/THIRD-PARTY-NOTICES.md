@@ -5,8 +5,9 @@ The shared core is licensed under MIT OR Apache-2.0 — see
 the third-party crates the lockfile resolves, with the licence each one declares. The
 four applications inherit this lockfile, so a dependency added here appears in their
 notices too. The list is conservative: it includes the crates only the tests use. The
-two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font License
-1.1; their licence texts sit beside the files in `assets/fonts/`.
+three bundled typefaces (Inter and JetBrains Mono in `assets/fonts`, Schibsted
+Grotesk in `crates/vn-installer-ui/assets/fonts`) are under the SIL Open Font License
+1.1; their licence texts sit beside the files.
 
 ## Totals
 

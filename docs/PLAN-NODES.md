@@ -155,10 +155,10 @@ concepts, and its API will be reshaped as the installer's surfaces move, so it i
 for ownership rather than for reuse. The mitigations are the view/intent boundary, a purity
 audit, no dependency on installer or platform crates, and the rule that a generic mechanism
 moves to `vn-ui` only when a second product can use it unchanged. [`INSTALLER-UI.md`](INSTALLER-UI.md)
-states the boundary and the migration order. Version 0.7.0 admits the crate as a scaffold;
-the first rendered surface is the next checkpoint. If the boundary cannot hold while moving
-the screens, the crate returns to the installer rather than turning the shared kit into a
-framework.
+states the boundary and the cutover record. Version 0.7.0 admitted the crate as a scaffold;
+0.8.0 delivered the renderer and the installer cutover. If the boundary cannot hold as the
+contract evolves, the crate returns to the installer rather than turning the shared kit into
+a framework.
 
 ---
 

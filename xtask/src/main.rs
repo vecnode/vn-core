@@ -365,8 +365,9 @@ fn notices_page() -> String {
          the third-party crates the lockfile resolves, with the licence each one declares. The\n\
          four applications inherit this lockfile, so a dependency added here appears in their\n\
          notices too. The list is conservative: it includes the crates only the tests use. The\n\
-         two bundled typefaces (Inter and JetBrains Mono) are under the SIL Open Font License\n\
-         1.1; their licence texts sit beside the files in `assets/fonts/`.\n\n",
+         three bundled typefaces (Inter and JetBrains Mono in `assets/fonts`, Schibsted\n\
+         Grotesk in `crates/vn-installer-ui/assets/fonts`) are under the SIL Open Font License\n\
+         1.1; their licence texts sit beside the files.\n\n",
     );
     page.push_str("## Totals\n\n");
     page.push_str(&format!(

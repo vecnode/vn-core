@@ -2,6 +2,35 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.8.0 — Installer UI implementation (2026-12-25)
+
+### Added
+
+- **`vn-installer-ui` renderer** — the product crate now contains the real VST Craft
+  Installer interface: its palette, Schibsted Grotesk type scale, drawn icons and controls,
+  rack layout, plug-in browser, preview pane, install/update confirmation, setup and removal
+  prompts and running-DAW warning. The crate depends on `egui`; the window runtime and
+  preview-decoding cache stay in the installer.
+- **View and intent contract** — `InstallerView` carries resolved display data (catalogue,
+  status, job, log, banners, folders, previews and overlays) and `Intent` carries requests
+  back. The crate has no filesystem, network, process or installer dependency and remains in
+  the purity audit.
+- **Moved product typeface** — Schibsted Grotesk and its SIL OFL 1.1 text now live beside
+  the interface crate that uses them.
+
+### Changed
+
+- **Installer cutover** — `VST_Craft_Installer` now draws through `vn-installer-ui`, keeps
+  only state, policy, worker operations and the view/intent adapters, and no longer carries
+  its own UI module or rack-layout source.
+
+### Upgrading
+
+- No existing workspace API changes. `vn-installer-ui` is new in the 0.7/0.8 line and its
+  contract may still be reshaped by the installer.
+- Distributors of the reference application should include the Schibsted Grotesk OFL notice
+  when they ship the installer-interface crate.
+
 ## 0.7.0 — Installer UI boundary (2026-12-25)
 
 ### Added

@@ -6,12 +6,6 @@ OSS cross-platform pure Rust application template.
 
   <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1629 tests" src="https://img.shields.io/badge/tests-1629-brightgreen">
 
-
-`vn-core` is the upstream of [`vn-finance`](https://github.com/vecnode/vn-finance),
-[`vn-ranger`](https://github.com/vecnode/vn-ranger),
-[`vn-personal`](https://github.com/vecnode/vn-personal) and
-[`vn-launcher`](https://github.com/vecnode/vn-launcher). 
-
 It is two things:
 
 1. **twenty-one crates** — the foundation an application in the suite builds on, plus the
@@ -72,18 +66,18 @@ is the launch sequence to copy.
 
 ## Using it downstream
 
-Depend on an exact tag, never a branch. The snippet below is the 0.7.0 release wiring:
+Depend on an exact tag, never a branch. The snippet below is the 0.8.0 release wiring:
 
 ```toml
 [workspace.dependencies]
-vn-core         = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-core" }
-vn-doc          = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-doc" }
-vn-installer-ui = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-installer-ui" }
-vn-media        = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-media" }
-vn-net          = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-net" }
-vn-platform     = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-platform" }
-vn-ui           = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-ui" }
-vn-shell        = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-shell" }
+vn-core         = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-core" }
+vn-doc          = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-doc" }
+vn-installer-ui = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-installer-ui" }
+vn-media        = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-media" }
+vn-net          = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-net" }
+vn-platform     = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-platform" }
+vn-ui           = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-ui" }
+vn-shell        = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-shell" }
 ```
 
 ## Running it
@@ -173,9 +167,10 @@ keeps its attached zip.
   [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md); the full transitive set is pinned in
   `Cargo.lock` and [`deny.toml`](deny.toml) is the allow-list a `cargo deny check` applies.
   Nothing there is relicensed by this change.
-- **The typefaces** are Inter and JetBrains Mono, both under the SIL Open Font License 1.1.
-  Their licence texts are in [`assets/fonts`](assets/fonts) and travel with every release
-  archive; they are not covered by the workspace licence.
+- **The typefaces** are Inter and JetBrains Mono, plus Schibsted Grotesk for the product
+  installer interface, all under the SIL Open Font License 1.1. Their licence texts sit in
+  [`assets/fonts`](assets/fonts) and [`crates/vn-installer-ui/assets/fonts`](crates/vn-installer-ui/assets/fonts);
+  they are not covered by the workspace licence.
 - **The mark** — the girdled crystal — is original vecnode work, drawn from the geometry in
   [`crates/vn-ui/src/brand.rs`](crates/vn-ui/src/brand.rs). The geometry is shared with
   vn-launcher, vn-finance and vn-ranger; only the inlay changes.

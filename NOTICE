@@ -16,7 +16,7 @@ The copyright notice above applies to the first-party source code and documentat
 including the crates, the reference application and original artwork, except where a file
 says otherwise:
 
-- the typefaces in assets/fonts are under the SIL Open Font License 1.1, and their licence
-  texts sit beside them;
+- the typefaces in assets/fonts and crates/vn-installer-ui/assets/fonts are under the SIL
+  Open Font License 1.1, and their licence texts sit beside them;
 - third-party crates in Cargo.lock keep their own licences, listed in
   THIRD-PARTY-NOTICES.md.

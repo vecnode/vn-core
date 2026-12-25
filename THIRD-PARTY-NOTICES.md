@@ -45,9 +45,12 @@ standard library, so an application that only needs the vocabulary inherits noth
 | `assets/fonts/Inter-Regular.ttf` | SIL Open Font License 1.1 |
 | `assets/fonts/Inter-SemiBold.ttf` | SIL Open Font License 1.1 |
 | `assets/fonts/JetBrainsMono-Regular.ttf` | SIL Open Font License 1.1 |
+| `crates/vn-installer-ui/assets/fonts/SchibstedGrotesk-Variable.ttf` | SIL Open Font License 1.1 |
 
 The licence texts are `assets/fonts/LICENSE-Inter.txt` and
-`assets/fonts/LICENSE-JetBrainsMono.txt`, and they travel with every release archive.
+`assets/fonts/LICENSE-JetBrainsMono.txt`, with
+`crates/vn-installer-ui/assets/fonts/LICENSE-SchibstedGrotesk.txt` beside the installer
+interface typeface.
 
 ## Artwork
 

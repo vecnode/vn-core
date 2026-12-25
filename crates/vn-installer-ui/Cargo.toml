@@ -13,6 +13,5 @@ publish = false
 [lints]
 workspace = true
 
-# The scaffold deliberately has no dependencies yet. The first renderer slice adds only
-# `egui` and `vn-ui`; the window runtime (`eframe`) and every domain crate stay in the host.
 [dependencies]
+egui = { workspace = true }
