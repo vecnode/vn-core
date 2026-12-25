@@ -41,6 +41,8 @@ crates/
   vn-pdf/         bounded PDF text — bytes in, pages out, no I/O
   vn-sys/         one snapshot of the machine (sysinfo)
   vn-ui/          egui kit — theme, widgets, icons, fonts, modal, mark
+  vn-installer-ui/ product interface for VST Craft Installer — rack layout, product theme,
+                  dialogs and screens; a view/intent boundary (one-consumer exception)
   vn-ui-test/     headless egui harness (dev-dependency)
   vn-shell/       eframe shell — launch, chrome, screens, prefs, jobs
 apps/
@@ -70,11 +72,11 @@ xtask/            the repository's own commands
 ## Constraints
 
 - **`unsafe_code = "forbid"` stays.** Never introduce `unsafe`, including in a test.
-- **The layering stays.** `vn-core`, `vn-ui`, `vn-pdf`, `vn-docker`, `vn-graph` and
-  `vn-audio` may not name `std::fs`, `std::process`, `std::net` or `thread::sleep`; `vn-shell`
-  may not name the first three. `xtask audit` enforces it; do not add a check that only the
-  audit would miss. `vn-audio-io` is the only crate that opens an audio device; keep `cpal`
-  behind it rather than making the engine depend on it.
+- **The layering stays.** `vn-core`, `vn-ui`, `vn-installer-ui`, `vn-pdf`, `vn-docker`,
+  `vn-graph` and `vn-audio` may not name `std::fs`, `std::process`, `std::net` or
+  `thread::sleep`; `vn-shell` may not name the first three. `xtask audit` enforces it; do
+  not add a check that only the audit would miss. `vn-audio-io` is the only crate that opens
+  an audio device; keep `cpal` behind it rather than making the engine depend on it.
 - **First-party code carries the workspace licence.** Every workspace crate inherits
   `MIT OR Apache-2.0`; do not add a per-crate copyleft exception, and do not link a
   copyleft-only dependency into the workspace by accident. Third-party code and assets keep
@@ -100,7 +102,10 @@ xtask/            the repository's own commands
   here. Add a crate only when at least two of them need it, or when a deliberate exception
   is recorded in [`docs/PLAN-NODES.md`](docs/PLAN-NODES.md) §4 and the changelog; `vn-graph`
   is the first such exception, and the audio foundation is the second, recorded in
-  [`docs/AUDIO.md`](docs/AUDIO.md).
+  [`docs/AUDIO.md`](docs/AUDIO.md). `vn-installer-ui` is the third: the maintainer approved
+  it on 2026-12-25 so VST Craft Installer's interface has one upstream owner while `vn-ui`
+  stays domain-free. Its boundary is in [`docs/INSTALLER-UI.md`](docs/INSTALLER-UI.md);
+  it may name the installer's concepts, but it may not depend on the installer or do I/O.
 
 ## Releases
 

@@ -144,6 +144,22 @@ can move to `vn-ui-nodes` later without changing its API.
 by a survey: the module is admitted now, and the downstream check becomes the first thing the
 next port does.
 
+**The maintainer admitted `vn-installer-ui` on 2026-12-25.** This is a deliberate
+product-specific exception, not another generic module: the crate owns the VST Craft
+Installer's rack layout, theme, controls and dialogs so all visual development has one
+upstream owner. `VST_Craft_Installer` is its first consumer. The generic kit is unchanged;
+no DAW, plug-in-suite or VST Craft concept enters `vn-ui`, `vn-shell` or `vn-core`.
+
+This exception is narrower than the node graph's. The public surface may name installer
+concepts, and its API will be reshaped as the installer's surfaces move, so it is admitted
+for ownership rather than for reuse. The mitigations are the view/intent boundary, a purity
+audit, no dependency on installer or platform crates, and the rule that a generic mechanism
+moves to `vn-ui` only when a second product can use it unchanged. [`INSTALLER-UI.md`](INSTALLER-UI.md)
+states the boundary and the migration order. Version 0.7.0 admits the crate as a scaffold;
+the first rendered surface is the next checkpoint. If the boundary cannot hold while moving
+the screens, the crate returns to the installer rather than turning the shared kit into a
+framework.
+
 ---
 
 ## Part II — what `egui-app-nodes` actually is

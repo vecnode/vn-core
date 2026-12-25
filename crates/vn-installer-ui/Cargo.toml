@@ -1,0 +1,18 @@
+[package]
+name = "vn-installer-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "The VST Craft Installer's product-specific egui interface: borrowed view data in, installer intents out"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# The scaffold deliberately has no dependencies yet. The first renderer slice adds only
+# `egui` and `vn-ui`; the window runtime (`eframe`) and every domain crate stay in the host.
+[dependencies]

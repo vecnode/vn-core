@@ -2,6 +2,26 @@
 
 The suite follows a single workspace version: every crate is released together.
 
+## 0.7.0 — Installer UI boundary (2026-12-25)
+
+### Added
+
+- **`vn-installer-ui` scaffold** — the product interface for `VST_Craft_Installer` now has
+  a crate in the workspace. The 0.7.0 crate is deliberately a scaffold: it has no renderer
+  or UI dependency yet. [`docs/INSTALLER-UI.md`](docs/INSTALLER-UI.md) fixes the ownership
+  boundary: the installer supplies borrowed display data and owns all policy and I/O; the
+  crate will own the rack layout, product theme and dialogs and return intents. The first
+  renderer slice adds only the view and action types it actually uses.
+- **Installer UI exception** — the maintainer admitted the crate ahead of a second consumer
+  as a deliberately product-specific exception. It is recorded in `PLAN-NODES.md` §4:
+  `vn-ui` stays generic, while `vn-installer-ui` may name the installer's concepts.
+
+### Upgrading
+
+- No existing API changes. Do not depend on `vn-installer-ui` for drawing yet; the first
+  rendered surface lands in a later release. `VST_Craft_Installer` keeps its current UI code
+  until each replacement slice is accepted.
+
 ## 0.6.0 — MIT OR Apache-2.0 (2026-12-25)
 
 ### Changed

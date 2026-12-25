@@ -14,7 +14,8 @@ OSS cross-platform pure Rust application template.
 
 It is two things:
 
-1. **twenty crates** — the foundation an application in the suite builds on;
+1. **twenty-one crates** — the foundation an application in the suite builds on, plus the
+   product interface for VST Craft Installer;
 2. **one reference application** — `vn-core-demo`, a complete desktop app that exercises
    every shared capability and is the template a new `vn-*` application starts from. It is
    also the product the ported pages run in: sixteen screens over the same chrome, the
@@ -71,17 +72,18 @@ is the launch sequence to copy.
 
 ## Using it downstream
 
-Depend on an exact tag, never a branch. The snippet below is the 0.6.0 release wiring:
+Depend on an exact tag, never a branch. The snippet below is the 0.7.0 release wiring:
 
 ```toml
 [workspace.dependencies]
-vn-core     = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-core" }
-vn-doc      = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-doc" }
-vn-media    = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-media" }
-vn-net      = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-net" }
-vn-platform = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-platform" }
-vn-ui       = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-ui" }
-vn-shell    = { git = "https://github.com/vecnode/vn-core", tag = "v0.6.0", package = "vn-shell" }
+vn-core         = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-core" }
+vn-doc          = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-doc" }
+vn-installer-ui = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-installer-ui" }
+vn-media        = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-media" }
+vn-net          = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-net" }
+vn-platform     = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-platform" }
+vn-ui           = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-ui" }
+vn-shell        = { git = "https://github.com/vecnode/vn-core", tag = "v0.7.0", package = "vn-shell" }
 ```
 
 ## Running it
@@ -144,6 +146,7 @@ keeps its attached zip.
 | [`docs/UPSTREAM-CANDIDATES.md`](docs/UPSTREAM-CANDIDATES.md) | what the core should be next: the real-time-safe modules, and the three classes that admit one |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | the dependency law, each crate's contract, and what the repository guarantees |
 | [`docs/UI.md`](docs/UI.md) | the design system: brand, palette, type, widgets |
+| [`docs/INSTALLER-UI.md`](docs/INSTALLER-UI.md) | the product UI crate: ownership, frame contract and migration boundary |
 | [`docs/LOG.md`](docs/LOG.md) | the line, the writer, the directives, and how to follow a log from a window or a terminal |
 | [`docs/RELEASING.md`](docs/RELEASING.md) | tag → verify → align the four downstream pins |
 | [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md) | every third-party crate a release resolves, and its licence |
