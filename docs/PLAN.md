@@ -549,8 +549,8 @@ A tag publishes the tagged repository as one zip:
 For the current release this is 0.8.0; its release title and zip are both the version alone,
 `0.8.0` and `0.8.0.zip`, and the archive's top-level folder is `0.8.0/`.
 
-The release job runs on Ubuntu, checks the version, changelog section, README pin and that
-the tag is contained in `main`, runs `git archive` from the tag and attaches the zip. There
+The release job runs on Ubuntu, checks the version and changelog section and that the tag is
+contained in `main`, runs `git archive` from the tag and attaches the zip. There
 is no gate, MSRV, API, Windows/macOS or launcher job in the release; the pull-request gate is
 the verification, and the release is a source package rather than a platform build. GitHub's
 own `Source code (zip)` and `(tar.gz)` remain available for every tag.

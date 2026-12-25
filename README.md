@@ -1,8 +1,6 @@
 # vn-core
 
-OSS cross-platform pure Rust application template.
-
-**The shared core of the `vn-*` desktop suite: pure Rust, safe, real-time, one window, no cloud.**
+OSS cross-platform pure, safe, real-time Rust application template.
 
   <img alt="Rust 1.95" src="https://img.shields.io/badge/rust-1.95-black?logo=rust&logoColor=white"> <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4a90d9"> <img alt="1629 tests" src="https://img.shields.io/badge/tests-1629-brightgreen">
 
@@ -11,9 +9,7 @@ It is two things:
 1. **twenty-one crates** — the foundation an application in the suite builds on, plus the
    product interface for VST Craft Installer;
 2. **one reference application** — `vn-core-demo`, a complete desktop app that exercises
-   every shared capability and is the template a new `vn-*` application starts from. It is
-   also the product the ported pages run in: sixteen screens over the same chrome, the
-   worker that fills them and the host half that reads the machine.
+   shared capability.
 
 The dependency law is one-way and enforced by `cargo xtask audit`:
 
@@ -34,51 +30,6 @@ vn-audio  (blocks → a prepared render plan; no vn-* dependency, no I/O)
 vn-audio-io  (a prepared engine → a running cpal stream; vn-audio, cpal, rtrb)
 ```
 
-## What an application supplies
-
-A new `vn-*` application writes its domain, its pages and this:
-
-```rust
-// branding.rs — the entire visual customisation
-pub const BRAND: Brand = Brand {
-    name: "vn-finance",
-    tagline: "A local tax assistant for the self-employed.",
-    accent: Accent::TEAL,
-    mark: Mark::TEAL,
-    geometry: Geometry::SPACIOUS,
-};
-
-// screen.rs — navigation as data
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Screen { Overview, Ledger, Settings }
-
-impl vn_shell::screen::Screen for Screen {
-    const ALL: &'static [Self] = &[Self::Overview, Self::Ledger, Self::Settings];
-    fn slug(self) -> &'static str { /* stable, untranslated */ }
-    fn label(self) -> &'static str { /* the rail */ }
-    fn subtitle(self) -> &'static str { /* the page header */ }
-    fn icon(self) -> Icon { /* painter-drawn */ }
-}
-```
-
-Everything else — the rail, the page header, the notice, the theme switch, the title-bar palette repair, the keyboard map, the job board, the preferences file, the logger, the window icon — comes from the crates. [`apps/vn-core-demo/src/main.rs`](apps/vn-core-demo/src/main.rs)
-is the launch sequence to copy.
-
-## Using it downstream
-
-Depend on an exact tag, never a branch. The snippet below is the 0.8.0 release wiring:
-
-```toml
-[workspace.dependencies]
-vn-core         = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-core" }
-vn-doc          = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-doc" }
-vn-installer-ui = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-installer-ui" }
-vn-media        = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-media" }
-vn-net          = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-net" }
-vn-platform     = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-platform" }
-vn-ui           = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-ui" }
-vn-shell        = { git = "https://github.com/vecnode/vn-core", tag = "v0.8.0", package = "vn-shell" }
-```
 
 ## Running it
 
