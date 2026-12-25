@@ -6,8 +6,7 @@ OSS cross-platform pure, safe, real-time Rust application template.
 
 It is two things:
 
-1. **twenty-one crates** — the foundation an application in the suite builds on, plus the
-   product interface for VST Craft Installer;
+1. **twenty-one crates** — the foundation for a cross-platform application.
 2. **one reference application** — `vn-core-demo`, a complete desktop app that exercises
    shared capability.
 
